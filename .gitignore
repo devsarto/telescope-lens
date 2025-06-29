@@ -1,0 +1,18 @@
+cat <<EOF > .gitignore
+# Ignore vendor folder (Composer dependencies)
+vendor/
+
+# Ignore environment configuration
+.env
+
+# Ignore IDE/editor settings
+*.sublime-project
+*.sublime-workspace
+.vscode/
+.idea/
+
+# Ignore OS files
+.DS_Store
+Thumbs.db
+EOF
+composer.lock
