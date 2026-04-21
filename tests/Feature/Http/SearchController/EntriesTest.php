@@ -1,0 +1,287 @@
+<?php
+
+use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+
+beforeEach(function () {
+    // TestCase::setUp() already calls setUpDatabase(); nothing extra needed.
+});
+
+it('returns recent entries ordered by sequence descending', function () {
+    // Arrange — use request (primary type, visible in default view)
+    $first  = TelescopeEntryFactory::new()->type('request')->create();
+    $second = TelescopeEntryFactory::new()->type('request')->create();
+    $third  = TelescopeEntryFactory::new()->type('request')->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->values()->toArray();
+    expect($uuids)->toBe([$third->uuid, $second->uuid, $first->uuid]);
+});
+
+it('filters entries by type', function () {
+    // Arrange
+    $logEntry     = TelescopeEntryFactory::new()->type('log')->create();
+    $requestEntry = TelescopeEntryFactory::new()->type('request')->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?type=log');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($logEntry->uuid)
+        ->not->toContain($requestEntry->uuid);
+});
+
+it('filters entries by batch_id', function () {
+    // Arrange
+    $batchId    = 'batch-same-001';
+    $entryOne   = TelescopeEntryFactory::new()->type('request')->batchId($batchId)->create();
+    $entryTwo   = TelescopeEntryFactory::new()->type('log')->batchId($batchId)->create();
+    $otherEntry = TelescopeEntryFactory::new()->type('query')->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?batch_id=' . $batchId);
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($entryOne->uuid)
+        ->toContain($entryTwo->uuid)
+        ->not->toContain($otherEntry->uuid);
+});
+
+it('filters entries by family_hash', function () {
+    // Arrange
+    $hash        = 'family-hash-abc';
+    $familyEntry = TelescopeEntryFactory::new()->type('request')->familyHash($hash)->create();
+    $otherEntry  = TelescopeEntryFactory::new()->type('request')->familyHash('different-hash')->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?family_hash=' . $hash);
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($familyEntry->uuid)
+        ->not->toContain($otherEntry->uuid);
+});
+
+it('filters entries by date_range from date_from and date_to', function () {
+    // Arrange — use request (primary type)
+    $old    = TelescopeEntryFactory::new()->type('request')->createdAt('2024-01-01 10:00:00')->create();
+    $inRange = TelescopeEntryFactory::new()->type('request')->createdAt('2024-06-15 12:00:00')->create();
+    $recent  = TelescopeEntryFactory::new()->type('request')->createdAt('2024-12-31 23:00:00')->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?date_from=2024-06-01&date_to=2024-06-30');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($inRange->uuid)
+        ->not->toContain($old->uuid)
+        ->not->toContain($recent->uuid);
+});
+
+it('filters entries by time_range shorthand e.g. 1h', function () {
+    // Arrange — use request (primary type)
+    $recent = TelescopeEntryFactory::new()
+        ->type('request')
+        ->createdAt(now()->subMinutes(30)->toDateTimeString())
+        ->create();
+
+    $old = TelescopeEntryFactory::new()
+        ->type('request')
+        ->createdAt(now()->subHours(3)->toDateTimeString())
+        ->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?time_range=1h');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($recent->uuid)
+        ->not->toContain($old->uuid);
+});
+
+it('filters entries by user_id via Auth tag', function () {
+    // Arrange
+    $userOneEntry = TelescopeEntryFactory::new()
+        ->type('request')
+        ->withUser(1, 'Alice', 'alice@example.com')
+        ->create();
+
+    $userTwoEntry = TelescopeEntryFactory::new()
+        ->type('request')
+        ->withUser(2, 'Bob', 'bob@example.com')
+        ->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?user_id=1');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($userOneEntry->uuid)
+        ->not->toContain($userTwoEntry->uuid);
+});
+
+it('filters entries by tag', function () {
+    // Arrange
+    $tagged   = TelescopeEntryFactory::new()->type('model')->withTag('App\\Models\\User:1')->create();
+    $untagged = TelescopeEntryFactory::new()->type('model')->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?tag=' . urlencode('App\\Models\\User:1'));
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($tagged->uuid)
+        ->not->toContain($untagged->uuid);
+});
+
+it('respects limit parameter', function () {
+    // Arrange — use request (primary type)
+    foreach (range(1, 5) as $_) {
+        TelescopeEntryFactory::new()->type('request')->create();
+    }
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?limit=2');
+
+    // Assert
+    $response->assertStatus(200);
+    expect($response->json('entries'))->toHaveCount(2);
+});
+
+it('applies cursor pagination via before_sequence', function () {
+    // Arrange — use request (primary type)
+    $first  = TelescopeEntryFactory::new()->type('request')->create();
+    $second = TelescopeEntryFactory::new()->type('request')->create();
+    $third  = TelescopeEntryFactory::new()->type('request')->create();
+
+    // Act — request entries before the third entry's sequence
+    $response = $this->getJson('/telescope-sarto/entries?before_sequence=' . $third->sequence);
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($first->uuid)
+        ->toContain($second->uuid)
+        ->not->toContain($third->uuid);
+});
+
+it('filters by index_only true', function () {
+    // Arrange
+    $indexable    = TelescopeEntryFactory::new()->type('request')->create();
+    $nonIndexable = TelescopeEntryFactory::new()->type('request')->shouldNotDisplayOnIndex()->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?index_only=true');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($indexable->uuid)
+        ->not->toContain($nonIndexable->uuid);
+});
+
+it('includes batch_stats when index_only is set', function () {
+    // Arrange — one primary request + query/log siblings (secondary types, excluded from chips)
+    $batchId = 'batch-stats-test-001';
+    TelescopeEntryFactory::new()->type('request')->batchId($batchId)->create();
+    TelescopeEntryFactory::new()->type('query')->batchId($batchId)->shouldNotDisplayOnIndex()->create();
+    TelescopeEntryFactory::new()->type('query')->batchId($batchId)->shouldNotDisplayOnIndex()->create();
+    TelescopeEntryFactory::new()->type('log')->batchId($batchId)->shouldNotDisplayOnIndex()->create();
+    TelescopeEntryFactory::new()->type('exception')->batchId($batchId)->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?index_only=true&batch_id=' . $batchId);
+
+    // Assert
+    $response->assertStatus(200);
+    $entry = collect($response->json('entries'))->first();
+    // query and log are hidden from batch_stats (secondary types)
+    expect($entry)->toHaveKey('batch_stats')
+        ->and($entry['batch_stats'])->not->toHaveKey('query')
+        ->and($entry['batch_stats'])->not->toHaveKey('log')
+        ->and($entry['batch_stats']['exception'])->toBe(1);
+});
+
+it('filters log entries by log_level param', function () {
+    // Arrange
+    $errorLog = TelescopeEntryFactory::new()->type('log')->content(['level' => 'error', 'message' => 'Something failed'])->create();
+    $infoLog  = TelescopeEntryFactory::new()->type('log')->content(['level' => 'info',  'message' => 'All good'])->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?type=log&log_level=error');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($errorLog->uuid)
+        ->not->toContain($infoLog->uuid);
+});
+
+it('filters log entries by level param (alias for log_level)', function () {
+    // Arrange
+    $warnLog  = TelescopeEntryFactory::new()->type('log')->content(['level' => 'warning', 'message' => 'Watch out'])->create();
+    $debugLog = TelescopeEntryFactory::new()->type('log')->content(['level' => 'debug',   'message' => 'Verbose'])->create();
+
+    // Act
+    $response = $this->getJson('/telescope-sarto/entries?type=log&level=warning');
+
+    // Assert
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($warnLog->uuid)
+        ->not->toContain($debugLog->uuid);
+});
+
+// ─── Classic search (q param → fallbackSearch) ────────────────────────────
+
+it('classic search matches entries by content keyword', function () {
+    $matching   = TelescopeEntryFactory::new()->type('request')->content(['uri' => '/api/checkout', 'method' => 'POST'])->create();
+    $unrelated  = TelescopeEntryFactory::new()->type('request')->content(['uri' => '/api/users', 'method' => 'GET'])->create();
+
+    $response = $this->getJson('/telescope-sarto/entries?q=checkout');
+
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($matching->uuid)
+        ->not->toContain($unrelated->uuid);
+});
+
+it('classic search does not return entries just because their type matches the keyword', function () {
+    // "notification" matches type='notification' but NOT this entry's content
+    $byTypeOnly = TelescopeEntryFactory::new()->type('notification')->content(['subject' => 'Welcome', 'mailer' => 'smtp'])->create();
+    // This one has the keyword in content
+    $byContent  = TelescopeEntryFactory::new()->type('request')->content(['uri' => '/api/send-notification'])->create();
+
+    $response = $this->getJson('/telescope-sarto/entries?q=notification');
+
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    // Only the content match should appear; the type-name match must not
+    expect($uuids)->toContain($byContent->uuid)
+        ->not->toContain($byTypeOnly->uuid);
+});
+
+it('classic search excludes hidden entry types from results', function () {
+    $hidden  = TelescopeEntryFactory::new()->type('gate')->content(['ability' => 'checksum-check', 'result' => true])->create();
+    $visible = TelescopeEntryFactory::new()->type('request')->content(['uri' => '/api/checksum'])->create();
+
+    $response = $this->getJson('/telescope-sarto/entries?q=checksum');
+
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($visible->uuid)
+        ->not->toContain($hidden->uuid);
+});
+

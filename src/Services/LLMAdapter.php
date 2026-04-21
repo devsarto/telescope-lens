@@ -1,105 +1,210 @@
 <?php
 
-namespace ShehabEltawel\TelescopeAI\Services;
+namespace DevSarto\TelescopeSarto\Services;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Support\Facades\Cache;
-// use LlamaPHP;
 
-/**
- * @property null|object $llama Llama model instance if local mode
- */
 class LLMAdapter
 {
-    protected string $mode; // 'local' or 'cloud'
-    protected ?object $llama = null;
-    protected ?Client $http = null;
-    protected ?string $apiKey = null;
+    protected string $driver;
+    protected ?string $apiKey;
+    protected Client $http;
+
+    protected const SYSTEM_PROMPT = <<<'PROMPT'
+You are a search intent parser for Laravel Telescope logs.
+Given a user query, extract a JSON object with:
+- "cleaned_query": a shorter, cleaner version of the query for semantic embedding (string)
+- "filters": an object of exact-match filters from: type, level, status, method, queue, connection, ability, command (object, may be empty)
+- "exclude": types or fields to exclude (object, may be empty)
+- "time_hint": one of "1h", "24h", "7d", "30d" or null
+
+Valid entry types: request, query, exception, job, log, cache, command, gate, model, notification, event, mail, schedule, redis, client_request
+
+Respond ONLY with the JSON object, no explanation.
+PROMPT;
+
+    public function __construct(string $driver = null, ?string $apiKey = null, ?Client $http = null)
+    {
+        $this->driver = $driver ?? config('telescope-sarto.llm.driver', 'openai');
+        $this->apiKey = $apiKey;
+        $this->http   = $http ?? new Client(['timeout' => 15.0]);
+    }
 
     /**
-     * @param string|null $mode
-     * @param string|null $apiKey
+     * Parse a raw user query into structured search intent.
+     *
+     * @return array{cleaned_query: string, filters: array, exclude: array, time_hint: string|null}
+     * @throws \RuntimeException
      */
-    public function __construct(?string $mode = null, ?string $apiKey = null)
+    public function parseIntent(string $query): array
     {
-        $this->mode = $mode ?: config('telescope-ai.llm.driver', 'cloud');
-        $this->apiKey = $apiKey ?: config('telescope-ai.llm.hf_api_key');
-        if ($this->mode === 'local') {
-            $modelPath = config('telescope-ai.llm.local_model', storage_path('models/telescope-mistral.gguf'));
-            if (class_exists('LlamaPHP')) {
-                $this->llama = new \LlamaPHP($modelPath);
-            } else {
-                throw new \RuntimeException('llama-cpp-php is not installed or autoloaded.');
-            }
-        } else {
-            $this->http = new Client([
-                'base_uri' => 'https://api-inference.huggingface.co/models/' . config('telescope-ai.llm.hf_model', 'mistralai/Mistral-7B-Instruct-v0.2'),
-                'headers' => $this->apiKey ? [
-                    'Authorization' => 'Bearer ' . $this->apiKey,
-                    'Content-Type' => 'application/json',
-                ] : [
-                    'Content-Type' => 'application/json',
+        $raw = match ($this->driver) {
+            'openai'       => $this->callOpenAI($query),
+            'anthropic'    => $this->callAnthropic($query),
+            'openrouter'   => $this->callOpenRouter($query),
+            'ollama'       => $this->callOllama($query),
+            'huggingface'  => $this->callHuggingFace($query),
+            default        => throw new \RuntimeException("Unknown LLM driver: {$this->driver}"),
+        };
+
+        return $this->parseJsonResponse($raw);
+    }
+
+    // ─── Provider implementations ────────────────────────────────────────────
+
+    private function callOpenAI(string $query): string
+    {
+        $key  = $this->apiKey ?? config('telescope-sarto.llm.openai.api_key');
+        $model = config('telescope-sarto.llm.openai.model', 'gpt-4o-mini');
+
+        $response = $this->http->post('https://api.openai.com/v1/chat/completions', [
+            'headers' => [
+                'Authorization' => "Bearer {$key}",
+                'Content-Type'  => 'application/json',
+            ],
+            'json' => [
+                'model'    => $model,
+                'messages' => [
+                    ['role' => 'system', 'content' => self::SYSTEM_PROMPT],
+                    ['role' => 'user',   'content' => $query],
                 ],
-            ]);
-        }
+                'temperature' => 0.1,
+                'max_tokens'  => 256,
+            ],
+        ]);
+
+        $data = json_decode($response->getBody()->getContents(), true);
+
+        return $data['choices'][0]['message']['content'] ?? '';
     }
 
-    /**
-     * Given a query, return structured filters (e.g. ["type" => "job", "status" => "failed"])
-     * Uses LLM and caches the result for 1 hour.
-     *
-     * @param string $query
-     * @return array<string, string> Filter array
-     * @throws \RuntimeException|\GuzzleHttp\Exception\GuzzleException
-     */
-    public function queryToFilters(string $query): array
+    private function callAnthropic(string $query): string
     {
-        $cacheKey = 'llm:filters:' . md5($query . $this->mode);
-        return Cache::remember($cacheKey, 3600, function () use ($query) {
-            $prompt = "Convert this search query to a JSON filter for Telescope logs: '$query'. Example output: {\"type\":\"job\",\"status\":\"failed\"}";
-            if ($this->mode === 'local' && $this->llama) {
-                $result = method_exists($this->llama, 'prompt') ? $this->llama->prompt($prompt) : '';
-                if (!$result) {
-                    throw new \RuntimeException('Local Llama model did not return a result.');
-                }
-            } else {
-                $response = $this->http->post('', [
-                    'json' => [
-                        'inputs' => $prompt,
-                        'parameters' => [
-                            'max_new_tokens' => 128,
-                            'temperature' => 0.2,
-                        ],
-                        'options' => ['wait_for_model' => true],
-                    ],
-                ]);
-                if ($response->getStatusCode() !== 200) {
-                    throw new \RuntimeException('LLM API error: ' . $response->getStatusCode());
-                }
-                $result = $response->getBody()->getContents();
-                if (!$result) {
-                    throw new \RuntimeException('LLM API returned empty response.');
-                }
-            }
-            $json = $this->extractJson($result);
-            return is_array($json) ? $json : [];
-        });
+        $key   = $this->apiKey ?? config('telescope-sarto.llm.anthropic.api_key');
+        $model = config('telescope-sarto.llm.anthropic.model', 'claude-3-haiku-20240307');
+
+        $response = $this->http->post('https://api.anthropic.com/v1/messages', [
+            'headers' => [
+                'x-api-key'         => $key,
+                'anthropic-version' => '2023-06-01',
+                'Content-Type'      => 'application/json',
+            ],
+            'json' => [
+                'model'      => $model,
+                'system'     => self::SYSTEM_PROMPT,
+                'messages'   => [['role' => 'user', 'content' => $query]],
+                'max_tokens' => 256,
+            ],
+        ]);
+
+        $data = json_decode($response->getBody()->getContents(), true);
+
+        return $data['content'][0]['text'] ?? '';
     }
 
-    /**
-     * Extract JSON from LLM output.
-     *
-     * @param string $text
-     * @return array<string, string>|null
-     */
-    protected function extractJson(string $text): ?array
+    private function callOpenRouter(string $query): string
     {
-        if (preg_match('/\{.*\}/s', $text, $m)) {
-            $json = json_decode($m[0], true);
-            if (is_array($json)) {
-                return $json;
+        $key   = $this->apiKey ?? config('telescope-sarto.llm.openrouter.api_key');
+        $model = config('telescope-sarto.llm.openrouter.model', 'mistralai/mistral-7b-instruct');
+
+        $response = $this->http->post('https://openrouter.ai/api/v1/chat/completions', [
+            'headers' => [
+                'Authorization' => "Bearer {$key}",
+                'Content-Type'  => 'application/json',
+            ],
+            'json' => [
+                'model'    => $model,
+                'messages' => [
+                    ['role' => 'system', 'content' => self::SYSTEM_PROMPT],
+                    ['role' => 'user',   'content' => $query],
+                ],
+                'temperature' => 0.1,
+                'max_tokens'  => 256,
+            ],
+        ]);
+
+        $data = json_decode($response->getBody()->getContents(), true);
+
+        return $data['choices'][0]['message']['content'] ?? '';
+    }
+
+    private function callOllama(string $query): string
+    {
+        $url   = config('telescope-sarto.llm.ollama.url', 'http://localhost:11434');
+        $model = config('telescope-sarto.llm.ollama.model', 'llama3');
+
+        $response = $this->http->post("{$url}/api/chat", [
+            'headers' => ['Content-Type' => 'application/json'],
+            'json'    => [
+                'model'    => $model,
+                'stream'   => false,
+                'messages' => [
+                    ['role' => 'system', 'content' => self::SYSTEM_PROMPT],
+                    ['role' => 'user',   'content' => $query],
+                ],
+            ],
+        ]);
+
+        $data = json_decode($response->getBody()->getContents(), true);
+
+        return $data['message']['content'] ?? '';
+    }
+
+    private function callHuggingFace(string $query): string
+    {
+        $key   = $this->apiKey ?? config('telescope-sarto.llm.huggingface.api_key');
+        $model = config('telescope-sarto.llm.huggingface.model', 'mistralai/Mistral-7B-Instruct-v0.2');
+
+        $prompt = self::SYSTEM_PROMPT . "\n\nUser query: {$query}\n\nJSON:";
+
+        $response = $this->http->post("https://api-inference.huggingface.co/models/{$model}", [
+            'headers' => array_filter([
+                'Authorization' => $key ? "Bearer {$key}" : null,
+                'Content-Type'  => 'application/json',
+            ]),
+            'json' => [
+                'inputs'     => $prompt,
+                'parameters' => ['max_new_tokens' => 256, 'temperature' => 0.1],
+                'options'    => ['wait_for_model' => true],
+            ],
+        ]);
+
+        $data = json_decode($response->getBody()->getContents(), true);
+
+        // HF text-generation returns array of generated_text
+        if (is_array($data) && isset($data[0]['generated_text'])) {
+            return $data[0]['generated_text'];
+        }
+
+        return is_string($data) ? $data : '';
+    }
+
+    // ─── JSON extraction ─────────────────────────────────────────────────────
+
+    /**
+     * @throws \RuntimeException
+     */
+    private function parseJsonResponse(string $raw): array
+    {
+        // Strip markdown code blocks if present
+        $clean = preg_replace('/^```(?:json)?\s*/m', '', $raw);
+        $clean = preg_replace('/\s*```$/m', '', $clean ?? $raw);
+
+        // Extract first JSON object
+        if (preg_match('/\{.*\}/s', $clean ?? $raw, $m)) {
+            $decoded = json_decode($m[0], true);
+            if (is_array($decoded)) {
+                return [
+                    'cleaned_query' => $decoded['cleaned_query'] ?? '',
+                    'filters'       => is_array($decoded['filters'] ?? null) ? $decoded['filters'] : [],
+                    'exclude'       => is_array($decoded['exclude'] ?? null) ? $decoded['exclude'] : [],
+                    'time_hint'     => $decoded['time_hint'] ?? null,
+                ];
             }
         }
-        return null;
+
+        throw new \RuntimeException('LLM returned non-JSON response: ' . substr($raw, 0, 200));
     }
 }

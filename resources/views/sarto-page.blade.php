@@ -1,0 +1,1877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Telescope Sarto{{ config('app.name') ? ' - ' . config('app.name') : '' }}</title>
+
+    <link rel="preconnect" href="https://fonts.bunny.net">
+    <link href="https://fonts.bunny.net/css?family=figtree:300,400,500,600" rel="stylesheet">
+    {{ Laravel\Telescope\Telescope::css() }}
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <style>
+        [x-cloak] { display: none !important; }
+
+        /* ─── Page chrome ─────────────────────────────────────── */
+        .ts-page { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        .ts-page-body { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
+        /* ─── Main content ─────────────────────────────────────── */
+        .ts-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+        /* ─── Top toolbar ──────────────────────────────────────── */
+        .ts-toolbar {
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid #eaecef;
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+            background: #fff;
+            flex-shrink: 0;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        /* ─── Search bar wrap (input + AI pill) ──────────────── */
+        .ts-search-wrap {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            border: 1.5px solid #e0e3e8;
+            border-radius: 0.625rem;
+            background: #f9fafb;
+            padding: 0 0.625rem;
+            gap: 0.5rem;
+            transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+        }
+        .ts-search-wrap:focus-within {
+            border-color: #6366f1;
+            background: #fff;
+            box-shadow: 0 0 0 3px rgba(99,102,241,0.12);
+        }
+        .ts-search-input {
+            flex: 1;
+            border: 0;
+            background: transparent;
+            padding: 0.55rem 0.25rem;
+            font-size: 0.9375rem;
+            outline: none;
+            color: #111827;
+        }
+        .ts-search-input::placeholder { color: #9ca3af; }
+        /* AI toggle pill inside the search bar */
+        .ts-ai-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            padding: 0.2rem 0.625rem;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1.5px solid #e0e3e8;
+            background: #f3f4f6;
+            color: #6b7280;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: all 0.15s;
+            user-select: none;
+        }
+        .ts-ai-pill.active {
+            background: linear-gradient(135deg, #6366f1, #7c3aed);
+            color: #fff;
+            border-color: transparent;
+            box-shadow: 0 1px 4px rgba(99,102,241,0.35);
+        }
+        .ts-ai-pill:hover:not(.active) { background: #e5e7eb; border-color: #d1d5db; }
+        .ts-btn {
+            border: 0;
+            border-radius: 0.5rem;
+            font-size: 0.875rem;
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+            white-space: nowrap;
+            font-weight: 600;
+        }
+        .ts-btn-primary { background: #6366f1; color: #fff; }
+        .ts-btn-primary:hover { background: #4f46e5; }
+        .ts-btn-muted { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
+        .ts-btn-muted:hover { background: #e5e7eb; }
+        .ts-btn-sm { padding: 0.2rem 0.45rem; font-size: 0.75rem; font-weight: 500; }
+
+        /* ─── Filter panel (now horizontal below toolbar) ────────── */
+        .ts-filter-panel {
+            border-bottom: 1px solid #eaecef;
+            padding: 0.6rem 1rem;
+            background: #f8f9fb;
+            display: flex;
+            gap: 1.5rem;
+            overflow-x: auto;
+            overflow-y: hidden;
+            flex-shrink: 0;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .ts-filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .ts-filter-label { font-size: 0.7rem; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
+        .ts-filter-input, .ts-filter-select {
+            border: 1px solid #e0e3e8;
+            border-radius: 0.375rem;
+            padding: 0.35rem 0.5rem;
+            font-size: 0.875rem;
+            background: #fff;
+            outline: none;
+            min-width: 120px;
+            transition: border-color 0.12s;
+        }
+        .ts-filter-input:focus, .ts-filter-select:focus { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99,102,241,0.1); }
+
+        /* ─── Main content with resizable panels ────────────────── */
+        .ts-panels { display: flex; flex: 1; overflow: hidden; position: relative; }
+
+        /* ─── Results panel (left/center) ──────────────────────── */
+        .ts-results-panel { 
+            flex: 1; 
+            overflow-y: auto; 
+            background: #fff; 
+            border-right: 1px solid #eaecef;
+            min-width: 0;
+        }
+        .ts-results-header {
+            padding: 0.5rem 1rem;
+            font-size: 0.75rem;
+            color: #6b7280;
+            border-bottom: 1px solid #f0f1f4;
+            background: #f8f9fb;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.375rem;
+            position: sticky;
+            top: 0;
+            z-index: 1;
+        }
+        .ts-load-more {
+            width: 100%;
+            padding: 0.75rem;
+            text-align: center;
+            border: 0;
+            border-top: 1px solid #f0f1f4;
+            background: #f8f9fb;
+            color: #6366f1;
+            font-size: 0.8125rem;
+            font-weight: 500;
+            cursor: pointer;
+        }
+        .ts-load-more:hover { background: #eef2ff; }
+        .ts-entry-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.75rem;
+            padding: 0.625rem 1rem;
+            border: 1px solid #f0f1f4;
+            cursor: pointer;
+            transition: background 0.08s;
+            width: 100%;
+            text-align: left;
+            background: transparent;
+            border-left: 2px solid transparent;
+        }
+        .ts-entry-row:hover { background: #fafbff; }
+        .ts-entry-row.selected { background: #eef2ff; border-left-color: #6366f1; }
+        .ts-entry-meta { font-size: 0.72rem; color: #9ca3af; white-space: nowrap; }
+        .ts-entry-title { font-size: 0.9375rem; font-weight: 500; color: #111827; word-break: break-all; }
+        .ts-entry-sub { font-size: 0.8125rem; color: #6b7280; }
+
+        /* ─── Type badges ──────────────────────────────────────── */
+        .ts-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            font-size: 0.65rem;
+            font-weight: 600;
+            padding: 0.15rem 0.4rem;
+            border-radius: 0.25rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+        }
+        .ts-badge-request        { background: #dbeafe; color: #1d4ed8; }
+        .ts-badge-exception      { background: #fee2e2; color: #b91c1c; }
+        .ts-badge-query          { background: #fef9c3; color: #854d0e; }
+        .ts-badge-model          { background: #dcfce7; color: #166534; }
+        .ts-badge-cache          { background: #f3e8ff; color: #6b21a8; }
+        .ts-badge-log            { background: #f3f4f6; color: #374151; }
+        .ts-badge-gate           { background: #ffedd5; color: #9a3412; }
+        .ts-badge-job            { background: #ccfbf1; color: #0f766e; }
+        .ts-badge-event          { background: #e0e7ff; color: #3730a3; }
+        .ts-badge-command        { background: #f1f5f9; color: #334155; }
+        .ts-badge-notification   { background: #fce7f3; color: #9d174d; }
+        .ts-badge-schedule       { background: #d1fae5; color: #065f46; }
+        .ts-badge-mail           { background: #fff7ed; color: #9a3412; }
+        .ts-badge-redis          { background: #ffe4e6; color: #9f1239; }
+        .ts-badge-client_request { background: #e0f2fe; color: #0369a1; }
+        .ts-badge-view           { background: #f0fdf4; color: #14532d; }
+
+        /* ─── Resizable divider ────────────────────────────────────── */
+        .ts-resize-handle {
+            width: 4px;
+            background: transparent;
+            cursor: col-resize;
+            transition: background 0.15s;
+            flex-shrink: 0;
+            user-select: none;
+            position: relative;
+        }
+        .ts-resize-handle::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: #eaecef;
+            transition: background 0.15s;
+        }
+        .ts-resize-handle:hover::after,
+        .ts-resize-handle.dragging::after { background: #6366f1; }
+
+        /* ─── Detail panel (right, resizable) ──────────────────────── */
+        .ts-detail-panel {
+            width: 60vw;
+            min-width: 320px;
+            max-width: calc(100vw - 200px);
+            overflow-y: auto;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+        }
+        .ts-detail-empty {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: #9ca3af;
+            font-size: 0.875rem;
+            gap: 0.5rem;
+        }
+        .ts-detail-tabs {
+            display: flex;
+            border-bottom: 1px solid #eaecef;
+            background: #f8f9fb;
+            flex-shrink: 0;
+            position: sticky;
+            top: 0;
+            z-index: 2;
+        }
+        .ts-tab {
+            border: 0;
+            background: transparent;
+            font-size: 0.8125rem;
+            padding: 0.625rem 1rem;
+            cursor: pointer;
+            color: #6b7280;
+            font-weight: 500;
+            border-bottom: 2px solid transparent;
+            transition: all 0.1s;
+        }
+        .ts-tab:hover { color: #374151; }
+        .ts-tab.active { color: #6366f1; border-bottom-color: #6366f1; }
+        .ts-tab-content { padding: 1rem; flex: 1; overflow-y: auto; }
+
+        /* ─── Responsive design ───────────────────────────────────── */
+        @media (max-width: 1024px) {
+            .ts-filter-panel { gap: 1rem; padding: 0.5rem 1rem; }
+            .ts-filter-group { min-width: 100px; }
+            .ts-filter-input, .ts-filter-select { min-width: 80px; }
+            .ts-detail-panel { width: 42vw; min-width: 280px; }
+        }
+
+        @media (max-width: 768px) {
+            .ts-page { height: auto; }
+            .ts-page-body { flex-direction: column; }
+            .ts-panels { flex-direction: column; position: static; }
+            .ts-results-panel { border-right: none; border-bottom: 1px solid #e5e7eb; flex: 0 1 auto; max-height: 50vh; }
+            .ts-detail-panel { width: 100%; max-width: none; border-left: none; border-top: 1px solid #e5e7eb; flex: 0 1 auto; min-width: auto; }
+            .ts-resize-handle { display: none; }
+            .ts-filter-panel { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+            .ts-filter-group { flex-direction: row; align-items: center; gap: 0.5rem; }
+            .ts-filter-label { min-width: 60px; }
+            .ts-filter-input, .ts-filter-select { min-width: auto; flex: 1; }
+        }
+
+        @media (max-width: 480px) {
+            .ts-toolbar { flex-wrap: wrap; gap: 0.35rem; }
+            .ts-search-input { min-width: 100%; }
+            .ts-mode-toggle { flex: 1; min-width: 100%; }
+            .ts-btn { flex: 1; min-width: 100%; }
+            .ts-filter-group { flex-direction: column; align-items: flex-start; }
+        }
+
+
+        /* ─── JSON content display ─────────────────────────────── */
+        .ts-json {
+            background: #1e293b;
+            border-radius: 0.5rem;
+            padding: 0.875rem;
+            font-family: 'Fira Code', 'Consolas', monospace;
+            font-size: 0.75rem;
+            color: #e2e8f0;
+            overflow-x: auto;
+            white-space: pre;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .ts-detail-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            font-size: 0.75rem;
+            color: #6366f1;
+            text-decoration: none;
+        }
+        .ts-detail-link:hover { text-decoration: underline; }
+        .ts-detail-section-title {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #6b7280;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin: 1rem 0 0.5rem;
+        }
+
+        /* ─── Batch Tree ───────────────────────────────────────── */
+        .ts-tree-primary {
+            padding: 0.75rem;
+            background: #f8faff;
+            border: 1px solid #c7d2fe;
+            border-radius: 0.5rem;
+            margin-bottom: 0.75rem;
+        }
+        .ts-tree-section {
+            border: 1px solid #e5e7eb;
+            border-radius: 0.375rem;
+            overflow: hidden;
+            margin-bottom: 0.5rem;
+        }
+        .ts-tree-section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem 0.75rem;
+            background: #f9fafb;
+            cursor: pointer;
+            font-size: 0.8125rem;
+            font-weight: 500;
+            color: #374151;
+            border: 0;
+            width: 100%;
+            text-align: left;
+        }
+        .ts-tree-section-header:hover { background: #f3f4f6; }
+        .ts-tree-row {
+            padding: 0.375rem 0.75rem;
+            border-top: 1px solid #f3f4f6;
+            font-size: 0.78rem;
+            color: #374151;
+            display: flex;
+            align-items: flex-start;
+            gap: 0.5rem;
+        }
+        .ts-tree-row:hover { background: #f9fafb; }
+        .ts-tree-row-content { flex: 1; word-break: break-all; }
+        .ts-tree-row-meta { font-size: 0.7rem; color: #9ca3af; white-space: nowrap; }
+        .ts-tree-expanded {
+            background: #1e293b;
+            padding: 0.75rem;
+            font-family: monospace;
+            font-size: 0.7rem;
+            color: #e2e8f0;
+            white-space: pre;
+            overflow-x: auto;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        /* ─── Timeline ─────────────────────────────────────────── */
+        .ts-timeline { position: relative; }
+        .ts-perf-summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            padding: 0.5rem 0;
+            margin-bottom: 0.5rem;
+            border-bottom: 1px solid #f0f1f4;
+        }
+        .ts-perf-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.2rem;
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 0.2rem 0.5rem;
+            border-radius: 999px;
+            background: #f3f4f6;
+            color: #374151;
+        }
+        .ts-perf-pill.warn  { background: #fef3c7; color: #92400e; }
+        .ts-perf-pill.danger { background: #fee2e2; color: #991b1b; }
+        .ts-dur-bar {
+            display: inline-block;
+            height: 3px;
+            border-radius: 2px;
+            vertical-align: middle;
+            margin-left: 0.25rem;
+            min-width: 2px;
+        }
+        .ts-badge-slow    { background:#fee2e2;color:#b91c1c;font-size:.6rem;padding:.1rem .35rem;border-radius:.25rem;font-weight:700; }
+        .ts-badge-dup     { background:#fef3c7;color:#92400e;font-size:.6rem;padding:.1rem .35rem;border-radius:.25rem;font-weight:700; }
+        .ts-badge-n1      { background:#fde8d8;color:#c2410c;font-size:.6rem;padding:.1rem .35rem;border-radius:.25rem;font-weight:700; }
+        .ts-origin {
+            font-size: 0.68rem;
+            font-family: monospace;
+            color: #6366f1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            cursor: pointer;
+        }
+        .ts-timeline-item {
+            display: flex;
+            gap: 0.625rem;
+            padding: 0.375rem 0;
+            align-items: flex-start;
+            cursor: pointer;
+        }
+        .ts-timeline-item:hover .ts-timeline-summary { color: #111827; }
+        .ts-timeline-delta {
+            width: 52px;
+            min-width: 52px;
+            text-align: right;
+            font-family: monospace;
+            font-size: 0.7rem;
+            color: #9ca3af;
+            padding-top: 0.1rem;
+        }
+        .ts-timeline-dot {
+            width: 2px;
+            min-width: 2px;
+            background: #e5e7eb;
+            margin: 0 0.25rem;
+            align-self: stretch;
+        }
+        .ts-timeline-body { flex: 1; min-width: 0; }
+        .ts-timeline-summary { font-size: 0.875rem; color: #374151; word-break: break-all; }
+        .ts-timeline-inline-json {
+            background: #1e293b;
+            padding: 0.625rem;
+            font-family: monospace;
+            font-size: 0.7rem;
+            color: #e2e8f0;
+            white-space: pre;
+            overflow-x: auto;
+            max-height: 180px;
+            overflow-y: auto;
+            border-radius: 0.375rem;
+            margin-top: 0.375rem;
+        }
+        .ts-timeline-sep { height: 1px; background: #f3f4f6; margin: 0.125rem 0 0.125rem 76px; }
+        /* Pinned root entry at top of timeline */
+        .ts-timeline-root-item {
+            background: #f8faff;
+            border: 1.5px solid #c7d2fe;
+            border-radius: 0.5rem;
+            padding: 0.5rem 0.5rem 0.5rem 0;
+            margin-bottom: 0.75rem;
+        }
+        .ts-timeline-root-label {
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #6366f1;
+            margin-bottom: 0.2rem;
+        }
+        /* Tree query row extras */
+        .ts-tree-origin {
+            font-size: 0.67rem;
+            font-family: monospace;
+            color: #6366f1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ts-tree-badges { display: inline-flex; gap: .25rem; margin-left: .25rem; }
+
+        /* ─── Batch cards (batch view) ─────────────────────────── */
+        .ts-batch-card { flex-direction: column; align-items: stretch; gap: 0.25rem; }
+        .ts-acc-top {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin-bottom: 0.2rem;
+        }
+        .ts-acc-title {
+            flex: 1;
+            font-size: 0.9375rem;
+            font-weight: 600;
+            color: #111827;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            min-width: 0;
+        }
+        .ts-acc-time {
+            font-size: 0.72rem;
+            color: #9ca3af;
+            white-space: nowrap;
+            flex-shrink: 0;
+            padding-right: 0.25rem;
+        }
+        .ts-acc-sub {
+            font-size: 0.8125rem;
+            color: #6b7280;
+            margin-bottom: 0.35rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ts-acc-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+        .ts-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.2rem;
+            font-size: 0.65rem;
+            font-weight: 600;
+            padding: 0.15rem 0.4rem;
+            border-radius: 0.25rem;
+            letter-spacing: 0.03em;
+        }
+        .ts-chip-request        { background: #dbeafe; color: #1d4ed8; }
+        .ts-chip-exception      { background: #fee2e2; color: #b91c1c; }
+        .ts-chip-query          { background: #fef9c3; color: #854d0e; }
+        .ts-chip-model          { background: #dcfce7; color: #166534; }
+        .ts-chip-cache          { background: #f3e8ff; color: #6b21a8; }
+        .ts-chip-log            { background: #f3f4f6; color: #374151; }
+        .ts-chip-gate           { background: #ffedd5; color: #9a3412; }
+        .ts-chip-job            { background: #ccfbf1; color: #0f766e; }
+        .ts-chip-event          { background: #e0e7ff; color: #3730a3; }
+        .ts-chip-command        { background: #f1f5f9; color: #334155; }
+        .ts-chip-notification   { background: #fce7f3; color: #9d174d; }
+        .ts-chip-schedule       { background: #d1fae5; color: #065f46; }
+        .ts-chip-mail           { background: #fff7ed; color: #9a3412; }
+        .ts-chip-redis          { background: #ffe4e6; color: #9f1239; }
+        .ts-chip-client_request { background: #e0f2fe; color: #0369a1; }
+        .ts-chip-view           { background: #f0fdf4; color: #14532d; }
+        .ts-chip-other          { background: #f3f4f6; color: #6b7280; }
+
+        .ts-empty { padding: 2rem; text-align: center; color: #9ca3af; font-size: 0.875rem; }
+        .ts-loading { display: flex; gap: 0.375rem; align-items: center; padding: 1.5rem; color: #6b7280; font-size: 0.875rem; }
+        .ts-spinner {
+            width: 16px; height: 16px;
+            border: 2px solid #e5e7eb;
+            border-top-color: #6366f1;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ─── HTTP status badges ───────────────────────────────── */
+        .ts-status { font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.35rem; border-radius: 0.25rem; }
+        .ts-status-2xx { background: #dcfce7; color: #166534; }
+        .ts-status-3xx { background: #fef9c3; color: #854d0e; }
+        .ts-status-4xx { background: #fee2e2; color: #b91c1c; }
+        .ts-status-5xx { background: #fee2e2; color: #7f1d1d; }
+
+        /* ─── Timeline entry type-colored left bar ─────────────── */
+        .ts-timeline-item {
+            display: flex;
+            gap: 0.625rem;
+            padding: 0.5rem 0.5rem 0.5rem 0;
+            align-items: flex-start;
+            cursor: pointer;
+            border-radius: 0.375rem;
+            transition: background 0.07s;
+        }
+        .ts-timeline-item:hover { background: #f8faff; }
+        .ts-timeline-entry-wrap {
+            display: flex;
+            gap: 0;
+            border-radius: 0.375rem;
+            overflow: hidden;
+            margin-bottom: 0.125rem;
+        }
+        .ts-timeline-type-bar {
+            width: 3px;
+            flex-shrink: 0;
+            border-radius: 2px 0 0 2px;
+        }
+
+        /* ─── Duration waterfall bar ───────────────────────────── */
+        .ts-waterfall-bar {
+            height: 4px;
+            border-radius: 2px;
+            margin-top: 0.25rem;
+            max-width: 100%;
+            transition: width 0.2s ease;
+        }
+
+        /* ─── Pretty exception/log stack trace ─────────────────── */
+        .ts-stack-wrap {
+            margin-top: 0.375rem;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.375rem;
+            overflow: hidden;
+            font-family: 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+        }
+        .ts-stack-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.3rem 0.625rem;
+            background: #f8f9fb;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: #6b7280;
+            cursor: pointer;
+            user-select: none;
+        }
+        .ts-stack-header:hover { background: #f0f1f5; }
+        .ts-stack-frame {
+            display: flex;
+            gap: 0;
+            border-top: 1px solid #f3f4f6;
+        }
+        .ts-stack-frame:first-child { border-top: 0; }
+        .ts-stack-frame-gutter {
+            width: 3px;
+            flex-shrink: 0;
+        }
+        .ts-stack-frame.app .ts-stack-frame-gutter { background: #6366f1; }
+        .ts-stack-frame.vendor .ts-stack-frame-gutter { background: #e5e7eb; }
+        .ts-stack-frame-body {
+            flex: 1;
+            padding: 0.3rem 0.5rem;
+            min-width: 0;
+        }
+        .ts-stack-frame.vendor .ts-stack-frame-body { opacity: 0.55; }
+        .ts-stack-func {
+            font-size: 0.725rem;
+            font-weight: 600;
+            color: #1e293b;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ts-stack-frame.app .ts-stack-func { color: #3730a3; }
+        .ts-stack-loc {
+            font-size: 0.675rem;
+            color: #6b7280;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ts-stack-line-num {
+            display: inline-block;
+            background: #e0e7ff;
+            color: #3730a3;
+            border-radius: 0.2rem;
+            padding: 0 0.25rem;
+            font-size: 0.65rem;
+            font-weight: 700;
+            margin-left: 0.25rem;
+        }
+        .ts-stack-frame.vendor .ts-stack-line-num { background: #f3f4f6; color: #6b7280; }
+
+        /* ─── Dark theme ───────────────────────────────────────── */
+        .ts-dark {
+            --ts-bg:         #0f172a;
+            --ts-bg-2:       #1e293b;
+            --ts-bg-3:       #273548;
+            --ts-border:     #334155;
+            --ts-border-2:   #475569;
+            --ts-text:       #e2e8f0;
+            --ts-text-muted: #94a3b8;
+            --ts-text-dim:   #64748b;
+            --ts-accent:     #818cf8;
+            --ts-accent-bg:  rgba(99,102,241,0.15);
+            --ts-hover:      rgba(255,255,255,0.04);
+            --ts-selected:   rgba(99,102,241,0.18);
+        }
+        .ts-dark .ts-toolbar,
+        .ts-dark .ts-filter-panel,
+        .ts-dark .ts-results-panel,
+        .ts-dark .ts-detail-panel,
+        .ts-dark .ts-results-header,
+        .ts-dark .content-header { background: var(--ts-bg-2); border-color: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-toolbar { box-shadow: 0 1px 3px rgba(0,0,0,0.3); border-bottom-color: var(--ts-border); }
+        .ts-dark .ts-search-wrap { background: var(--ts-bg); border-color: var(--ts-border); }
+        .ts-dark .ts-search-wrap:focus-within { border-color: var(--ts-accent); box-shadow: 0 0 0 3px rgba(129,140,248,0.15); }
+        .ts-dark .ts-search-input { color: var(--ts-text); }
+        .ts-dark .ts-search-input::placeholder { color: var(--ts-text-dim); }
+        .ts-dark .ts-filter-input, .ts-dark .ts-filter-select { background: var(--ts-bg); border-color: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-filter-label { color: var(--ts-text-muted); }
+        .ts-dark .ts-filter-input:focus, .ts-dark .ts-filter-select:focus { border-color: var(--ts-accent); }
+        .ts-dark .ts-entry-row { border-color: var(--ts-border); background: transparent; }
+        .ts-dark .ts-entry-row:hover { background: var(--ts-hover); }
+        .ts-dark .ts-entry-row.selected { background: var(--ts-selected); border-left-color: var(--ts-accent); }
+        .ts-dark .ts-acc-title, .ts-dark .ts-entry-title { color: var(--ts-text); }
+        .ts-dark .ts-acc-sub, .ts-dark .ts-entry-sub, .ts-dark .ts-acc-time { color: var(--ts-text-muted); }
+        .ts-dark .ts-load-more { background: var(--ts-bg-2); border-top-color: var(--ts-border); color: var(--ts-accent); }
+        .ts-dark .ts-load-more:hover { background: var(--ts-bg-3); }
+        .ts-dark .ts-detail-tabs { background: var(--ts-bg-2); border-bottom-color: var(--ts-border); }
+        .ts-dark .ts-tab { color: var(--ts-text-muted); }
+        .ts-dark .ts-tab:hover { color: var(--ts-text); }
+        .ts-dark .ts-tab.active { color: var(--ts-accent); border-bottom-color: var(--ts-accent); }
+        .ts-dark .ts-tab-content { background: var(--ts-bg); }
+        .ts-dark .ts-detail-empty { color: var(--ts-text-dim); }
+        .ts-dark .ts-tree-primary { background: rgba(99,102,241,0.1); border-color: rgba(99,102,241,0.3); }
+        .ts-dark .ts-tree-section { border-color: var(--ts-border); }
+        .ts-dark .ts-tree-section-header { background: var(--ts-bg-2); color: var(--ts-text); }
+        .ts-dark .ts-tree-section-header:hover { background: var(--ts-bg-3); }
+        .ts-dark .ts-tree-row { border-top-color: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-tree-row:hover { background: var(--ts-hover); }
+        .ts-dark .ts-tree-row-meta { color: var(--ts-text-dim); }
+        .ts-dark .ts-timeline-item:hover { background: var(--ts-hover); }
+        .ts-dark .ts-timeline-root-item { background: rgba(99,102,241,0.1); border-color: rgba(99,102,241,0.3); }
+        .ts-dark .ts-timeline-sep { background: var(--ts-border); }
+        .ts-dark .ts-timeline-summary { color: var(--ts-text); }
+        .ts-dark .ts-perf-summary { border-bottom-color: var(--ts-border); }
+        .ts-dark .ts-perf-pill { background: var(--ts-bg-3); color: var(--ts-text-muted); }
+        .ts-dark .ts-perf-pill.warn { background: rgba(245,158,11,0.15); color: #fbbf24; }
+        .ts-dark .ts-perf-pill.danger { background: rgba(239,68,68,0.15); color: #f87171; }
+        .ts-dark .ts-origin, .ts-dark .ts-tree-origin { color: #a5b4fc; }
+        .ts-dark .ts-stack-wrap { border-color: var(--ts-border); }
+        .ts-dark .ts-stack-header { background: var(--ts-bg-2); border-bottom-color: var(--ts-border); color: var(--ts-text-muted); }
+        .ts-dark .ts-stack-header:hover { background: var(--ts-bg-3); }
+        .ts-dark .ts-stack-frame { border-top-color: var(--ts-border); }
+        .ts-dark .ts-stack-frame-body { background: var(--ts-bg); }
+        .ts-dark .ts-stack-func { color: var(--ts-text); }
+        .ts-dark .ts-stack-frame.app .ts-stack-func { color: #a5b4fc; }
+        .ts-dark .ts-stack-loc { color: var(--ts-text-dim); }
+        .ts-dark .ts-stack-line-num { background: rgba(99,102,241,0.2); color: #a5b4fc; }
+        .ts-dark .ts-stack-frame.vendor .ts-stack-line-num { background: var(--ts-bg-3); color: var(--ts-text-dim); }
+        .ts-dark .ts-btn-muted { background: var(--ts-bg-3); color: var(--ts-text); border-color: var(--ts-border); }
+        .ts-dark .ts-btn-muted:hover { background: var(--ts-border); }
+        .ts-dark .ts-ai-pill { background: var(--ts-bg-3); border-color: var(--ts-border); color: var(--ts-text-muted); }
+        .ts-dark .ts-ai-pill:hover:not(.active) { background: var(--ts-border); }
+        .ts-dark .ts-json { background: #0d1829; }
+        .ts-dark .ts-timeline-inline-json { background: #0d1829; }
+        .ts-dark .ts-tree-expanded { background: #0d1829; }
+        .ts-dark .ts-empty { color: var(--ts-text-dim); }
+        .ts-dark .ts-loading { color: var(--ts-text-muted); }
+        .ts-dark .ts-spinner { border-color: var(--ts-border); border-top-color: var(--ts-accent); }
+        /* Dark theme toggle button in header */
+        .ts-theme-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.375rem;
+            padding: 0.25rem 0.625rem;
+            border: 1px solid #e0e3e8;
+            border-radius: 999px;
+            background: transparent;
+            font-size: 0.775rem;
+            font-weight: 500;
+            cursor: pointer;
+            color: #6b7280;
+            transition: all 0.15s;
+        }
+        .ts-theme-toggle:hover { background: #f3f4f6; }
+        .ts-dark .ts-theme-toggle { border-color: var(--ts-border); color: var(--ts-text-muted); }
+        .ts-dark .ts-theme-toggle:hover { background: var(--ts-bg-3); }
+    </style>
+</head>
+<body>
+<div class="ts-page" x-data="telescopeSartoPage()" x-init="init()" :class="{ 'ts-dark': darkMode }">
+
+    {{-- ─── Header ───────────────────────────────────────────── --}}
+    <div class="content-header">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-6">
+                    <a href="{{ $telescope_path }}" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:0.5rem;">
+                        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" style="opacity:.7">
+                            <path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z"/>
+                            <path fill-rule="evenodd" d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/>
+                        </svg>
+                        <span style="font-weight:600">Telescope Sarto</span>
+                    </a>
+                </div>
+                <div class="col-6 d-flex align-items-center justify-content-end" style="gap:.75rem">
+                    <button class="ts-theme-toggle" @click="toggleDark()">
+                        <template x-if="darkMode">
+                            <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20"><path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4.243 2.757a1 1 0 010 1.414l-.707.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM18 9a1 1 0 110 2h-1a1 1 0 110-2h1zm-2.757 5.243a1 1 0 010-1.414l.707-.707a1 1 0 111.414 1.414l-.707.707a1 1 0 01-1.414 0zM10 17a1 1 0 01-1-1v-1a1 1 0 112 0v1a1 1 0 01-1 1zm-4.243-2.757a1 1 0 010-1.414l-.707-.707a1 1 0 011.414-1.414l.707.707a1 1 0 010 1.414zM3 11a1 1 0 110-2H2a1 1 0 110 2h1zm2.757-5.243a1 1 0 010 1.414l-.707.707A1 1 0 113.636 6.464l.707-.707a1 1 0 011.414 0zM10 7a3 3 0 100 6 3 3 0 000-6z"/></svg>
+                        </template>
+                        <template x-if="!darkMode">
+                            <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"/></svg>
+                        </template>
+                        <span x-text="darkMode ? 'Light' : 'Dark'"></span>
+                    </button>
+                    <span class="ts-badge ts-badge-request" style="font-size:.65rem" x-text="'v0.3'"></span>
+                    <a href="{{ $telescope_path }}" style="font-size:.8rem; color:inherit; opacity:.6; text-decoration:none">← Back to Telescope</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- ─── Body (main only, no sidebar) ────────────────────────── --}}
+    <div class="ts-page-body">
+
+        {{-- ─── Main content ────────────────────────────────── --}}
+        <div class="ts-main">
+
+            {{-- ─── Toolbar ──────────────────────────────────── --}}
+            <div class="ts-toolbar">
+                {{-- Search wrap: input + AI toggle pill --}}
+                <div class="ts-search-wrap">
+                    <input
+                        class="ts-search-input"
+                        x-model="query"
+                        @keyup.enter="search()"
+                        :placeholder="semanticMode ? '✨ Describe what you\'re looking for, e.g. payment errors for user 5 in last 24h…' : 'Search Telescope entries…'"
+                        x-ref="searchInput"
+                    />
+                    <button
+                        type="button"
+                        class="ts-ai-pill"
+                        :class="{ active: semanticMode }"
+                        @click="semanticMode = !semanticMode"
+                        :title="semanticMode ? 'AI semantic search active — click to switch to classic SQL search' : 'Enable AI semantic search via Qdrant'"
+                    >✨ AI</button>
+                </div>
+                <button class="ts-btn ts-btn-primary" @click="search()">Search</button>
+                <button class="ts-btn ts-btn-muted" @click="resetAll()">Reset</button>
+            </div>
+
+            {{-- ─── Filter panel (now horizontal below toolbar) ──────── --}}
+            <aside class="ts-filter-panel">
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">Type</label>
+                    <select class="ts-filter-select" x-model="filters.type" @change="onTypeChange()">
+                        <option value="">All</option>
+                        <template x-for="t in types" :key="t.type">
+                            <option :value="t.type" x-text="`${t.type} (${t.count})`"></option>
+                        </template>
+                    </select>
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">Range</label>
+                    <select class="ts-filter-select" x-model="filters.time_range" @change="search()">
+                        <option value="">All time</option>
+                        <option value="15m">15 min</option>
+                        <option value="1h">1 hour</option>
+                        <option value="6h">6 hours</option>
+                        <option value="24h">24 hours</option>
+                        <option value="7d">7 days</option>
+                    </select>
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">From</label>
+                    <input class="ts-filter-input" type="date" x-model="filters.date_from" @change="search()" />
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">To</label>
+                    <input class="ts-filter-input" type="date" x-model="filters.date_to" @change="search()" />
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">User ID</label>
+                    <input class="ts-filter-input" placeholder="e.g. 42" x-model="filters.user_id" @keyup.enter="search()" />
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">Tag</label>
+                    <input class="ts-filter-input" placeholder="e.g. Auth:1" x-model="filters.tag" @keyup.enter="search()" />
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">Status</label>
+                    <input class="ts-filter-input" placeholder="200, 500…" x-model="filters.status" @keyup.enter="search()" />
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">Method</label>
+                    <select class="ts-filter-select" x-model="filters.method" @change="search()">
+                        <option value="">Any</option>
+                        <option>GET</option><option>POST</option><option>PUT</option>
+                        <option>PATCH</option><option>DELETE</option>
+                    </select>
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">Level</label>
+                    <select class="ts-filter-select" x-model="filters.log_level" @change="search()">
+                        <option value="">Any</option>
+                        <option>debug</option><option>info</option><option>warning</option>
+                        <option>error</option><option>critical</option>
+                    </select>
+                </div>
+
+                <div class="ts-filter-group">
+                    <label class="ts-filter-label">Limit</label>
+                    <select class="ts-filter-select" x-model="filters.limit" @change="search()">
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                    </select>
+                </div>
+            </aside>
+
+            {{-- ─── Two panels: results (left) and details (right) ────── --}}
+            <div class="ts-panels" @mouseup="endResize()" @mouseleave="endResize()" @mousemove="onResize($event)">
+
+                {{-- ─── Results list ───────────────────────────── --}}
+                <section class="ts-results-panel" id="ts-results">
+                    <div class="ts-results-header">
+                        <span x-text="loading ? 'Loading…' : `${entries.length} result(s)`"></span>
+                        <div style="display:flex;gap:.5rem;align-items:center">
+                            <span x-show="resultType === 'classic_search'" style="font-size:.7rem;background:#fef9c3;color:#854d0e;padding:.1rem .5rem;border-radius:.25rem" title="SQL LIKE search — no AI or Qdrant">SQL search</span>
+                            <span x-show="resultType === 'ai_search'" style="font-size:.7rem;background:#e0e7ff;color:#3730a3;padding:.1rem .5rem;border-radius:.25rem" title="AI vector search via Qdrant">✨ AI search</span>
+                            <span x-show="resultType === 'fallback_search'" style="font-size:.7rem;background:#ffedd5;color:#9a3412;padding:.1rem .5rem;border-radius:.25rem" title="AI failed — fell back to SQL LIKE search">fallback</span>
+                        </div>
+                    </div>
+
+                    <template x-if="loading && entries.length === 0">
+                        <div class="ts-loading"><div class="ts-spinner"></div> Loading…</div>
+                    </template>
+
+                    <template x-if="!loading && entries.length === 0">
+                        <div class="ts-empty">No entries found. Try adjusting filters or your query.</div>
+                    </template>
+
+                    {{-- ═══ BATCH CARDS ═══ --}}
+                    <template x-for="entry in entries" :key="entry.uuid">
+                        <button
+                            class="ts-entry-row ts-batch-card"
+                            :class="{ selected: selectedEntry && selectedEntry.uuid === entry.uuid }"
+                            @click="selectEntry(entry)"
+                        >
+                             <div class="ts-acc-top">
+                                <span class="ts-badge" :class="'ts-badge-' + entry.type.replace('_','-')" x-text="entry.type"></span>
+                                <span class="ts-acc-title" x-text="entryTitle(entry)"></span>
+                                <span class="ts-acc-time" x-text="relativeTime(entry.created_at)"></span>
+                            </div>
+                            <div class="ts-acc-sub" x-text="batchCardSub(entry)"></div>
+                            <div class="ts-acc-chips" x-show="entry.batch_stats && Object.keys(entry.batch_stats).length > 0">
+                                <template x-for="[type, count] in sortedBatchStats(entry.batch_stats || {})" :key="type">
+                                    <span class="ts-chip" :class="'ts-chip-' + type.replace('_','-')" x-text="chipLabel(type, count)"></span>
+                                </template>
+                            </div>
+                        </button>
+                    </template>
+
+                    {{-- Load more --}}
+                    <template x-if="hasMore && !loading">
+                        <button class="ts-load-more" @click="loadMore()">Load more…</button>
+                    </template>
+                    <template x-if="loadingMore">
+                        <div class="ts-loading" style="justify-content:center"><div class="ts-spinner"></div> Loading more…</div>
+                    </template>
+                </section>
+
+                {{-- ─── Resize handle (draggable divider) ────────────── --}}
+                <div class="ts-resize-handle" @mousedown="startResize($event)" title="Drag to resize"></div>
+
+                {{-- ─── Detail panel ───────────────────────────── --}}
+                <aside class="ts-detail-panel" x-ref="detailPanel">
+                    <template x-if="!selectedEntry">
+                        <div class="ts-detail-empty">
+                            <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z"/>
+                            </svg>
+                            <span>Select an entry to inspect</span>
+                        </div>
+                    </template>
+
+                    <template x-if="selectedEntry">
+                        <div style="display:flex;flex-direction:column;height:100%">
+                            {{-- Tabs --}}
+                            <div class="ts-detail-tabs">
+                                <button class="ts-tab" :class="{active: detailTab==='entry'}" @click="detailTab='entry'">Entry</button>
+                                <button
+                                    class="ts-tab"
+                                    :class="{active: detailTab==='batch-tree'}"
+                                    @click="loadBatchTree()"
+                                    x-show="selectedEntry && selectedEntry.batch_id"
+                                >Batch Tree</button>
+                                <button
+                                    class="ts-tab"
+                                    :class="{active: detailTab==='timeline'}"
+                                    @click="loadTimeline()"
+                                    x-show="selectedEntry && selectedEntry.batch_id"
+                                >Timeline</button>
+                            </div>
+
+                            {{-- Entry tab --}}
+                            <div class="ts-tab-content" x-show="detailTab === 'entry'">
+                                <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:.75rem">
+                                    <div>
+                                        <span class="ts-badge" :class="'ts-badge-' + selectedEntry.type.replace('_','-')" x-text="selectedEntry.type"></span>
+                                        <span x-show="selectedEntry.content && selectedEntry.content.response_status" class="ts-status" :class="statusClass(selectedEntry.content.response_status)" x-text="selectedEntry.content.response_status" style="margin-left:.375rem"></span>
+                                    </div>
+                                    <a :href="telescopeDetailUrl(selectedEntry)" target="_blank" class="ts-detail-link">
+                                        Open in Telescope ↗
+                                    </a>
+                                </div>
+                                <div class="ts-detail-section-title">Content</div>
+                                <pre class="ts-json" x-text="JSON.stringify(selectedEntry.content, null, 2)"></pre>
+                                <div x-show="selectedEntry.batch_id" style="margin-top:.75rem;font-size:.75rem;color:#6b7280">
+                                    Batch: <code style="font-size:.7rem" x-text="selectedEntry.batch_id"></code>
+                                    &nbsp;·&nbsp;
+                                    <a href="#" @click.prevent="filters.batch_id = selectedEntry.batch_id; search()" class="ts-detail-link">Filter batch</a>
+                                </div>
+                            </div>
+
+                            {{-- Batch Tree tab --}}
+                            <div class="ts-tab-content" x-show="detailTab === 'batch-tree'" x-cloak>
+                                <template x-if="batchTreeLoading">
+                                    <div class="ts-loading"><div class="ts-spinner"></div> Loading batch…</div>
+                                </template>
+                                <template x-if="!batchTreeLoading && batchTree">
+                                    <div>
+                                        {{-- Query performance summary --}}
+                                        <template x-if="batchTree.query_summary && batchTree.query_summary.total_queries > 0">
+                                            <div class="ts-perf-summary">
+                                                <span class="ts-perf-pill" x-text="`${batchTree.query_summary.total_queries} queries`"></span>
+                                                <span class="ts-perf-pill" x-text="`${batchTree.query_summary.total_db_ms}ms DB`"></span>
+                                                <template x-if="batchTree.query_summary.slow_count > 0">
+                                                    <span class="ts-perf-pill danger" x-text="`${batchTree.query_summary.slow_count} slow`"></span>
+                                                </template>
+                                                <template x-if="batchTree.query_summary.duplicate_groups > 0">
+                                                    <span class="ts-perf-pill warn" x-text="`${batchTree.query_summary.duplicate_groups} dup group(s)`"></span>
+                                                </template>
+                                                <template x-if="batchTree.query_summary.n_plus_one > 0">
+                                                    <span class="ts-perf-pill danger" x-text="`${batchTree.query_summary.n_plus_one} N+1`"></span>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        {{-- Primary entry --}}
+                                        <div class="ts-tree-primary">
+                                            <div style="display:flex;justify-content:space-between;align-items:center">
+                                                <div style="display:flex;align-items:center;gap:.5rem">
+                                                    <span class="ts-badge" :class="'ts-badge-' + batchTree.primary.type.replace('_','-')" x-text="batchTree.primary.type"></span>
+                                                    <span style="font-size:.8125rem;font-weight:500" x-text="entryTitle(batchTree.primary)"></span>
+                                                </div>
+                                                <a :href="telescopeDetailUrl(batchTree.primary)" target="_blank" class="ts-detail-link">↗</a>
+                                            </div>
+                                            <div style="font-size:.75rem;color:#6b7280;margin-top:.25rem" x-text="entrySub(batchTree.primary)"></div>
+                                            <div style="font-size:.7rem;color:#9ca3af;margin-top:.25rem" x-text="`${batchTree.total} entries in batch` + (batchTree.truncated ? ` (showing first ${batchTree.limit})` : '')"></div>
+                                        </div>
+
+                                        {{-- Grouped sections --}}
+                                        <template x-for="[type, rows] in Object.entries(batchTree.grouped)" :key="type">
+                                            <div class="ts-tree-section">
+                                                <button
+                                                    class="ts-tree-section-header"
+                                                    @click="toggleTreeSection(type)"
+                                                >
+                                                    <div style="display:flex;align-items:center;gap:.5rem">
+                                                        <span class="ts-badge" :class="'ts-badge-' + type.replace('_','-')" x-text="type"></span>
+                                                        <span x-text="rows.length + ' ' + (rows.length === 1 ? 'entry' : 'entries')"></span>
+                                                    </div>
+                                                    <span x-text="openTreeSections.includes(type) ? '▲' : '▼'"></span>
+                                                </button>
+                                                <template x-if="openTreeSections.includes(type)">
+                                                    <div>
+                                                        <template x-for="row in rows" :key="row.uuid">
+                                                            <div>
+                                                                <div
+                                                                    class="ts-tree-row"
+                                                                    @click="toggleTreeRow(row.uuid)"
+                                                                    style="cursor:pointer"
+                                                                >
+                                                                    <div class="ts-tree-row-content">
+                                                                        <div style="display:flex;align-items:center;gap:.25rem;flex-wrap:wrap">
+                                                                            <span x-text="treeRowSummary(row)"></span>
+                                                                            <span class="ts-tree-badges">
+                                                                                <template x-if="row.is_slow"><span class="ts-badge-slow">SLOW</span></template>
+                                                                                <template x-if="row.is_n_plus_one"><span class="ts-badge-n1">N+1</span></template>
+                                                                                <template x-if="!row.is_n_plus_one && row.duplicate_count > 1">
+                                                                                    <span class="ts-badge-dup" x-text="`DUP×${row.duplicate_count}`"></span>
+                                                                                </template>
+                                                                            </span>
+                                                                        </div>
+                                                                        <template x-if="row.origin">
+                                                                            <div class="ts-tree-origin" x-text="originLabel(row.origin)" :title="originLabel(row.origin)"></div>
+                                                                        </template>
+                                                                    </div>
+                                                                    <div style="display:flex;gap:.375rem;align-items:center">
+                                                                        <span class="ts-tree-row-meta" x-text="treeRowMeta(row)"></span>
+                                                                        <a :href="telescopeDetailUrl(row)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                    </div>
+                                                                </div>
+                                                                <template x-if="expandedTreeRows.includes(row.uuid)">
+                                                                    <pre class="ts-tree-expanded" x-text="JSON.stringify(row.content, null, 2)"></pre>
+                                                                </template>
+                                                            </div>
+                                                        </template>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+
+                            {{-- Timeline tab --}}
+                            <div class="ts-tab-content" x-show="detailTab === 'timeline'" x-cloak>
+                                <template x-if="timelineLoading">
+                                    <div class="ts-loading"><div class="ts-spinner"></div> Loading timeline…</div>
+                                </template>
+                                <template x-if="!timelineLoading && timeline">
+                                    <div class="ts-timeline">
+                                        {{-- Performance summary bar --}}
+                                        <template x-if="timeline.summary && timeline.summary.total_queries > 0">
+                                            <div class="ts-perf-summary">
+                                                <span class="ts-perf-pill" x-text="`${timeline.summary.total_queries} queries`"></span>
+                                                <span class="ts-perf-pill" x-text="`${timeline.summary.total_db_ms}ms DB`"></span>
+                                                <template x-if="timeline.summary.slow_count > 0">
+                                                    <span class="ts-perf-pill danger" x-text="`${timeline.summary.slow_count} slow`"></span>
+                                                </template>
+                                                <template x-if="timeline.summary.duplicate_groups > 0">
+                                                    <span class="ts-perf-pill warn" x-text="`${timeline.summary.duplicate_groups} dup group(s)`"></span>
+                                                </template>
+                                                <template x-if="timeline.summary.n_plus_one > 0">
+                                                    <span class="ts-perf-pill danger" x-text="`${timeline.summary.n_plus_one} N+1`"></span>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        {{-- Header --}}
+                                        <div style="font-size:.75rem;color:#6b7280;margin-bottom:.375rem;display:flex;justify-content:space-between;align-items:center">
+                                            <span x-text="`${timeline.total} events` + (timeline.truncated ? ` (showing first ${timeline.limit})` : '')"></span>
+                                            <div style="display:flex;align-items:center;gap:.5rem">
+                                                <span x-text="timeline.duration_ms > 0 ? `≥${timeline.duration_ms}ms total` : 'same second'"></span>
+                                                <button
+                                                    type="button"
+                                                    class="ts-btn-link"
+                                                    style="font-size:.7rem;padding:.1rem .35rem;border:1px solid #e0e3e8;border-radius:.25rem;background:#f8f9fb"
+                                                    @click="timelineOrder = timelineOrder === 'asc' ? 'desc' : 'asc'"
+                                                    :title="timelineOrder === 'asc' ? 'Oldest first — click for newest first' : 'Newest first — click for oldest first'"
+                                                    x-text="timelineOrder === 'asc' ? '↑ oldest' : '↓ newest'"
+                                                ></button>
+                                            </div>
+                                        </div>
+
+                                        {{-- Timeline items --}}
+                                        <template x-for="(item, i) in sortedTimeline()" :key="item.uuid">
+                                            <div>
+                                                {{-- Root entry: pinned as "⚓ Root trigger" --}}
+                                                <template x-if="timeline.primary_uuid && item.uuid === timeline.primary_uuid">
+                                                    <div class="ts-timeline-root-item">
+                                                        <div class="ts-timeline-root-label">⚓ Root trigger</div>
+                                                        <div class="ts-timeline-item" @click="toggleTimelineRow(item.uuid)">
+                                                            <div class="ts-timeline-delta">
+                                                                <template x-if="item.duration_own_ms != null">
+                                                                    <div x-text="formatDuration(item.duration_own_ms)" style="color:#6366f1;font-weight:700"></div>
+                                                                </template>
+                                                            </div>
+                                                            <div style="display:flex;gap:0;flex:1;border-radius:.375rem;overflow:hidden">
+                                                                <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
+                                                                <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
+                                                                    <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
+                                                                        <span class="ts-badge" :class="'ts-badge-' + item.type.replace('_','-')" x-text="item.type"></span>
+                                                                        <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
+                                                                        <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                    </div>
+                                                                    <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
+                                                                    <div style="font-size:.75rem;color:#9ca3af" x-text="entrySub(item)"></div>
+                                                                    {{-- Waterfall duration bar for requests --}}
+                                                                    <template x-if="item.duration_own_ms != null && timeline.max_ms > 0">
+                                                                        <div class="ts-waterfall-bar" :style="`width:${Math.max(2, (item.duration_own_ms / timeline.max_ms) * 100)}%;background:${typeColor(item.type)};opacity:.35`"></div>
+                                                                    </template>
+                                                                    <template x-if="expandedTimelineRows.includes(item.uuid)">
+                                                                        <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
+                                                                    </template>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </template>
+
+                                                {{-- Regular (non-root) entry --}}
+                                                <template x-if="!timeline.primary_uuid || item.uuid !== timeline.primary_uuid">
+                                                    <div>
+                                                        <div class="ts-timeline-item" @click="toggleTimelineRow(item.uuid)">
+                                                            <div class="ts-timeline-delta">
+                                                                <div x-text="item.delta_ms > 0 ? `+${item.delta_ms}ms` : '0ms'" style="color:#9ca3af"></div>
+                                                                <template x-if="item.duration_own_ms != null">
+                                                                    <div x-text="formatDuration(item.duration_own_ms)" style="color:#374151;font-weight:600"></div>
+                                                                </template>
+                                                            </div>
+                                                            <div style="display:flex;gap:0;flex:1;border-radius:.375rem;overflow:hidden">
+                                                                <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
+                                                                <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
+                                                                    <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
+                                                                        <span class="ts-badge" :class="'ts-badge-' + item.type.replace('_','-')" x-text="item.type"></span>
+                                                                        <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
+                                                                        <template x-if="item.is_n_plus_one"><span class="ts-badge-n1">N+1</span></template>
+                                                                        <template x-if="!item.is_n_plus_one && item.duplicate_count > 1">
+                                                                            <span class="ts-badge-dup" x-text="`DUP×${item.duplicate_count}`"></span>
+                                                                        </template>
+                                                                        <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                    </div>
+                                                                    <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
+                                                                    {{-- Origin: file:line (logs show "call site not captured" if absent) --}}
+                                                                    <template x-if="item.origin">
+                                                                        <div class="ts-origin" x-text="originLabel(item.origin)" :title="item.origin"></div>
+                                                                    </template>
+                                                                    <template x-if="!item.origin && item.type === 'log'">
+                                                                        <div class="ts-origin" style="opacity:.4;font-style:italic">call site not captured</div>
+                                                                    </template>
+                                                                    <div style="font-size:.75rem;color:#9ca3af" x-text="entrySub(item)"></div>
+                                                                    {{-- Waterfall duration bar --}}
+                                                                    <template x-if="item.duration_own_ms != null && timeline.max_ms > 0">
+                                                                        <div class="ts-waterfall-bar" :style="`width:${Math.max(2, (item.duration_own_ms / timeline.max_ms) * 100)}%;background:${typeColor(item.type)};opacity:.4`"></div>
+                                                                    </template>
+                                                                    {{-- Pretty stack trace --}}
+                                                                    <template x-if="item.stack && item.stack.length > 0">
+                                                                        <div class="ts-stack-wrap" style="margin-top:.375rem" @click.stop>
+                                                                            <div class="ts-stack-header" @click="toggleStackExpand(item.uuid)">
+                                                                                <span>
+                                                                                    <span x-text="expandedStacks.includes(item.uuid) ? '▼' : '▶'"></span>
+                                                                                    Stack trace
+                                                                                    <span x-text="`(${item.stack.length} frames)`"></span>
+                                                                                </span>
+                                                                                <span x-text="`${item.stack.filter(f => f.is_app_code).length} app`" style="color:#6366f1;font-weight:600"></span>
+                                                                            </div>
+                                                                            <template x-if="expandedStacks.includes(item.uuid)">
+                                                                                <div>
+                                                                                    <template x-for="(frame, idx) in item.stack" :key="idx">
+                                                                                        <div class="ts-stack-frame" :class="frame.is_app_code ? 'app' : 'vendor'">
+                                                                                            <div class="ts-stack-frame-gutter"></div>
+                                                                                            <div class="ts-stack-frame-body">
+                                                                                                <div class="ts-stack-func" x-text="frame.class ? frame.class + '::' + frame.function : frame.function"></div>
+                                                                                                <div class="ts-stack-loc">
+                                                                                                    <span x-text="shortPath(frame.file)"></span>
+                                                                                                    <template x-if="frame.line">
+                                                                                                        <span class="ts-stack-line-num" x-text="':' + frame.line"></span>
+                                                                                                    </template>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    </template>
+                                                                                </div>
+                                                                            </template>
+                                                                        </div>
+                                                                    </template>
+                                                                    <template x-if="expandedTimelineRows.includes(item.uuid)">
+                                                                        <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
+                                                                    </template>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <div class="ts-timeline-sep" x-show="i < sortedTimeline().length - 1"></div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+                </aside>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const SARTO_PREFIX = '{{ $sarto_prefix }}';
+const TELESCOPE_PATH = '{{ $telescope_path }}';
+
+const TYPE_ROUTES = {
+    request:        'requests',
+    query:          'queries',
+    exception:      'exceptions',
+    job:            'jobs',
+    log:            'logs',
+    cache:          'cache',
+    command:        'commands',
+    gate:           'gates',
+    model:          'models',
+    notification:   'notifications',
+    event:          'events',
+    mail:           'mail',
+    schedule:       'schedule',
+    redis:          'redis',
+    client_request: 'client-requests',
+    view:           'views',
+};
+
+const TYPE_COLORS = {
+    request:        '#3b82f6',
+    exception:      '#ef4444',
+    query:          '#f59e0b',
+    model:          '#22c55e',
+    cache:          '#a855f7',
+    log:            '#9ca3af',
+    gate:           '#f97316',
+    job:            '#14b8a6',
+    event:          '#6366f1',
+    command:        '#64748b',
+    notification:   '#ec4899',
+    schedule:       '#10b981',
+    mail:           '#f97316',
+    redis:          '#ef4444',
+    client_request: '#0ea5e9',
+    view:           '#16a34a',
+};
+
+// ─── Utility: format milliseconds ───────────────────────────────────────
+function fmtMs(ms) {
+    if (ms == null || ms === '') return '';
+    const n = parseFloat(ms);
+    if (isNaN(n)) return '';
+    if (n === 0) return '< 1ms';
+    return n < 1    ? `${(n * 1000).toFixed(0)}µs`
+         : n < 1000 ? `${n % 1 === 0 ? n : n.toFixed(2)}ms`
+         : `${(n / 1000).toFixed(2)}s`;
+}
+
+function telescopeSartoPage() {
+    return {
+        // ─── State ────────────────────────────────────────
+        query:        '',
+        semanticMode: false,
+        darkMode:     false,
+        loading:      false,
+        loadingMore:  false,
+        hasMore:      false,
+        lastSequence: null,
+        entries:      [],
+        resultType:   '',
+        types:        [],
+
+        filters: {
+            type:           '',
+            date_from:      '',
+            date_to:        '',
+            time_range:     '',
+            user_id:        '',
+            tag:            '',
+            status:         '',
+            method:         '',
+            log_level:      '',
+            batch_id:       '',
+            limit:          '50',
+        },
+
+        // ─── Detail panel ──────────────────────────────────
+        selectedEntry:       null,
+        detailTab:           'entry',
+        batchTree:           null,
+        batchTreeLoading:    false,
+        openTreeSections:    [],
+        expandedTreeRows:    [],
+        timeline:            null,
+        timelineLoading:     false,
+        timelineOrder:       'asc',
+        expandedTimelineRows:[],
+        expandedStacks:      [],
+
+        // ─── Resize state ──────────────────────────────────
+        isResizing:       false,
+        startX:           0,
+        startWidth:       0,
+
+        // ─── Init ──────────────────────────────────────────
+        init() {
+            this.darkMode = localStorage.getItem('ts-dark-mode') === '1';
+            this.loadTypes();
+            this.search();
+            this.$nextTick(() => this.$refs.searchInput && this.$refs.searchInput.focus());
+            
+            document.addEventListener('mousemove', (e) => this.onResize(e));
+            document.addEventListener('mouseup', () => this.endResize());
+            document.addEventListener('mouseleave', () => this.endResize());
+        },
+
+        // ─── Dark mode ─────────────────────────────────────
+        toggleDark() {
+            this.darkMode = !this.darkMode;
+            localStorage.setItem('ts-dark-mode', this.darkMode ? '1' : '0');
+        },
+
+        // ─── Resize methods ────────────────────────────────
+        startResize(e) {
+            e.preventDefault();
+            this.isResizing = true;
+            this.startX = e.clientX;
+            const panel = this.$refs.detailPanel;
+            this.startWidth = panel ? panel.offsetWidth : Math.round(window.innerWidth * 0.4);
+            document.body.style.userSelect = 'none';
+            document.body.style.cursor = 'col-resize';
+        },
+
+        onResize(e) {
+            if (!this.isResizing) return;
+            e.preventDefault();
+            const delta = e.clientX - this.startX;
+            const panel = this.$refs.detailPanel;
+            if (!panel) return;
+            
+            const newWidth = Math.max(300, Math.min(this.startWidth - delta, window.innerWidth - 200));
+            panel.style.width = newWidth + 'px';
+            panel.style.maxWidth = newWidth + 'px';
+        },
+
+        endResize() {
+            if (this.isResizing) {
+                document.body.style.userSelect = '';
+                document.body.style.cursor = '';
+            }
+            this.isResizing = false;
+        },
+
+        // ─── Types ─────────────────────────────────────────
+        loadTypes() {
+            const ORDER = [
+                'request', 'exception', 'job', 'command',
+                'mail', 'notification', 'schedule', 'event', 'client_request',
+            ];
+
+            fetch(`${SARTO_PREFIX}/types`)
+                .then(r => r.json())
+                .then(d => {
+                    const fromDb = d.types || [];
+                    const dbMap  = Object.fromEntries(fromDb.map(t => [t.type, t.count]));
+
+                    // Known types in priority order, then any unknown custom types appended
+                    const ordered = ORDER.filter(t => t in dbMap).map(t => ({ type: t, count: dbMap[t] }));
+                    const custom  = fromDb.filter(t => !ORDER.includes(t.type));
+
+                    this.types = [...ordered, ...custom];
+                });
+        },
+
+        // ─── Type filter change ────────────────────────────
+        onTypeChange() {
+            this.search();
+        },
+
+        // ─── Search ────────────────────────────────────────
+        _buildParams(beforeSequence = null) {
+            const params = new URLSearchParams();
+            if (this.query) params.set('q', this.query);
+            params.set('limit', this.filters.limit || '50');
+            params.set('index_only', '1');
+
+            const filterMap = {
+                type:           'type',
+                date_from:      'date_from',
+                date_to:        'date_to',
+                time_range:     'time_range',
+                user_id:        'user_id',
+                tag:            'tag',
+                status:         'status',
+                method:         'method',
+                log_level:      'log_level',
+                batch_id:       'batch_id',
+            };
+            for (const [k, param] of Object.entries(filterMap)) {
+                if (this.filters[k]) params.set(param, this.filters[k]);
+            }
+
+            if (beforeSequence) params.set('before_sequence', beforeSequence);
+            return params;
+        },
+
+        search() {
+            this.loading       = true;
+            this.hasMore       = false;
+            this.lastSequence  = null;
+            this.entries       = [];
+            this.selectedEntry = null;
+            this.batchTree     = null;
+            this.timeline      = null;
+
+            const params   = this._buildParams();
+            const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
+            fetch(`${SARTO_PREFIX}${endpoint}?${params}`)
+                .then(r => r.json())
+                .then(d => {
+                    this.entries    = d.entries || [];
+                    this.resultType = d.type || '';
+                    this.loading    = false;
+                    this._updatePagination(d);
+                })
+                .catch(() => { this.loading = false; });
+        },
+
+        loadMore() {
+            if (this.loadingMore || !this.lastSequence) return;
+            this.loadingMore = true;
+
+            const params   = this._buildParams(this.lastSequence);
+            const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
+            fetch(`${SARTO_PREFIX}${endpoint}?${params}`)
+                .then(r => r.json())
+                .then(d => {
+                    const more   = d.entries || [];
+                    this.entries = [...this.entries, ...more];
+                    this.loadingMore = false;
+                    this._updatePagination(d);
+                })
+                .catch(() => { this.loadingMore = false; });
+        },
+
+        _updatePagination(responseData) {
+            // Use server-sent has_more when available (batch view provides it)
+            if (responseData && responseData.has_more !== undefined) {
+                this.hasMore = !!responseData.has_more;
+            } else {
+                const limit    = parseInt(this.filters.limit || '50');
+                const lastPage = this.entries.slice(-limit);
+                this.hasMore   = lastPage.length >= limit;
+            }
+            const last = this.entries[this.entries.length - 1];
+            // _batch_cursor is the min sequence across all index entries of shown batches
+            // (server sets it on the last entry to prevent duplicate batches on load-more)
+            this.lastSequence = last ? (last._batch_cursor ?? last.sequence) : null;
+            if (!this.lastSequence) this.hasMore = false;
+        },
+
+        _resetAccordion() {},
+
+        resetAll() {
+            this.query        = '';
+            this.semanticMode = false;
+            this.hasMore      = false;
+            this.lastSequence = null;
+            for (const k of Object.keys(this.filters)) {
+                this.filters[k] = k === 'limit' ? '50' : '';
+            }
+            this.search();
+        },
+
+        // ─── Entry selection (detail panel) ───────────────
+        selectEntry(entry) {
+            this.selectedEntry        = entry;
+            this.detailTab            = 'entry';
+            this.batchTree            = null;
+            this.timeline             = null;
+            this.timelineOrder        = 'asc';
+            this.openTreeSections     = [];
+            this.expandedTreeRows     = [];
+            this.expandedTimelineRows = [];
+            this.expandedStacks       = [];
+        },
+
+        // ─── Batch tree (right panel, All-entries view) ───
+        loadBatchTree() {
+            if (this.detailTab === 'batch-tree' && this.batchTree) return;
+            this.detailTab        = 'batch-tree';
+            this.batchTreeLoading = true;
+            this.batchTree        = null;
+            this.openTreeSections = [];
+
+            fetch(`${SARTO_PREFIX}/batch-tree?batch_id=${encodeURIComponent(this.selectedEntry.batch_id)}`)
+                .then(r => r.json())
+                .then(d => {
+                    this.batchTree        = d;
+                    this.batchTreeLoading = false;
+                    if (d.grouped) this.openTreeSections = Object.keys(d.grouped);
+                })
+                .catch(() => { this.batchTreeLoading = false; });
+        },
+
+        toggleTreeSection(type) {
+            if (this.openTreeSections.includes(type)) {
+                this.openTreeSections = this.openTreeSections.filter(t => t !== type);
+            } else {
+                this.openTreeSections.push(type);
+            }
+        },
+
+        toggleTreeRow(uuid) {
+            if (this.expandedTreeRows.includes(uuid)) {
+                this.expandedTreeRows = this.expandedTreeRows.filter(u => u !== uuid);
+            } else {
+                this.expandedTreeRows.push(uuid);
+            }
+        },
+
+        // ─── Timeline ──────────────────────────────────────
+        loadTimeline() {
+            if (this.detailTab === 'timeline' && this.timeline) return;
+            this.detailTab       = 'timeline';
+            this.timelineLoading = true;
+            this.timeline        = null;
+
+            fetch(`${SARTO_PREFIX}/sequence?batch_id=${encodeURIComponent(this.selectedEntry.batch_id)}`)
+                .then(r => r.json())
+                .then(d => {
+                    // Compute max duration for waterfall bars (frontend side)
+                    const allMs = (d.entries || []).map(e => e.duration_own_ms || 0);
+                    d.max_ms = Math.max(...allMs, 1);
+                    this.timeline        = d;
+                    this.timelineLoading = false;
+                })
+                .catch(() => { this.timelineLoading = false; });
+        },
+
+        toggleTimelineRow(uuid) {
+            if (this.expandedTimelineRows.includes(uuid)) {
+                this.expandedTimelineRows = this.expandedTimelineRows.filter(u => u !== uuid);
+            } else {
+                this.expandedTimelineRows.push(uuid);
+            }
+        },
+
+        toggleStackExpand(uuid) {
+            if (this.expandedStacks.includes(uuid)) {
+                this.expandedStacks = this.expandedStacks.filter(u => u !== uuid);
+            } else {
+                this.expandedStacks.push(uuid);
+            }
+        },
+
+        sortedTimeline() {
+            if (!this.timeline || !this.timeline.entries) return [];
+            // Pin root trigger first, then sort remaining entries by time
+            const primaryUuid = this.timeline.primary_uuid;
+            const root = primaryUuid
+                ? this.timeline.entries.find(e => e.uuid === primaryUuid)
+                : null;
+            const children = primaryUuid
+                ? this.timeline.entries.filter(e => e.uuid !== primaryUuid)
+                : this.timeline.entries;
+            const sorted = this.timelineOrder === 'desc' ? [...children].reverse() : [...children];
+            return root ? [root, ...sorted] : sorted;
+        },
+
+        // ─── Helpers ───────────────────────────────────────
+        entryTitle(entry) {
+            const c = entry.content || {};
+            switch (entry.type) {
+                case 'request':        return `${c.method || '?'} ${c.uri || c.path || ''}`;
+                case 'exception':      return c.class || c.exception || 'Exception';
+                case 'query':          return (c.sql || '').substring(0, 120);
+                case 'job':            return c.name || c.job || 'Job';
+                case 'log':            return (c.message || '').substring(0, 120);
+                case 'cache':          return `${(c.type || 'cache').toUpperCase()} ${c.key || ''}`;
+                case 'command':        return c.command || 'Artisan command';
+                case 'schedule':       return c.command || 'Scheduled task';
+                case 'gate':           return `${c.result ? c.result.toUpperCase() : '?'}: ${c.ability || ''}`;
+                case 'model':          return `${c.model || c.table || 'Model'} ${c.action || ''}`;
+                case 'notification':   return c.notification || c.class || 'Notification';
+                case 'event':          return c.name || c.event || 'Event';
+                case 'mail':           return c.subject || c.mailable || 'Mail';
+                case 'redis':          return c.command || 'Redis';
+                case 'client_request': return `${c.method || '?'} ${c.uri || c.url || ''}`;
+                case 'view':           return c.name || c.view || 'View';
+                default:               return entry.type;
+            }
+        },
+
+        entrySub(entry) {
+            const c = entry.content || {};
+            switch (entry.type) {
+                case 'request':
+                    return [
+                        c.response_status,
+                        c.duration != null ? fmtMs(c.duration) : null,
+                        c.controller_action || null,
+                    ].filter(Boolean).join(' · ');
+                case 'exception':
+                    return (c.message || '').substring(0, 100);
+                case 'query':
+                    return [
+                        c.connection || null,
+                        c.time != null ? fmtMs(c.time) : null,
+                        c.slow ? '⚠ SLOW' : null,
+                    ].filter(Boolean).join(' · ');
+                case 'job':
+                    return [c.status || null, c.queue || null, c.connection || null].filter(Boolean).join(' · ');
+                case 'log':
+                    return c.level ? `[${c.level.toUpperCase()}]` : '';
+                case 'cache':
+                    return [c.type ? c.type.toUpperCase() : null, c.key ? `"${String(c.key).substring(0,40)}"` : null].filter(Boolean).join(' ');
+                case 'command':
+                    return c.exit_code != null ? `exit: ${c.exit_code}` : '';
+                case 'schedule':
+                    return c.expression || '';
+                case 'model':
+                    return [c.action || null, (c.model || '').split('\\').pop() || null].filter(Boolean).join(' on ');
+                case 'event':
+                    return (c.name || '').split('\\').pop() || '';
+                case 'gate':
+                    return [c.result ? c.result.toUpperCase() : null, c.ability || null].filter(Boolean).join(': ');
+                case 'redis':
+                    return c.time != null ? fmtMs(c.time) : '';
+                case 'client_request':
+                    return [c.response_status || null, c.duration != null ? fmtMs(c.duration) : null].filter(Boolean).join(' · ');
+                case 'mail':
+                    if (!c.to) return '';
+                    return (Array.isArray(c.to) ? c.to.map(t => t.address || t).join(', ') : String(c.to)).substring(0, 60);
+                case 'notification':
+                    return c.channel || '';
+                case 'view':
+                    return c.name || '';
+                default:
+                    return '';
+            }
+        },
+
+        // ─── Batch card helpers ────────────────────────────────
+        batchCardSub(entry) {
+            const c = entry.content || {};
+            switch (entry.type) {
+                case 'request':
+                    return [
+                        c.duration != null ? fmtMs(c.duration) : null,
+                        c.controller_action || null,
+                        c.ip_address || null,
+                    ].filter(Boolean).join(' · ');
+                case 'exception':
+                    return (c.message || '').substring(0, 80);
+                case 'job':
+                    return [
+                        c.status ? c.status.toUpperCase() : null,
+                        c.queue ? `queue:${c.queue}` : null,
+                        c.tries != null ? `attempt ${c.tries}` : null,
+                    ].filter(Boolean).join(' · ');
+                case 'command':
+                    return c.exit_code != null ? `exit: ${c.exit_code}` : '';
+                case 'log':
+                    return [
+                        c.level ? `[${c.level.toUpperCase()}]` : null,
+                        (c.message || '').substring(0, 80),
+                    ].filter(Boolean).join(' ');
+                case 'schedule':
+                    return [c.expression || null, c.description || null].filter(Boolean).join(' — ');
+                default:
+                    return this.entrySub(entry);
+            }
+        },
+
+        // ─── Right-side meta on each row (timing, status) ──────
+        accRowMeta(entry) {
+            const c = entry.content || {};
+            switch (entry.type) {
+                case 'query':
+                    return c.time != null
+                        ? (c.slow ? '⚠ ' : '') + fmtMs(c.time)
+                        : '';
+                case 'request':
+                    return [
+                        c.response_status || null,
+                        c.duration != null ? fmtMs(c.duration) : null,
+                    ].filter(Boolean).join(' ');
+                case 'client_request':
+                    return [
+                        c.response_status || null,
+                        c.duration != null ? fmtMs(c.duration) : null,
+                    ].filter(Boolean).join(' ');
+                case 'redis':
+                    return c.time != null ? fmtMs(c.time) : '';
+                case 'job':
+                    return c.status || '';
+                case 'gate':
+                    return c.result ? c.result.toUpperCase() : '';
+                case 'cache':
+                    return c.type ? c.type.toUpperCase() : '';
+                case 'model':
+                    return c.action || '';
+                case 'log':
+                    return c.level ? c.level.toUpperCase() : '';
+                case 'exception':
+                    return c.line ? `line ${c.line}` : '';
+                default:
+                    return '';
+            }
+        },
+
+        sortedBatchStats(stats) {
+            const HIDDEN = new Set(['gate', 'model', 'cache', 'redis', 'view', 'dump']);
+            return Object.entries(stats)
+                .filter(([type]) => !HIDDEN.has(type))
+                .sort(([, a], [, b]) => b - a);
+        },
+
+        chipLabel(type, count) {
+            const abbrev = {
+                query: 'SQL', model: 'model', request: 'req', exception: 'err',
+                cache: 'cache', log: 'log', gate: 'gate', job: 'job',
+                event: 'event', command: 'cmd', notification: 'notify',
+                schedule: 'sched', mail: 'mail', redis: 'redis',
+                client_request: 'http', view: 'view',
+            };
+            return `${abbrev[type] || type} ×${count}`;
+        },
+
+        treeRowSummary(row) {
+            return this.entryTitle(row);
+        },
+
+        treeRowMeta(row) {
+            const c = row.content || {};
+            if (row.type === 'query') return c.time ? `${c.time}ms` : '';
+            if (row.type === 'request') return c.response_status || '';
+            if (row.type === 'gate') return c.result || '';
+            if (row.type === 'cache') return c.type || '';
+            return row.sequence ? `#${row.sequence}` : '';
+        },
+
+        originLabel(origin) {
+            if (!origin) return '';
+            const file = (origin.file || '').replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
+            return origin.line ? `${file}:${origin.line}` : file;
+        },
+
+        /** Trim absolute path to show from app/ or vendor/ */
+        shortPath(filePath) {
+            if (!filePath) return '';
+            return filePath.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
+        },
+
+        /** Human-readable milliseconds */
+        formatDuration(ms) {
+            return fmtMs(ms);
+        },
+
+        telescopeDetailUrl(entry) {
+            const route = TYPE_ROUTES[entry.type] || entry.type + 's';
+            return `${TELESCOPE_PATH}/${route}/${entry.uuid}`;
+        },
+
+        typeColor(type) {
+            return TYPE_COLORS[type] || '#9ca3af';
+        },
+
+        statusClass(status) {
+            if (!status) return '';
+            const s = parseInt(status);
+            if (s < 300) return 'ts-status-2xx';
+            if (s < 400) return 'ts-status-3xx';
+            if (s < 500) return 'ts-status-4xx';
+            return 'ts-status-5xx';
+        },
+
+        relativeTime(ts) {
+            if (!ts) return '';
+            const d = new Date(ts);
+            const diff = (Date.now() - d.getTime()) / 1000;
+            if (diff < 60)    return `${Math.floor(diff)}s ago`;
+            if (diff < 3600)  return `${Math.floor(diff / 60)}m ago`;
+            if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+            return d.toLocaleDateString();
+        },
+    };
+}
+</script>
+</body>
+</html>

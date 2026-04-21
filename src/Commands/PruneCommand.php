@@ -1,13 +1,13 @@
 <?php
 
-namespace ShehabEltawel\TelescopeAI\Commands;
+namespace DevSarto\TelescopeSarto\Commands;
 
 use Illuminate\Console\Command;
-use ShehabEltawel\TelescopeAI\Services\QdrantService;
+use DevSarto\TelescopeSarto\Services\QdrantService;
 
 class PruneCommand extends Command
 {
-    protected $signature = 'telescope-ai:prune {--before=} {--keep=}' ;
+    protected $signature = 'telescope-sarto:prune {--before=} {--keep=}' ;
     protected $description = 'Prune old vectors from Qdrant by date or keep only N most recent.';
 
     public function handle(): int

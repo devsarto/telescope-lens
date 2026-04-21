@@ -1,6 +1,6 @@
 <?php
 
-namespace ShehabEltawel\TelescopeAI\Services;
+namespace DevSarto\TelescopeSarto\Services;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
@@ -103,25 +103,102 @@ class QdrantService
      *
      * @param array $vector
      * @param array<string, string> $filters
+     * @param array<string, string> $exclude  must_not conditions
      * @return array<int, string> UUIDs
      * @throws GuzzleException
      */
-    public function search(array $vector, array $filters = []): array
+    public function search(array $vector, array $filters = [], array $exclude = []): array
     {
         $body = [
             'vector' => $vector,
             'limit' => 10,
         ];
-        if (!empty($filters)) {
-            $body['filter'] = [
-                'must' => array_map(fn($k, $v) => [
-                    'key' => $k,
-                    'match' => ['value' => $v],
-                ], array_keys($filters), $filters),
-            ];
+
+        $must    = [];
+        $mustNot = [];
+
+        foreach ($filters as $k => $v) {
+            $must[] = ['key' => $k, 'match' => ['value' => $v]];
         }
+
+        foreach ($exclude as $k => $v) {
+            $mustNot[] = ['key' => $k, 'match' => ['value' => $v]];
+        }
+
+        if ($must || $mustNot) {
+            $body['filter'] = array_filter([
+                'must'     => $must ?: null,
+                'must_not' => $mustNot ?: null,
+            ]);
+        }
+
         $result = $this->requestWithRetry('POST', "/collections/{$this->collection}/points/search", [RequestOptions::JSON => $body], true);
         return array_map(fn($hit) => $hit['id'] ?? null, $result['result'] ?? []);
+    }
+
+    /**
+     * Search only entries marked as displayable on the index (should_display_on_index=true).
+     *
+     * @param array $vector
+     * @param array $filters Additional Qdrant must-filters
+     * @param array $exclude must_not conditions
+     * @return array<int, string> UUIDs
+     */
+    public function searchIndexableEntries(array $vector, array $filters = [], array $exclude = []): array
+    {
+        $filters['should_display_on_index'] = true;
+
+        return $this->search($vector, $filters, $exclude);
+    }
+
+    /**
+     * Fetch all Qdrant points sharing the same family_hash via scroll.
+     *
+     * @param string $familyHash
+     * @param int    $limit
+     * @return array<int, string> UUIDs
+     */
+    public function searchByFamilyHash(string $familyHash, int $limit = 100): array
+    {
+        $body = [
+            'limit'        => $limit,
+            'with_payload' => false,
+            'filter'       => [
+                'must' => [[
+                    'key'   => 'family_hash',
+                    'match' => ['value' => $familyHash],
+                ]],
+            ],
+        ];
+
+        $result = $this->requestWithRetry('POST', "/collections/{$this->collection}/points/scroll", [RequestOptions::JSON => $body], true);
+
+        return array_column($result['result']['points'] ?? [], 'id');
+    }
+
+    /**
+     * Fetch all Qdrant points sharing the same batch_id via scroll.
+     *
+     * @param string $batchId
+     * @param int    $limit
+     * @return array<int, string> UUIDs
+     */
+    public function searchByBatchId(string $batchId, int $limit = 100): array
+    {
+        $body = [
+            'limit'        => $limit,
+            'with_payload' => false,
+            'filter'       => [
+                'must' => [[
+                    'key'   => 'batch_id',
+                    'match' => ['value' => $batchId],
+                ]],
+            ],
+        ];
+
+        $result = $this->requestWithRetry('POST', "/collections/{$this->collection}/points/scroll", [RequestOptions::JSON => $body], true);
+
+        return array_column($result['result']['points'] ?? [], 'id');
     }
 
     /**
