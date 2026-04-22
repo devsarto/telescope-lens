@@ -7,28 +7,90 @@ use DevSarto\TelescopeSarto\Services\QdrantService;
 
 class PruneCommand extends Command
 {
-    protected $signature = 'telescope-sarto:prune {--before=} {--keep=}' ;
-    protected $description = 'Prune old vectors from Qdrant by date or keep only N most recent.';
+    protected $signature = 'telescope-sarto:prune
+                            {--before= : Delete vectors created before this date (YYYY-MM-DD or any strtotime string)}
+                            {--keep=   : Keep only the N most recent vectors}';
+
+    protected $description = 'Prune old vectors from the vector store.';
 
     public function handle(): int
     {
         $qdrant = app(QdrantService::class);
         $before = $this->option('before');
-        $keep = $this->option('keep');
+        $keep   = $this->option('keep');
 
-        $this->info('Starting prune...');
-        $deleted = 0;
-        if ($keep) {
-            $deleted = $qdrant->pruneKeepRecent((int)$keep);
-            $this->info("Kept $keep most recent entries. Pruned $deleted.");
-        } elseif ($before) {
-            $deleted = $qdrant->pruneBefore($before);
-            $this->info("Pruned entries before $before: $deleted");
-        } else {
-            $this->warn('No prune criteria given. Use --before= or --keep=.');
-            return 1;
+        $this->newLine();
+        $this->line('<fg=cyan;options=bold>🗑️  Telescope Sarto — Prune Vectors</>');
+        $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
+        $this->newLine();
+
+        // Interactive mode when no flags given
+        if (! $before && ! $keep) {
+            $strategy = $this->choice(
+                'Prune strategy',
+                [
+                    'keep'   => 'Keep N most recent — delete everything else',
+                    'before' => 'Delete before date — remove entries older than a date',
+                    'cancel' => 'Cancel — do nothing',
+                ],
+                'keep'
+            );
+
+            $strategy = $this->normaliseChoice($strategy, ['keep', 'before', 'cancel']);
+
+            if ($strategy === 'cancel') {
+                $this->components->info('Prune cancelled.');
+                return Command::SUCCESS;
+            }
+
+            if ($strategy === 'keep') {
+                $keep = (int) $this->ask('How many recent vectors to keep?', 10000);
+            } else {
+                $before = $this->ask('Delete entries before (e.g. "2024-01-01" or "30 days ago")', '30 days ago');
+            }
         }
-        $this->info('Prune complete.');
-        return 0;
+
+        // Preview + confirm
+        $description = $keep
+            ? "keep the {$keep} most recent vectors (delete the rest)"
+            : "delete all vectors before \"{$before}\"";
+
+        $this->components->twoColumnDetail('Strategy', $description);
+        $this->newLine();
+
+        if (! $this->confirm('Proceed with prune?', false)) {
+            $this->components->info('Prune cancelled.');
+            return Command::SUCCESS;
+        }
+
+        $this->newLine();
+        $deleted = 0;
+
+        $this->components->task('Pruning vectors', function () use ($qdrant, $keep, $before, &$deleted) {
+            if ($keep) {
+                $deleted = $qdrant->pruneKeepRecent((int) $keep);
+            } else {
+                $deleted = $qdrant->pruneBefore($before);
+            }
+        });
+
+        $this->newLine();
+
+        $this->components->table(
+            ['Action', 'Count'],
+            [['<fg=red>Vectors deleted</>', $deleted]]
+        );
+
+        return Command::SUCCESS;
+    }
+
+    private function normaliseChoice(string $choice, array $keys): string
+    {
+        foreach ($keys as $key) {
+            if ($choice === $key || str_starts_with($choice, $key)) {
+                return $key;
+            }
+        }
+        return $keys[0];
     }
 }

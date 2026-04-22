@@ -5,8 +5,9 @@ namespace DevSarto\TelescopeSarto\Services;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\RequestOptions;
+use DevSarto\TelescopeSarto\Contracts\VectorStore;
 
-class QdrantService
+class QdrantService implements VectorStore
 {
     protected Client $client;
     protected string $collection = 'telescope_entries';
@@ -16,14 +17,20 @@ class QdrantService
     /**
      * @param string $host
      * @param int $port
+     * @param string|null $apiKey Optional API key for hosted Qdrant (e.g. Qdrant Cloud)
      */
-    public function __construct(string $host = 'localhost', int $port = 6333)
+    public function __construct(string $host = 'localhost', int $port = 6333, ?string $apiKey = null)
     {
         $this->host = $host;
         $this->port = $port;
+        $headers = ['Content-Type' => 'application/json'];
+        if ($apiKey) {
+            $headers['api-key'] = $apiKey;
+        }
         $this->client = new Client([
             'base_uri' => "http://{$host}:{$port}",
-            'timeout' => 5.0,
+            'timeout'  => 5.0,
+            'headers'  => $headers,
         ]);
     }
 
@@ -107,11 +114,11 @@ class QdrantService
      * @return array<int, string> UUIDs
      * @throws GuzzleException
      */
-    public function search(array $vector, array $filters = [], array $exclude = []): array
+    public function search(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array
     {
         $body = [
             'vector' => $vector,
-            'limit' => 10,
+            'limit'  => $limit,
         ];
 
         $must    = [];
@@ -144,11 +151,11 @@ class QdrantService
      * @param array $exclude must_not conditions
      * @return array<int, string> UUIDs
      */
-    public function searchIndexableEntries(array $vector, array $filters = [], array $exclude = []): array
+    public function searchIndexableEntries(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array
     {
         $filters['should_display_on_index'] = true;
 
-        return $this->search($vector, $filters, $exclude);
+        return $this->search($vector, $filters, $exclude, $limit);
     }
 
     /**

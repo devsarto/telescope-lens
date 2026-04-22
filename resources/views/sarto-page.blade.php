@@ -176,7 +176,7 @@
             display: flex;
             align-items: flex-start;
             gap: 0.75rem;
-            padding: 0.625rem 1rem;
+            padding: 0.75rem 1rem;
             border: 1px solid #f0f1f4;
             cursor: pointer;
             transition: background 0.08s;
@@ -204,22 +204,8 @@
             letter-spacing: 0.04em;
             white-space: nowrap;
         }
-        .ts-badge-request        { background: #dbeafe; color: #1d4ed8; }
-        .ts-badge-exception      { background: #fee2e2; color: #b91c1c; }
-        .ts-badge-query          { background: #fef9c3; color: #854d0e; }
-        .ts-badge-model          { background: #dcfce7; color: #166534; }
-        .ts-badge-cache          { background: #f3e8ff; color: #6b21a8; }
-        .ts-badge-log            { background: #f3f4f6; color: #374151; }
-        .ts-badge-gate           { background: #ffedd5; color: #9a3412; }
-        .ts-badge-job            { background: #ccfbf1; color: #0f766e; }
-        .ts-badge-event          { background: #e0e7ff; color: #3730a3; }
-        .ts-badge-command        { background: #f1f5f9; color: #334155; }
-        .ts-badge-notification   { background: #fce7f3; color: #9d174d; }
-        .ts-badge-schedule       { background: #d1fae5; color: #065f46; }
-        .ts-badge-mail           { background: #fff7ed; color: #9a3412; }
-        .ts-badge-redis          { background: #ffe4e6; color: #9f1239; }
-        .ts-badge-client_request { background: #e0f2fe; color: #0369a1; }
-        .ts-badge-view           { background: #f0fdf4; color: #14532d; }
+        /* Badge and chip colors are applied inline via typeBadgeStyle() for unified
+           colors matching the timeline and correct dark-mode rendering. */
 
         /* ─── Resizable divider ────────────────────────────────────── */
         .ts-resize-handle {
@@ -321,7 +307,7 @@
             border-radius: 0.5rem;
             padding: 0.875rem;
             font-family: 'Fira Code', 'Consolas', monospace;
-            font-size: 0.75rem;
+            font-size: 0.8rem;
             color: #e2e8f0;
             overflow-x: auto;
             white-space: pre;
@@ -338,13 +324,145 @@
         }
         .ts-detail-link:hover { text-decoration: underline; }
         .ts-detail-section-title {
-            font-size: 0.75rem;
+            font-size: 0.785rem;
             font-weight: 600;
             color: #6b7280;
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            margin: 1rem 0 0.5rem;
+            margin: 1rem 0 0.4rem;
         }
+
+        /* ─── Entry detail view: KV table, code blocks, badges ─── */
+        .ts-kv-table {
+            display: grid;
+            grid-template-columns: max-content 1fr;
+            gap: .15rem .875rem;
+            font-size: .845rem;
+            margin-bottom: .5rem;
+        }
+        .ts-kv-key {
+            color: #6b7280;
+            font-weight: 500;
+            padding: .25rem 0;
+            white-space: nowrap;
+            align-self: start;
+        }
+        .ts-kv-val {
+            color: #111827;
+            padding: .25rem 0;
+            word-break: break-word;
+            font-family: 'Fira Code', 'Consolas', monospace;
+            font-size: .8rem;
+        }
+        .ts-code-block { position: relative; margin-bottom: .75rem; }
+        .ts-code-block:hover .ts-copy-btn { opacity: 1; }
+        .ts-copy-btn {
+            position: absolute;
+            top: .4rem;
+            right: .4rem;
+            opacity: 0;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.22);
+            border-radius: .25rem;
+            color: #cbd5e1;
+            cursor: pointer;
+            padding: .3rem .4rem;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: opacity .15s, background .15s;
+            z-index: 1;
+            font-family: inherit;
+        }
+        .ts-copy-btn:hover { background: rgba(255,255,255,0.22); color: #fff; }
+        .ts-badge-list { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .5rem; }
+        .ts-chip-plain {
+            font-size: .78rem;
+            padding: .22rem .55rem;
+            border-radius: .25rem;
+            background: #f3f4f6;
+            color: #374151;
+            border: 1px solid #e5e7eb;
+        }
+        .ts-preview-block {
+            background: #1e293b;
+            border-radius: .5rem;
+            padding: .5rem 0;
+            font-family: 'Fira Code', 'Consolas', monospace;
+            font-size: .78rem;
+            overflow-x: auto;
+            margin-bottom: .75rem;
+        }
+        .ts-preview-line { display: flex; gap: .75rem; line-height: 1.8; padding: 0 .75rem; }
+        .ts-preview-line-num { color: #4b5563; min-width: 2.5rem; text-align: right; user-select: none; flex-shrink: 0; }
+        .ts-preview-line-code { color: #e2e8f0; white-space: pre; }
+        .ts-preview-line.active { background: rgba(239,68,68,0.2); border-left: 2px solid #ef4444; padding-left: calc(.75rem - 2px); }
+        .ts-preview-line.active .ts-preview-line-num { color: #f87171; }
+        .ts-preview-line.active .ts-preview-line-code { color: #fca5a5; font-weight: 600; }
+
+        /* ─── Log level alert banner ───────────────────────────── */
+        .ts-log-alert {
+            padding: .625rem .875rem;
+            border-radius: .375rem;
+            border-left: 3px solid;
+            margin-bottom: .625rem;
+            font-size: .87rem;
+            word-break: break-word;
+            line-height: 1.5;
+        }
+        .ts-log-alert-header {
+            display: flex;
+            align-items: center;
+            gap: .5rem;
+            margin-bottom: .35rem;
+        }
+        .ts-log-alert-label {
+            font-size: .72rem;
+            font-weight: 700;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+            padding: .1rem .45rem;
+            border-radius: .25rem;
+            background: currentColor;
+            color: inherit;
+            opacity: .9;
+            mix-blend-mode: normal;
+            /* invert trick: use the border-color as bg, text stays readable */
+            background: rgba(0,0,0,0.12);
+            border: 1px solid currentColor;
+        }
+        .ts-log-alert-message { font-weight: 500; }
+        .ts-log-debug   { background:rgba(156,163,175,.1); border-color:#9ca3af; color:#4b5563; }
+        .ts-log-info    { background:rgba(59,130,246,.08); border-color:#3b82f6; color:#1d4ed8; }
+        .ts-log-notice  { background:rgba(6,182,212,.08);  border-color:#06b6d4; color:#0e7490; }
+        .ts-log-warning { background:rgba(245,158,11,.1);  border-color:#f59e0b; color:#92400e; }
+        .ts-log-error   { background:rgba(239,68,68,.09);  border-color:#ef4444; color:#dc2626; }
+        .ts-log-critical,.ts-log-alert-lvl,.ts-log-emergency { background:rgba(239,68,68,.13); border-color:#dc2626; color:#b91c1c; }
+
+        /* ─── Log level pill (timeline card inline badge) ──────── */
+        .ts-log-level-pill {
+            display: inline-block;
+            font-size: .68rem;
+            font-weight: 700;
+            letter-spacing: .07em;
+            padding: .08rem .42rem;
+            border-radius: .25rem;
+            margin-bottom: .2rem;
+            text-transform: uppercase;
+        }
+        .ts-log-pill-debug   { background:rgba(156,163,175,.15); color:#4b5563; }
+        .ts-log-pill-info    { background:rgba(59,130,246,.12);  color:#1d4ed8; }
+        .ts-log-pill-notice  { background:rgba(6,182,212,.12);   color:#0e7490; }
+        .ts-log-pill-warning { background:rgba(245,158,11,.15);  color:#92400e; }
+        .ts-log-pill-error   { background:rgba(239,68,68,.12);   color:#dc2626; }
+        .ts-log-pill-critical,.ts-log-pill-alert,.ts-log-pill-alert-lvl,.ts-log-pill-emergency { background:rgba(239,68,68,.18); color:#b91c1c; }
+        .ts-dark .ts-log-pill-debug   { background:rgba(156,163,175,.15); color:#9ca3af; }
+        .ts-dark .ts-log-pill-info    { background:rgba(59,130,246,.18);  color:#93c5fd; }
+        .ts-dark .ts-log-pill-notice  { background:rgba(6,182,212,.18);   color:#67e8f9; }
+        .ts-dark .ts-log-pill-warning { background:rgba(245,158,11,.18);  color:#fcd34d; }
+        .ts-dark .ts-log-pill-error   { background:rgba(239,68,68,.18);   color:#fca5a5; }
+        .ts-dark .ts-log-pill-critical,.ts-dark .ts-log-pill-alert,.ts-dark .ts-log-pill-alert-lvl,.ts-dark .ts-log-pill-emergency { background:rgba(239,68,68,.22); color:#fca5a5; }
 
         /* ─── Batch Tree ───────────────────────────────────────── */
         .ts-tree-primary {
@@ -385,13 +503,13 @@
             gap: 0.5rem;
         }
         .ts-tree-row:hover { background: #f9fafb; }
-        .ts-tree-row-content { flex: 1; word-break: break-all; }
+        .ts-tree-row-content { flex: 1; word-break: break-all; line-height: 1.45; }
         .ts-tree-row-meta { font-size: 0.7rem; color: #9ca3af; white-space: nowrap; }
         .ts-tree-expanded {
             background: #1e293b;
             padding: 0.75rem;
             font-family: monospace;
-            font-size: 0.7rem;
+            font-size: 0.8rem;
             color: #e2e8f0;
             white-space: pre;
             overflow-x: auto;
@@ -434,7 +552,7 @@
         .ts-badge-dup     { background:#fef3c7;color:#92400e;font-size:.6rem;padding:.1rem .35rem;border-radius:.25rem;font-weight:700; }
         .ts-badge-n1      { background:#fde8d8;color:#c2410c;font-size:.6rem;padding:.1rem .35rem;border-radius:.25rem;font-weight:700; }
         .ts-origin {
-            font-size: 0.68rem;
+            font-size: 0.77rem;
             font-family: monospace;
             color: #6366f1;
             white-space: nowrap;
@@ -468,11 +586,15 @@
         }
         .ts-timeline-body { flex: 1; min-width: 0; }
         .ts-timeline-summary { font-size: 0.875rem; color: #374151; word-break: break-all; }
+        /* Utility classes to replace hardcoded inline colors */
+        .ts-timeline-dur  { color: #374151; font-weight: 600; }
+        .ts-sub-text      { font-size: .75rem; color: #6b7280; }
+        .ts-batch-id-line { font-size: .78rem; color: #6b7280; margin-top: .5rem; }
         .ts-timeline-inline-json {
             background: #1e293b;
             padding: 0.625rem;
             font-family: monospace;
-            font-size: 0.7rem;
+            font-size: 0.8rem;
             color: #e2e8f0;
             white-space: pre;
             overflow-x: auto;
@@ -500,7 +622,7 @@
         }
         /* Tree query row extras */
         .ts-tree-origin {
-            font-size: 0.67rem;
+            font-size: 0.76rem;
             font-family: monospace;
             color: #6366f1;
             white-space: nowrap;
@@ -510,18 +632,19 @@
         .ts-tree-badges { display: inline-flex; gap: .25rem; margin-left: .25rem; }
 
         /* ─── Batch cards (batch view) ─────────────────────────── */
-        .ts-batch-card { flex-direction: column; align-items: stretch; gap: 0.25rem; }
+        .ts-batch-card { flex-direction: column; align-items: stretch; gap: 0.42rem; }
         .ts-acc-top {
             display: flex;
             align-items: center;
             gap: 0.4rem;
-            margin-bottom: 0.2rem;
+            margin-bottom: 0.28rem;
         }
         .ts-acc-title {
             flex: 1;
             font-size: 0.9375rem;
             font-weight: 600;
             color: #111827;
+            line-height: 1.35;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -537,7 +660,8 @@
         .ts-acc-sub {
             font-size: 0.8125rem;
             color: #6b7280;
-            margin-bottom: 0.35rem;
+            margin-bottom: 0.45rem;
+            line-height: 1.45;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -553,23 +677,7 @@
             border-radius: 0.25rem;
             letter-spacing: 0.03em;
         }
-        .ts-chip-request        { background: #dbeafe; color: #1d4ed8; }
-        .ts-chip-exception      { background: #fee2e2; color: #b91c1c; }
-        .ts-chip-query          { background: #fef9c3; color: #854d0e; }
-        .ts-chip-model          { background: #dcfce7; color: #166534; }
-        .ts-chip-cache          { background: #f3e8ff; color: #6b21a8; }
-        .ts-chip-log            { background: #f3f4f6; color: #374151; }
-        .ts-chip-gate           { background: #ffedd5; color: #9a3412; }
-        .ts-chip-job            { background: #ccfbf1; color: #0f766e; }
-        .ts-chip-event          { background: #e0e7ff; color: #3730a3; }
-        .ts-chip-command        { background: #f1f5f9; color: #334155; }
-        .ts-chip-notification   { background: #fce7f3; color: #9d174d; }
-        .ts-chip-schedule       { background: #d1fae5; color: #065f46; }
-        .ts-chip-mail           { background: #fff7ed; color: #9a3412; }
-        .ts-chip-redis          { background: #ffe4e6; color: #9f1239; }
-        .ts-chip-client_request { background: #e0f2fe; color: #0369a1; }
-        .ts-chip-view           { background: #f0fdf4; color: #14532d; }
-        .ts-chip-other          { background: #f3f4f6; color: #6b7280; }
+        /* Chip colors applied inline via typeBadgeStyle() — see badge note above. */
 
         .ts-empty { padding: 2rem; text-align: center; color: #9ca3af; font-size: 0.875rem; }
         .ts-loading { display: flex; gap: 0.375rem; align-items: center; padding: 1.5rem; color: #6b7280; font-size: 0.875rem; }
@@ -658,12 +766,40 @@
         .ts-stack-frame.vendor .ts-stack-frame-gutter { background: #e5e7eb; }
         .ts-stack-frame-body {
             flex: 1;
-            padding: 0.3rem 0.5rem;
+            padding: 0.45rem 0.625rem;
             min-width: 0;
         }
-        .ts-stack-frame.vendor .ts-stack-frame-body { opacity: 0.55; }
+        .ts-stack-frame.vendor .ts-stack-frame-body { opacity: 0.45; }
+        /* App frame: prominent class name + method + location */
+        .ts-stack-class-short {
+            font-size: .93rem;
+            font-weight: 700;
+            color: #3730a3;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ts-stack-method-row { display: flex; align-items: baseline; gap: .35rem; flex-wrap: wrap; margin-top: .05rem; }
+        .ts-stack-method {
+            font-size: .845rem;
+            font-weight: 600;
+            color: #1f2937;
+            font-family: 'Fira Code', 'Consolas', monospace;
+        }
+        .ts-stack-ns { font-size: .75rem; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ts-stack-location {
+            font-size: .82rem;
+            color: #6366f1;
+            margin-top: .15rem;
+            font-family: 'Fira Code', 'Consolas', monospace;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ts-stack-line-badge { font-weight: 700; color: #4f46e5; font-size: .82rem; }
+        /* Vendor frame: compact */
         .ts-stack-func {
-            font-size: 0.725rem;
+            font-size: 0.8rem;
             font-weight: 600;
             color: #1e293b;
             white-space: nowrap;
@@ -672,7 +808,7 @@
         }
         .ts-stack-frame.app .ts-stack-func { color: #3730a3; }
         .ts-stack-loc {
-            font-size: 0.675rem;
+            font-size: 0.72rem;
             color: #6b7280;
             white-space: nowrap;
             overflow: hidden;
@@ -684,7 +820,7 @@
             color: #3730a3;
             border-radius: 0.2rem;
             padding: 0 0.25rem;
-            font-size: 0.65rem;
+            font-size: 0.76rem;
             font-weight: 700;
             margin-left: 0.25rem;
         }
@@ -704,6 +840,8 @@
             --ts-accent-bg:  rgba(99,102,241,0.15);
             --ts-hover:      rgba(255,255,255,0.04);
             --ts-selected:   rgba(99,102,241,0.18);
+            background: var(--ts-bg);
+            color: var(--ts-text);
         }
         .ts-dark .ts-toolbar,
         .ts-dark .ts-filter-panel,
@@ -717,6 +855,7 @@
         .ts-dark .ts-search-input { color: var(--ts-text); }
         .ts-dark .ts-search-input::placeholder { color: var(--ts-text-dim); }
         .ts-dark .ts-filter-input, .ts-dark .ts-filter-select { background: var(--ts-bg); border-color: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-filter-input[type="date"] { color-scheme: dark; }
         .ts-dark .ts-filter-label { color: var(--ts-text-muted); }
         .ts-dark .ts-filter-input:focus, .ts-dark .ts-filter-select:focus { border-color: var(--ts-accent); }
         .ts-dark .ts-entry-row { border-color: var(--ts-border); background: transparent; }
@@ -740,9 +879,24 @@
         .ts-dark .ts-tree-row:hover { background: var(--ts-hover); }
         .ts-dark .ts-tree-row-meta { color: var(--ts-text-dim); }
         .ts-dark .ts-timeline-item:hover { background: var(--ts-hover); }
+        /* Fix specificity: light-mode hover darkens summary text; override for dark */
+        .ts-dark .ts-timeline-item:hover .ts-timeline-summary { color: var(--ts-text); }
         .ts-dark .ts-timeline-root-item { background: rgba(99,102,241,0.1); border-color: rgba(99,102,241,0.3); }
         .ts-dark .ts-timeline-sep { background: var(--ts-border); }
         .ts-dark .ts-timeline-summary { color: var(--ts-text); }
+        /* Duration text (was inline #374151 — dark gray, invisible on dark bg) */
+        .ts-dark .ts-timeline-dur  { color: var(--ts-text-muted) !important; }
+        /* Sub-text utility (was inline #6b7280 / #9ca3af) */
+        .ts-dark .ts-sub-text      { color: var(--ts-text-muted) !important; }
+        /* Batch-id line in detail panel */
+        .ts-dark .ts-batch-id-line { color: var(--ts-text-muted) !important; }
+        /* Detail panel elements */
+        .ts-dark .ts-detail-link { color: #a5b4fc; }
+        .ts-dark .ts-detail-section-title { color: var(--ts-text-muted); }
+        .ts-dark .ts-preview-line-num { color: var(--ts-text-dim); }
+        .ts-dark .ts-code-block { background: #0d1829; border: 1px solid var(--ts-border); }
+        .ts-dark .ts-copy-btn { background: rgba(255,255,255,0.06); color: var(--ts-text-muted); }
+        .ts-dark .ts-copy-btn:hover { background: rgba(255,255,255,0.15); color: var(--ts-text); }
         .ts-dark .ts-perf-summary { border-bottom-color: var(--ts-border); }
         .ts-dark .ts-perf-pill { background: var(--ts-bg-3); color: var(--ts-text-muted); }
         .ts-dark .ts-perf-pill.warn { background: rgba(245,158,11,0.15); color: #fbbf24; }
@@ -765,6 +919,23 @@
         .ts-dark .ts-json { background: #0d1829; }
         .ts-dark .ts-timeline-inline-json { background: #0d1829; }
         .ts-dark .ts-tree-expanded { background: #0d1829; }
+        /* Detail view dark */
+        .ts-dark .ts-kv-key { color: var(--ts-text-muted); }
+        .ts-dark .ts-kv-val { color: var(--ts-text); }
+        .ts-dark .ts-chip-plain { background: var(--ts-bg-3); color: var(--ts-text-muted); border-color: var(--ts-border); }
+        /* Log level dark */
+        .ts-dark .ts-log-debug   { color: #9ca3af; }
+        .ts-dark .ts-log-info    { color: #93c5fd; background: rgba(59,130,246,.1); }
+        .ts-dark .ts-log-notice  { color: #67e8f9; background: rgba(6,182,212,.1); }
+        .ts-dark .ts-log-warning { color: #fcd34d; background: rgba(245,158,11,.12); }
+        .ts-dark .ts-log-error   { color: #fca5a5; background: rgba(239,68,68,.1); }
+        .ts-dark .ts-log-critical,.ts-dark .ts-log-alert-lvl,.ts-dark .ts-log-emergency { color: #fca5a5; background: rgba(239,68,68,.15); }
+        /* Stack trace dark */
+        .ts-dark .ts-stack-class-short { color: #a5b4fc; }
+        .ts-dark .ts-stack-method { color: var(--ts-text); }
+        .ts-dark .ts-stack-ns { color: var(--ts-text-dim); }
+        .ts-dark .ts-stack-location { color: #818cf8; }
+        .ts-dark .ts-stack-line-badge { color: #a5b4fc; }
         .ts-dark .ts-empty { color: var(--ts-text-dim); }
         .ts-dark .ts-loading { color: var(--ts-text-muted); }
         .ts-dark .ts-spinner { border-color: var(--ts-border); border-top-color: var(--ts-accent); }
@@ -876,12 +1047,12 @@
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">From</label>
-                    <input class="ts-filter-input" type="date" x-model="filters.date_from" @change="search()" />
+                    <input class="ts-filter-input" type="date" x-model="filters.date_from" @change="search()" @click="$el.showPicker()" />
                 </div>
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">To</label>
-                    <input class="ts-filter-input" type="date" x-model="filters.date_to" @change="search()" />
+                    <input class="ts-filter-input" type="date" x-model="filters.date_to" @change="search()" @click="$el.showPicker()" />
                 </div>
 
                 <div class="ts-filter-group">
@@ -957,14 +1128,17 @@
                             @click="selectEntry(entry)"
                         >
                              <div class="ts-acc-top">
-                                <span class="ts-badge" :class="'ts-badge-' + entry.type.replace('_','-')" x-text="entry.type"></span>
+                                <span class="ts-badge" :style="typeBadgeStyle(entry.type)" x-text="entry.type"></span>
+                                <template x-if="entry.type === 'log' && entry.content?.level">
+                                    <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(entry.content.level)}`" x-text="(entry.content.level || '').toUpperCase()"></span>
+                                </template>
                                 <span class="ts-acc-title" x-text="entryTitle(entry)"></span>
                                 <span class="ts-acc-time" x-text="relativeTime(entry.created_at)"></span>
                             </div>
                             <div class="ts-acc-sub" x-text="batchCardSub(entry)"></div>
                             <div class="ts-acc-chips" x-show="entry.batch_stats && Object.keys(entry.batch_stats).length > 0">
-                                <template x-for="[type, count] in sortedBatchStats(entry.batch_stats || {})" :key="type">
-                                    <span class="ts-chip" :class="'ts-chip-' + type.replace('_','-')" x-text="chipLabel(type, count)"></span>
+                                <template x-for="[type, count] in sortedBatchStats(entry.batch_stats || {}, entry.type)" :key="type">
+                                    <span class="ts-chip" :style="typeBadgeStyle(type)" x-text="chipLabel(type, count)"></span>
                                 </template>
                             </div>
                         </button>
@@ -1016,17 +1190,131 @@
                             <div class="ts-tab-content" x-show="detailTab === 'entry'">
                                 <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:.75rem">
                                     <div>
-                                        <span class="ts-badge" :class="'ts-badge-' + selectedEntry.type.replace('_','-')" x-text="selectedEntry.type"></span>
+                                        <span class="ts-badge" :style="typeBadgeStyle(selectedEntry.type)" x-text="selectedEntry.type"></span>
                                         <span x-show="selectedEntry.content && selectedEntry.content.response_status" class="ts-status" :class="statusClass(selectedEntry.content.response_status)" x-text="selectedEntry.content.response_status" style="margin-left:.375rem"></span>
                                     </div>
                                     <a :href="telescopeDetailUrl(selectedEntry)" target="_blank" class="ts-detail-link">
                                         Open in Telescope ↗
                                     </a>
                                 </div>
-                                <div class="ts-detail-section-title">Content</div>
-                                <pre class="ts-json" x-text="JSON.stringify(selectedEntry.content, null, 2)"></pre>
-                                <div x-show="selectedEntry.batch_id" style="margin-top:.75rem;font-size:.75rem;color:#6b7280">
-                                    Batch: <code style="font-size:.7rem" x-text="selectedEntry.batch_id"></code>
+                                {{-- Type-specific rich view --}}
+                                <template x-for="(section, si) in entryView(selectedEntry)" :key="si">
+                                    <div>
+                                        <template x-if="section.type === 'kv'">
+                                            <div>
+                                                <div class="ts-detail-section-title" x-text="section.title"></div>
+                                                <div class="ts-kv-table">
+                                                    <template x-for="item in section.items" :key="item.key">
+                                                        <div style="display:contents">
+                                                            <span class="ts-kv-key" x-text="item.key"></span>
+                                                            <span class="ts-kv-val" x-text="item.val"></span>
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="section.type === 'code'">
+                                            <div>
+                                                <div class="ts-detail-section-title" x-text="section.title"></div>
+                                                <div class="ts-code-block">
+                                                    <button class="ts-copy-btn" @click.stop="copyToClipboard($el, section.val)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                    <pre class="ts-json" style="max-height:280px" x-text="typeof section.val === 'string' ? section.val : JSON.stringify(section.val, null, 2)"></pre>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="section.type === 'list'">
+                                            <div>
+                                                <div class="ts-detail-section-title" x-text="section.title"></div>
+                                                <div class="ts-badge-list">
+                                                    <template x-for="(item, li) in section.items" :key="li">
+                                                        <span class="ts-chip-plain" x-text="item"></span>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="section.type === 'preview'">
+                                            <div>
+                                                <div class="ts-detail-section-title" x-text="section.title"></div>
+                                                <div class="ts-preview-block">
+                                                    <template x-for="pair in Object.entries(section.val)" :key="pair[0]">
+                                                        <div class="ts-preview-line" :class="{ active: parseInt(pair[0]) === section.highlight }">
+                                                            <span class="ts-preview-line-num" x-text="pair[0]"></span>
+                                                            <span class="ts-preview-line-code" x-text="pair[1]"></span>
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="section.type === 'stack'">
+                                            <div>
+                                                <div class="ts-detail-section-title" x-text="section.title"></div>
+                                                <div class="ts-stack-wrap">
+                                                    <div class="ts-stack-header" @click.stop="entryStackExpanded = !entryStackExpanded">
+                                                        <span>
+                                                            <span x-text="entryStackExpanded ? '▼' : '▶'"></span>
+                                                            Stack trace
+                                                            <span x-text="`(${section.val.length} frames)`"></span>
+                                                        </span>
+                                                        <div style="display:flex;gap:.5rem">
+                                                            <span x-text="`${section.val.filter(f=>f.is_app_code).length} app`" style="color:#6366f1;font-weight:700"></span>
+                                                            <span x-text="`${section.val.filter(f=>!f.is_app_code).length} vendor`" style="color:#9ca3af"></span>
+                                                        </div>
+                                                    </div>
+                                                    <template x-if="entryStackExpanded">
+                                                        <div>
+                                                            <template x-for="(frame, idx) in section.val" :key="idx">
+                                                                <div class="ts-stack-frame" :class="frame.is_app_code ? 'app' : 'vendor'">
+                                                                    <div class="ts-stack-frame-gutter"></div>
+                                                                    <div class="ts-stack-frame-body">
+                                                                        <template x-if="frame.is_app_code">
+                                                                            <div>
+                                                                                <div class="ts-stack-class-short" x-text="frame.class ? shortClassName(frame.class) : shortPath(frame.file)"></div>
+                                                                                <div class="ts-stack-method-row">
+                                                                                    <span class="ts-stack-method" x-show="frame.function" x-text="frame.function + '()'"></span>
+                                                                                    <span class="ts-stack-ns" x-show="frame.class && namespaceOf(frame.class)" x-text="namespaceOf(frame.class)"></span>
+                                                                                </div>
+                                                                                <div class="ts-stack-location">
+                                                                                    <span x-text="shortPath(frame.file)"></span><span x-show="frame.line" x-text="':' + frame.line" class="ts-stack-line-badge"></span>
+                                                                                </div>
+                                                                            </div>
+                                                                        </template>
+                                                                        <template x-if="!frame.is_app_code">
+                                                                            <div>
+                                                                                <div class="ts-stack-func" x-text="(frame.class ? shortClassName(frame.class) + '::' : '') + (frame.function || '')"></div>
+                                                                                <div class="ts-stack-loc" x-text="vendorPackage(frame.file)"></div>
+                                                                            </div>
+                                                                        </template>
+                                                                    </div>
+                                                                </div>
+                                                            </template>
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        {{-- Log level alert banner --}}
+                                        <template x-if="section.type === 'alert'">
+                                            <div class="ts-log-alert" :class="`ts-log-${section.level === 'alert' ? 'alert-lvl' : section.level}`">
+                                                <div class="ts-log-alert-header">
+                                                    <span class="ts-log-alert-label" x-text="section.levelLabel || (section.level || '').toUpperCase()"></span>
+                                                </div>
+                                                <div class="ts-log-alert-message" x-text="section.message"></div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                                {{-- Raw JSON toggle --}}
+                                <div style="margin-top:.75rem">
+                                    <button class="ts-detail-link" style="background:none;border:none;cursor:pointer;padding:0;font-size:.78rem" @click.stop="showRawEntry=!showRawEntry" x-text="showRawEntry ? '▼ Hide raw JSON' : '▶ Show raw JSON'"></button>
+                                    <template x-if="showRawEntry">
+                                        <div class="ts-code-block" style="margin-top:.5rem">
+                                            <button class="ts-copy-btn" @click.stop="copyToClipboard($el, selectedEntry.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                            <pre class="ts-json" x-text="JSON.stringify(selectedEntry.content, null, 2)"></pre>
+                                        </div>
+                                    </template>
+                                </div>
+                                <div x-show="selectedEntry.batch_id" class="ts-batch-id-line">
+                                    Batch: <code style="font-size:.72rem" x-text="selectedEntry.batch_id"></code>
                                     &nbsp;·&nbsp;
                                     <a href="#" @click.prevent="filters.batch_id = selectedEntry.batch_id; search()" class="ts-detail-link">Filter batch</a>
                                 </div>
@@ -1060,12 +1348,12 @@
                                         <div class="ts-tree-primary">
                                             <div style="display:flex;justify-content:space-between;align-items:center">
                                                 <div style="display:flex;align-items:center;gap:.5rem">
-                                                    <span class="ts-badge" :class="'ts-badge-' + batchTree.primary.type.replace('_','-')" x-text="batchTree.primary.type"></span>
+                                                    <span class="ts-badge" :style="typeBadgeStyle(batchTree.primary.type)" x-text="batchTree.primary.type"></span>
                                                     <span style="font-size:.8125rem;font-weight:500" x-text="entryTitle(batchTree.primary)"></span>
                                                 </div>
                                                 <a :href="telescopeDetailUrl(batchTree.primary)" target="_blank" class="ts-detail-link">↗</a>
                                             </div>
-                                            <div style="font-size:.75rem;color:#6b7280;margin-top:.25rem" x-text="entrySub(batchTree.primary)"></div>
+                                            <div class="ts-sub-text" style="margin-top:.25rem" x-text="entrySub(batchTree.primary)"></div>
                                             <div style="font-size:.7rem;color:#9ca3af;margin-top:.25rem" x-text="`${batchTree.total} entries in batch` + (batchTree.truncated ? ` (showing first ${batchTree.limit})` : '')"></div>
                                         </div>
 
@@ -1077,7 +1365,7 @@
                                                     @click="toggleTreeSection(type)"
                                                 >
                                                     <div style="display:flex;align-items:center;gap:.5rem">
-                                                        <span class="ts-badge" :class="'ts-badge-' + type.replace('_','-')" x-text="type"></span>
+                                                        <span class="ts-badge" :style="typeBadgeStyle(type)" x-text="type"></span>
                                                         <span x-text="rows.length + ' ' + (rows.length === 1 ? 'entry' : 'entries')"></span>
                                                     </div>
                                                     <span x-text="openTreeSections.includes(type) ? '▲' : '▼'"></span>
@@ -1095,6 +1383,9 @@
                                                                         <div style="display:flex;align-items:center;gap:.25rem;flex-wrap:wrap">
                                                                             <span x-text="treeRowSummary(row)"></span>
                                                                             <span class="ts-tree-badges">
+                                                                                <template x-if="row.type === 'log' && row.content?.level">
+                                                                                    <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(row.content.level)}`" x-text="(row.content.level || '').toUpperCase()"></span>
+                                                                                </template>
                                                                                 <template x-if="row.is_slow"><span class="ts-badge-slow">SLOW</span></template>
                                                                                 <template x-if="row.is_n_plus_one"><span class="ts-badge-n1">N+1</span></template>
                                                                                 <template x-if="!row.is_n_plus_one && row.duplicate_count > 1">
@@ -1112,7 +1403,10 @@
                                                                     </div>
                                                                 </div>
                                                                 <template x-if="expandedTreeRows.includes(row.uuid)">
-                                                                    <pre class="ts-tree-expanded" x-text="JSON.stringify(row.content, null, 2)"></pre>
+                                                                    <div class="ts-code-block" style="margin-top:.25rem" @click.stop>
+                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, row.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                                        <pre class="ts-tree-expanded" x-text="JSON.stringify(row.content, null, 2)"></pre>
+                                                                    </div>
                                                                 </template>
                                                             </div>
                                                         </template>
@@ -1149,7 +1443,7 @@
                                         </template>
 
                                         {{-- Header --}}
-                                        <div style="font-size:.75rem;color:#6b7280;margin-bottom:.375rem;display:flex;justify-content:space-between;align-items:center">
+                                        <div class="ts-sub-text" style="margin-bottom:.375rem;display:flex;justify-content:space-between;align-items:center">
                                             <span x-text="`${timeline.total} events` + (timeline.truncated ? ` (showing first ${timeline.limit})` : '')"></span>
                                             <div style="display:flex;align-items:center;gap:.5rem">
                                                 <span x-text="timeline.duration_ms > 0 ? `≥${timeline.duration_ms}ms total` : 'same second'"></span>
@@ -1177,24 +1471,32 @@
                                                                     <div x-text="formatDuration(item.duration_own_ms)" style="color:#6366f1;font-weight:700"></div>
                                                                 </template>
                                                             </div>
-                                                            <div style="display:flex;gap:0;flex:1;border-radius:.375rem;overflow:hidden">
-                                                                <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
-                                                                <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
-                                                                    <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
-                                                                        <span class="ts-badge" :class="'ts-badge-' + item.type.replace('_','-')" x-text="item.type"></span>
-                                                                        <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
-                                                                        <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                            <div style="flex:1;min-width:0">
+                                                                <div style="display:flex;gap:0;border-radius:.375rem;overflow:hidden">
+                                                                    <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
+                                                                    <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
+                                                                        <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
+                                                                            <span class="ts-badge" :style="typeBadgeStyle(item.type)" x-text="item.type"></span>
+                                                                            <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
+                                                                            <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                        </div>
+                                                                        <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
+                                                                        <template x-if="item.type === 'log' && item.content?.level">
+                                                                            <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(item.content.level)}`" x-text="(item.content.level || '').toUpperCase()"></span>
+                                                                        </template>
+                                                                        <div class="ts-sub-text" x-text="entrySub(item)"></div>
+                                                                        {{-- Waterfall bar: root uses its own scale (full width = its duration) --}}
+                                                                        <template x-if="item.duration_own_ms != null && timeline.root_max_ms > 0">
+                                                                            <div class="ts-waterfall-bar" :style="`width:100%;background:${typeColor(item.type)};opacity:.3`"></div>
+                                                                        </template>
                                                                     </div>
-                                                                    <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
-                                                                    <div style="font-size:.75rem;color:#9ca3af" x-text="entrySub(item)"></div>
-                                                                    {{-- Waterfall duration bar for requests --}}
-                                                                    <template x-if="item.duration_own_ms != null && timeline.max_ms > 0">
-                                                                        <div class="ts-waterfall-bar" :style="`width:${Math.max(2, (item.duration_own_ms / timeline.max_ms) * 100)}%;background:${typeColor(item.type)};opacity:.35`"></div>
-                                                                    </template>
-                                                                    <template x-if="expandedTimelineRows.includes(item.uuid)">
-                                                                        <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
-                                                                    </template>
                                                                 </div>
+                                                                <template x-if="expandedTimelineRows.includes(item.uuid)">
+                                                                    <div class="ts-code-block" style="margin-top:.5rem" @click.stop>
+                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, item.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                                        <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
+                                                                    </div>
+                                                                </template>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -1207,69 +1509,88 @@
                                                             <div class="ts-timeline-delta">
                                                                 <div x-text="item.delta_ms > 0 ? `+${item.delta_ms}ms` : '0ms'" style="color:#9ca3af"></div>
                                                                 <template x-if="item.duration_own_ms != null">
-                                                                    <div x-text="formatDuration(item.duration_own_ms)" style="color:#374151;font-weight:600"></div>
+                                                                    <div x-text="formatDuration(item.duration_own_ms)" class="ts-timeline-dur"></div>
                                                                 </template>
                                                             </div>
-                                                            <div style="display:flex;gap:0;flex:1;border-radius:.375rem;overflow:hidden">
-                                                                <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
-                                                                <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
-                                                                    <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
-                                                                        <span class="ts-badge" :class="'ts-badge-' + item.type.replace('_','-')" x-text="item.type"></span>
-                                                                        <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
-                                                                        <template x-if="item.is_n_plus_one"><span class="ts-badge-n1">N+1</span></template>
-                                                                        <template x-if="!item.is_n_plus_one && item.duplicate_count > 1">
-                                                                            <span class="ts-badge-dup" x-text="`DUP×${item.duplicate_count}`"></span>
+                                                            <div style="flex:1;min-width:0">
+                                                                <div style="display:flex;gap:0;border-radius:.375rem;overflow:hidden">
+                                                                    <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
+                                                                    <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
+                                                                        <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
+                                                                            <span class="ts-badge" :style="typeBadgeStyle(item.type)" x-text="item.type"></span>
+                                                                            <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
+                                                                            <template x-if="item.is_n_plus_one"><span class="ts-badge-n1">N+1</span></template>
+                                                                            <template x-if="!item.is_n_plus_one && item.duplicate_count > 1">
+                                                                                <span class="ts-badge-dup" x-text="`DUP×${item.duplicate_count}`"></span>
+                                                                            </template>
+                                                                            <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                        </div>
+                                                                        <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
+                                                                        <template x-if="item.type === 'log' && item.content?.level">
+                                                                            <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(item.content.level)}`" x-text="(item.content.level || '').toUpperCase()"></span>
                                                                         </template>
-                                                                        <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
-                                                                    </div>
-                                                                    <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
-                                                                    {{-- Origin: file:line (logs show "call site not captured" if absent) --}}
-                                                                    <template x-if="item.origin">
-                                                                        <div class="ts-origin" x-text="originLabel(item.origin)" :title="item.origin"></div>
-                                                                    </template>
-                                                                    <template x-if="!item.origin && item.type === 'log'">
-                                                                        <div class="ts-origin" style="opacity:.4;font-style:italic">call site not captured</div>
-                                                                    </template>
-                                                                    <div style="font-size:.75rem;color:#9ca3af" x-text="entrySub(item)"></div>
-                                                                    {{-- Waterfall duration bar --}}
-                                                                    <template x-if="item.duration_own_ms != null && timeline.max_ms > 0">
-                                                                        <div class="ts-waterfall-bar" :style="`width:${Math.max(2, (item.duration_own_ms / timeline.max_ms) * 100)}%;background:${typeColor(item.type)};opacity:.4`"></div>
-                                                                    </template>
-                                                                    {{-- Pretty stack trace --}}
-                                                                    <template x-if="item.stack && item.stack.length > 0">
-                                                                        <div class="ts-stack-wrap" style="margin-top:.375rem" @click.stop>
-                                                                            <div class="ts-stack-header" @click="toggleStackExpand(item.uuid)">
-                                                                                <span>
-                                                                                    <span x-text="expandedStacks.includes(item.uuid) ? '▼' : '▶'"></span>
-                                                                                    Stack trace
-                                                                                    <span x-text="`(${item.stack.length} frames)`"></span>
-                                                                                </span>
-                                                                                <span x-text="`${item.stack.filter(f => f.is_app_code).length} app`" style="color:#6366f1;font-weight:600"></span>
-                                                                            </div>
-                                                                            <template x-if="expandedStacks.includes(item.uuid)">
-                                                                                <div>
-                                                                                    <template x-for="(frame, idx) in item.stack" :key="idx">
-                                                                                        <div class="ts-stack-frame" :class="frame.is_app_code ? 'app' : 'vendor'">
-                                                                                            <div class="ts-stack-frame-gutter"></div>
-                                                                                            <div class="ts-stack-frame-body">
-                                                                                                <div class="ts-stack-func" x-text="frame.class ? frame.class + '::' + frame.function : frame.function"></div>
-                                                                                                <div class="ts-stack-loc">
-                                                                                                    <span x-text="shortPath(frame.file)"></span>
-                                                                                                    <template x-if="frame.line">
-                                                                                                        <span class="ts-stack-line-num" x-text="':' + frame.line"></span>
+                                                                        {{-- Origin: file:line (logs show "call site not captured" if absent) --}}
+                                                                        <template x-if="item.origin">
+                                                                            <div class="ts-origin" x-text="originLabel(item.origin)" :title="item.origin"></div>
+                                                                        </template>
+                                                                        <template x-if="!item.origin && item.type === 'log'">
+                                                                            <div class="ts-origin" style="opacity:.4;font-style:italic">call site not captured</div>
+                                                                        </template>
+                                                                        <div class="ts-sub-text" x-text="entrySub(item)"></div>
+                                                                        {{-- Waterfall duration bar --}}
+                                                                        <template x-if="item.duration_own_ms != null && timeline.max_ms > 0">
+                                                                            <div class="ts-waterfall-bar" :style="`width:${Math.max(2, (item.duration_own_ms / timeline.max_ms) * 100)}%;background:${typeColor(item.type)};opacity:.4`"></div>
+                                                                        </template>
+                                                                        {{-- Pretty stack trace --}}
+                                                                        <template x-if="item.stack && item.stack.length > 0">
+                                                                            <div class="ts-stack-wrap" style="margin-top:.375rem" @click.stop>
+                                                                                <div class="ts-stack-header" @click="toggleStackExpand(item.uuid)">
+                                                                                    <span>
+                                                                                        <span x-text="expandedStacks.includes(item.uuid) ? '▼' : '▶'"></span>
+                                                                                        Stack trace
+                                                                                        <span x-text="`(${item.stack.length} frames)`"></span>
+                                                                                    </span>
+                                                                                    <span x-text="`${item.stack.filter(f => f.is_app_code).length} app`" style="color:#6366f1;font-weight:600"></span>
+                                                                                </div>
+                                                                                <template x-if="expandedStacks.includes(item.uuid)">
+                                                                                    <div>
+                                                                                        <template x-for="(frame, idx) in item.stack" :key="idx">
+                                                                                            <div class="ts-stack-frame" :class="frame.is_app_code ? 'app' : 'vendor'">
+                                                                                                <div class="ts-stack-frame-gutter"></div>
+                                                                                                <div class="ts-stack-frame-body">
+                                                                                                    <template x-if="frame.is_app_code">
+                                                                                                        <div>
+                                                                                                            <div class="ts-stack-class-short" x-text="frame.class ? shortClassName(frame.class) : shortPath(frame.file)"></div>
+                                                                                                            <div class="ts-stack-method-row">
+                                                                                                                <span class="ts-stack-method" x-show="frame.function" x-text="frame.function + '()'"></span>
+                                                                                                                <span class="ts-stack-ns" x-show="frame.class && namespaceOf(frame.class)" x-text="namespaceOf(frame.class)"></span>
+                                                                                                            </div>
+                                                                                                            <div class="ts-stack-location">
+                                                                                                                <span x-text="shortPath(frame.file)"></span><span x-show="frame.line" x-text="':' + frame.line" class="ts-stack-line-badge"></span>
+                                                                                                            </div>
+                                                                                                        </div>
+                                                                                                    </template>
+                                                                                                    <template x-if="!frame.is_app_code">
+                                                                                                        <div>
+                                                                                                            <div class="ts-stack-func" x-text="(frame.class ? shortClassName(frame.class) + '::' : '') + (frame.function || '')"></div>
+                                                                                                            <div class="ts-stack-loc" x-text="vendorPackage(frame.file)"></div>
+                                                                                                        </div>
                                                                                                     </template>
                                                                                                 </div>
                                                                                             </div>
-                                                                                        </div>
-                                                                                    </template>
-                                                                                </div>
-                                                                            </template>
-                                                                        </div>
-                                                                    </template>
-                                                                    <template x-if="expandedTimelineRows.includes(item.uuid)">
-                                                                        <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
-                                                                    </template>
+                                                                                        </template>
+                                                                                    </div>
+                                                                                </template>
+                                                                            </div>
+                                                                        </template>
+                                                                    </div>
                                                                 </div>
+                                                                <template x-if="expandedTimelineRows.includes(item.uuid)">
+                                                                    <div class="ts-code-block" style="margin-top:.5rem" @click.stop>
+                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, item.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                                        <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
+                                                                    </div>
+                                                                </template>
                                                             </div>
                                                         </div>
                                                         <div class="ts-timeline-sep" x-show="i < sortedTimeline().length - 1"></div>
@@ -1381,6 +1702,8 @@ function telescopeSartoPage() {
         timelineOrder:       'asc',
         expandedTimelineRows:[],
         expandedStacks:      [],
+        entryStackExpanded:  false,
+        showRawEntry:        false,
 
         // ─── Resize state ──────────────────────────────────
         isResizing:       false,
@@ -1568,6 +1891,8 @@ function telescopeSartoPage() {
             this.expandedTreeRows     = [];
             this.expandedTimelineRows = [];
             this.expandedStacks       = [];
+            this.entryStackExpanded   = false;
+            this.showRawEntry         = false;
         },
 
         // ─── Batch tree (right panel, All-entries view) ───
@@ -1614,9 +1939,16 @@ function telescopeSartoPage() {
             fetch(`${SARTO_PREFIX}/sequence?batch_id=${encodeURIComponent(this.selectedEntry.batch_id)}`)
                 .then(r => r.json())
                 .then(d => {
-                    // Compute max duration for waterfall bars (frontend side)
-                    const allMs = (d.entries || []).map(e => e.duration_own_ms || 0);
-                    d.max_ms = Math.max(...allMs, 1);
+                    // Compute max duration for waterfall bars per-type group so that
+                    // short query bars (< 1ms) aren't dwarfed by a 3s request bar.
+                    // Root request/job/command gets its own scale; everything else scales together.
+                    const root    = d.primary_uuid ? (d.entries || []).find(e => e.uuid === d.primary_uuid) : null;
+                    const rootMs  = root?.duration_own_ms || 0;
+                    const childMs = (d.entries || [])
+                        .filter(e => e.uuid !== d.primary_uuid && e.duration_own_ms != null)
+                        .map(e => e.duration_own_ms);
+                    d.max_ms       = Math.max(...childMs, 1);   // scale for non-root entries
+                    d.root_max_ms  = Math.max(rootMs, 1);       // scale for root entry only
                     this.timeline        = d;
                     this.timelineLoading = false;
                 })
@@ -1696,8 +2028,14 @@ function telescopeSartoPage() {
                     ].filter(Boolean).join(' · ');
                 case 'job':
                     return [c.status || null, c.queue || null, c.connection || null].filter(Boolean).join(' · ');
-                case 'log':
-                    return c.level ? `[${c.level.toUpperCase()}]` : '';
+                case 'log': {
+                    const cf = c.context?.file;
+                    if (cf) {
+                        const short = cf.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
+                        return short + (c.context?.line ? `:${c.context.line}` : '');
+                    }
+                    return '';
+                }
                 case 'cache':
                     return [c.type ? c.type.toUpperCase() : null, c.key ? `"${String(c.key).substring(0,40)}"` : null].filter(Boolean).join(' ');
                 case 'command':
@@ -1746,11 +2084,14 @@ function telescopeSartoPage() {
                     ].filter(Boolean).join(' · ');
                 case 'command':
                     return c.exit_code != null ? `exit: ${c.exit_code}` : '';
-                case 'log':
-                    return [
-                        c.level ? `[${c.level.toUpperCase()}]` : null,
-                        (c.message || '').substring(0, 80),
-                    ].filter(Boolean).join(' ');
+                case 'log': {
+                    const cf = c.context?.file;
+                    if (cf) {
+                        const short = cf.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
+                        return short + (c.context?.line ? `:${c.context.line}` : '');
+                    }
+                    return (c.level || '').toUpperCase();
+                }
                 case 'schedule':
                     return [c.expression || null, c.description || null].filter(Boolean).join(' — ');
                 default:
@@ -1795,22 +2136,15 @@ function telescopeSartoPage() {
             }
         },
 
-        sortedBatchStats(stats) {
+        sortedBatchStats(stats, ownType = null) {
             const HIDDEN = new Set(['gate', 'model', 'cache', 'redis', 'view', 'dump']);
             return Object.entries(stats)
-                .filter(([type]) => !HIDDEN.has(type))
+                .filter(([type]) => !HIDDEN.has(type) && type !== ownType)
                 .sort(([, a], [, b]) => b - a);
         },
 
         chipLabel(type, count) {
-            const abbrev = {
-                query: 'SQL', model: 'model', request: 'req', exception: 'err',
-                cache: 'cache', log: 'log', gate: 'gate', job: 'job',
-                event: 'event', command: 'cmd', notification: 'notify',
-                schedule: 'sched', mail: 'mail', redis: 'redis',
-                client_request: 'http', view: 'view',
-            };
-            return `${abbrev[type] || type} ×${count}`;
+            return `${type} ×${count}`;
         },
 
         treeRowSummary(row) {
@@ -1852,6 +2186,12 @@ function telescopeSartoPage() {
             return TYPE_COLORS[type] || '#9ca3af';
         },
 
+        /** Inline style for type badges and chips — unified with timeline colors. */
+        typeBadgeStyle(type) {
+            const c = this.typeColor(type);
+            return `background:${c}22;color:${c};border:1px solid ${c}44`;
+        },
+
         statusClass(status) {
             if (!status) return '';
             const s = parseInt(status);
@@ -1869,6 +2209,338 @@ function telescopeSartoPage() {
             if (diff < 3600)  return `${Math.floor(diff / 60)}m ago`;
             if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
             return d.toLocaleDateString();
+        },
+
+        // ─── Stack trace helpers ───────────────────────────
+
+        /** Last segment of a fully-qualified class name. */
+        shortClassName(fqcn) {
+            if (!fqcn) return '';
+            return fqcn.split('\\').pop();
+        },
+
+        /** Everything before the last backslash. */
+        namespaceOf(fqcn) {
+            if (!fqcn) return '';
+            const parts = fqcn.split('\\');
+            return parts.length > 1 ? parts.slice(0, -1).join('\\') : '';
+        },
+
+        /** Extract vendor/package from an absolute file path. */
+        vendorPackage(filePath) {
+            if (!filePath) return 'vendor';
+            const m = (filePath || '').match(/vendor\/([^/]+\/[^/]+)/);
+            return m ? m[1] : 'vendor';
+        },
+
+        /**
+         * Parse a raw PHP string trace (format: "#N /abs/path(line): Class->method()")
+         * into the same frame shape used by parsed Telescope stacks.
+         * Skips pure Illuminate/Symfony frames; marks app code by /app/ not in /vendor/.
+         */
+        parseRawTrace(traceStr) {
+            if (!traceStr || typeof traceStr !== 'string') return [];
+            const frames = [];
+            for (const line of traceStr.split('\n')) {
+                const m = line.match(/^#\d+\s+(.+?)\((\d+)\):\s+(.+)$/);
+                if (!m) continue;
+                const file    = m[1];
+                const lineNum = parseInt(m[2]);
+                const call    = m[3]; // "Class->method()" or "Class::method()"
+
+                // Skip pure framework internals to reduce noise
+                if (file.includes('/Illuminate/Pipeline/') || file.includes('/Symfony/')) continue;
+
+                let cls = null, fn = null;
+                const arrow  = call.match(/^(.+)->([^(]+)/);
+                const static_ = call.match(/^(.+)::([^(]+)/);
+                if (arrow)   { cls = arrow[1];   fn = arrow[2]; }
+                else if (static_) { cls = static_[1]; fn = static_[2]; }
+
+                const isApp = file.includes('/app/') && !file.includes('/vendor/');
+                frames.push({
+                    file:        file.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/'),
+                    line:        lineNum,
+                    function:    fn,
+                    class:       cls,
+                    is_app_code: isApp,
+                });
+            }
+            return frames.slice(0, 25);
+        },
+
+        /** CSS class suffix for a log level. */
+        logLevelClass(level) {
+            const l = (level || '').toLowerCase();
+            if (l === 'alert') return 'alert-lvl';
+            return l || 'info';
+        },
+
+        // ─── Type-specific entry view ──────────────────────
+
+        /**
+         * Build an array of display sections for the Entry detail panel.
+         * Each section: { type: 'kv'|'code'|'list'|'preview'|'stack'|'alert', title, ... }
+         */
+        entryView(entry) {
+            if (!entry) return [];
+            const c = entry.content || {};
+            const sections = [];
+
+            const kv = (title, rows) => {
+                const items = rows.filter(r => r.val != null && r.val !== '' && r.val !== undefined);
+                if (items.length) sections.push({ type: 'kv', title, items });
+            };
+            const code = (title, val) => {
+                if (val == null) return;
+                if (typeof val === 'object' && !Array.isArray(val) && !Object.keys(val).length) return;
+                if (val === '' || val === '[]') return;
+                sections.push({ type: 'code', title, val });
+            };
+            const list = (title, items) => {
+                if (Array.isArray(items) && items.length) sections.push({ type: 'list', title, items });
+            };
+            const stack = (title, frames) => {
+                if (frames && frames.length) sections.push({ type: 'stack', title, val: frames });
+            };
+
+            switch (entry.type) {
+                case 'request':
+                    kv('Request', [
+                        { key: 'Method',     val: c.method },
+                        { key: 'URI',        val: c.uri },
+                        { key: 'Status',     val: c.response_status },
+                        { key: 'Duration',   val: c.duration != null ? `${c.duration}ms` : null },
+                        { key: 'Memory',     val: c.memory   != null ? `${c.memory}MB`   : null },
+                        { key: 'Controller', val: c.controller_action },
+                        { key: 'IP',         val: c.ip_address },
+                        { key: 'Hostname',   val: c.hostname },
+                    ]);
+                    if (c.user?.id) kv('User', [
+                        { key: 'ID',    val: c.user.id },
+                        { key: 'Name',  val: c.user.name },
+                        { key: 'Email', val: c.user.email },
+                    ]);
+                    list('Middleware', c.middleware);
+                    code('Request Headers',  c.headers);
+                    if (c.payload && c.payload !== '[]') code('Payload', c.payload);
+                    if (c.session && Object.keys(c.session || {}).length) code('Session', c.session);
+                    code('Response Headers', c.response_headers);
+                    code('Response',         c.response);
+                    break;
+
+                case 'exception':
+                    kv('Exception', [
+                        { key: 'Class',       val: c.class },
+                        { key: 'Message',     val: c.message },
+                        { key: 'File',        val: c.file },
+                        { key: 'Line',        val: c.line },
+                        { key: 'Occurrences', val: c.occurrences },
+                        { key: 'Hostname',    val: c.hostname },
+                    ]);
+                    if (c.user?.id) kv('User', [
+                        { key: 'ID',    val: c.user.id },
+                        { key: 'Name',  val: c.user.name },
+                        { key: 'Email', val: c.user.email },
+                    ]);
+                    if (c.context && Object.keys(c.context || {}).length) code('Context', c.context);
+                    if (c.line_preview && Object.keys(c.line_preview || {}).length)
+                        sections.push({ type: 'preview', title: 'Line Preview', val: c.line_preview, highlight: c.line });
+                    stack('Stack Trace', entry.stack);
+                    break;
+
+                case 'log': {
+                    // Prominent level-colored message banner
+                    sections.push({ type: 'alert', level: this.logLevelClass(c.level), levelLabel: (c.level || '').toUpperCase(), message: c.message });
+
+                    kv('Log', [
+                        { key: 'Level',    val: (c.level || '').toUpperCase() },
+                        { key: 'Hostname', val: c.hostname },
+                    ]);
+                    if (c.user?.id) kv('User', [
+                        { key: 'ID',    val: c.user.id },
+                        { key: 'Name',  val: c.user.name },
+                        { key: 'Email', val: c.user.email },
+                    ]);
+
+                    const ctx = c.context || {};
+                    if (typeof ctx === 'object' && Object.keys(ctx).length) {
+                        // User nested in context
+                        if (ctx.user?.id && !c.user?.id) kv('User', [
+                            { key: 'ID',    val: ctx.user.id },
+                            { key: 'Name',  val: ctx.user.name },
+                            { key: 'Email', val: ctx.user.email },
+                        ]);
+
+                        // Error details embedded in context (e.g. caught exception re-logged)
+                        if (ctx.message || ctx.file) kv('Error Context', [
+                            { key: 'Message', val: ctx.message },
+                            { key: 'File',    val: ctx.file ? ctx.file.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/') : null },
+                            { key: 'Line',    val: ctx.line },
+                            { key: 'Code',    val: ctx.code },
+                        ]);
+
+                        // Raw string trace in context → parse into beautiful stack
+                        if (typeof ctx.trace === 'string') {
+                            const parsed = this.parseRawTrace(ctx.trace);
+                            stack('Stack Trace', parsed);
+                        }
+
+                        // Other interesting context fields (exclude already-shown meta)
+                        const skip = new Set(['user', 'trace', 'message', 'file', 'line', 'code', 'previous']);
+                        const remaining = Object.fromEntries(Object.entries(ctx).filter(([k]) => !skip.has(k)));
+                        if (Object.keys(remaining).length) code('Context', remaining);
+                    } else if (typeof ctx === 'string' || (ctx && !Object.keys(ctx).length)) {
+                        // Scalar context
+                        code('Context', ctx);
+                    }
+                    break;
+                }
+
+                case 'query':
+                    kv('Query', [
+                        { key: 'Connection', val: c.connection || c.driver },
+                        { key: 'Time',       val: c.time != null ? `${c.time}ms` : null },
+                        { key: 'Slow',       val: c.slow ? 'Yes ⚠' : null },
+                        { key: 'File',       val: entry.origin?.file },
+                        { key: 'Line',       val: entry.origin?.line },
+                    ]);
+                    code('SQL', c.sql || c.query);
+                    if (Array.isArray(c.bindings) && c.bindings.length) code('Bindings', c.bindings);
+                    break;
+
+                case 'job':
+                    kv('Job', [
+                        { key: 'Name',       val: c.name || c.displayName },
+                        { key: 'Status',     val: c.status },
+                        { key: 'Queue',      val: c.queue },
+                        { key: 'Connection', val: c.connection },
+                        { key: 'Tries',      val: c.tries },
+                        { key: 'Timeout',    val: c.timeout },
+                        { key: 'Max Tries',  val: c.maxTries },
+                    ]);
+                    if (c.exception) kv('Failure', [{ key: 'Error', val: c.exception }]);
+                    if (c.data) code('Data', c.data);
+                    break;
+
+                case 'event':
+                    kv('Event', [{ key: 'Name', val: c.name }]);
+                    if (c.data != null)        code('Payload',   c.data);
+                    if (c.listeners?.length)   code('Listeners', c.listeners);
+                    break;
+
+                case 'cache':
+                    kv('Cache', [
+                        { key: 'Type',       val: c.type },
+                        { key: 'Key',        val: c.key },
+                        { key: 'Expiration', val: c.expiration },
+                    ]);
+                    if (c.value != null) code('Value', c.value);
+                    break;
+
+                case 'gate':
+                    kv('Gate', [
+                        { key: 'Ability',   val: c.ability },
+                        { key: 'Result',    val: c.result },
+                        { key: 'Arguments', val: c.arguments ? JSON.stringify(c.arguments) : null },
+                    ]);
+                    if (c.user?.id) kv('User', [
+                        { key: 'ID',   val: c.user.id },
+                        { key: 'Name', val: c.user.name },
+                    ]);
+                    break;
+
+                case 'model':
+                    kv('Model', [
+                        { key: 'Model',  val: c.model },
+                        { key: 'Action', val: c.action },
+                    ]);
+                    if (c.changes    && Object.keys(c.changes    || {}).length) code('Changes',    c.changes);
+                    if (c.properties && Object.keys(c.properties || {}).length) code('Properties', c.properties);
+                    break;
+
+                case 'notification':
+                    kv('Notification', [
+                        { key: 'Class',      val: c.notification },
+                        { key: 'Notifiable', val: c.notifiable },
+                        { key: 'Channel',    val: c.channel },
+                        { key: 'Queued',     val: c.queued != null ? (c.queued ? 'Yes' : 'No') : null },
+                    ]);
+                    break;
+
+                case 'mail':
+                    kv('Mail', [
+                        { key: 'Subject', val: c.subject },
+                        { key: 'Mailer',  val: c.mailer },
+                        { key: 'From',    val: Array.isArray(c.from) ? c.from.map(f => f.name ? `${f.name} <${f.address}>` : f.address).join(', ') : c.from },
+                        { key: 'To',      val: Array.isArray(c.to)   ? c.to.map(f   => f.name ? `${f.name} <${f.address}>` : f.address).join(', ') : c.to },
+                        { key: 'Queued',  val: c.queued != null ? (c.queued ? 'Yes' : 'No') : null },
+                    ]);
+                    if (c.html) code('Preview (HTML)', c.html);
+                    break;
+
+                case 'redis':
+                    code('Command', [c.command, ...(Array.isArray(c.parameters) ? c.parameters : [])].join(' '));
+                    break;
+
+                case 'client_request':
+                    kv('HTTP Client', [
+                        { key: 'Method',   val: c.method },
+                        { key: 'URI',      val: c.uri },
+                        { key: 'Status',   val: c.response_status },
+                        { key: 'Duration', val: c.duration != null ? `${c.duration}ms` : null },
+                    ]);
+                    code('Request Headers',  c.request_headers || c.headers);
+                    if (c.payload) code('Request Body', c.payload);
+                    code('Response Headers', c.response_headers);
+                    code('Response',         c.response);
+                    break;
+
+                case 'command':
+                    kv('Artisan Command', [
+                        { key: 'Command',   val: c.command },
+                        { key: 'Exit Code', val: c.exit_code },
+                    ]);
+                    if (c.arguments && Object.keys(c.arguments || {}).length) code('Arguments', c.arguments);
+                    if (c.options   && Object.keys(c.options   || {}).length) code('Options',   c.options);
+                    if (c.output) code('Output', c.output);
+                    break;
+
+                case 'schedule':
+                    kv('Scheduled Task', [
+                        { key: 'Command',     val: c.command },
+                        { key: 'Expression',  val: c.expression },
+                        { key: 'Description', val: c.description },
+                        { key: 'Timezone',    val: c.timezone },
+                    ]);
+                    if (c.output) code('Output', c.output);
+                    break;
+
+                case 'view':
+                    kv('View', [
+                        { key: 'Name',   val: c.name },
+                        { key: 'Path',   val: c.path },
+                        { key: 'Locale', val: c.locale },
+                    ]);
+                    if (c.data && Object.keys(c.data || {}).length) code('Data', c.data);
+                    break;
+
+                default:
+                    code('Content', c);
+            }
+            return sections;
+        },
+
+        /** Copy value to clipboard; briefly change button text as feedback. */
+        async copyToClipboard(btn, val) {
+            const text = typeof val === 'string' ? val : JSON.stringify(val, null, 2);
+            try {
+                await navigator.clipboard.writeText(text);
+                const orig = btn.textContent;
+                btn.textContent = '✓ Copied';
+                btn.style.opacity = '1';
+                setTimeout(() => { btn.textContent = orig; btn.style.opacity = ''; }, 1300);
+            } catch (_) {}
         },
     };
 }

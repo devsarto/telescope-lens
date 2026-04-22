@@ -10,7 +10,7 @@ vendor/
 *.sublime-workspace
 .vscode/
 .idea/
-
+.github
 # Ignore OS files
 .DS_Store
 Thumbs.db

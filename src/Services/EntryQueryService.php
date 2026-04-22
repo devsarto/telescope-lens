@@ -332,7 +332,8 @@ class EntryQueryService
      * Append per-batch non-hidden type counts to each entry that has a batch_id.
      *
      * Batches all batch_ids into a single DB query to avoid N+1. Counts are keyed
-     * by type so the frontend can render chips (e.g. "3 queries, 1 exception").
+     * by type so the frontend can render chips (e.g. "query ×66, event ×3").
+     * All types are counted — display filtering is the frontend's responsibility.
      */
     public function attachBatchStats(array $entries): array
     {
@@ -345,7 +346,6 @@ class EntryQueryService
         $rows = $this->telescopeQuery()
             ->selectRaw('batch_id, type, COUNT(*) as cnt')
             ->whereIn('batch_id', $batchIds)
-            ->whereNotIn('type', self::HIDDEN_ENTRY_TYPES)
             ->groupBy('batch_id', 'type')
             ->get();
 
@@ -476,9 +476,13 @@ class EntryQueryService
             }
         }
 
-        // Identify the primary entry: request/job/command/schedule/exception, fallback to first
+        // Identify the primary entry by type priority — request is always the outermost
+        // trigger even if its sequence is higher than exception (which is recorded mid-request).
         $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
-        $primary      = $entries->first(fn ($e) => in_array($e->type, $primaryTypes)) ?? $entries->first();
+        $primary = $entries
+            ->filter(fn ($e) => in_array($e->type, $primaryTypes))
+            ->sortBy(fn ($e) => array_search($e->type, $primaryTypes))
+            ->first() ?? $entries->first();
         $primaryUuid  = $primary?->uuid;
 
         $formatted = $entries->map(function ($entry) use ($firstUs, $hashCounts, $parseTs) {

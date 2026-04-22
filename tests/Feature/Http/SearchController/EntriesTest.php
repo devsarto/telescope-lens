@@ -193,7 +193,7 @@ it('filters by index_only true', function () {
 });
 
 it('includes batch_stats when index_only is set', function () {
-    // Arrange — one primary request + query/log siblings (secondary types, excluded from chips)
+    // Arrange — one primary request + query/log siblings + exception
     $batchId = 'batch-stats-test-001';
     TelescopeEntryFactory::new()->type('request')->batchId($batchId)->create();
     TelescopeEntryFactory::new()->type('query')->batchId($batchId)->shouldNotDisplayOnIndex()->create();
@@ -207,10 +207,11 @@ it('includes batch_stats when index_only is set', function () {
     // Assert
     $response->assertStatus(200);
     $entry = collect($response->json('entries'))->first();
-    // query and log are hidden from batch_stats (secondary types)
+    // All types in the batch are counted — display filtering is the frontend's responsibility
     expect($entry)->toHaveKey('batch_stats')
-        ->and($entry['batch_stats'])->not->toHaveKey('query')
-        ->and($entry['batch_stats'])->not->toHaveKey('log')
+        ->and($entry['batch_stats']['request'])->toBe(1)
+        ->and($entry['batch_stats']['query'])->toBe(2)
+        ->and($entry['batch_stats']['log'])->toBe(1)
         ->and($entry['batch_stats']['exception'])->toBe(1);
 });
 

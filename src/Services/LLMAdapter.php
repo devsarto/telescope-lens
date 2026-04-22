@@ -46,6 +46,8 @@ PROMPT;
             'openrouter'   => $this->callOpenRouter($query),
             'ollama'       => $this->callOllama($query),
             'huggingface'  => $this->callHuggingFace($query),
+            'groq'         => $this->callGroq($query),
+            'gemini'       => $this->callGemini($query),
             default        => throw new \RuntimeException("Unknown LLM driver: {$this->driver}"),
         };
 
@@ -179,6 +181,54 @@ PROMPT;
         }
 
         return is_string($data) ? $data : '';
+    }
+
+    private function callGroq(string $query): string
+    {
+        $key   = $this->apiKey ?? config('telescope-sarto.llm.groq.api_key');
+        $model = config('telescope-sarto.llm.groq.model', 'llama3-8b-8192');
+
+        $response = $this->http->post('https://api.groq.com/openai/v1/chat/completions', [
+            'headers' => [
+                'Authorization' => "Bearer {$key}",
+                'Content-Type'  => 'application/json',
+            ],
+            'json' => [
+                'model'    => $model,
+                'messages' => [
+                    ['role' => 'system', 'content' => self::SYSTEM_PROMPT],
+                    ['role' => 'user',   'content' => $query],
+                ],
+                'temperature' => 0.1,
+            ],
+        ]);
+
+        $data = json_decode($response->getBody()->getContents(), true);
+        return $data['choices'][0]['message']['content'] ?? '';
+    }
+
+    private function callGemini(string $query): string
+    {
+        $key   = $this->apiKey ?? config('telescope-sarto.llm.gemini.api_key');
+        $model = config('telescope-sarto.llm.gemini.model', 'gemini-1.5-flash');
+
+        $response = $this->http->post(
+            "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}",
+            [
+                'headers' => ['Content-Type' => 'application/json'],
+                'json'    => [
+                    'contents' => [[
+                        'parts' => [[
+                            'text' => self::SYSTEM_PROMPT . "\n\nUser query: {$query}\n\nJSON:",
+                        ]],
+                    ]],
+                    'generationConfig' => ['temperature' => 0.1],
+                ],
+            ]
+        );
+
+        $data = json_decode($response->getBody()->getContents(), true);
+        return $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
     }
 
     // ─── JSON extraction ─────────────────────────────────────────────────────

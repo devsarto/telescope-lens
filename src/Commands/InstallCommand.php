@@ -3,135 +3,122 @@
 namespace DevSarto\TelescopeSarto\Commands;
 
 use Illuminate\Console\Command;
-use DevSarto\TelescopeSarto\Services\QdrantService;
+use DevSarto\TelescopeSarto\Commands\Concerns\HasAiProviderWizard;
 
 class InstallCommand extends Command
 {
-    protected $signature = 'telescope-sarto:install {--force : Overwrite existing config/views}';
-    protected $description = 'Install Telescope Sarto — publish config and initialize Qdrant.';
+    use HasAiProviderWizard;
 
-    /**
-     * Execute the install command.
-     *
-     * @return int
-     */
+    protected $signature = 'telescope-sarto:install
+                            {--force : Overwrite existing config/views}
+                            {--quick : Skip wizard and use all defaults (for CI/CD)}';
+
+    protected $description = 'Install Telescope Sarto — publish config, run migrations, and configure AI providers.';
+
     public function handle(): int
     {
-        $this->info('🧠 Installing Telescope Sarto...');
+        $this->newLine();
+        $this->line('<fg=cyan;options=bold>🧠  Telescope Sarto — Install Wizard</>');
+        $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
+        $this->newLine();
 
-        // Publish configuration
-        $this->call('vendor:publish', [
-            '--tag' => 'telescope-sarto-config',
-            '--force' => $this->option('force')
-        ]);
+        $quick = $this->option('quick');
 
-        // Publish views
-        if ($this->confirm('Inject Telescope Sarto AI search into Telescope default UI?', true)) {
-            $this->call('vendor:publish', [
-                '--tag' => 'telescope-sarto-telescope-views',
-                '--force' => $this->option('force')
+        // ── Step 1: Publish config ──────────────────────────────────────────
+        $this->sectionHeader('Publish Config', 1, 7);
+        $this->components->task('Publishing telescope-sarto config', function () {
+            $this->callSilently('vendor:publish', [
+                '--tag'   => 'telescope-sarto-config',
+                '--force' => $this->option('force'),
             ]);
+        });
+
+        // ── Step 2: Telescope UI injection ─────────────────────────────────
+        $this->newLine();
+        $this->sectionHeader('Telescope UI Integration', 2, 7);
+        $injectUi = $quick || $this->confirm('Inject AI search into the default Telescope UI?', true);
+        if ($injectUi) {
+            $this->components->task('Publishing Telescope layout override', function () {
+                $this->callSilently('vendor:publish', [
+                    '--tag'   => 'telescope-sarto-telescope-views',
+                    '--force' => $this->option('force'),
+                ]);
+            });
         }
 
-        // Run database migration for new fields
-        if ($this->confirm('Run database migration to add new fields to telescope_entries?', true)) {
-            $this->call('migrate');
+        // ── Step 3: Database migration ──────────────────────────────────────
+        $this->newLine();
+        $this->sectionHeader('Database Migration', 3, 7);
+        $runMigrations = $quick || $this->confirm('Run database migrations?', true);
+        if ($runMigrations) {
+            $this->components->task('Running migrations', function () {
+                $this->callSilently('migrate');
+            });
         }
 
-        // Setup Qdrant if configured
-        if ($this->confirm('Setup Qdrant collection via telescope-sarto:sync-entries?', false)) {
-            $this->call('telescope-sarto:sync-entries');
-        }
-
+        // ── Step 4: Vector store ────────────────────────────────────────────
         $this->newLine();
-        $this->info('✅ Telescope Sarto installed successfully!');
-        $this->newLine();
-        
-        $this->line('🎉 <fg=green>You can now access Telescope Sarto at:</fg=green>');
-        $this->line('   <fg=blue>' . url('/telescope-sarto') . '</fg=blue>');
-        $this->newLine();
-        
-        $this->line('<fg=yellow>Quick Start:</fg=yellow>');
-        $this->line('  1. Visit the URL above');
-        $this->line('  2. Try searching: "database errors in last hour"');
-        $this->line('  3. Use filters for specific batch IDs or types');
-        $this->newLine();
-        
-        if (config('telescope-sarto.qdrant.enabled', false)) {
-            $this->line('<fg=green>AI Features Active:</fg=green> Semantic search enabled');
+        $this->sectionHeader('Vector Store', 4, 7);
+        if ($quick) {
+            $vectorStore                              = 'qdrant';
+            $this->envWrites['TELESCOPE_VECTOR_STORE'] = 'qdrant';
+            $this->components->twoColumnDetail('Vector store', '<fg=green>qdrant (default)</>');
         } else {
-            $this->line('<fg=yellow>AI Features:</fg=yellow> Configure Qdrant for semantic search');
+            $vectorStore = $this->chooseVectorStore();
         }
+
+        // ── Step 5: Embedding provider ──────────────────────────────────────
+        $this->newLine();
+        $this->sectionHeader('Embedding Provider', 5, 7);
+        if ($quick) {
+            $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'huggingface';
+            $this->envWrites['TELESCOPE_AI_EMBED_MODEL']        = 'BAAI/bge-small-en-v1.5';
+            $this->components->twoColumnDetail('Embedding', '<fg=green>huggingface / BAAI/bge-small-en-v1.5 (default)</>');
+        } else {
+            $this->chooseEmbeddingProvider();
+        }
+
+        // ── Step 6: LLM ─────────────────────────────────────────────────────
+        $this->newLine();
+        $this->sectionHeader('LLM — Query Understanding', 6, 7);
+        if ($quick) {
+            $this->envWrites['TELESCOPE_AI_LLM_DRIVER']       = 'openai';
+            $this->envWrites['TELESCOPE_AI_QUERY_PROCESSING'] = 'true';
+            $this->components->twoColumnDetail('LLM', '<fg=green>openai / gpt-4o-mini (default)</>');
+        } else {
+            $this->chooseLlmDriver();
+        }
+
+        // ── Step 7: Vector store-specific setup ─────────────────────────────
+        $this->newLine();
+        $this->sectionHeader('Vector Store Setup', 7, 7);
+        if ($vectorStore === 'qdrant' && ! $quick) {
+            $this->setupQdrant();
+        } elseif ($vectorStore === 'pgvector') {
+            $this->components->info('pgvector: the migration already created `telescope_vectors`. No extra service needed.');
+        } else {
+            $this->components->info('Skipped in --quick mode. Run `telescope-sarto:status` to verify connectivity.');
+        }
+
+        // ── Write .env ───────────────────────────────────────────────────────
+        $this->newLine();
+        $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
+        $this->writeEnv();
+
+        // ── Done ─────────────────────────────────────────────────────────────
+        $this->newLine();
+        $this->components->info('Telescope Sarto installed successfully!');
+        $this->newLine();
+        $this->line('🎉  Open the UI: <fg=blue>' . url('/telescope-sarto') . '</>');
+        $this->newLine();
+        $this->line('<fg=yellow>Useful commands:</>');
+        $this->components->bulletList([
+            'php artisan telescope-sarto:sync-entries   — backfill existing entries into the vector store',
+            'php artisan telescope-sarto:status         — check connection health and entry counts',
+            'php artisan telescope-sarto:configure      — reconfigure providers at any time',
+        ]);
 
         return Command::SUCCESS;
     }
-
-    /**
-     * Check if Qdrant is running.
-     *
-     * @param string $url
-     * @param int $port
-     * @return bool
-     */
-    protected function isQdrantRunning(string $url, int $port): bool
-    {
-        try {
-            $client = new \GuzzleHttp\Client();
-            $response = $client->get("$url:$port/");
-            return $response->getStatusCode() === 200;
-        } catch (\Exception $e) {
-            return false;
-        }
-    }
-
-    /**
-     * Prepare the embedding model.
-     *
-     * @return bool
-     */
-    protected function prepareEmbeddingModel(): bool
-    {
-        $modelPath = config('telescope-sarto.embedding.model', 'storage/models/all-MiniLM-L6-v2');
-
-        if (file_exists($modelPath)) {
-            $this->info("Embedding model already exists at $modelPath.");
-            return true;
-        }
-
-        $this->info("Downloading embedding model to $modelPath...");
-        try {
-            $url = 'https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/model.zip';
-            $tempZip = storage_path('app/model.zip');
-
-            // Download the model
-            file_put_contents($tempZip, fopen($url, 'r'));
-
-            // Extract the model
-            $zip = new \ZipArchive();
-            if ($zip->open($tempZip) === true) {
-                $zip->extractTo(dirname($modelPath));
-                $zip->close();
-                unlink($tempZip);
-                $this->info('Embedding model downloaded and extracted successfully.');
-                return true;
-            } else {
-                $this->error('Failed to extract the embedding model.');
-                return false;
-            }
-        } catch (\Throwable $e) {
-            $this->error('Failed to download the embedding model: ' . $e->getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * Check if Docker is available on the system.
-     *
-     * @return bool
-     */
-    protected function isDockerAvailable(): bool
-    {
-        exec('docker --version', $output, $returnVar);
-        return $returnVar === 0;
-    }
 }
+

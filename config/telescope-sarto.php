@@ -2,16 +2,43 @@
 
 return [
 
+    /*
+    |--------------------------------------------------------------------------
+    | Vector Store Driver
+    |--------------------------------------------------------------------------
+    | Choose where to store entry vectors:
+    |   'qdrant'   — Qdrant vector database (default, recommended for most setups)
+    |   'pgvector' — PostgreSQL pgvector extension (no extra service if you already use Postgres)
+    */
+    'vector_store' => [
+        'driver' => env('TELESCOPE_VECTOR_STORE', 'qdrant'),
+    ],
+
     'qdrant' => [
         'enabled'    => env('TELESCOPE_AI_QDRANT_ENABLED', true),
         'url'        => env('QDRANT_URL', 'http://localhost:6333'),
         'collection' => env('QDRANT_COLLECTION', 'telescope_entries'),
-        'api_key'    => env('QDRANT_API_KEY'),
+        'api_key'    => env('QDRANT_API_KEY'),  // optional — required for Qdrant Cloud
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | pgvector settings (only used when vector_store.driver = 'pgvector')
+    |--------------------------------------------------------------------------
+    | Requires: `CREATE EXTENSION IF NOT EXISTS vector;` on your Postgres DB.
+    | Run the pgvector migration: php artisan migrate
+    */
+    'pgvector' => [
+        'connection' => env('TELESCOPE_PGVECTOR_CONNECTION', null), // null = default DB connection
     ],
 
     'embedding' => [
-        'provider'   => env('TELESCOPE_AI_EMBEDDING_PROVIDER', 'huggingface'),
-        'model'      => env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2'),
+        'provider'   => env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_AI_PROVIDER', 'huggingface')),
+        // TELESCOPE_AI_EMBED_MODEL (preferred) or the legacy TELESCOPE_AI_EMBEDDING_MODEL both work.
+        // Embedding and LLM use different model families and API endpoints — they CAN share a provider
+        // (and API key) but need separate model configs.
+        // Use TELESCOPE_AI_PROVIDER=openai to default both embedding and LLM to the same provider at once.
+        'model'      => env('TELESCOPE_AI_EMBED_MODEL', env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2')),
         'hf_api_key' => env('HF_API_KEY'),
         'ollama_url'   => env('OLLAMA_URL', 'http://localhost:11434'),
         'ollama_model' => env('OLLAMA_EMBED_MODEL', 'nomic-embed-text'),
@@ -20,7 +47,8 @@ return [
     ],
 
     'llm' => [
-        'driver'    => env('TELESCOPE_AI_LLM_DRIVER', 'openai'),
+        'driver'    => env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_AI_PROVIDER', 'openai')),
+        // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface' | 'groq' | 'gemini'
 
         'openai' => [
             'api_key'  => env('OPENAI_API_KEY'),
@@ -46,6 +74,18 @@ return [
         'huggingface' => [
             'api_key' => env('HF_API_KEY'),
             'model'   => env('HF_LLM_MODEL', 'mistralai/Mistral-7B-Instruct-v0.2'),
+        ],
+
+        // Groq — ultra-fast inference, OpenAI-compatible API
+        'groq' => [
+            'api_key' => env('GROQ_API_KEY'),
+            'model'   => env('GROQ_LLM_MODEL', 'llama3-8b-8192'),
+        ],
+
+        // Google Gemini
+        'gemini' => [
+            'api_key' => env('GEMINI_API_KEY'),
+            'model'   => env('GEMINI_LLM_MODEL', 'gemini-1.5-flash'),
         ],
     ],
 
@@ -89,4 +129,3 @@ return [
     ],
 
 ];
-

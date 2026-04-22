@@ -1,116 +1,211 @@
 # Telescope Sarto
 
-AI-powered search and filtering for [Laravel Telescope](https://laravel.com/docs/telescope). Adds semantic search, rich classic filters, and LLM query understanding on top of your existing Telescope data.
+Production-focused Laravel Telescope extension with a modern SPA UI, advanced filtering, and optional AI semantic search.
+
+Built for teams that already use Telescope and want faster incident/debug workflows without changing their app instrumentation.
+
+---
+
+## Why this package
+
+- Keep Telescope as source of truth (`telescope_entries`, `telescope_entries_tags`)
+- Add a better operator UI (`/telescope-sarto`) for timeline + batch investigation
+- Use AI only where it adds value (semantic retrieval + natural language parsing)
+- Preserve a reliable non-AI mode for environments without Qdrant/LLM
+
+---
+
+## Feature matrix (with and without AI)
+
+| Capability | Works without AI | Works with AI enabled | Notes |
+|---|---:|---:|---|
+| SPA dashboard (`/telescope-sarto`) | ✅ | ✅ | Alpine.js UI with batch tree + sequence timeline |
+| Classic keyword search (`/entries?q=`) | ✅ | ✅ | SQL `LIKE` on Telescope content |
+| Structured filters (`type`, `tag`, `time_range`, etc.) | ✅ | ✅ | DB-backed filters via `EntryQueryService` |
+| Batch tree + sequence timeline | ✅ | ✅ | Full batch lifecycle analysis |
+| Semantic vector search (`/search?q=`) | ❌ | ✅ | Requires vector store + embedding provider |
+| Natural language intent parsing | ❌ | ✅ | Requires LLM provider (`llm.driver`) |
+| AI query fallback behavior | ✅ | ✅ | Falls back to classic SQL search on AI pipeline failure |
+| Real-time ingestion hook (`Telescope::afterStoring`) | ✅ | ✅ | Active in both modes; AI mode enriches vectors |
+
+---
+
+## Architecture at a glance
+
+```text
+HTTP Request
+    -> SearchController (thin)
+       -> EntryQueryService      (DB filters + pagination)
+       -> EntryFormatterService  (entry shaping + trace/origin extraction)
+       -> QueryProcessorService  (LLM intent parsing; optional)
+       -> Embedder               (text -> vector; optional)
+       -> QdrantService          (vector retrieval; optional)
+       -> BatchExpander          (batch sibling expansion)
+```
+
+The package is designed so classic read paths remain usable even when AI dependencies are unavailable.
+
+---
 
 ## Requirements
 
-| Package | Version |
-|---------|---------|
+| Component | Version |
+|---|---|
 | PHP | `^8.1` |
 | Laravel | `9 / 10 / 11 / 12 / 13` |
 | Laravel Telescope | `^4 / ^5 / ^6` |
-| Qdrant | `^1.x` (for semantic search) |
+| Qdrant | Optional, for semantic search |
+| LLM provider | Optional, for natural-language query parsing |
 
-## Features
-
-- **Classic filtering** — filter by type, date range, user, tag, batch ID, family hash, HTTP status, SQL content, log level, queue, and more
-- **Semantic search** — vector embeddings via HuggingFace, Ollama, or a custom endpoint; stored in Qdrant
-- **LLM query understanding** — raw natural-language query → structured intent (cleaned query + hard filters + time hint) via OpenAI, Anthropic, OpenRouter, Ollama, or HuggingFace
-- **Batch expansion** — a match on one entry automatically pulls in all sibling entries from the same request lifecycle (same `batch_id`)
-- **User identity search** — find all entries for a user via `?user_id=1` (uses `Auth:{id}` Telescope tag)
-- **Cursor pagination** — `?before_sequence=N` for efficient paging through large result sets
-- **Laravel 9–13 compatible** — tested against all supported versions via Orchestra Testbench
+---
 
 ## Installation
+
+### Track A: Classic mode (no AI infrastructure)
+
+Use this when you want the SPA, timeline, and SQL-based search/filtering only.
+
+```bash
+composer require devsarto/telescope-sarto
+php artisan telescope-sarto:install --quick
+php artisan migrate
+```
+
+Open:
+
+```text
+/telescope-sarto
+```
+
+### Track B: AI-enabled mode (semantic search + NL queries)
+
+1. Start Qdrant (or use Qdrant Cloud)
+
+```bash
+docker run -d --name qdrant -p 6333:6333 qdrant/qdrant
+```
+
+2. Install package
 
 ```bash
 composer require devsarto/telescope-sarto
 ```
 
-Publish the config file:
+3. Run guided setup
 
 ```bash
 php artisan telescope-sarto:install
 ```
 
-To inject Telescope Sarto directly into the default Telescope UI, publish the override layout:
+4. Backfill existing entries
 
 ```bash
-php artisan vendor:publish --tag=telescope-sarto-telescope-views
+php artisan telescope-sarto:sync-entries
 ```
 
-Run the migration to add the `search_text` column:
+### Local development install (path repo)
+
+For working on the package from a host app:
+
+```json
+{
+  "repositories": [
+    {
+      "type": "path",
+      "url": "../telescope-ai",
+      "options": { "symlink": true }
+    }
+  ]
+}
+```
+
+Then:
 
 ```bash
-php artisan migrate
+composer require --dev devsarto/telescope-sarto:dev-main
 ```
 
-## Configuration
+---
 
-After publishing, edit `config/telescope-sarto.php`:
+## Usage
 
-```php
-return [
-    'qdrant' => [
-        'enabled'    => env('TELESCOPE_AI_QDRANT_ENABLED', true),
-        'url'        => env('QDRANT_URL', 'http://localhost:6333'),
-        'collection' => env('QDRANT_COLLECTION', 'telescope_entries'),
-        'api_key'    => env('QDRANT_API_KEY'),           // optional, for hosted Qdrant
-    ],
+### 1. Open the UI
 
-    'embedding' => [
-        'provider' => env('TELESCOPE_AI_EMBEDDING_PROVIDER', 'huggingface'),
-        // providers: 'huggingface' | 'ollama' | 'custom' | 'local' | 'auto'
-        'model'    => env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2'),
-        'hf_api_key'    => env('HF_API_KEY'),
-        'ollama_url'    => env('OLLAMA_URL', 'http://localhost:11434'),
-        'ollama_model'  => env('OLLAMA_EMBED_MODEL', 'nomic-embed-text'),
-    ],
+Go to:
 
-    'llm' => [
-        'driver' => env('TELESCOPE_AI_LLM_DRIVER', 'openai'),
-        // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface'
-
-        'openai' => [
-            'api_key' => env('OPENAI_API_KEY'),
-            'model'   => env('OPENAI_LLM_MODEL', 'gpt-4o-mini'),
-        ],
-        'anthropic' => [
-            'api_key' => env('ANTHROPIC_API_KEY'),
-            'model'   => env('ANTHROPIC_LLM_MODEL', 'claude-3-haiku-20240307'),
-        ],
-        'openrouter' => [
-            'api_key' => env('OPENROUTER_API_KEY'),
-            'model'   => env('OPENROUTER_LLM_MODEL', 'mistralai/mistral-7b-instruct'),
-        ],
-        'ollama' => [
-            'url'   => env('OLLAMA_URL', 'http://localhost:11434'),
-            'model' => env('OLLAMA_LLM_MODEL', 'llama3'),
-        ],
-    ],
-
-    'query_processing' => [
-        'enabled'   => env('TELESCOPE_AI_QUERY_PROCESSING', true),
-        'cache_ttl' => 3600,   // seconds to cache parsed intent per unique query
-    ],
-
-    'batch_expansion' => [
-        'enabled'      => true,
-        'max_siblings' => 50,  // max entries to include from the same batch
-    ],
-
-    'route' => [
-        'enabled'    => true,
-        'prefix'     => env('TELESCOPE_AI_ROUTE_PREFIX', 'telescope-sarto'),
-        'middleware' => ['web'],
-    ],
-];
+```text
+/telescope-sarto
 ```
 
-### Minimal `.env` (OpenAI + HuggingFace embeddings + local Qdrant)
+### 2. Choose query mode based on intent
+
+- **Classic**: deterministic SQL keyword + filters
+- **Semantic**: embedding retrieval + optional LLM intent parsing
+
+### 3. Typical production workflows
+
+1. Incident triage: `/entries?type=exception&time_range=1h`
+2. Slow DB hunt: `/entries?type=query&slow=true&time_range=24h`
+3. User-specific trace: `/entries?user_id=123`
+4. Semantic exploration: `/search?q=payment retries timing out after deploy`
+
+---
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `php artisan telescope-sarto:install` | Interactive install + provider/vector setup |
+| `php artisan telescope-sarto:install --quick` | Non-interactive defaults (good for CI/dev bootstrap) |
+| `php artisan telescope-sarto:configure` | Reconfigure providers/vector store after install |
+| `php artisan telescope-sarto:configure --embedding` | Reconfigure embedding provider only |
+| `php artisan telescope-sarto:configure --llm` | Reconfigure LLM provider only |
+| `php artisan telescope-sarto:configure --vector-store` | Reconfigure vector store only |
+| `php artisan telescope-sarto:status` | Show config + connectivity + entry counts |
+| `php artisan telescope-sarto:sync-entries` | Backfill entries into vector store |
+| `php artisan telescope-sarto:sync-entries --fresh` | Force re-embed entries even if already synced |
+| `php artisan telescope-sarto:sync-entries --limit=1000` | Sync only N most recent entries |
+| `php artisan telescope-sarto:sync-entries --type=request,exception` | Sync selected entry types |
+| `php artisan telescope-sarto:prune` | Interactive prune wizard |
+| `php artisan telescope-sarto:prune --keep=50000` | Keep only most recent N vectors |
+| `php artisan telescope-sarto:prune --before="30 days ago"` | Delete vectors older than date expression |
+| `php artisan telescope-sarto:mcp-server` | Start MCP JSON-RPC bridge for external tooling |
+
+---
+
+## Configuration quick reference
+
+### Core mode toggles
+
+| Env key | Meaning |
+|---|---|
+| `TELESCOPE_VECTOR_STORE` | `qdrant` or `pgvector` |
+| `TELESCOPE_AI_QUERY_PROCESSING` | Enables/disables LLM query parsing |
+| `TELESCOPE_AI_ROUTE_PREFIX` | Route prefix (default: `telescope-sarto`) |
+
+### Provider defaults
+
+| Env key | Meaning |
+|---|---|
+| `TELESCOPE_AI_PROVIDER` | Optional shortcut to default both embedding + LLM provider |
+| `TELESCOPE_AI_EMBEDDING_PROVIDER` | Explicit embedding provider |
+| `TELESCOPE_AI_LLM_DRIVER` | Explicit LLM provider |
+
+### Embedding model key
+
+- Preferred: `TELESCOPE_AI_EMBED_MODEL`
+- Backward-compatible alias still supported: `TELESCOPE_AI_EMBEDDING_MODEL`
+
+### Example: shared provider
 
 ```dotenv
-QDRANT_URL=http://localhost:6333
+TELESCOPE_AI_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+```
+
+### Example: split providers
+
+```dotenv
 TELESCOPE_AI_EMBEDDING_PROVIDER=huggingface
 HF_API_KEY=hf_...
 
@@ -118,160 +213,76 @@ TELESCOPE_AI_LLM_DRIVER=openai
 OPENAI_API_KEY=sk-...
 ```
 
-### Ollama only (fully local, no API keys)
+---
 
-```dotenv
-TELESCOPE_AI_EMBEDDING_PROVIDER=ollama
-OLLAMA_URL=http://localhost:11434
-OLLAMA_EMBED_MODEL=nomic-embed-text
+## API overview (concise)
 
-TELESCOPE_AI_LLM_DRIVER=ollama
-OLLAMA_LLM_MODEL=llama3
+Default prefix: `/telescope-sarto`
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | Render SPA page |
+| `GET /entries` | Classic retrieval with SQL filters |
+| `GET /entries/{uuid}` | Single entry details + related context |
+| `GET /search?q=...` | Semantic search pipeline (with fallback) |
+| `GET /batch-tree?batch_id=...` | Grouped batch lifecycle view |
+| `GET /sequence?batch_id=...` | Ordered timeline (`delta_ms`, performance hints) |
+| `GET /types` | Type counts |
+| `GET /tags` | Tag counts |
+| `GET /family?family_hash=...` | Vector-family lookup |
+| `GET /batch?batch_id=...` | Vector batch lookup |
+
+High-value examples:
+
+```text
+GET /telescope-sarto/entries?type=exception&time_range=24h&limit=50
+GET /telescope-sarto/search?q=failed%20jobs%20after%20deploy
+GET /telescope-sarto/sequence?batch_id=<uuid>
 ```
 
-## Backfill existing entries
+---
 
-After installing, sync your existing Telescope entries to Qdrant:
+## Reliability and fallback behavior
+
+- If Qdrant is unavailable, semantic retrieval is unavailable, but classic endpoints remain usable.
+- If LLM parsing fails or is disabled, search falls back to classic SQL matching.
+- `sync-entries` is safe to rerun; use `--fresh` only when forcing re-embeds.
+- Hidden secondary Telescope types are excluded from top-level index/search responses and shown in batch/sequence context.
+
+---
+
+## Screenshot placeholders
+
+Create images under `docs/screenshots/` using these names:
+
+| File | Intent | Suggested caption |
+|---|---|---|
+| `docs/screenshots/01-home-overview.png` | Main dashboard with filters + results list | `Telescope Sarto dashboard overview` |
+| `docs/screenshots/02-ai-search-results.png` | Semantic mode query and ranked results | `Semantic search with natural-language query` |
+| `docs/screenshots/03-batch-tree.png` | Right-side grouped batch panel | `Batch tree: request lifecycle grouped by type` |
+| `docs/screenshots/04-sequence-timeline.png` | Sequence endpoint/timeline visual | `Execution timeline with relative deltas` |
+| `docs/screenshots/05-entry-detail.png` | Single entry detail panel + metadata | `Deep entry inspection with related context` |
+
+Markdown slots (replace once images exist):
+
+```md
+![Telescope Sarto dashboard overview](docs/screenshots/01-home-overview.png)
+![Semantic search with natural-language query](docs/screenshots/02-ai-search-results.png)
+![Batch tree: request lifecycle grouped by type](docs/screenshots/03-batch-tree.png)
+![Execution timeline with relative deltas](docs/screenshots/04-sequence-timeline.png)
+![Deep entry inspection with related context](docs/screenshots/05-entry-detail.png)
+```
+
+---
+
+## Testing
 
 ```bash
-php artisan telescope-sarto:sync-entries
+./vendor/bin/pest --no-coverage
 ```
 
-Add `--dry-run` to preview without writing to Qdrant or updating `search_text`:
+---
 
-```bash
-php artisan telescope-sarto:sync-entries --dry-run
-```
+## License
 
-## API Endpoints
-
-All endpoints are served under the configured prefix (default: `/telescope-sarto`).
-
-### `GET /telescope-sarto/entries`
-
-List recent entries with optional filters.
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `type` | string | Entry type: `request`, `query`, `exception`, `job`, `log`, `cache`, `command`, `gate`, `model`, `notification`, `event`, `mail`, `schedule`, `redis`, `client_request` |
-| `batch_id` | string | Exact batch UUID |
-| `family_hash` | string | Recurring-entry family hash |
-| `user_id` | int | Filter by authenticated user ID (matches `Auth:{id}` Telescope tag — only works for web request entries) |
-| `user_email` | string | Filter by user email in `content.user.email` (MySQL JSON_EXTRACT; request entries only) |
-| `tag` | string | Any Telescope tag (e.g. `App\Models\Order:42`, `Auth:1`, `192.168.1.1`) |
-| `status` | string/int | HTTP response status code |
-| `method` | string | HTTP method: `GET`, `POST`, etc. |
-| `level` | string | Log level: `debug`, `info`, `warning`, `error`, `critical` |
-| `queue` | string | Job queue name |
-| `connection` | string | DB connection or queue connection name |
-| `ability` | string | Gate/policy ability name |
-| `slow` | bool | `true` to show only slow queries |
-| `uri_contains` | string | Partial URI match |
-| `sql_contains` | string | Partial SQL match |
-| `exception_class` | string | Exception class name |
-| `date_from` | date | Start date `YYYY-MM-DD` |
-| `date_to` | date | End date `YYYY-MM-DD` |
-| `time_from` | time | Start time `HH:MM:SS` (used with `date_from`) |
-| `time_to` | time | End time `HH:MM:SS` (used with `date_to`) |
-| `time_range` | string | Shorthand: `1h`, `24h`, `7d`, `30d` |
-| `before_sequence` | int | Cursor pagination — entries with `sequence < N` |
-| `index_only` | bool | Only return entries with `should_display_on_index=true` (default `false`) |
-| `limit` | int | Max results, 1–100 (default 50) |
-
-**Example:**
-
-```bash
-GET /telescope-sarto/entries?type=exception&time_range=24h&limit=20
-GET /telescope-sarto/entries?user_id=1&type=request
-GET /telescope-sarto/entries?slow=true&date_from=2024-01-01&date_to=2024-01-31
-```
-
-### `GET /telescope-sarto/entries/{uuid}`
-
-Get full details of a single entry, including related entries from the same batch and same family hash.
-
-```json
-{
-  "entry": { "uuid": "...", "type": "request", "content": {}, ... },
-  "related": {
-    "same_batch":  [ { "uuid": "...", "type": "query", ... } ],
-    "same_family": [ { "uuid": "...", "type": "exception", ... } ]
-  }
-}
-```
-
-### `GET /telescope-sarto/search?q=...`
-
-Semantic + LLM-assisted search.
-
-1. The raw query is sent to the configured LLM which extracts `cleaned_query`, `filters`, and a `time_hint`
-2. `cleaned_query` is embedded and searched in Qdrant
-3. Matched batch IDs are expanded to include full request lifecycles
-4. Falls back to keyword search if Qdrant or LLM is unavailable
-
-| Parameter | Description |
-|-----------|-------------|
-| `q` | Search query (natural language) |
-| `index_only` | `true` to search only `should_display_on_index` entries (default `true`) |
-| `limit` | Max results (default 50) |
-| All filter params | Same as `/entries` — override LLM-detected filters |
-
-**Examples:**
-
-```bash
-GET /telescope-sarto/search?q=payment+gateway+timeout+errors
-GET /telescope-sarto/search?q=failed+jobs+last+hour
-GET /telescope-sarto/search?q=slow+database+queries&type=query
-```
-
-### `GET /telescope-sarto/types`
-
-Returns all entry types with counts.
-
-```json
-{ "types": [{ "type": "request", "count": 1420 }, ...] }
-```
-
-### `GET /telescope-sarto/tags?q=`
-
-Returns Telescope tags with counts. Optional `q` filter for autocomplete.
-
-```json
-{ "tags": [{ "tag": "Auth:1", "count": 42 }, ...] }
-```
-
-### `GET /telescope-sarto/family?family_hash=`
-
-All Qdrant entries sharing the same `family_hash` (recurring exceptions, repeated slow queries).
-
-### `GET /telescope-sarto/batch?batch_id=`
-
-All Qdrant entries from the same HTTP request lifecycle (same `batch_id`).
-
-### `GET /telescope-sarto/suggestions?q=`
-
-Autocomplete for entry type names.
-
-## How user identity search works
-
-Telescope only records `content.user.{id,name,email}` and an `Auth:{user_id}` tag on **authenticated HTTP request entries**. Jobs, commands, and scheduled tasks run in a separate process with no user context.
-
-To find all activity for a user:
-- `?user_id=1` matches via the `Auth:1` tag (fast, indexed)
-- The batch expander then pulls in all DB queries, cache hits, gate checks, etc. from those same request batches
-
-## Running tests
-
-```bash
-composer install
-./vendor/bin/pest
-```
-
-## Artisan commands
-
-| Command | Description |
-|---------|-------------|
-| `telescope-sarto:install` | Publish config, optionally inject Telescope UI override, and optionally run migrations |
-| `telescope-sarto:sync-entries` | Backfill all existing Telescope entries to Qdrant |
-| `telescope-sarto:sync-entries --dry-run` | Preview sync without writing |
-| `telescope-sarto:prune` | Remove old entries from Qdrant |
+MIT
