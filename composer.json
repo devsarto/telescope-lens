@@ -1,12 +1,26 @@
 {
     "name": "devsarto/telescope-sarto",
-    "description": "Natural language search for Laravel Telescope using Qdrant and LLMs",
+    "description": "AI-powered search, tracing, batch inspection, and MCP tools for Laravel Telescope",
     "type": "library",
     "license": "MIT",
     "authors": [{
-        "name": "Shehab Eltawel",
-        "email": "your@email.com"
+        "name": "Shehab Eltawel"
     }],
+    "keywords": [
+        "laravel",
+        "telescope",
+        "ai",
+        "semantic-search",
+        "mcp",
+        "qdrant",
+        "pgvector",
+        "debugging"
+    ],
+    "homepage": "https://github.com/devsarto/telescope-sarto",
+    "support": {
+        "issues": "https://github.com/devsarto/telescope-sarto/issues",
+        "source": "https://github.com/devsarto/telescope-sarto"
+    },
     "require": {
         "php": "^8.1",
         "illuminate/support": "^9.0|^10.0|^11.0|^12.0|^13.0",
@@ -45,6 +59,5 @@
             "pestphp/pest-plugin": true
         }
     },
-    "minimum-stability": "dev",
     "prefer-stable": true
 }
