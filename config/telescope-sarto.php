@@ -111,7 +111,7 @@ return [
     |--------------------------------------------------------------------------
     | Authorization
     |--------------------------------------------------------------------------
-    | Emails that are allowed to access the Telescope Sarto dashboard.
+    | Emails that are allowed to access the Telescope Lens dashboard.
     | When empty, access is granted to anyone who can pass the gate named
     | in 'gate'. Set 'gate' to null to disable gate checking entirely
     | (not recommended for production).

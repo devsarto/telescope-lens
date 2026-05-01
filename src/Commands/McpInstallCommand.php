@@ -5,7 +5,7 @@ namespace DevSarto\TelescopeSarto\Commands;
 use Illuminate\Console\Command;
 
 /**
- * Wires the telescope-sarto MCP server into popular AI coding CLIs / IDEs.
+ * Wires the telescope-lens MCP server into popular AI coding CLIs / IDEs.
  *
  * Each target's config file is a JSON document with an `mcpServers` (or equivalent)
  * map. We *merge* — never overwrite — preserving any other servers the user has wired up,
@@ -21,7 +21,7 @@ class McpInstallCommand extends Command
                             {--print : Only print the JSON snippet, do not modify any files}
                             {--cwd= : Override the cwd written into the snippet (defaults to base_path())}';
 
-    protected $description = 'Wire the Telescope Sarto MCP server into your AI coding CLI (Claude Desktop, Claude Code, Cursor, Continue, opencode).';
+    protected $description = 'Wire the Telescope Lens MCP server into your AI coding CLI (Claude Desktop, Claude Code, Cursor, Continue, opencode).';
 
     /**
      * Map of supported clients → resolver returning the absolute config-file path
@@ -100,7 +100,7 @@ class McpInstallCommand extends Command
 
         $this->newLine();
         $this->components->info("MCP wiring complete. Written: {$written}, skipped: {$skipped}.");
-        $this->line('  Test from your CLI: <fg=cyan>@telescope-sarto list_entry_types</>');
+        $this->line('  Test from your CLI: <fg=cyan>@telescope-lens list_entry_types</>');
         $this->line('  Verify server boot: <fg=cyan>php artisan telescope-sarto:mcp-server --health-check</>');
 
         return self::SUCCESS;
@@ -114,7 +114,7 @@ class McpInstallCommand extends Command
     {
         return [
             'mcpServers' => [
-                'telescope-sarto' => [
+                'telescope-lens' => [
                     'command' => PHP_BINARY ?: 'php',
                     'args'    => ['artisan', 'telescope-sarto:mcp-server'],
                     'cwd'     => $cwd,
@@ -192,9 +192,9 @@ class McpInstallCommand extends Command
                     'modelContextProtocolServer' => [
                         'transport' => [
                             'type'    => 'stdio',
-                            'command' => $servers['telescope-sarto']['command'],
-                            'args'    => $servers['telescope-sarto']['args'],
-                            'cwd'     => $servers['telescope-sarto']['cwd'],
+                            'command' => $servers['telescope-lens']['command'],
+                            'args'    => $servers['telescope-lens']['args'],
+                            'cwd'     => $servers['telescope-lens']['cwd'],
                         ],
                     ],
                 ],

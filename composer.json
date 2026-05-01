@@ -1,5 +1,5 @@
 {
-    "name": "devsarto/telescope-sarto",
+    "name": "devsarto/telescope-lens",
     "description": "AI-powered search, tracing, batch inspection, and MCP tools for Laravel Telescope",
     "type": "library",
     "license": "MIT",
@@ -16,10 +16,10 @@
         "pgvector",
         "debugging"
     ],
-    "homepage": "https://github.com/devsarto/telescope-sarto",
+    "homepage": "https://github.com/devsarto/telescope-lens",
     "support": {
-        "issues": "https://github.com/devsarto/telescope-sarto/issues",
-        "source": "https://github.com/devsarto/telescope-sarto"
+        "issues": "https://github.com/devsarto/telescope-lens/issues",
+        "source": "https://github.com/devsarto/telescope-lens"
     },
     "require": {
         "php": "^8.1",

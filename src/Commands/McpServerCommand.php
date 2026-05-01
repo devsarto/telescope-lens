@@ -11,7 +11,7 @@ use DevSarto\TelescopeSarto\Services\EntryQueryService;
 use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
 
 /**
- * Telescope Sarto MCP Server
+ * Telescope Lens MCP Server
  *
  * Implements the Model Context Protocol (JSON-RPC 2.0 over stdio) so AI assistants
  * can query Telescope entries as tools.
@@ -27,7 +27,7 @@ class McpServerCommand extends Command
 
     protected $signature = 'telescope-sarto:mcp-server
                             {--health-check : Validate MCP runtime and exit}';
-    protected $description = 'Start the Telescope Sarto MCP server (stdio JSON-RPC 2.0 for AI assistants).';
+    protected $description = 'Start the Telescope Lens MCP server (stdio JSON-RPC 2.0 for AI assistants).';
 
     // Tools exposed to AI assistants
     private const TOOLS = [

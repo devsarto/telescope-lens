@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `devsarto/telescope-sarto` are documented here.
+All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 

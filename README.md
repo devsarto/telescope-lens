@@ -1,4 +1,4 @@
-# Telescope-Sarto
+# Telescope Lens
 
 > A modern operator dashboard, semantic search, and **MCP server for AI assistants** built on top of Laravel Telescope.
 
@@ -13,7 +13,7 @@ Keep Telescope as your source of truth. Add a faster UI, a smarter search, and l
 - **Modern SPA dashboard** at `/telescope-sarto` — batch tree, waterfall timeline, performance panel, AI explain, dark mode
 - **Hybrid search** — keyword (SQL `LIKE`) or natural language (vector + LLM intent parsing)
 - **Batch lifecycle view** — every query/log/event/exception that happened in one request, ordered by `delta_ms`, with N+1 detection and slow flags
-- **MCP server** — let Claude Code, Cursor, Copilot, opencode, Continue, etc. query your Telescope data with `@telescope-sarto …`
+- **MCP server** — let Claude Code, Cursor, Copilot, opencode, Continue, etc. query your Telescope data with `@telescope-lens …`
 - **Graceful degradation** — every AI feature falls back silently to SQL. The package is fully usable with zero AI infrastructure.
 
 ---
@@ -38,7 +38,7 @@ Keep Telescope as your source of truth. Add a faster UI, a smarter search, and l
 ### Classic mode (no AI required)
 
 ```bash
-composer require devsarto/telescope-sarto
+composer require devsarto/telescope-lens
 php artisan telescope-sarto:install --quick
 ```
 
@@ -47,7 +47,7 @@ Open `/telescope-sarto`. Done.
 ### AI mode (semantic search + NL queries)
 
 ```bash
-composer require devsarto/telescope-sarto
+composer require devsarto/telescope-lens
 php artisan telescope-sarto:install        # interactive — picks vector store, embedding, LLM
 php artisan telescope-sarto:sync-entries   # backfill existing entries
 ```
@@ -64,15 +64,15 @@ The installer wires `pgvector` (if your DB is Postgres) or `qdrant` and an Ollam
 php artisan telescope-sarto:mcp-install
 ```
 
-Auto-detects Claude Desktop, Claude Code, Cursor, Continue (VS Code / JetBrains), opencode and Copilot. Backs up existing config, merges in the Telescope-Sarto server.
+Auto-detects Claude Desktop, Claude Code, Cursor, Continue (VS Code / JetBrains), opencode and Copilot. Backs up existing config, merges in the Telescope Lens server.
 
 Then in your AI CLI:
 
 ```
-@telescope-sarto give me the latest failed jobs for user id 1, except auth requests
-@telescope-sarto slow queries last 6h hitting orders over 200ms
-@telescope-sarto explain batch 9c8e2-... — what went wrong?
-@telescope-sarto find batches semantically similar to 7af3...
+@telescope-lens give me the latest failed jobs for user id 1, except auth requests
+@telescope-lens slow queries last 6h hitting orders over 200ms
+@telescope-lens explain batch 9c8e2-... — what went wrong?
+@telescope-lens find batches semantically similar to 7af3...
 ```
 
 📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — 8 tools, 14 filters, power patterns.

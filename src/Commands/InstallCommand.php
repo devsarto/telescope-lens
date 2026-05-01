@@ -17,14 +17,14 @@ class InstallCommand extends Command
                             {--force : Overwrite existing config/views}
                             {--quick : Skip wizard and use all defaults (for CI/CD)}';
 
-    protected $description = 'Install Telescope Sarto — publish config, run migrations, configure AI providers, and wire MCP into your AI coding CLI.';
+    protected $description = 'Install Telescope Lens — publish config, run migrations, configure AI providers, and wire MCP into your AI coding CLI.';
 
     public function handle(): int
     {
         $started = microtime(true);
 
         $this->newLine();
-        $this->line('<fg=cyan;options=bold>🧠  Telescope Sarto — Install Wizard</>');
+        $this->line('<fg=cyan;options=bold>🧠  Telescope Lens — Install Wizard</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
 
         $this->preflight();
@@ -132,8 +132,8 @@ class InstallCommand extends Command
         // ── Step 8: AI coding CLI / MCP wiring ──────────────────────────────
         $this->newLine();
         $this->sectionHeader('AI Coding CLI (MCP)', 8, $totalSteps);
-        $this->line('  <fg=gray>Expose Telescope Sarto as a tool in Claude Desktop / Claude Code / Cursor / Continue / opencode.</>');
-        $this->line('  <fg=gray>You can then run: <fg=cyan>@telescope-sarto give me failed jobs for user 1</></>');
+        $this->line('  <fg=gray>Expose Telescope Lens as a tool in Claude Desktop / Claude Code / Cursor / Continue / opencode.</>');
+        $this->line('  <fg=gray>You can then run: <fg=cyan>@telescope-lens give me failed jobs for user 1</></>');
         $this->newLine();
 
         if ($quick) {
@@ -196,7 +196,7 @@ class InstallCommand extends Command
         $elapsed = number_format(microtime(true) - $startedAt, 1);
 
         $this->newLine();
-        $this->line('<fg=green;options=bold>✓  Telescope Sarto installed in ' . $elapsed . 's</>');
+        $this->line('<fg=green;options=bold>✓  Telescope Lens installed in ' . $elapsed . 's</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
 
         $this->components->twoColumnDetail('UI',           '<fg=blue>' . url('/telescope-sarto') . '</>');
@@ -214,4 +214,3 @@ class InstallCommand extends Command
         $this->newLine();
     }
 }
-

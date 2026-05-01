@@ -21,7 +21,7 @@ class PruneCommand extends Command
         $keep   = $this->option('keep');
 
         $this->newLine();
-        $this->line('<fg=cyan;options=bold>🗑️  Telescope Sarto — Prune Vectors</>');
+        $this->line('<fg=cyan;options=bold>🗑️  Telescope Lens — Prune Vectors</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
         $this->newLine();
 

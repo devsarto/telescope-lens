@@ -10,12 +10,12 @@ class StatusCommand extends Command
     use UsesTelescopeDatabase;
 
     protected $signature = 'telescope-sarto:status';
-    protected $description = 'Show Telescope Sarto health: config, connections, and entry counts.';
+    protected $description = 'Show Telescope Lens health: config, connections, and entry counts.';
 
     public function handle(): int
     {
         $this->newLine();
-        $this->line('<fg=cyan;options=bold>🧠  Telescope Sarto — Status</>');
+        $this->line('<fg=cyan;options=bold>🧠  Telescope Lens — Status</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
         $this->newLine();
 

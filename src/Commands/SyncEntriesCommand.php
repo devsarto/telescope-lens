@@ -44,7 +44,7 @@ class SyncEntriesCommand extends Command
             : null;
 
         $this->newLine();
-        $this->line('<fg=cyan;options=bold>🔄  Telescope Sarto — Sync Entries</>');
+        $this->line('<fg=cyan;options=bold>🔄  Telescope Lens — Sync Entries</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
         $this->newLine();
 

@@ -14,7 +14,7 @@ class ConfigureCommand extends Command
                             {--llm          : Reconfigure LLM (query understanding) only}
                             {--vector-store : Reconfigure vector store only}';
 
-    protected $description = 'Reconfigure Telescope Sarto AI providers without re-running the full install.';
+    protected $description = 'Reconfigure Telescope Lens AI providers without re-running the full install.';
 
     public function handle(): int
     {
@@ -24,7 +24,7 @@ class ConfigureCommand extends Command
         $all             = ! $onlyEmbedding && ! $onlyLlm && ! $onlyVectorStore;
 
         $this->newLine();
-        $this->line('<fg=cyan;options=bold>⚙️  Telescope Sarto — Configure</>');
+        $this->line('<fg=cyan;options=bold>⚙️  Telescope Lens — Configure</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
         $this->newLine();
 

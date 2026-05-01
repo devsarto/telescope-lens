@@ -3,7 +3,7 @@
 use DevSarto\TelescopeSarto\Commands\McpInstallCommand;
 
 beforeEach(function () {
-    $this->tmp = sys_get_temp_dir() . '/telescope-sarto-mcp-' . uniqid();
+    $this->tmp = sys_get_temp_dir() . '/telescope-lens-mcp-' . uniqid();
     mkdir($this->tmp, 0755, true);
 });
 
@@ -26,9 +26,9 @@ it('snippet returns the canonical mcp server shape', function () {
     $snippet = $cmd->snippet('/abs/laravel');
 
     expect($snippet)->toHaveKey('mcpServers')
-        ->and($snippet['mcpServers'])->toHaveKey('telescope-sarto');
+        ->and($snippet['mcpServers'])->toHaveKey('telescope-lens');
 
-    $entry = $snippet['mcpServers']['telescope-sarto'];
+    $entry = $snippet['mcpServers']['telescope-lens'];
     expect($entry['args'])->toBe(['artisan', 'telescope-sarto:mcp-server']);
     expect($entry['cwd'])->toBe('/abs/laravel');
     expect($entry['command'])->not->toBeEmpty();
@@ -45,7 +45,7 @@ it('mergeIntoConfig creates a fresh JSON file when none exists', function () {
     expect(file_exists($path))->toBeTrue();
 
     $written = json_decode(file_get_contents($path), true);
-    expect($written['mcpServers']['telescope-sarto']['args'])
+    expect($written['mcpServers']['telescope-lens']['args'])
         ->toBe(['artisan', 'telescope-sarto:mcp-server']);
 });
 
@@ -65,7 +65,7 @@ it('mergeIntoConfig preserves existing servers and creates a backup', function (
     expect($action)->toBe('updated');
 
     $written = json_decode(file_get_contents($path), true);
-    expect($written['mcpServers'])->toHaveKeys(['github', 'telescope-sarto']);
+    expect($written['mcpServers'])->toHaveKeys(['github', 'telescope-lens']);
     expect($written['theme'])->toBe('dark');
 
     // Backup file should exist
@@ -85,7 +85,7 @@ it('mergeIntoConfig writes Continue-style nested config', function () {
         ->and($written['experimental']['modelContextProtocolServer']['transport']['type'])
         ->toBe('stdio');
     // Also keeps the standard map so newer Continue versions still work
-    expect($written['mcpServers']['telescope-sarto'])->not->toBeEmpty();
+    expect($written['mcpServers']['telescope-lens'])->not->toBeEmpty();
 });
 
 it('mergeIntoConfig refuses to overwrite a non-object JSON file', function () {
@@ -108,5 +108,5 @@ it('--print mode emits a JSON snippet without writing files', function () {
     $json   = json_decode(trim($output), true);
 
     expect($json)->toHaveKey('mcpServers');
-    expect($json['mcpServers']['telescope-sarto']['cwd'])->toBe('/proj');
+    expect($json['mcpServers']['telescope-lens']['cwd'])->toBe('/proj');
 });

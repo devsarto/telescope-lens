@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex, nofollow">
-    <title>Telescope Sarto{{ config('app.name') ? ' - ' . config('app.name') : '' }}</title>
+    <title>Telescope Lens{{ config('app.name') ? ' - ' . config('app.name') : '' }}</title>
 
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:300,400,500,600" rel="stylesheet">
@@ -1417,7 +1417,7 @@
                 </span>
                 <span class="ts-brand-copy">
                     <span class="ts-brand-title">
-                        Telescope Sarto
+                        Telescope Lens
                         <span class="ts-version-pill">v2.0</span>
                     </span>
                     <span class="ts-brand-subtitle">Search, trace, and inspect Telescope batches</span>

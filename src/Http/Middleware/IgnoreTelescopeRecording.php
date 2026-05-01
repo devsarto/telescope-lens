@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 
 /**
  * Prevents Telescope from recording any entries (requests, queries, models, logs…)
- * triggered by Telescope Sarto's own routes.
+ * triggered by Telescope Lens's own routes.
  */
 class IgnoreTelescopeRecording
 {
