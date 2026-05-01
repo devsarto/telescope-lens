@@ -3,7 +3,11 @@
 namespace DevSarto\TelescopeSarto\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use DevSarto\TelescopeSarto\Commands\Concerns\HasAiProviderWizard;
+
+use function Laravel\Prompts\confirm;
+use function Laravel\Prompts\spin;
 
 class InstallCommand extends Command
 {
@@ -13,30 +17,38 @@ class InstallCommand extends Command
                             {--force : Overwrite existing config/views}
                             {--quick : Skip wizard and use all defaults (for CI/CD)}';
 
-    protected $description = 'Install Telescope Sarto — publish config, run migrations, and configure AI providers.';
+    protected $description = 'Install Telescope Sarto — publish config, run migrations, configure AI providers, and wire MCP into your AI coding CLI.';
 
     public function handle(): int
     {
+        $started = microtime(true);
+
         $this->newLine();
         $this->line('<fg=cyan;options=bold>🧠  Telescope Sarto — Install Wizard</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
-        $this->newLine();
 
-        $quick = $this->option('quick');
+        $this->preflight();
+
+        $quick     = $this->option('quick');
+        $totalSteps = 8;
 
         // ── Step 1: Publish config ──────────────────────────────────────────
-        $this->sectionHeader('Publish Config', 1, 7);
+        $this->sectionHeader('Publish Config', 1, $totalSteps);
         $this->components->task('Publishing telescope-sarto config', function () {
+            $force = $this->option('force');
+            if (! $force && file_exists(config_path('telescope-sarto.php'))) {
+                return; // Already published — skip silently.
+            }
             $this->callSilently('vendor:publish', [
                 '--tag'   => 'telescope-sarto-config',
-                '--force' => $this->option('force'),
+                '--force' => $force,
             ]);
         });
 
         // ── Step 2: Telescope UI injection ─────────────────────────────────
         $this->newLine();
-        $this->sectionHeader('Telescope UI Integration', 2, 7);
-        $injectUi = $quick || $this->confirm('Inject AI search into the default Telescope UI?', true);
+        $this->sectionHeader('Telescope UI Integration', 2, $totalSteps);
+        $injectUi = $quick || confirm('Inject AI search into the default Telescope UI?', default: true);
         if ($injectUi) {
             $this->components->task('Publishing Telescope layout override', function () {
                 $this->callSilently('vendor:publish', [
@@ -48,50 +60,67 @@ class InstallCommand extends Command
 
         // ── Step 3: Database migration ──────────────────────────────────────
         $this->newLine();
-        $this->sectionHeader('Database Migration', 3, 7);
-        $runMigrations = $quick || $this->confirm('Run database migrations?', true);
+        $this->sectionHeader('Database Migration', 3, $totalSteps);
+        $runMigrations = $quick || confirm('Run database migrations?', default: true);
         if ($runMigrations) {
+            // Belt-and-braces: also publish so users who prefer copies in their own
+            // database/migrations folder get them. Provider already loadMigrationsFrom()s
+            // the package directory, so `migrate` runs even without publishing.
+            $this->components->task('Publishing migrations (optional copies)', function () {
+                $this->callSilently('vendor:publish', [
+                    '--tag'   => 'telescope-sarto-migrations',
+                    '--force' => $this->option('force'),
+                ]);
+            });
             $this->components->task('Running migrations', function () {
-                $this->callSilently('migrate');
+                return $this->call('migrate', ['--force' => true]) === 0;
+            });
+
+            // Self-heal: if the user upgraded telescope-sarto from a version where
+            // 000002 was a no-op on non-pgvector drivers, the migrations table
+            // already records that migration as run — so `migrate` skips our new
+            // logic and the checkpoint table never gets created. Detect + fix.
+            $this->components->task('Verifying telescope_vectors checkpoint table', function () {
+                return $this->ensureVectorCheckpointTable();
             });
         }
 
         // ── Step 4: Vector store ────────────────────────────────────────────
         $this->newLine();
-        $this->sectionHeader('Vector Store', 4, 7);
+        $this->sectionHeader('Vector Store', 4, $totalSteps);
         if ($quick) {
-            $vectorStore                              = 'qdrant';
-            $this->envWrites['TELESCOPE_VECTOR_STORE'] = 'qdrant';
-            $this->components->twoColumnDetail('Vector store', '<fg=green>qdrant (default)</>');
+            $vectorStore                               = 'pgvector';
+            $this->envWrites['TELESCOPE_VECTOR_STORE'] = 'pgvector';
+            $this->components->twoColumnDetail('Vector store', '<fg=green>pgvector (default)</>');
         } else {
             $vectorStore = $this->chooseVectorStore();
         }
 
         // ── Step 5: Embedding provider ──────────────────────────────────────
         $this->newLine();
-        $this->sectionHeader('Embedding Provider', 5, 7);
+        $this->sectionHeader('Embedding Provider', 5, $totalSteps);
         if ($quick) {
-            $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'huggingface';
-            $this->envWrites['TELESCOPE_AI_EMBED_MODEL']        = 'BAAI/bge-small-en-v1.5';
-            $this->components->twoColumnDetail('Embedding', '<fg=green>huggingface / BAAI/bge-small-en-v1.5 (default)</>');
+            $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'ollama';
+            $this->envWrites['TELESCOPE_AI_EMBED_MODEL']        = 'bge-small-en-v1.5';
+            $this->components->twoColumnDetail('Embedding', '<fg=green>ollama / bge-small-en-v1.5 (default)</>');
         } else {
             $this->chooseEmbeddingProvider();
         }
 
         // ── Step 6: LLM ─────────────────────────────────────────────────────
         $this->newLine();
-        $this->sectionHeader('LLM — Query Understanding', 6, 7);
+        $this->sectionHeader('LLM — Query Understanding', 6, $totalSteps);
         if ($quick) {
-            $this->envWrites['TELESCOPE_AI_LLM_DRIVER']       = 'openai';
-            $this->envWrites['TELESCOPE_AI_QUERY_PROCESSING'] = 'true';
-            $this->components->twoColumnDetail('LLM', '<fg=green>openai / gpt-4o-mini (default)</>');
+            $this->envWrites['TELESCOPE_AI_LLM_DRIVER'] = 'ollama';
+            $this->envWrites['OLLAMA_LLM_MODEL']        = 'llama3';
+            $this->components->twoColumnDetail('LLM', '<fg=green>ollama / llama3 (default)</>');
         } else {
             $this->chooseLlmDriver();
         }
 
         // ── Step 7: Vector store-specific setup ─────────────────────────────
         $this->newLine();
-        $this->sectionHeader('Vector Store Setup', 7, 7);
+        $this->sectionHeader('Vector Store Setup', 7, $totalSteps);
         if ($vectorStore === 'qdrant' && ! $quick) {
             $this->setupQdrant();
         } elseif ($vectorStore === 'pgvector') {
@@ -100,25 +129,89 @@ class InstallCommand extends Command
             $this->components->info('Skipped in --quick mode. Run `telescope-sarto:status` to verify connectivity.');
         }
 
+        // ── Step 8: AI coding CLI / MCP wiring ──────────────────────────────
+        $this->newLine();
+        $this->sectionHeader('AI Coding CLI (MCP)', 8, $totalSteps);
+        $this->line('  <fg=gray>Expose Telescope Sarto as a tool in Claude Desktop / Claude Code / Cursor / Continue / opencode.</>');
+        $this->line('  <fg=gray>You can then run: <fg=cyan>@telescope-sarto give me failed jobs for user 1</></>');
+        $this->newLine();
+
+        if ($quick) {
+            $this->components->info('--quick: skipping MCP wiring. Run `php artisan telescope-sarto:mcp-install` later.');
+        } elseif (confirm('Wire the MCP server into your AI coding CLI now?', default: true)) {
+            $this->call('telescope-sarto:mcp-install');
+        }
+
         // ── Write .env ───────────────────────────────────────────────────────
         $this->newLine();
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
         $this->writeEnv();
 
-        // ── Done ─────────────────────────────────────────────────────────────
-        $this->newLine();
-        $this->components->info('Telescope Sarto installed successfully!');
-        $this->newLine();
-        $this->line('🎉  Open the UI: <fg=blue>' . url('/telescope-sarto') . '</>');
-        $this->newLine();
-        $this->line('<fg=yellow>Useful commands:</>');
-        $this->components->bulletList([
-            'php artisan telescope-sarto:sync-entries   — backfill existing entries into the vector store',
-            'php artisan telescope-sarto:status         — check connection health and entry counts',
-            'php artisan telescope-sarto:configure      — reconfigure providers at any time',
-        ]);
+        // ── Summary card ─────────────────────────────────────────────────────
+        $this->summaryCard($started, $vectorStore);
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Pre-flight: surface the runtime environment up-front so the user knows
+     * exactly what we're installing into before answering any prompts.
+     */
+    protected function preflight(): void
+    {
+        $this->newLine();
+        $this->line('<fg=cyan;options=bold>━━ Pre-flight ━━</>');
+        $this->newLine();
+
+        $phpVersion       = PHP_VERSION;
+        $laravelVersion   = $this->laravel->version();
+        $telescopePresent = class_exists(\Laravel\Telescope\Telescope::class) ? '<fg=green>yes</>' : '<fg=red>NOT INSTALLED</>';
+        $queueDriver      = config('queue.default', 'sync');
+
+        try {
+            $dbDriver = DB::connection(config('telescope.storage.database.connection'))->getDriverName();
+        } catch (\Throwable) {
+            $dbDriver = '<fg=yellow>unknown</>';
+        }
+
+        $this->components->twoColumnDetail('PHP',         "<fg=gray>{$phpVersion}</>");
+        $this->components->twoColumnDetail('Laravel',     "<fg=gray>{$laravelVersion}</>");
+        $this->components->twoColumnDetail('Telescope',   $telescopePresent);
+        $this->components->twoColumnDetail('Telescope DB driver', "<fg=gray>{$dbDriver}</>");
+        $this->components->twoColumnDetail('Queue driver',"<fg=gray>{$queueDriver}</>");
+
+        if ($queueDriver === 'sync') {
+            $this->newLine();
+            $this->components->warn('Queue driver is `sync`. Real-time vector indexing will run inline on every Telescope write — switch to redis/database for production.');
+        }
+
+        $this->newLine();
+    }
+
+    /**
+     * Final summary card with elapsed time, env diff, useful commands, and the UI URL.
+     */
+    protected function summaryCard(float $startedAt, string $vectorStore): void
+    {
+        $elapsed = number_format(microtime(true) - $startedAt, 1);
+
+        $this->newLine();
+        $this->line('<fg=green;options=bold>✓  Telescope Sarto installed in ' . $elapsed . 's</>');
+        $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
+
+        $this->components->twoColumnDetail('UI',           '<fg=blue>' . url('/telescope-sarto') . '</>');
+        $this->components->twoColumnDetail('Vector store', "<fg=green>{$vectorStore}</>");
+        $this->components->twoColumnDetail('MCP server',   '<fg=gray>php artisan telescope-sarto:mcp-server</>');
+
+        $this->newLine();
+        $this->line('<fg=yellow>Next steps:</>');
+        $this->components->bulletList([
+            'php artisan telescope-sarto:sync-entries   — backfill existing entries into the vector store',
+            'php artisan telescope-sarto:status         — health check (DB, vector store, embedding, LLM)',
+            'php artisan telescope-sarto:mcp-install    — re-wire MCP into another AI CLI later',
+            'php artisan telescope-sarto:configure      — reconfigure AI providers',
+        ]);
+        $this->newLine();
     }
 }
 

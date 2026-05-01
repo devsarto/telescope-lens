@@ -1,18 +1,48 @@
-cat <<EOF > .gitignore
-# Ignore vendor folder (Composer dependencies)
-vendor/
+# Composer
+/vendor/
+composer.lock
 
-# Ignore environment configuration
+# Environment
 .env
+.env.*
+!.env.example
 
-# Ignore IDE/editor settings
-*.sublime-project
-*.sublime-workspace
+# Laravel / build artefacts
+/build/
+/dist/
+.phpunit.result.cache
+.phpunit.cache/
+coverage/
+.php-cs-fixer.cache
+.phpstan.cache/
+.psalm.cache/
+
+# IDE / editor
 .vscode/
 .idea/
-.github
-# Ignore OS files
+*.sublime-project
+*.sublime-workspace
+*.iml
+
+# Sibling IDE projects (live in their own repos)
+/ide/
+/extensions/
+
+# OS
 .DS_Store
 Thumbs.db
-EOF
-composer.lock
+
+# Logs / runtime
+*.log
+/storage/logs/
+
+# Node (only used by IDE extensions, not this package)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Session/agent local state
+docs
+AGENTS.md
+.github/

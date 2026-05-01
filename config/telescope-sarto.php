@@ -125,7 +125,24 @@ return [
 
     'rate_limit' => [
         'search'      => 100,
+        'similar'     => 60,
+        'inspect'     => 120,
+        'ai_explain'  => 20,
+        'default'     => 120,
         'per_minutes' => 1,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | MCP server runtime limits
+    |--------------------------------------------------------------------------
+    | These limits protect stdio MCP clients from oversized responses and
+    | accidental heavy queries.
+    */
+    'mcp' => [
+        'max_results'        => (int) env('TELESCOPE_AI_MCP_MAX_RESULTS', 100),
+        'max_response_chars' => (int) env('TELESCOPE_AI_MCP_MAX_RESPONSE_CHARS', 50000),
+        'stderr_banner'      => (bool) env('TELESCOPE_AI_MCP_STDERR_BANNER', true),
     ],
 
 ];

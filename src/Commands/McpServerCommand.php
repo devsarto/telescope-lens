@@ -3,38 +3,30 @@
 namespace DevSarto\TelescopeSarto\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use RuntimeException;
+use Throwable;
 use DevSarto\TelescopeSarto\Services\EntryQueryService;
-use DevSarto\TelescopeSarto\Services\QueryProcessorService;
 use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
 
 /**
  * Telescope Sarto MCP Server
  *
  * Implements the Model Context Protocol (JSON-RPC 2.0 over stdio) so AI assistants
- * (Claude Desktop, Cursor, Copilot, etc.) can query Telescope entries as tools.
+ * can query Telescope entries as tools.
  *
- * Add to your claude_desktop_config.json:
- *   {
- *     "mcpServers": {
- *       "telescope": {
- *         "command": "php",
- *         "args": ["artisan", "telescope-sarto:mcp-server"],
- *         "cwd": "/path/to/your/laravel/app"
- *       }
- *     }
- *   }
- *
- * Available tools:
- *   - search_telescope_entries   — semantic / keyword search across all entries
- *   - get_telescope_entry        — fetch a single entry by UUID
- *   - get_recent_exceptions      — latest exceptions, optionally filtered by class
- *   - list_entry_types           — all entry types with their counts
- *   - get_batch                  — all entries belonging to a batch_id
+ * Correct stdio invocation in MCP clients:
+ *   command: "php"
+ *   args: ["artisan", "telescope-sarto:mcp-server"]
+ *   cwd: "/path/to/your/laravel/app"
  */
 class McpServerCommand extends Command
 {
     use UsesTelescopeDatabase;
-    protected $signature   = 'telescope-sarto:mcp-server';
+
+    protected $signature = 'telescope-sarto:mcp-server
+                            {--health-check : Validate MCP runtime and exit}';
     protected $description = 'Start the Telescope Sarto MCP server (stdio JSON-RPC 2.0 for AI assistants).';
 
     // Tools exposed to AI assistants
@@ -50,7 +42,7 @@ class McpServerCommand extends Command
                     'time_range'      => ['type' => 'string',  'description' => 'Time range shorthand: 15m, 1h, 6h, 24h, 7d, 30d'],
                     'user_id'         => ['type' => 'integer', 'description' => 'Filter by authenticated user ID'],
                     'user_email'      => ['type' => 'string',  'description' => 'Filter by authenticated user email'],
-                    'status'          => ['type' => 'string',  'description' => 'HTTP response status code, e.g. "500", "404", "200"'],
+                    'status'          => ['type' => 'string',  'description' => 'HTTP response status or job status, e.g. "500", "404", "failed", "pending"'],
                     'method'          => ['type' => 'string',  'description' => 'HTTP method: GET, POST, PUT, PATCH, DELETE'],
                     'level'           => ['type' => 'string',  'description' => 'Log level: debug, info, notice, warning, error, critical, alert, emergency'],
                     'slow'            => ['type' => 'boolean', 'description' => 'When true, only return slow queries/requests'],
@@ -58,7 +50,8 @@ class McpServerCommand extends Command
                     'uri_contains'    => ['type' => 'string',  'description' => 'Filter requests whose URI contains this string, e.g. "/api/users"'],
                     'sql_contains'    => ['type' => 'string',  'description' => 'Filter DB queries whose SQL contains this string'],
                     'tag'             => ['type' => 'string',  'description' => 'Filter by a Telescope tag'],
-                    'limit'           => ['type' => 'integer', 'description' => 'Max results to return (default 20, max 100)'],
+                    'limit'           => ['type' => 'integer', 'description' => 'Max results to return (default 20, max configured by MCP limits)'],
+                    'format'          => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
                 ],
                 'required' => ['query'],
             ],
@@ -69,7 +62,8 @@ class McpServerCommand extends Command
             'inputSchema' => [
                 'type'       => 'object',
                 'properties' => [
-                    'uuid' => ['type' => 'string', 'description' => 'The UUID of the entry to retrieve'],
+                    'uuid'   => ['type' => 'string', 'description' => 'The UUID of the entry to retrieve'],
+                    'format' => ['type' => 'string', 'description' => 'Response format: "text" (default) or "json"'],
                 ],
                 'required' => ['uuid'],
             ],
@@ -84,6 +78,7 @@ class McpServerCommand extends Command
                     'user_id'         => ['type' => 'integer', 'description' => 'Filter exceptions triggered by this user ID'],
                     'time_range'      => ['type' => 'string',  'description' => 'Time range shorthand: 15m, 1h, 6h, 24h, 7d, 30d'],
                     'limit'           => ['type' => 'integer', 'description' => 'Max results (default 20)'],
+                    'format'          => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
                 ],
             ],
         ],
@@ -92,7 +87,9 @@ class McpServerCommand extends Command
             'description' => 'List all Telescope entry types present in the database along with their counts.',
             'inputSchema' => [
                 'type'       => 'object',
-                'properties' => [],
+                'properties' => [
+                    'format' => ['type' => 'string', 'description' => 'Response format: "text" (default) or "json"'],
+                ],
             ],
         ],
         [
@@ -103,6 +100,46 @@ class McpServerCommand extends Command
                 'properties' => [
                     'batch_id' => ['type' => 'string', 'description' => 'The batch_id to fetch'],
                     'limit'    => ['type' => 'integer', 'description' => 'Max results (default 50)'],
+                    'format'   => ['type' => 'string', 'description' => 'Response format: "text" (default) or "json"'],
+                ],
+                'required' => ['batch_id'],
+            ],
+        ],
+        [
+            'name'        => 'get_sequence',
+            'description' => 'Return the full chronological timeline of a request lifecycle (all entries for a batch_id ordered by sequence), including per-entry delta_ms from request start, N+1 query detection, slow query flags, and a summary of total DB time.',
+            'inputSchema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'batch_id' => ['type' => 'string', 'description' => 'The batch_id to inspect'],
+                    'limit'    => ['type' => 'integer', 'description' => 'Max entries to return (default 100)'],
+                    'format'   => ['type' => 'string', 'description' => 'Response format: "text" (default) or "json"'],
+                ],
+                'required' => ['batch_id'],
+            ],
+        ],
+        [
+            'name'        => 'get_slow_queries',
+            'description' => 'Return the slowest database queries recorded by Telescope, optionally filtered by time range or minimum duration. Useful for performance investigations.',
+            'inputSchema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'time_range'  => ['type' => 'string',  'description' => 'Time range shorthand: 15m, 1h, 6h, 24h, 7d, 30d'],
+                    'min_ms'      => ['type' => 'integer', 'description' => 'Only return queries slower than this many milliseconds (default 0 = slow-flagged only)'],
+                    'limit'       => ['type' => 'integer', 'description' => 'Max results (default 20)'],
+                    'format'      => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
+                ],
+            ],
+        ],
+        [
+            'name'        => 'find_similar_batches',
+            'description' => 'Find request batches that are semantically similar to a given batch_id. Requires the AI/vector search feature to be enabled. Useful for finding recurring patterns, repeated errors, or related slow requests.',
+            'inputSchema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'batch_id'  => ['type' => 'string',  'description' => 'The batch_id to find similar batches for'],
+                    'limit'     => ['type' => 'integer', 'description' => 'Max results (default 5)'],
+                    'format'    => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
                 ],
                 'required' => ['batch_id'],
             ],
@@ -110,16 +147,23 @@ class McpServerCommand extends Command
     ];
 
     public function __construct(
-        private EntryQueryService    $queryService,
-        private QueryProcessorService $queryProcessor,
+        private EntryQueryService $queryService,
     ) {
         parent::__construct();
     }
 
     public function handle(): int
     {
-        // MCP uses stdio — disable all Laravel output buffering
+        if ((bool) $this->option('health-check')) {
+            return $this->runHealthCheck();
+        }
+
+        // MCP uses stdio — disable verbose debug output to avoid stdout noise.
         $this->laravel['config']->set('app.debug', false);
+
+        if ((bool) config('telescope-sarto.mcp.stderr_banner', true)) {
+            $this->writeStderr('telescope-sarto MCP server started (stdio)');
+        }
 
         while (($line = fgets(STDIN)) !== false) {
             $line = trim($line);
@@ -133,42 +177,130 @@ class McpServerCommand extends Command
                 continue;
             }
 
-            $id     = $request['id'] ?? null;
-            $method = $request['method'] ?? '';
+            [$ok, $id, $method, $params, $errorCode, $errorMessage] = $this->validateRequest($request);
+            if (! $ok) {
+                $this->sendError($id, $errorCode, $errorMessage);
+                continue;
+            }
+
+            $isNotification = str_starts_with($method, 'notifications/');
 
             try {
-                $result = match ($method) {
-                    'initialize'        => $this->handleInitialize($request['params'] ?? []),
-                    'tools/list'        => $this->handleToolsList(),
-                    'tools/call'        => $this->handleToolCall($request['params'] ?? []),
-                    'notifications/initialized' => null, // fire-and-forget, no response
-                    default             => throw new \RuntimeException("Method not found: {$method}", -32601),
-                };
+                $result = $this->dispatchMethod($method, $params);
 
-                if ($result !== null) {
-                    $this->sendResult($id, $result);
+                if (! $isNotification) {
+                    $this->sendResult($id, $result ?? new \stdClass());
                 }
-            } catch (\Throwable $e) {
-                $code = $e->getCode() ?: -32603;
-                $this->sendError($id, (int) $code, $e->getMessage());
+            } catch (InvalidArgumentException $e) {
+                if (! $isNotification) {
+                    $this->sendError($id, -32602, $e->getMessage());
+                }
+            } catch (Throwable $e) {
+                if (! $isNotification) {
+                    $code = in_array($e->getCode(), [-32601, -32603], true) ? (int) $e->getCode() : -32603;
+                    $this->sendError($id, $code, $e->getMessage());
+                }
             }
         }
 
         return Command::SUCCESS;
     }
 
+    private function runHealthCheck(): int
+    {
+        $phpOk = version_compare(PHP_VERSION, '8.1.0', '>=');
+        $rows  = [];
+        $ok    = true;
+
+        $rows[] = ['PHP >= 8.1', $phpOk ? 'OK' : 'FAIL', PHP_VERSION];
+        if (! $phpOk) {
+            $ok = false;
+        }
+
+        $rows[] = ['Laravel', 'OK', app()->version()];
+        $rows[] = ['Telescope DB connection', 'OK', (string) $this->getTelescopeConnection()];
+
+        try {
+            $hasEntriesTable = DB::connection($this->getTelescopeConnection())
+                ->getSchemaBuilder()
+                ->hasTable('telescope_entries');
+            $rows[] = ['telescope_entries table', $hasEntriesTable ? 'OK' : 'FAIL', $hasEntriesTable ? 'found' : 'missing'];
+            if (! $hasEntriesTable) {
+                $ok = false;
+            }
+        } catch (Throwable $e) {
+            $rows[] = ['telescope_entries table', 'FAIL', $e->getMessage()];
+            $ok = false;
+        }
+
+        try {
+            $count = $this->telescopeQuery()->count();
+            $rows[] = ['Read telescope_entries', 'OK', "count={$count}"];
+        } catch (Throwable $e) {
+            $rows[] = ['Read telescope_entries', 'FAIL', $e->getMessage()];
+            $ok = false;
+        }
+
+        $this->line('MCP readiness checks');
+        $this->table(['Check', 'Status', 'Details'], $rows);
+
+        if ($ok) {
+            $this->info('MCP server is ready.');
+            return Command::SUCCESS;
+        }
+
+        $this->error('MCP server health check failed.');
+        return Command::FAILURE;
+    }
+
     // ────────────────────────────────────────────────────────────────────────
     // MCP protocol handlers
     // ────────────────────────────────────────────────────────────────────────
+
+    private function validateRequest(array $request): array
+    {
+        $id = $request['id'] ?? null;
+
+        if (($request['jsonrpc'] ?? null) !== '2.0') {
+            return [false, $id, '', [], -32600, 'Invalid Request: jsonrpc must be "2.0".'];
+        }
+
+        $method = $request['method'] ?? null;
+        if (! is_string($method) || $method === '') {
+            return [false, $id, '', [], -32600, 'Invalid Request: method is required.'];
+        }
+
+        $params = $request['params'] ?? [];
+        if ($params !== null && ! is_array($params)) {
+            return [false, $id, $method, [], -32600, 'Invalid Request: params must be an object.'];
+        }
+
+        if (str_starts_with($method, 'notifications/')) {
+            return [true, null, $method, is_array($params) ? $params : [], 0, ''];
+        }
+
+        return [true, $id, $method, is_array($params) ? $params : [], 0, ''];
+    }
+
+    private function dispatchMethod(string $method, array $params): ?array
+    {
+        return match ($method) {
+            'initialize' => $this->handleInitialize($params),
+            'tools/list' => $this->handleToolsList(),
+            'tools/call' => $this->handleToolCall($params),
+            'notifications/initialized' => null,
+            default => throw new RuntimeException("Method not found: {$method}", -32601),
+        };
+    }
 
     private function handleInitialize(array $params): array
     {
         return [
             'protocolVersion' => '2024-11-05',
-            'capabilities'    => ['tools' => ['listChanged' => false]],
-            'serverInfo'      => [
-                'name'    => 'telescope-sarto',
-                'version' => '1.0.0',
+            'capabilities' => ['tools' => ['listChanged' => false]],
+            'serverInfo' => [
+                'name' => 'telescope-sarto',
+                'version' => '2.0.0',
             ],
         ];
     }
@@ -180,21 +312,43 @@ class McpServerCommand extends Command
 
     private function handleToolCall(array $params): array
     {
-        $name  = $params['name'] ?? '';
-        $input = $params['arguments'] ?? [];
+        $name = $params['name'] ?? '';
+        if (! is_string($name) || $name === '') {
+            throw new InvalidArgumentException('name is required for tools/call.');
+        }
 
-        $content = match ($name) {
+        $input = $params['arguments'] ?? [];
+        if (! is_array($input)) {
+            throw new InvalidArgumentException('arguments must be an object.');
+        }
+
+        $format = strtolower((string) ($input['format'] ?? 'text'));
+        if (! in_array($format, ['text', 'json'], true)) {
+            throw new InvalidArgumentException('format must be "text" or "json".');
+        }
+
+        $text = match ($name) {
             'search_telescope_entries' => $this->toolSearch($input),
             'get_telescope_entry'      => $this->toolGetEntry($input),
             'get_recent_exceptions'    => $this->toolRecentExceptions($input),
             'list_entry_types'         => $this->toolListTypes(),
             'get_batch'                => $this->toolGetBatch($input),
-            default                    => throw new \RuntimeException("Unknown tool: {$name}", -32601),
+            'get_sequence'             => $this->toolGetSequence($input),
+            'get_slow_queries'         => $this->toolGetSlowQueries($input),
+            'find_similar_batches'     => $this->toolFindSimilarBatches($input),
+            default => throw new RuntimeException("Unknown tool: {$name}", -32601),
         };
+
+        $payloadText = $format === 'json'
+            ? json_encode(
+                ['tool' => $name, 'ok' => true, 'text' => $text],
+                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
+            )
+            : $text;
 
         return [
             'content' => [
-                ['type' => 'text', 'text' => $content],
+                ['type' => 'text', 'text' => $this->truncateResponse((string) $payloadText)],
             ],
         ];
     }
@@ -205,13 +359,20 @@ class McpServerCommand extends Command
 
     private function toolSearch(array $input): string
     {
-        $query  = $input['query'] ?? '';
-        $limit  = min((int) ($input['limit'] ?? 20), 100);
+        $query = trim((string) ($input['query'] ?? ''));
+        if ($query === '') {
+            throw new InvalidArgumentException('query is required for search_telescope_entries.');
+        }
+
+        $limit = $this->resolveLimit($input['limit'] ?? 20, 20);
         $filters = [];
 
-        // Direct filter params the AI can pass explicitly
-        $directFilters = ['type', 'user_id', 'user_email', 'status', 'method', 'level',
-                          'slow', 'exception_class', 'uri_contains', 'sql_contains', 'tag'];
+        // Direct filter params the AI can pass explicitly.
+        $directFilters = [
+            'type', 'user_id', 'user_email', 'status', 'method', 'level',
+            'slow', 'exception_class', 'uri_contains', 'sql_contains', 'tag',
+            'queue', 'connection',
+        ];
 
         foreach ($directFilters as $key) {
             if (isset($input[$key]) && $input[$key] !== '') {
@@ -220,25 +381,22 @@ class McpServerCommand extends Command
         }
 
         if (! empty($input['time_range'])) {
-            $since = $this->queryService->resolveTimeRange($input['time_range']);
+            $since = $this->queryService->resolveTimeRange((string) $input['time_range']);
             if ($since) {
                 $filters['date_range'] = ['from' => $since];
             }
         }
 
-        // Use QueryProcessorService for LLM-enhanced search when available
-        try {
-            $processed = $this->queryProcessor->process($query);
-            if (! empty($processed['filters'])) {
-                // LLM-extracted filters only fill gaps — explicit params from AI take priority
-                $filters = array_merge($processed['filters'], $filters);
-            }
-            $searchQuery = $processed['cleaned_query'] ?? $query;
-        } catch (\Throwable) {
-            $searchQuery = $query;
-        }
+        // The host LLM already parsed intent and provided structured args — no re-parse needed.
+        $searchQuery = $query;
 
         $entries = $this->queryService->fallbackSearch($searchQuery, $filters, $limit);
+
+        // CLI agents often pass a natural-language phrase plus structured
+        // filters. If the literal phrase misses, trust validated filters.
+        if (empty($entries) && ! empty($filters)) {
+            $entries = $this->queryService->getRecentEntries($filters, $limit);
+        }
 
         if (empty($entries)) {
             return "No entries found for: \"{$query}\"";
@@ -249,9 +407,9 @@ class McpServerCommand extends Command
 
     private function toolGetEntry(array $input): string
     {
-        $uuid = $input['uuid'] ?? '';
-        if (! $uuid) {
-            return 'Error: uuid is required.';
+        $uuid = trim((string) ($input['uuid'] ?? ''));
+        if ($uuid === '') {
+            throw new InvalidArgumentException('uuid is required for get_telescope_entry.');
         }
 
         $entries = $this->queryService->fetchEntriesWithDetails([$uuid], 1);
@@ -284,17 +442,17 @@ class McpServerCommand extends Command
 
     private function toolRecentExceptions(array $input): string
     {
-        $limit   = min((int) ($input['limit'] ?? 20), 100);
+        $limit = $this->resolveLimit($input['limit'] ?? 20, 20);
         $filters = ['type' => 'exception'];
 
         if (! empty($input['exception_class'])) {
-            $filters['exception_class'] = $input['exception_class'];
+            $filters['exception_class'] = (string) $input['exception_class'];
         }
         if (! empty($input['user_id'])) {
             $filters['user_id'] = (int) $input['user_id'];
         }
         if (! empty($input['time_range'])) {
-            $since = $this->queryService->resolveTimeRange($input['time_range']);
+            $since = $this->queryService->resolveTimeRange((string) $input['time_range']);
             if ($since) {
                 $filters['date_range'] = ['from' => $since];
             }
@@ -332,12 +490,12 @@ class McpServerCommand extends Command
 
     private function toolGetBatch(array $input): string
     {
-        $batchId = $input['batch_id'] ?? '';
-        if (! $batchId) {
-            return 'Error: batch_id is required.';
+        $batchId = trim((string) ($input['batch_id'] ?? ''));
+        if ($batchId === '') {
+            throw new InvalidArgumentException('batch_id is required for get_batch.');
         }
 
-        $limit   = min((int) ($input['limit'] ?? 50), 200);
+        $limit = $this->resolveLimit($input['limit'] ?? 50, 50);
         $entries = $this->queryService->getRecentEntries(['batch_id' => $batchId], $limit);
 
         if (empty($entries)) {
@@ -347,19 +505,199 @@ class McpServerCommand extends Command
         return $this->formatEntriesAsText($entries, "Batch {$batchId} ({$limit} max)");
     }
 
+    private function toolGetSequence(array $input): string
+    {
+        $batchId = trim((string) ($input['batch_id'] ?? ''));
+        if ($batchId === '') {
+            throw new InvalidArgumentException('batch_id is required for get_sequence.');
+        }
+
+        $limit  = $this->resolveLimit($input['limit'] ?? 100, 100);
+        $result = $this->queryService->buildSequence($batchId, $limit);
+
+        if ($result === null) {
+            return "No entries found for batch_id: {$batchId}";
+        }
+
+        $summary = $result['summary'] ?? [];
+        $lines = [
+            "Sequence for batch: {$batchId}",
+            str_repeat('─', 60),
+            sprintf(
+                'Total entries: %d | Duration: %sms | DB queries: %d | DB time: %sms | Slow: %d | N+1: %d',
+                $result['total'],
+                $result['duration_ms'] ?? 0,
+                $summary['total_queries'] ?? 0,
+                $summary['total_db_ms'] ?? 0,
+                $summary['slow_count'] ?? 0,
+                $summary['n_plus_one'] ?? 0,
+            ),
+            '',
+        ];
+
+        foreach ($result['entries'] as $i => $e) {
+            $n       = $i + 1;
+            $type    = strtoupper($e['type'] ?? '?');
+            $uuid    = $e['uuid'] ?? '';
+            $delta   = $e['delta_ms'] ?? 0;
+            $flags   = [];
+            if (!empty($e['is_slow']))      $flags[] = 'SLOW';
+            if (!empty($e['is_n_plus_one'])) $flags[] = 'N+1(' . ($e['duplicate_count'] ?? '') . ')';
+            $flagStr = $flags ? ' [' . implode(' ', $flags) . ']' : '';
+
+            $summary_line = $this->summariseEntry($e);
+
+            $lines[] = "[{$n}] +{$delta}ms  {$type}{$flagStr}";
+            $lines[] = "     UUID: {$uuid}";
+            if ($summary_line) {
+                $lines[] = "     {$summary_line}";
+            }
+            $lines[] = '';
+        }
+
+        if ($result['truncated'] ?? false) {
+            $lines[] = "[truncated at {$limit} entries]";
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function toolGetSlowQueries(array $input): string
+    {
+        $limit  = $this->resolveLimit($input['limit'] ?? 20, 20);
+        $minMs  = max(0, (int) ($input['min_ms'] ?? 0));
+
+        $filters = ['type' => 'query'];
+
+        if ($minMs === 0) {
+            // Default: slow-flagged only (Telescope marks queries over its threshold)
+            $filters['slow'] = true;
+        }
+
+        if (! empty($input['time_range'])) {
+            $since = $this->queryService->resolveTimeRange((string) $input['time_range']);
+            if ($since) {
+                $filters['date_range'] = ['from' => $since];
+            }
+        }
+
+        $entries = $this->queryService->getRecentEntries($filters, $limit);
+
+        // If caller passed min_ms, post-filter by actual duration
+        if ($minMs > 0 && ! empty($entries)) {
+            $entries = array_values(array_filter($entries, function (array $e) use ($minMs) {
+                $content = is_array($e['content'] ?? null) ? $e['content'] : (json_decode($e['content'] ?? '{}', true) ?? []);
+                return ((float) ($content['time'] ?? 0)) >= $minMs;
+            }));
+        }
+
+        if (empty($entries)) {
+            return 'No slow queries found.';
+        }
+
+        return $this->formatEntriesAsText($entries, "Slow queries ({$limit} max)");
+    }
+
+    private function toolFindSimilarBatches(array $input): string
+    {
+        $batchId = trim((string) ($input['batch_id'] ?? ''));
+        if ($batchId === '') {
+            throw new InvalidArgumentException('batch_id is required for find_similar_batches.');
+        }
+
+        $limit = $this->resolveLimit($input['limit'] ?? 5, 5);
+
+        // Resolve the batch's root entry to get its search_text for embedding
+        $rootEntries = $this->queryService->getRecentEntries(['batch_id' => $batchId], 1);
+        if (empty($rootEntries)) {
+            return "Batch not found: {$batchId}";
+        }
+
+        $vectorStore = app(\DevSarto\TelescopeSarto\Contracts\VectorStore::class);
+        $embedder    = app(\DevSarto\TelescopeSarto\Services\Embedder::class);
+
+        // Build search text from the batch's primary entry
+        $root    = $rootEntries[0];
+        $content = is_array($root['content'] ?? null) ? $root['content'] : (json_decode($root['content'] ?? '{}', true) ?? []);
+        $searchText = $root['search_text'] ?? '';
+
+        if ($searchText === '') {
+            // Fall back to the entry's type+uri as a proxy search
+            $searchText = ($root['type'] ?? '') . ' ' . ($content['uri'] ?? '') . ' ' . ($content['class'] ?? '');
+        }
+
+        try {
+            $vector    = $embedder->embed($searchText);
+            $batchIds  = $vectorStore->search($vector, [], [], $limit + 1);
+            // Exclude the source batch
+            $batchIds  = array_values(array_filter($batchIds, fn ($id) => $id !== $batchId));
+            $batchIds  = array_slice($batchIds, 0, $limit);
+        } catch (\Throwable $e) {
+            return 'Vector search is not available. Enable and sync the AI feature to use find_similar_batches.';
+        }
+
+        if (empty($batchIds)) {
+            return "No similar batches found for: {$batchId}";
+        }
+
+        // Fetch the root entry of each similar batch for context
+        $lines = ["Similar batches to {$batchId}:", str_repeat('─', 60), ''];
+        foreach ($batchIds as $i => $similarBatchId) {
+            $n    = $i + 1;
+            $rows = $this->queryService->getRecentEntries(['batch_id' => $similarBatchId], 1);
+            if (empty($rows)) {
+                $lines[] = "[{$n}] Batch: {$similarBatchId} (details unavailable)";
+            } else {
+                $e       = $rows[0];
+                $summary = $this->summariseEntry($e);
+                $lines[] = "[{$n}] Batch: {$similarBatchId}";
+                $lines[] = "     {$e['created_at']}  {$e['type']}  {$summary}";
+            }
+            $lines[] = '';
+        }
+
+        return implode("\n", $lines);
+    }
+
     // ────────────────────────────────────────────────────────────────────────
     // Helpers
     // ────────────────────────────────────────────────────────────────────────
+
+    private function resolveLimit(mixed $value, int $default): int
+    {
+        $max = max(1, (int) config('telescope-sarto.mcp.max_results', 100));
+
+        if ($value === null || $value === '') {
+            return min($default, $max);
+        }
+
+        $int = (int) $value;
+        if ($int < 1) {
+            throw new InvalidArgumentException('limit must be >= 1.');
+        }
+
+        return min($int, $max);
+    }
+
+    private function truncateResponse(string $text): string
+    {
+        $maxChars = max(500, (int) config('telescope-sarto.mcp.max_response_chars', 50000));
+        if (strlen($text) <= $maxChars) {
+            return $text;
+        }
+
+        return substr($text, 0, $maxChars) . "\n\n[truncated]";
+    }
 
     private function formatEntriesAsText(array $entries, string $header): string
     {
         $lines = [$header, str_repeat('─', 60), ''];
 
         foreach ($entries as $i => $e) {
-            $n       = $i + 1;
-            $type    = strtoupper($e['type'] ?? '?');
+            $n = $i + 1;
+            $type = strtoupper($e['type'] ?? '?');
             $created = $e['created_at'] ?? '';
-            $uuid    = $e['uuid'] ?? '';
+            $uuid = $e['uuid'] ?? '';
 
             $summary = $this->summariseEntry($e);
 
@@ -382,15 +720,15 @@ class McpServerCommand extends Command
         }
 
         return match ($e['type'] ?? '') {
-            'exception'    => ($content['class'] ?? '') . ': ' . substr($content['message'] ?? '', 0, 120),
-            'request'      => ($content['method'] ?? '') . ' ' . ($content['uri'] ?? '') . '  →  ' . ($content['response_status'] ?? ''),
-            'query'        => substr($content['sql'] ?? '', 0, 120) . '  (' . ($content['time'] ?? '?') . 'ms)',
-            'log'          => '[' . strtoupper($content['level'] ?? '?') . '] ' . substr($content['message'] ?? '', 0, 120),
-            'job'          => ($content['status'] ?? '') . '  ' . ($content['displayName'] ?? $content['jobName'] ?? ''),
-            'command'      => ($content['command'] ?? '') . '  exit:' . ($content['exit_code'] ?? '?'),
-            'mail'         => 'To: ' . implode(', ', array_column($content['to'] ?? [], 'address')) . '  Subject: ' . ($content['subject'] ?? ''),
+            'exception' => ($content['class'] ?? '') . ': ' . substr($content['message'] ?? '', 0, 120),
+            'request' => ($content['method'] ?? '') . ' ' . ($content['uri'] ?? '') . '  ->  ' . ($content['response_status'] ?? ''),
+            'query' => substr($content['sql'] ?? '', 0, 120) . '  (' . ($content['time'] ?? '?') . 'ms)',
+            'log' => '[' . strtoupper($content['level'] ?? '?') . '] ' . substr($content['message'] ?? '', 0, 120),
+            'job' => ($content['status'] ?? '') . '  ' . ($content['displayName'] ?? $content['jobName'] ?? ''),
+            'command' => ($content['command'] ?? '') . '  exit:' . ($content['exit_code'] ?? '?'),
+            'mail' => 'To: ' . implode(', ', array_column($content['to'] ?? [], 'address')) . '  Subject: ' . ($content['subject'] ?? ''),
             'notification' => ($content['notifiable'] ?? '') . '  ' . ($content['notification'] ?? ''),
-            default        => '',
+            default => '',
         };
     }
 
@@ -398,8 +736,8 @@ class McpServerCommand extends Command
     {
         $this->writeLine(json_encode([
             'jsonrpc' => '2.0',
-            'id'      => $id,
-            'result'  => $result,
+            'id' => $id,
+            'result' => $result,
         ]));
     }
 
@@ -407,13 +745,18 @@ class McpServerCommand extends Command
     {
         $this->writeLine(json_encode([
             'jsonrpc' => '2.0',
-            'id'      => $id,
-            'error'   => ['code' => $code, 'message' => $message],
+            'id' => $id,
+            'error' => ['code' => $code, 'message' => $message],
         ]));
     }
 
     private function writeLine(string $json): void
     {
         fwrite(STDOUT, $json . "\n");
+    }
+
+    private function writeStderr(string $line): void
+    {
+        fwrite(STDERR, $line . "\n");
     }
 }

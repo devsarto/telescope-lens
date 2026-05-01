@@ -78,72 +78,6 @@ it('searchIndexableEntries adds should_display_on_index filter to the Qdrant req
     expect($hasIndexFilter)->toBeTrue();
 });
 
-it('searchByFamilyHash scrolls Qdrant with family_hash payload filter', function () {
-    // Arrange
-    $requestBody = null;
-    $mock = new MockHandler([
-        new Response(200, [], json_encode(['result' => ['points' => []]])),
-    ]);
-    $handlerStack = HandlerStack::create($mock);
-    $handlerStack->push(function (callable $handler) use (&$requestBody) {
-        return function ($request, $options) use ($handler, &$requestBody) {
-            $requestBody = json_decode($request->getBody()->getContents(), true);
-            return $handler($request, $options);
-        };
-    }, 'capture');
-
-    $client = new Client(['handler' => $handlerStack]);
-    $service = new QdrantService('localhost', 6333);
-    $reflection = new ReflectionClass($service);
-    $property = $reflection->getProperty('client');
-    $property->setAccessible(true);
-    $property->setValue($service, $client);
-
-    // Act
-    $service->searchByFamilyHash('abc123hash');
-
-    // Assert — scroll filter must include family_hash = abc123hash
-    $mustFilters = $requestBody['filter']['must'] ?? [];
-    $hasFamilyFilter = collect($mustFilters)->contains(function ($filter) {
-        return ($filter['key'] ?? '') === 'family_hash'
-            && ($filter['match']['value'] ?? '') === 'abc123hash';
-    });
-    expect($hasFamilyFilter)->toBeTrue();
-});
-
-it('searchByBatchId scrolls Qdrant with batch_id payload filter', function () {
-    // Arrange
-    $requestBody = null;
-    $mock = new MockHandler([
-        new Response(200, [], json_encode(['result' => ['points' => []]])),
-    ]);
-    $handlerStack = HandlerStack::create($mock);
-    $handlerStack->push(function (callable $handler) use (&$requestBody) {
-        return function ($request, $options) use ($handler, &$requestBody) {
-            $requestBody = json_decode($request->getBody()->getContents(), true);
-            return $handler($request, $options);
-        };
-    }, 'capture');
-
-    $client = new Client(['handler' => $handlerStack]);
-    $service = new QdrantService('localhost', 6333);
-    $reflection = new ReflectionClass($service);
-    $property = $reflection->getProperty('client');
-    $property->setAccessible(true);
-    $property->setValue($service, $client);
-
-    // Act
-    $service->searchByBatchId('batch-uuid-001');
-
-    // Assert — scroll filter must include batch_id = batch-uuid-001
-    $mustFilters = $requestBody['filter']['must'] ?? [];
-    $hasBatchFilter = collect($mustFilters)->contains(function ($filter) {
-        return ($filter['key'] ?? '') === 'batch_id'
-            && ($filter['match']['value'] ?? '') === 'batch-uuid-001';
-    });
-    expect($hasBatchFilter)->toBeTrue();
-});
-
 it('search builds must_not filter from exclude array', function () {
     // Arrange
     $requestBody = null;
@@ -171,4 +105,70 @@ it('search builds must_not filter from exclude array', function () {
     // Assert
     expect($requestBody['filter']['must'])->not->toBeEmpty();
     expect($requestBody['filter']['must_not'])->not->toBeEmpty();
+});
+
+it('search treats numeric exclude values as entry type exclusions', function () {
+    $requestBody = null;
+    $mock = new MockHandler([
+        new Response(200, [], json_encode(['result' => []])),
+    ]);
+    $handlerStack = HandlerStack::create($mock);
+    $handlerStack->push(function (callable $handler) use (&$requestBody) {
+        return function ($request, $options) use ($handler, &$requestBody) {
+            $requestBody = json_decode($request->getBody()->getContents(), true);
+            return $handler($request, $options);
+        };
+    }, 'capture');
+
+    $client = new Client(['handler' => $handlerStack]);
+    $service = new QdrantService('localhost', 6333);
+    $reflection = new ReflectionClass($service);
+    $property = $reflection->getProperty('client');
+    $property->setAccessible(true);
+    $property->setValue($service, $client);
+
+    $service->search([0.1, 0.2], [], ['request']);
+
+    expect($requestBody['filter']['must_not'][0]['key'])->toBe('type')
+        ->and($requestBody['filter']['must_not'][0]['match']['value'])->toBe('request');
+});
+
+it('upsertBatch strips content and user data from Qdrant payload', function () {
+    $requestBody = null;
+    $mock = new MockHandler([
+        new Response(200, [], json_encode(['result' => []])),
+    ]);
+    $handlerStack = HandlerStack::create($mock);
+    $handlerStack->push(function (callable $handler) use (&$requestBody) {
+        return function ($request, $options) use ($handler, &$requestBody) {
+            $requestBody = json_decode($request->getBody()->getContents(), true);
+            return $handler($request, $options);
+        };
+    }, 'capture');
+
+    $client = new Client(['handler' => $handlerStack]);
+    $service = new QdrantService('localhost', 6333);
+    $reflection = new ReflectionClass($service);
+    $property = $reflection->getProperty('client');
+    $property->setAccessible(true);
+    $property->setValue($service, $client);
+
+    $service->upsertBatch([[
+        'uuid' => 'batch-pii-001',
+        'vector' => [0.1, 0.2],
+        'payload' => [
+            'type' => 'request',
+            'content' => 'GET /secret?token=abc',
+            'search_text' => 'GET /secret?token=abc',
+            'content_hash' => 'abcdef',
+            'created_at' => '2026-01-01 00:00:00',
+            'batch_id' => 'batch-pii-001',
+            'user_id' => 1,
+            'status' => '500',
+        ],
+    ]]);
+
+    $payload = $requestBody['points'][0]['payload'];
+    expect($payload)->toHaveKeys(['uuid', 'type', 'batch_id', 'created_at', 'should_display_on_index'])
+        ->and($payload)->not->toHaveKeys(['content', 'search_text', 'content_hash', 'user_id', 'status']);
 });

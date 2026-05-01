@@ -3,19 +3,20 @@
 namespace DevSarto\TelescopeSarto\Commands;
 
 use Illuminate\Console\Command;
-use DevSarto\TelescopeSarto\Services\QdrantService;
+use DevSarto\TelescopeSarto\Contracts\VectorStore;
 
 class PruneCommand extends Command
 {
     protected $signature = 'telescope-sarto:prune
                             {--before= : Delete vectors created before this date (YYYY-MM-DD or any strtotime string)}
-                            {--keep=   : Keep only the N most recent vectors}';
+                            {--keep=   : Keep only the N most recent vectors}
+                            {--force   : Skip the confirmation prompt (for scheduled/CI use)}';
 
     protected $description = 'Prune old vectors from the vector store.';
 
     public function handle(): int
     {
-        $qdrant = app(QdrantService::class);
+        $vectorStore = app(VectorStore::class);
         $before = $this->option('before');
         $keep   = $this->option('keep');
 
@@ -58,7 +59,7 @@ class PruneCommand extends Command
         $this->components->twoColumnDetail('Strategy', $description);
         $this->newLine();
 
-        if (! $this->confirm('Proceed with prune?', false)) {
+        if (! $this->option('force') && ! $this->confirm('Proceed with prune?', false)) {
             $this->components->info('Prune cancelled.');
             return Command::SUCCESS;
         }
@@ -66,11 +67,11 @@ class PruneCommand extends Command
         $this->newLine();
         $deleted = 0;
 
-        $this->components->task('Pruning vectors', function () use ($qdrant, $keep, $before, &$deleted) {
+        $this->components->task('Pruning vectors', function () use ($vectorStore, $keep, $before, &$deleted) {
             if ($keep) {
-                $deleted = $qdrant->pruneKeepRecent((int) $keep);
+                $deleted = $vectorStore->pruneKeepRecent((int) $keep);
             } else {
-                $deleted = $qdrant->pruneBefore($before);
+                $deleted = $vectorStore->pruneBefore($before);
             }
         });
 

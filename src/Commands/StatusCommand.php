@@ -53,12 +53,12 @@ class StatusCommand extends Command
             $this->components->twoColumnDetail('pgvector', '<fg=green>✓ (uses app DB connection)</>');
         }
 
-        $this->checkApiKey('OpenAI',      'OPENAI_API_KEY');
-        $this->checkApiKey('HuggingFace', 'HF_API_KEY');
-        $this->checkApiKey('Groq',        'GROQ_API_KEY');
-        $this->checkApiKey('Gemini',      'GEMINI_API_KEY');
-        $this->checkApiKey('Anthropic',   'ANTHROPIC_API_KEY');
-        $this->checkApiKey('OpenRouter',  'OPENROUTER_API_KEY');
+        $this->checkApiKey('OpenAI',      'telescope-sarto.llm.openai.api_key');
+        $this->checkApiKey('HuggingFace', 'telescope-sarto.llm.huggingface.api_key');
+        $this->checkApiKey('Groq',        'telescope-sarto.llm.groq.api_key');
+        $this->checkApiKey('Gemini',      'telescope-sarto.llm.gemini.api_key');
+        $this->checkApiKey('Anthropic',   'telescope-sarto.llm.anthropic.api_key');
+        $this->checkApiKey('OpenRouter',  'telescope-sarto.llm.openrouter.api_key');
 
         if (config('telescope-sarto.embedding.provider') === 'ollama'
             || config('telescope-sarto.llm.driver') === 'ollama') {
@@ -83,7 +83,7 @@ class StatusCommand extends Command
                 ->orderByDesc('total')
                 ->get();
 
-            $rows     = [];
+            $rows       = [];
             $grandTotal = 0;
             foreach ($counts as $row) {
                 $rows[]      = [$row->type, number_format($row->total)];
@@ -93,16 +93,34 @@ class StatusCommand extends Command
 
             $this->components->table(['Type', 'Count'], $rows);
 
-            // Last sync time
-            $lastSynced = $this->telescopeQuery()
-                ->whereNotNull('search_text')
-                ->max('created_at');
+            // Vector sync status — use telescope_vectors.embedded_at, not search_text
+            // (search_text is written at entry creation time; embedded_at is written by IndexBatchJob).
+            try {
+                $conn       = $this->getTelescopeConnection();
+                $vectorCount = \Illuminate\Support\Facades\DB::connection($conn)
+                    ->table('telescope_vectors')
+                    ->whereNotNull('embedded_at')
+                    ->count();
+                $lastSynced = \Illuminate\Support\Facades\DB::connection($conn)
+                    ->table('telescope_vectors')
+                    ->whereNotNull('embedded_at')
+                    ->max('embedded_at');
 
-            if ($lastSynced) {
-                $diff = \Carbon\Carbon::parse($lastSynced)->diffForHumans();
-                $this->components->twoColumnDetail('Last synced entry', $diff);
-            } else {
-                $this->components->twoColumnDetail('Last synced entry', '<fg=yellow>never — run telescope-sarto:sync-entries</>');
+                $this->components->twoColumnDetail('Vectors indexed', number_format($vectorCount));
+
+                if ($lastSynced) {
+                    $this->components->twoColumnDetail(
+                        'Last vector sync',
+                        \Carbon\Carbon::parse($lastSynced)->diffForHumans()
+                    );
+                } else {
+                    $this->components->twoColumnDetail(
+                        'Last vector sync',
+                        '<fg=yellow>never — run telescope-sarto:sync-entries</>'
+                    );
+                }
+            } catch (\Throwable) {
+                $this->components->twoColumnDetail('Vectors indexed', '<fg=yellow>telescope_vectors table not found — run migrations</>');
             }
         } catch (\Throwable $e) {
             $this->components->warn('Could not query telescope_entries: ' . $e->getMessage());
@@ -129,10 +147,9 @@ class StatusCommand extends Command
         return false;
     }
 
-    private function checkApiKey(string $label, string $envKey): void
+    private function checkApiKey(string $label, string $configKey): void
     {
-        $value = env($envKey);
-        if ($value) {
+        if (!empty(config($configKey))) {
             $this->components->twoColumnDetail("{$label} key", '<fg=green>✓ present</>');
         }
     }

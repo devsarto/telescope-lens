@@ -2,6 +2,22 @@
 
 namespace DevSarto\TelescopeSarto\Traits;
 
+/**
+ * GeneratesSearchText — per-type search text composers.
+ *
+ * Each method returns a dense, structured string that is designed to maximise
+ * cosine-similarity recall when embedded with a sentence-transformer model
+ * (bge-small-en-v1.5 or all-MiniLM-L6-v2). The general approach:
+ *
+ *  - Lead with the most semantically distinctive tokens (method+URI, class name, job name)
+ *  - Include identity anchors (user_id, email) so user-scoped queries land correctly
+ *  - Append status / outcome so "failed", "500", "slow" queries work
+ *  - Include file:line for exception / query entries so stack-trace queries work
+ *  - Never pad with stop words; every token should carry signal
+ *
+ * HIDDEN_ENTRY_TYPES (query, log, cache, gate, model, redis, view, dump) are secondary
+ * entries that only appear inside a batch's search text — they never stand alone.
+ */
 trait GeneratesSearchText
 {
     protected function generateSearchText(object $entry): string
@@ -34,25 +50,52 @@ trait GeneratesSearchText
         return trim($text);
     }
 
+    // ── Helpers ────────────────────────────────────────────────────────────
+
+    /**
+     * Return "user_id=N email=foo@bar.com name=Foo" identity anchor from a content.user block.
+     */
+    private function userAnchor(array $content): string
+    {
+        $user = $content['user'] ?? null;
+        if (empty($user)) {
+            return '';
+        }
+        $parts = [];
+        if (isset($user['id']))    $parts[] = 'user_id=' . $user['id'];
+        if (isset($user['email'])) $parts[] = 'email=' . $user['email'];
+        if (isset($user['name']))  $parts[] = 'name=' . $user['name'];
+        return implode(' ', $parts);
+    }
+
+    // ── Per-type composers ─────────────────────────────────────────────────
+
     private function searchTextForRequest(array $content): string
     {
-        $method  = $content['method'] ?? 'GET';
-        $uri     = $content['uri'] ?? '/';
-        $status  = $content['response_status'] ?? '';
+        $method   = $content['method'] ?? 'GET';
+        $uri      = $content['uri'] ?? '/';
+        $status   = $content['response_status'] ?? '';
         $duration = isset($content['duration']) ? $content['duration'] . 'ms' : '';
-        $ip      = $content['ip_address'] ?? '';
-        $action  = $content['controller_action'] ?? '';
+        $ip       = $content['ip_address'] ?? '';
+        $action   = $content['controller_action'] ?? '';
+        $route    = $content['route_name'] ?? $content['route'] ?? '';
+        $slow     = isset($content['duration']) && $content['duration'] > 1000 ? 'slow' : '';
 
-        $parts = array_filter([$method, $uri, (string) $status, $duration, $ip, $action]);
-        $text  = implode(' ', $parts);
+        $parts = array_filter([
+            $method,
+            $uri,
+            $status ? 'status=' . $status : '',
+            $route ? 'route=' . $route : '',
+            $action,
+            $duration,
+            $slow,
+            $ip,
+        ]);
+        $text = implode(' ', $parts);
 
-        // User info only present on authenticated web requests
-        if (isset($content['user']['email'])) {
-            $text .= ' [User: ' . $content['user']['email'] . ']';
-        } elseif (isset($content['user']['name'])) {
-            $text .= ' [User: ' . $content['user']['name'] . ']';
-        } elseif (isset($content['user']['id'])) {
-            $text .= ' [User: ' . $content['user']['id'] . ']';
+        $userAnchor = $this->userAnchor($content);
+        if ($userAnchor) {
+            $text .= ' ' . $userAnchor;
         }
 
         return $text;
@@ -60,140 +103,162 @@ trait GeneratesSearchText
 
     private function searchTextForQuery(array $content): string
     {
-        $sql        = $content['sql'] ?? '';
+        $sql        = isset($content['sql']) ? substr($content['sql'], 0, 300) : '';
         $connection = $content['connection'] ?? '';
         $time       = isset($content['time']) ? $content['time'] . 'ms' : '';
-        $slow       = !empty($content['slow']) ? 'SLOW' : '';
+        $slow       = !empty($content['slow']) ? 'slow query' : '';
         $file       = $content['file'] ?? '';
+        $line       = isset($content['line']) ? 'line:' . $content['line'] : '';
 
-        return implode(' ', array_filter([$sql, $connection, $time, $slow, $file]));
+        return implode(' ', array_filter([$sql, $connection, $time, $slow, $file, $line]));
     }
 
     private function searchTextForException(array $content): string
     {
         $class   = $content['class'] ?? 'Exception';
-        $message = $content['message'] ?? '';
+        $message = isset($content['message']) ? substr($content['message'], 0, 300) : '';
         $file    = $content['file'] ?? '';
         $line    = isset($content['line']) ? 'line:' . $content['line'] : '';
 
-        return implode(' ', array_filter([$class, $message, $file, $line]));
+        $parts = array_filter([$class, $message, $file, $line]);
+        $text  = implode(' ', $parts);
+
+        $userAnchor = $this->userAnchor($content);
+        if ($userAnchor) {
+            $text .= ' ' . $userAnchor;
+        }
+
+        return $text;
     }
 
     private function searchTextForJob(array $content): string
     {
         $name       = $content['displayName'] ?? $content['job'] ?? 'UnknownJob';
+        $shortName  = class_basename($name);
         $status     = $content['status'] ?? '';
         $queue      = $content['queue'] ?? '';
         $connection = $content['connection'] ?? '';
-        $exception  = isset($content['exception']) ? '[Exception: ' . $content['exception'] . ']' : '';
+        $exception  = isset($content['exception']) ? 'exception=' . substr($content['exception'], 0, 150) : '';
+        $tries      = isset($content['tries']) ? 'tries=' . $content['tries'] : '';
 
-        // Jobs run in worker process — content.user is never present
-        return implode(' ', array_filter([$name, $status, $queue, $connection, $exception]));
+        return implode(' ', array_filter([$shortName, $name, $status, $queue, $connection, $tries, $exception]));
     }
 
     private function searchTextForLog(array $content): string
     {
-        $level   = isset($content['level']) ? '[' . $content['level'] . ']' : '';
-        $message = $content['message'] ?? '';
-        $context = isset($content['context']) && is_array($content['context'])
-            ? json_encode($content['context'])
-            : '';
+        $level   = isset($content['level']) ? 'level=' . $content['level'] : '';
+        $message = isset($content['message']) ? substr($content['message'], 0, 300) : '';
+        $context = '';
+        if (isset($content['context']) && is_array($content['context'])) {
+            $encoded = json_encode($content['context']);
+            $context = strlen($encoded) < 400 ? $encoded : substr($encoded, 0, 400);
+        }
 
         return implode(' ', array_filter([$level, $message, $context]));
     }
 
     private function searchTextForCache(array $content): string
     {
-        $type = $content['type'] ?? '';
-        $key  = $content['key'] ?? '';
+        $type   = $content['type'] ?? '';
+        $key    = isset($content['key']) ? substr($content['key'], 0, 200) : '';
+        $hit    = isset($content['type']) && in_array($content['type'], ['hit', 'miss']) ? $content['type'] : '';
 
-        return implode(' ', array_filter([$type, $key]));
+        return implode(' ', array_filter([$type, $hit, $key]));
     }
 
     private function searchTextForCommand(array $content): string
     {
         $command  = $content['command'] ?? '';
-        $exitCode = isset($content['exit_code']) ? 'exit:' . $content['exit_code'] : '';
+        $exitCode = isset($content['exit_code']) ? 'exit=' . $content['exit_code'] : '';
+        $failed   = isset($content['exit_code']) && $content['exit_code'] !== 0 ? 'failed' : '';
 
-        // Commands run in CLI — content.user is never present
-        return implode(' ', array_filter([$command, $exitCode]));
+        return implode(' ', array_filter([$command, $exitCode, $failed]));
     }
 
     private function searchTextForGate(array $content): string
     {
         $ability = $content['ability'] ?? '';
         $result  = $content['result'] ?? '';
-        $userId  = isset($content['user']['id']) ? 'user:' . $content['user']['id'] : '';
+        $userId  = isset($content['user']['id']) ? 'user_id=' . $content['user']['id'] : '';
+        $model   = $content['model'] ?? '';
+        $denied  = $result === 'denied' ? 'access denied' : '';
 
-        return implode(' ', array_filter([$ability, $result, $userId]));
+        return implode(' ', array_filter([$ability, $result, $denied, $userId, $model]));
     }
 
     private function searchTextForModel(array $content): string
     {
-        $model  = $content['model'] ?? '';
-        $action = $content['action'] ?? '';
-
+        $model      = $content['model'] ?? '';
+        $action     = $content['action'] ?? '';
         $shortModel = class_basename($model);
+        $key        = isset($content['key']) ? 'id=' . $content['key'] : '';
 
-        return implode(' ', array_filter([$shortModel, $action, $model]));
+        return implode(' ', array_filter([$shortModel, $action, $key, $model]));
     }
 
     private function searchTextForNotification(array $content): string
     {
-        $notification = $content['notification'] ?? '';
-        $channel      = $content['channel'] ?? '';
-        $notifiable   = $content['notifiable'] ?? '';
-        $subject      = $content['subject'] ?? '';
-
+        $notification      = $content['notification'] ?? '';
         $shortNotification = class_basename($notification);
+        $channel           = $content['channel'] ?? '';
+        $notifiable        = $content['notifiable'] ?? '';
+        $subject           = isset($content['subject']) ? substr($content['subject'], 0, 200) : '';
+        $queued            = !empty($content['queued']) ? 'queued' : '';
 
-        return implode(' ', array_filter([$shortNotification, $channel, $notifiable, $subject]));
+        return implode(' ', array_filter([$shortNotification, $channel, $queued, $notifiable, $subject, $notification]));
     }
 
     private function searchTextForEvent(array $content): string
     {
         $name      = $content['name'] ?? '';
         $shortName = class_basename($name);
-        $listeners = implode(' ', (array) ($content['listeners'] ?? []));
+        $listeners = implode(' ', array_map('class_basename', (array) ($content['listeners'] ?? [])));
 
         return implode(' ', array_filter([$shortName, $name, $listeners]));
     }
 
     private function searchTextForMail(array $content): string
     {
-        $mailable = $content['mailable'] ?? '';
-        $subject  = $content['subject'] ?? '';
+        $mailable      = $content['mailable'] ?? '';
+        $shortMailable = class_basename($mailable);
+        $subject       = isset($content['subject']) ? substr($content['subject'], 0, 200) : '';
+        $queued        = !empty($content['queued']) ? 'queued' : '';
 
         $to = collect($content['to'] ?? [])
             ->pluck('address')
             ->implode(' ');
 
-        return implode(' ', array_filter([class_basename($mailable), $subject, $to]));
+        return implode(' ', array_filter([$shortMailable, $subject, $queued, $to, $mailable]));
     }
 
     private function searchTextForSchedule(array $content): string
     {
         $command    = $content['command'] ?? '';
         $expression = $content['expression'] ?? '';
+        $description = $content['description'] ?? '';
+        $status     = $content['status'] ?? '';
 
-        return implode(' ', array_filter([$command, $expression]));
+        return implode(' ', array_filter([$command, $expression, $description, $status]));
     }
 
     private function searchTextForRedis(array $content): string
     {
-        $command = $content['command'] ?? '';
+        $command = isset($content['command']) ? substr($content['command'], 0, 200) : '';
         $type    = $content['type'] ?? '';
+        $time    = isset($content['time']) ? $content['time'] . 'ms' : '';
 
-        return implode(' ', array_filter([$command, $type]));
+        return implode(' ', array_filter([$type, $command, $time]));
     }
 
     private function searchTextForClientRequest(array $content): string
     {
-        $method = $content['method'] ?? '';
-        $uri    = $content['uri'] ?? '';
-        $status = $content['response_status'] ?? '';
+        $method   = $content['method'] ?? '';
+        $uri      = $content['uri'] ?? '';
+        $status   = $content['response_status'] ?? $content['status'] ?? '';
+        $duration = isset($content['duration']) ? $content['duration'] . 'ms' : '';
+        $slow     = isset($content['duration']) && $content['duration'] > 2000 ? 'slow' : '';
 
-        return implode(' ', array_filter([$method, $uri, (string) $status]));
+        return implode(' ', array_filter([$method, $uri, $status ? 'status=' . $status : '', $duration, $slow]));
     }
 
     private function searchTextFallback(string $type, array $content): string
@@ -202,9 +267,9 @@ trait GeneratesSearchText
 
         foreach ($content as $key => $value) {
             if (is_string($value) && strlen($value) < 200) {
-                $parts[] = $key . ':' . $value;
+                $parts[] = $key . '=' . $value;
             } elseif (is_numeric($value)) {
-                $parts[] = $key . ':' . $value;
+                $parts[] = $key . '=' . $value;
             }
         }
 

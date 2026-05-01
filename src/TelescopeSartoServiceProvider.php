@@ -13,7 +13,6 @@ use DevSarto\TelescopeSarto\Commands\ConfigureCommand;
 use DevSarto\TelescopeSarto\Commands\SyncEntriesCommand;
 use DevSarto\TelescopeSarto\Contracts\VectorStore;
 use DevSarto\TelescopeSarto\Listeners\TelescopeListener;
-use DevSarto\TelescopeSarto\Services\BatchExpander;
 use DevSarto\TelescopeSarto\Services\Embedder;
 use DevSarto\TelescopeSarto\Services\LLMAdapter;
 use DevSarto\TelescopeSarto\Services\PgvectorService;
@@ -46,33 +45,23 @@ class TelescopeSartoServiceProvider extends ServiceProvider
             return new QdrantService($host, $port, $apiKey ?: null);
         });
 
-        // Keep concrete aliases for code that type-hints QdrantService directly
-        $this->app->singleton(QdrantService::class, function ($app) {
-            $url    = parse_url(config('telescope-sarto.qdrant.url', 'http://localhost:6333'));
-            $host   = $url['host'] ?? 'localhost';
-            $port   = $url['port'] ?? 6333;
-            $apiKey = config('telescope-sarto.qdrant.api_key');
-            return new QdrantService($host, $port, $apiKey ?: null);
-        });
-
         $this->app->singleton(Embedder::class, fn () => new Embedder(
             config('telescope-sarto.embedding.provider', 'auto')
         ));
 
         $this->app->singleton(LLMAdapter::class, fn () => new LLMAdapter(
-            config('telescope-sarto.llm.driver', 'openai')
+            config('telescope-sarto.llm.driver', 'ollama')
         ));
 
         $this->app->singleton(QueryProcessorService::class, fn ($app) =>
             new QueryProcessorService($app->make(LLMAdapter::class))
         );
-
-        $this->app->singleton(BatchExpander::class, fn () => new BatchExpander());
     }
 
     public function boot(): void
     {
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'telescope-sarto');
+        $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
         $this->registerGate();
         $this->registerTelescopeListener();
@@ -93,6 +82,7 @@ class TelescopeSartoServiceProvider extends ServiceProvider
             $this->commands([
                 InstallCommand::class,
                 McpServerCommand::class,
+                \DevSarto\TelescopeSarto\Commands\McpInstallCommand::class,
                 SyncEntriesCommand::class,
                 PruneCommand::class,
                 StatusCommand::class,
@@ -105,8 +95,8 @@ class TelescopeSartoServiceProvider extends ServiceProvider
 
     protected function registerTelescopeListener(): void
     {
-        // Auto-wire TelescopeListener via Telescope::afterStoring() so new entries are
-        // embedded and synced to Qdrant in real time without manual wiring by the user.
+        // Auto-wire TelescopeListener via Telescope::afterStoring() so new entries dispatch
+        // IndexBatchJob for real-time vector indexing (queued, non-blocking).
         if (!class_exists(\Laravel\Telescope\Telescope::class)) {
             return;
         }
@@ -124,7 +114,6 @@ class TelescopeSartoServiceProvider extends ServiceProvider
                         'family_hash'             => $e->familyHash ?? null,
                         'created_at'              => $e->recordedAt ?? now()->toDateTimeString(),
                         'should_display_on_index' => 1,
-                        // tags come from TelescopeListener via telescope_entries_tags — not in IncomingEntry payload
                     ];
                 }, $incomingEntries);
 
@@ -132,10 +121,10 @@ class TelescopeSartoServiceProvider extends ServiceProvider
                 $listener = $this->app->make(TelescopeListener::class);
                 $listener->handle($entries);
             } catch (\Throwable $e) {
-                // Never let embedding failures break the request lifecycle
-                if (function_exists('logger')) {
-                    logger()->warning('TelescopeSarto: real-time sync failed — ' . $e->getMessage());
-                }
+                // Never let job dispatch failures break the request lifecycle
+                \Illuminate\Support\Facades\Log::warning(
+                    'telescope-sarto: afterStoring hook failed — ' . $e->getMessage()
+                );
             }
         });
     }

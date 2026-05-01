@@ -15,8 +15,10 @@ return new class extends Migration
     {
         $connection = $this->getConnection() ?: config('database.default');
 
-        Schema::connection($connection)->table('telescope_entries', function (Blueprint $table) {
-            $table->text('search_text')->nullable()->after('content');
+        Schema::connection($connection)->table('telescope_entries', function (Blueprint $table) use ($connection) {
+            if (! Schema::connection($connection)->hasColumn('telescope_entries', 'search_text')) {
+                $table->text('search_text')->nullable()->after('content');
+            }
         });
     }
 
@@ -24,8 +26,10 @@ return new class extends Migration
     {
         $connection = $this->getConnection() ?: config('database.default');
 
-        Schema::connection($connection)->table('telescope_entries', function (Blueprint $table) {
-            $table->dropColumn('search_text');
+        Schema::connection($connection)->table('telescope_entries', function (Blueprint $table) use ($connection) {
+            if (Schema::connection($connection)->hasColumn('telescope_entries', 'search_text')) {
+                $table->dropColumn('search_text');
+            }
         });
     }
 };

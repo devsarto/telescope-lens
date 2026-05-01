@@ -12,7 +12,7 @@ interface VectorStore
     public function upsertBatch(array $points): bool;
 
     /**
-     * Search by vector similarity. Returns matched UUIDs.
+     * Search by vector similarity. Returns matched UUIDs (or batch_ids in batch-granularity mode).
      *
      * @param float[]              $vector
      * @param array<string,mixed>  $filters   must-match conditions
@@ -23,18 +23,15 @@ interface VectorStore
     public function search(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array;
 
     /**
-     * Return all UUIDs sharing the given batch_id.
+     * Search only entries marked as displayable on the index (should_display_on_index=true).
      *
+     * @param float[]              $vector
+     * @param array<string,mixed>  $filters
+     * @param array<string,mixed>  $exclude
+     * @param int                  $limit
      * @return string[]
      */
-    public function searchByBatchId(string $batchId, int $limit = 100): array;
-
-    /**
-     * Return all UUIDs sharing the given family_hash.
-     *
-     * @return string[]
-     */
-    public function searchByFamilyHash(string $familyHash, int $limit = 100): array;
+    public function searchIndexableEntries(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array;
 
     /**
      * Delete the oldest entries, keeping only the $keep most recent.

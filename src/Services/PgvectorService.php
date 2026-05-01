@@ -24,28 +24,42 @@ class PgvectorService implements VectorStore
         $this->table      = $table;
     }
 
+    /**
+     * Multi-row upsert for efficiency. created_at is intentionally excluded from the
+     * update column list so the original insertion timestamp is preserved on re-index.
+     */
     public function upsertBatch(array $points): bool
     {
+        if (empty($points)) {
+            return true;
+        }
+
+        $rows = [];
         foreach ($points as $point) {
             $vector  = $point['vector'];
             $payload = $point['payload'];
-
-            DB::connection($this->connection)->table($this->table)->upsert(
-                [[
-                    'uuid'                    => $point['uuid'],
-                    'vector'                  => '[' . implode(',', $vector) . ']',
-                    'type'                    => $payload['type'],
-                    'content'                 => $payload['content'] ?? $payload['search_text'] ?? '',
-                    'created_at'              => $payload['created_at'],
-                    'batch_id'                => $payload['batch_id'] ?? null,
-                    'family_hash'             => $payload['family_hash'] ?? null,
-                    'should_display_on_index' => (int) ($payload['should_display_on_index'] ?? 1),
-                    'tags'                    => json_encode($payload['tags'] ?? []),
-                ]],
-                ['uuid'],
-                ['vector', 'type', 'content', 'created_at', 'batch_id', 'family_hash', 'should_display_on_index', 'tags']
-            );
+            $rows[]  = [
+                'uuid'                    => $point['uuid'],
+                'vector'                  => '[' . implode(',', $vector) . ']',
+                'type'                    => $payload['type'],
+                'content'                 => $payload['content'] ?? $payload['search_text'] ?? '',
+                'content_hash'            => $payload['content_hash'] ?? null,
+                'created_at'              => $payload['created_at'],
+                'embedded_at'             => $payload['embedded_at'] ?? now()->toDateTimeString(),
+                'batch_id'                => $payload['batch_id'] ?? null,
+                'family_hash'             => $payload['family_hash'] ?? null,
+                'should_display_on_index' => (int) ($payload['should_display_on_index'] ?? 1),
+                'tags'                    => json_encode($payload['tags'] ?? []),
+            ];
         }
+
+        // created_at deliberately excluded from update columns — preserve insertion timestamp.
+        DB::connection($this->connection)->table($this->table)->upsert(
+            $rows,
+            ['uuid'],
+            ['vector', 'type', 'content', 'content_hash', 'embedded_at', 'batch_id', 'family_hash', 'should_display_on_index', 'tags']
+        );
+
         return true;
     }
 
@@ -63,30 +77,24 @@ class PgvectorService implements VectorStore
             $query->where($key, $value);
         }
         foreach ($exclude as $key => $value) {
-            $query->where($key, '!=', $value);
+            if (is_int($key)) {
+                $query->where('type', '!=', $value);
+            } else {
+                $query->where($key, '!=', $value);
+            }
         }
 
         return $query->pluck('uuid')->toArray();
     }
 
-    public function searchByBatchId(string $batchId, int $limit = 100): array
+    /**
+     * Search only entries marked as displayable on the index.
+     */
+    public function searchIndexableEntries(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array
     {
-        return DB::connection($this->connection)
-            ->table($this->table)
-            ->where('batch_id', $batchId)
-            ->limit($limit)
-            ->pluck('uuid')
-            ->toArray();
-    }
+        $filters['should_display_on_index'] = 1;
 
-    public function searchByFamilyHash(string $familyHash, int $limit = 100): array
-    {
-        return DB::connection($this->connection)
-            ->table($this->table)
-            ->where('family_hash', $familyHash)
-            ->limit($limit)
-            ->pluck('uuid')
-            ->toArray();
+        return $this->search($vector, $filters, $exclude, $limit);
     }
 
     public function pruneKeepRecent(int $keep): int

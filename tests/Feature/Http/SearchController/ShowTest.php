@@ -13,7 +13,7 @@ it('returns entry details for a valid uuid', function () {
     $response->assertStatus(200);
     $response->assertJsonStructure([
         'entry'   => ['uuid', 'type', 'content', 'created_at', 'batch_id', 'family_hash', 'should_display_on_index'],
-        'related' => ['same_batch', 'same_family'],
+        'related' => ['same_batch'],
     ]);
     expect($response->json('entry.uuid'))->toBe($entry->uuid);
 });
@@ -46,24 +46,6 @@ it('includes same_batch related entries', function () {
     $batchUuids = collect($response->json('related.same_batch'))->pluck('uuid')->toArray();
     expect($batchUuids)->toContain($siblingOne->uuid)
         ->toContain($siblingTwo->uuid)
-        ->not->toContain($mainEntry->uuid)
-        ->not->toContain($unrelated->uuid);
-});
-
-it('includes same_family related entries', function () {
-    // Arrange
-    $familyHash   = 'family-hash-xyz';
-    $mainEntry    = TelescopeEntryFactory::new()->type('request')->familyHash($familyHash)->create();
-    $familyMember = TelescopeEntryFactory::new()->type('request')->familyHash($familyHash)->create();
-    $unrelated    = TelescopeEntryFactory::new()->type('request')->familyHash('other-hash')->create();
-
-    // Act
-    $response = $this->getJson('/telescope-sarto/entries/' . $mainEntry->uuid);
-
-    // Assert
-    $response->assertStatus(200);
-    $familyUuids = collect($response->json('related.same_family'))->pluck('uuid')->toArray();
-    expect($familyUuids)->toContain($familyMember->uuid)
         ->not->toContain($mainEntry->uuid)
         ->not->toContain($unrelated->uuid);
 });

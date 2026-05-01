@@ -3,6 +3,7 @@
 namespace DevSarto\TelescopeSarto\Services;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class QueryProcessorService
 {
@@ -25,6 +26,11 @@ class QueryProcessorService
         try {
             return Cache::remember($cacheKey, $ttl, fn () => $this->llm->parseIntent($query));
         } catch (\Throwable $e) {
+            Log::warning('telescope-sarto: QueryProcessorService failed, using passthrough fallback', [
+                'query'     => $query,
+                'exception' => $e->getMessage(),
+                'class'     => get_class($e),
+            ]);
             return $this->fallback($query);
         }
     }

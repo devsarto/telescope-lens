@@ -88,3 +88,47 @@ it('parseIntent extracts JSON even when wrapped in markdown code block', functio
     // Assert — should parse correctly despite markdown wrapper
     expect($result['cleaned_query'])->toBe('exceptions');
 });
+
+it('parseIntent strips disallowed filter keys (whitelist enforcement)', function () {
+    $json = json_encode([
+        'choices' => [[
+            'message' => [
+                'content' => json_encode([
+                    'cleaned_query' => 'orders',
+                    'filters' => [
+                        'type' => 'request',
+                        // Disallowed: must NOT survive past whitelist
+                        'user_id' => 999,
+                        'before_sequence' => 1000,
+                        'batch_id' => 'evil-batch',
+                        'index_only' => false,
+                    ],
+                    'exclude' => ['log'],
+                    'time_hint' => 'forever-and-ever', // invalid → null
+                ]),
+            ],
+        ]],
+    ]);
+
+    $mock   = new MockHandler([new Response(200, [], $json)]);
+    $client = new Client(['handler' => HandlerStack::create($mock)]);
+    $adapter = new LLMAdapter('openai', 'k', $client);
+
+    $result = $adapter->parseIntent('orders');
+
+    expect($result['filters'])->toBe(['type' => 'request'])
+        ->and($result['exclude'])->toBe(['log'])
+        ->and($result['time_hint'])->toBeNull();
+});
+
+it('parseIntent extracts the first balanced JSON object even with trailing prose', function () {
+    $raw = "Here you go:\n{\"cleaned_query\":\"x\",\"filters\":{},\"exclude\":[],\"time_hint\":null}\nhope that helps.";
+    $json = json_encode(['choices' => [['message' => ['content' => $raw]]]]);
+
+    $mock   = new MockHandler([new Response(200, [], $json)]);
+    $client = new Client(['handler' => HandlerStack::create($mock)]);
+    $adapter = new LLMAdapter('openai', 'k', $client);
+
+    $result = $adapter->parseIntent('x');
+    expect($result['cleaned_query'])->toBe('x');
+});

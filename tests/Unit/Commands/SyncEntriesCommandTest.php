@@ -1,38 +1,41 @@
 <?php
 
+use DevSarto\TelescopeSarto\Jobs\IndexBatchJob;
 use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 
-it('sync-entries command completes without calling dd()', function () {
-    // Arrange — create a few telescope entries
-    TelescopeEntryFactory::new()->type('request')->create();
-    TelescopeEntryFactory::new()->type('query')->create();
+it('sync-entries --dry-run completes without dispatching jobs', function () {
+    // Arrange
+    Bus::fake();
+    TelescopeEntryFactory::new()->type('request')->batchId('batch-001')->create();
+    TelescopeEntryFactory::new()->type('query')->batchId('batch-001')->create();
 
-    // Act & Assert — command runs without error or debug dumps
+    // Act — dry-run must not throw and must not dispatch any jobs
     expect(fn () => Artisan::call('telescope-sarto:sync-entries', ['--dry-run' => true]))
         ->not->toThrow(Throwable::class);
+
+    Bus::assertNothingDispatched();
 });
 
-it('sync-entries command does not call embedEntry (only embed)', function () {
+it('sync-entries dispatches IndexBatchJob for each distinct batch_id', function () {
     // Arrange
-    $embedder = Mockery::mock(\DevSarto\TelescopeSarto\Services\Embedder::class);
-    $embedder->shouldNotReceive('embedEntry');
-    $embedder->shouldReceive('embed')
-        ->zeroOrMoreTimes()
-        ->andReturn(array_fill(0, 384, 0.01));
+    Bus::fake();
 
-    $qdrant = Mockery::mock(\DevSarto\TelescopeSarto\Services\QdrantService::class);
-    $qdrant->shouldReceive('upsertBatch')->zeroOrMoreTimes()->andReturn(true);
+    // Create the telescope_vectors table so the resume checkpoint query succeeds.
+    DB::statement('CREATE TABLE IF NOT EXISTS telescope_vectors (uuid TEXT PRIMARY KEY, embedded_at TEXT NULL)');
 
-    app()->instance(\DevSarto\TelescopeSarto\Services\Embedder::class, $embedder);
-    app()->instance(\DevSarto\TelescopeSarto\Services\QdrantService::class, $qdrant);
-
-    TelescopeEntryFactory::new()->type('log')->create();
+    TelescopeEntryFactory::new()->type('request')->batchId('batch-aaa')->create();
+    TelescopeEntryFactory::new()->type('query')->batchId('batch-aaa')->create();
+    TelescopeEntryFactory::new()->type('exception')->batchId('batch-bbb')->create();
 
     // Act
     Artisan::call('telescope-sarto:sync-entries');
 
-    // Assert — Mockery will fail if embedEntry() is called
-    Mockery::close();
-    expect(true)->toBeTrue();
+    // Assert — one job per unique batch_id
+    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->batchId === 'batch-aaa' && ! $job->isSynthetic);
+    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->batchId === 'batch-bbb' && ! $job->isSynthetic);
+
+    DB::statement('DROP TABLE IF EXISTS telescope_vectors');
 });

@@ -245,6 +245,24 @@ it('filters log entries by level param (alias for log_level)', function () {
         ->not->toContain($debugLog->uuid);
 });
 
+it('filters job entries by status field', function () {
+    $failed = TelescopeEntryFactory::new()
+        ->type('job')
+        ->content(['status' => 'failed', 'displayName' => 'App\\Jobs\\ProcessPayment'])
+        ->create();
+    $pending = TelescopeEntryFactory::new()
+        ->type('job')
+        ->content(['status' => 'pending', 'displayName' => 'App\\Jobs\\ProcessPayment'])
+        ->create();
+
+    $response = $this->getJson('/telescope-sarto/entries?type=job&status=failed');
+
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+    expect($uuids)->toContain($failed->uuid)
+        ->not->toContain($pending->uuid);
+});
+
 // ─── Classic search (q param → fallbackSearch) ────────────────────────────
 
 it('classic search matches entries by content keyword', function () {
@@ -286,3 +304,28 @@ it('classic search excludes hidden entry types from results', function () {
         ->not->toContain($hidden->uuid);
 });
 
+it('uri_contains filter on sqlite scopes the LIKE to the uri JSON key (no false positives)', function () {
+    // Match: uri actually contains "orders"
+    $orders = TelescopeEntryFactory::new()
+        ->type('request')
+        ->content(['method' => 'GET', 'uri' => '/api/orders/42', 'response_status' => 200])
+        ->create();
+
+    // Decoy: another field happens to contain "orders" but the uri does not.
+    // Old (broken) implementation matched anywhere in content → false positive.
+    $decoy = TelescopeEntryFactory::new()
+        ->type('exception')
+        ->content([
+            'class'   => 'RuntimeException',
+            'message' => 'failed to read orders from queue',
+            'uri'     => '/api/users',
+        ])
+        ->create();
+
+    $response = $this->getJson('/telescope-sarto/entries?uri_contains=orders');
+
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->all();
+    expect($uuids)->toContain($orders->uuid)
+        ->not->toContain($decoy->uuid);
+});

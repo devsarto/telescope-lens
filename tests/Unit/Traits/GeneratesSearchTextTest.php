@@ -69,7 +69,7 @@ it('generates search text for a slow query entry', function () {
     expect($text)->toContain('select * from `orders`')
         ->toContain('mysql')
         ->toContain('350.00')
-        ->toContain('SLOW');
+        ->toContain('slow query');
 });
 
 it('generates search text for a normal (non-slow) query entry without SLOW label', function () {
@@ -80,7 +80,7 @@ it('generates search text for a normal (non-slow) query entry without SLOW label
     $text = $this->subject->generate($entry);
 
     // Assert
-    expect($text)->not->toContain('SLOW');
+    expect($text)->not->toContain('slow query');
 });
 
 it('generates search text for an exception entry', function () {
@@ -144,7 +144,7 @@ it('generates search text for a log entry', function () {
     $text = $this->subject->generate($entry);
 
     // Assert
-    expect($text)->toContain('[error]')
+    expect($text)->toContain('level=error')
         ->toContain('Payment failed: insufficient funds');
 });
 
@@ -169,7 +169,7 @@ it('generates search text for a command entry', function () {
 
     // Assert
     expect($text)->toContain('queue:work')
-        ->toContain('exit:0');
+        ->toContain('exit=0');
     // Commands run in CLI — no user context
     expect($text)->not->toContain('[User:');
 });

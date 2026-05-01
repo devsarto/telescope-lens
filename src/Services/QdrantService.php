@@ -44,16 +44,45 @@ class QdrantService implements VectorStore
     {
         $body = [
             'vectors' => [
-                'size' => 384,
+                'size'     => 384,
                 'distance' => 'Cosine',
             ],
-            'payload_schema' => [
-                'type' => 'keyword',
-                'content' => 'text',
-                'created_at' => 'datetime',
-            ],
         ];
-        return $this->requestWithRetry('PUT', "/collections/{$this->collection}", [RequestOptions::JSON => $body]);
+        try {
+            $created = $this->requestWithRetry('PUT', "/collections/{$this->collection}", [RequestOptions::JSON => $body]);
+        } catch (\GuzzleHttp\Exception\ClientException $e) {
+            // 409 = collection already exists — that is the desired post-state.
+            if ($e->getResponse() && $e->getResponse()->getStatusCode() === 409) {
+                $created = true;
+            } else {
+                throw $e;
+            }
+        }
+
+        // Create payload field indexes so Qdrant can efficiently filter on these fields.
+        // The payload_schema key in createCollection is silently ignored by the Qdrant API.
+        $payloadIndexes = [
+            'uuid'                    => 'keyword',
+            'type'                    => 'keyword',
+            'batch_id'                => 'keyword',
+            'family_hash'             => 'keyword',
+            'should_display_on_index' => 'bool',
+            'created_at'              => 'datetime',
+        ];
+        foreach ($payloadIndexes as $field => $schema) {
+            try {
+                $this->requestWithRetry('PUT', "/collections/{$this->collection}/index", [
+                    RequestOptions::JSON => ['field_name' => $field, 'field_schema' => $schema],
+                ]);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('QdrantService: failed to create payload index', [
+                    'field'     => $field,
+                    'exception' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $created;
     }
 
     /**
@@ -61,7 +90,7 @@ class QdrantService implements VectorStore
      *
      * @param string $uuid
      * @param array $vector
-     * @param array{type: string, content: string, created_at: string} $payload
+     * @param array{type: string, created_at: string} $payload
      * @return bool
      * @throws GuzzleException
      */
@@ -72,7 +101,7 @@ class QdrantService implements VectorStore
             'points' => [[
                 'id' => $uuid,
                 'vector' => $vector,
-                'payload' => $payload,
+                'payload' => $this->qdrantPayload($uuid, $payload),
             ]],
         ];
         return $this->requestWithRetry('PUT', "/collections/{$this->collection}/points", [RequestOptions::JSON => $body]);
@@ -81,7 +110,7 @@ class QdrantService implements VectorStore
     /**
      * Upsert a batch of entries.
      *
-     * @param array<int, array{uuid: string, vector: array, payload: array{type: string, content: string, created_at: string}}>
+     * @param array<int, array{uuid: string, vector: array, payload: array{type: string, created_at: string}}>
      * @return bool
      * @throws GuzzleException
      */
@@ -94,7 +123,7 @@ class QdrantService implements VectorStore
             $body['points'][] = [
                 'id' => $point['uuid'],
                 'vector' => $point['vector'],
-                'payload' => $point['payload']
+                'payload' => $this->qdrantPayload($point['uuid'], $point['payload'])
             ];
         }
 
@@ -129,7 +158,9 @@ class QdrantService implements VectorStore
         }
 
         foreach ($exclude as $k => $v) {
-            $mustNot[] = ['key' => $k, 'match' => ['value' => $v]];
+            $mustNot[] = is_int($k)
+                ? ['key' => 'type', 'match' => ['value' => $v]]
+                : ['key' => $k, 'match' => ['value' => $v]];
         }
 
         if ($must || $mustNot) {
@@ -156,56 +187,6 @@ class QdrantService implements VectorStore
         $filters['should_display_on_index'] = true;
 
         return $this->search($vector, $filters, $exclude, $limit);
-    }
-
-    /**
-     * Fetch all Qdrant points sharing the same family_hash via scroll.
-     *
-     * @param string $familyHash
-     * @param int    $limit
-     * @return array<int, string> UUIDs
-     */
-    public function searchByFamilyHash(string $familyHash, int $limit = 100): array
-    {
-        $body = [
-            'limit'        => $limit,
-            'with_payload' => false,
-            'filter'       => [
-                'must' => [[
-                    'key'   => 'family_hash',
-                    'match' => ['value' => $familyHash],
-                ]],
-            ],
-        ];
-
-        $result = $this->requestWithRetry('POST', "/collections/{$this->collection}/points/scroll", [RequestOptions::JSON => $body], true);
-
-        return array_column($result['result']['points'] ?? [], 'id');
-    }
-
-    /**
-     * Fetch all Qdrant points sharing the same batch_id via scroll.
-     *
-     * @param string $batchId
-     * @param int    $limit
-     * @return array<int, string> UUIDs
-     */
-    public function searchByBatchId(string $batchId, int $limit = 100): array
-    {
-        $body = [
-            'limit'        => $limit,
-            'with_payload' => false,
-            'filter'       => [
-                'must' => [[
-                    'key'   => 'batch_id',
-                    'match' => ['value' => $batchId],
-                ]],
-            ],
-        ];
-
-        $result = $this->requestWithRetry('POST', "/collections/{$this->collection}/points/scroll", [RequestOptions::JSON => $body], true);
-
-        return array_column($result['result']['points'] ?? [], 'id');
     }
 
     /**
@@ -300,13 +281,30 @@ class QdrantService implements VectorStore
     }
 
     /**
-     * @param array{type: string, content: string, created_at: string} $payload
+     * @param array{type: string, created_at: string} $payload
      * @return void
      */
     protected function validatePayload(array $payload): void
     {
-        if (!isset($payload['type'], $payload['content'], $payload['created_at'])) {
-            throw new \InvalidArgumentException('Payload must contain type, content, and created_at fields.');
+        if (!isset($payload['type'], $payload['created_at'])) {
+            throw new \InvalidArgumentException('Payload must contain type and created_at fields.');
         }
+    }
+
+    /**
+     * Qdrant may be hosted outside the app network, so payloads intentionally
+     * exclude content/search_text and user-derived fields. Full hydration and
+     * exact filters are re-applied against Telescope SQL storage after ANN.
+     */
+    protected function qdrantPayload(string $uuid, array $payload): array
+    {
+        return array_filter([
+            'uuid'                    => $uuid,
+            'type'                    => $payload['type'] ?? null,
+            'batch_id'                => $payload['batch_id'] ?? null,
+            'family_hash'             => $payload['family_hash'] ?? null,
+            'created_at'              => $payload['created_at'] ?? null,
+            'should_display_on_index' => (bool) ($payload['should_display_on_index'] ?? true),
+        ], fn ($value) => $value !== null);
     }
 }

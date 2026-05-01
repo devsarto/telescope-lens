@@ -45,3 +45,25 @@ it('page contains batch tree and timeline UI markers', function () {
     $response->assertSee('Batch Tree', false);
     $response->assertSee('Timeline', false);
 });
+
+it('passes ai_available as true when embedding provider is not none', function () {
+    config()->set('telescope-sarto.embedding.provider', 'ollama');
+
+    $response = $this->get('/telescope-sarto');
+
+    $response->assertStatus(200);
+    // The view injects AI_AVAILABLE as a JS constant
+    $response->assertSee('AI_AVAILABLE', false);
+    $response->assertSee('true', false);
+});
+
+it('passes ai_available as false when embedding provider is none', function () {
+    config()->set('telescope-sarto.embedding.provider', 'none');
+
+    $response = $this->get('/telescope-sarto');
+
+    $response->assertStatus(200);
+    $response->assertSee('AI_AVAILABLE', false);
+    // When disabled the JS constant is false
+    $response->assertSee('false', false);
+});

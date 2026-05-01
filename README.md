@@ -1,153 +1,107 @@
-# Telescope Sarto
+# Telescope-Sarto
 
-Production-focused Laravel Telescope extension with a modern SPA UI, advanced filtering, and optional AI semantic search.
+> A modern operator dashboard, semantic search, and **MCP server for AI assistants** built on top of Laravel Telescope.
 
-Built for teams that already use Telescope and want faster incident/debug workflows without changing their app instrumentation.
+Keep Telescope as your source of truth. Add a faster UI, a smarter search, and let your AI coding CLI query your telemetry directly.
 
----
-
-## Why this package
-
-- Keep Telescope as source of truth (`telescope_entries`, `telescope_entries_tags`)
-- Add a better operator UI (`/telescope-sarto`) for timeline + batch investigation
-- Use AI only where it adds value (semantic retrieval + natural language parsing)
-- Preserve a reliable non-AI mode for environments without Qdrant/LLM
+[![Tests](https://img.shields.io/badge/tests-131%20passed-success)]() [![Laravel](https://img.shields.io/badge/Laravel-10%20%7C%2011%20%7C%2012-red)]() [![PHP](https://img.shields.io/badge/PHP-%5E8.2-777BB4)]() [![License](https://img.shields.io/badge/license-MIT-blue)]()
 
 ---
 
-## Feature matrix (with and without AI)
+## What you get
 
-| Capability | Works without AI | Works with AI enabled | Notes |
-|---|---:|---:|---|
-| SPA dashboard (`/telescope-sarto`) | ✅ | ✅ | Alpine.js UI with batch tree + sequence timeline |
-| Classic keyword search (`/entries?q=`) | ✅ | ✅ | SQL `LIKE` on Telescope content |
-| Structured filters (`type`, `tag`, `time_range`, etc.) | ✅ | ✅ | DB-backed filters via `EntryQueryService` |
-| Batch tree + sequence timeline | ✅ | ✅ | Full batch lifecycle analysis |
-| Semantic vector search (`/search?q=`) | ❌ | ✅ | Requires vector store + embedding provider |
-| Natural language intent parsing | ❌ | ✅ | Requires LLM provider (`llm.driver`) |
-| AI query fallback behavior | ✅ | ✅ | Falls back to classic SQL search on AI pipeline failure |
-| Real-time ingestion hook (`Telescope::afterStoring`) | ✅ | ✅ | Active in both modes; AI mode enriches vectors |
+- **Modern SPA dashboard** at `/telescope-sarto` — batch tree, waterfall timeline, performance panel, AI explain, dark mode
+- **Hybrid search** — keyword (SQL `LIKE`) or natural language (vector + LLM intent parsing)
+- **Batch lifecycle view** — every query/log/event/exception that happened in one request, ordered by `delta_ms`, with N+1 detection and slow flags
+- **MCP server** — let Claude Code, Cursor, Copilot, opencode, Continue, etc. query your Telescope data with `@telescope-sarto …`
+- **Graceful degradation** — every AI feature falls back silently to SQL. The package is fully usable with zero AI infrastructure.
 
 ---
 
-## Architecture at a glance
+## Screenshots
 
-```text
-HTTP Request
-    -> SearchController (thin)
-       -> EntryQueryService      (DB filters + pagination)
-       -> EntryFormatterService  (entry shaping + trace/origin extraction)
-       -> QueryProcessorService  (LLM intent parsing; optional)
-       -> Embedder               (text -> vector; optional)
-       -> QdrantService          (vector retrieval; optional)
-       -> BatchExpander          (batch sibling expansion)
-```
+> _Replace these placeholders with PNGs in `docs/screenshots/`._
 
-The package is designed so classic read paths remain usable even when AI dependencies are unavailable.
-
----
-
-## Requirements
-
-| Component | Version |
+| | |
 |---|---|
-| PHP | `^8.1` |
-| Laravel | `9 / 10 / 11 / 12 / 13` |
-| Laravel Telescope | `^4 / ^5 / ^6` |
-| Qdrant | Optional, for semantic search |
-| LLM provider | Optional, for natural-language query parsing |
+| **Batch tree + filters** | **Waterfall timeline with origins** |
+| ![Batch tree](docs/screenshots/01-batch-tree.png) | ![Waterfall](docs/screenshots/02-timeline-waterfall.png) |
+| **Performance tab — N+1, slow queries, AI Explain** | **Entry detail with stack trace + source preview** |
+| ![Performance](docs/screenshots/03-performance.png) | ![Detail](docs/screenshots/04-entry-detail.png) |
+| **Semantic search results** | **MCP in your AI CLI** |
+| ![Semantic search](docs/screenshots/05-search.png) | ![MCP](docs/screenshots/06-mcp.png) |
 
 ---
 
-## Installation
+## Install in 60 seconds
 
-### Track A: Classic mode (no AI infrastructure)
-
-Use this when you want the SPA, timeline, and SQL-based search/filtering only.
+### Classic mode (no AI required)
 
 ```bash
 composer require devsarto/telescope-sarto
 php artisan telescope-sarto:install --quick
-php artisan migrate
 ```
 
-Open:
+Open `/telescope-sarto`. Done.
 
-```text
-/telescope-sarto
-```
-
-### Track B: AI-enabled mode (semantic search + NL queries)
-
-1. Start Qdrant (or use Qdrant Cloud)
-
-```bash
-docker run -d --name qdrant -p 6333:6333 qdrant/qdrant
-```
-
-2. Install package
+### AI mode (semantic search + NL queries)
 
 ```bash
 composer require devsarto/telescope-sarto
+php artisan telescope-sarto:install        # interactive — picks vector store, embedding, LLM
+php artisan telescope-sarto:sync-entries   # backfill existing entries
 ```
 
-3. Run guided setup
+The installer wires `pgvector` (if your DB is Postgres) or `qdrant` and an Ollama / OpenAI / Anthropic / Gemini / Groq / OpenRouter / HuggingFace provider — all interactively.
 
-```bash
-php artisan telescope-sarto:install
-```
-
-4. Backfill existing entries
-
-```bash
-php artisan telescope-sarto:sync-entries
-```
-
-### Local development install (path repo)
-
-For working on the package from a host app:
-
-```json
-{
-  "repositories": [
-    {
-      "type": "path",
-      "url": "../telescope-ai",
-      "options": { "symlink": true }
-    }
-  ]
-}
-```
-
-Then:
-
-```bash
-composer require --dev devsarto/telescope-sarto:dev-main
-```
+> **Local-only zero-cost setup:** pick `pgvector` + `ollama` (no API keys, no external calls).
 
 ---
 
-## Usage
+## MCP — use Telescope from your AI CLI
 
-### 1. Open the UI
-
-Go to:
-
-```text
-/telescope-sarto
+```bash
+php artisan telescope-sarto:mcp-install
 ```
 
-### 2. Choose query mode based on intent
+Auto-detects Claude Desktop, Claude Code, Cursor, Continue (VS Code / JetBrains), opencode and Copilot. Backs up existing config, merges in the Telescope-Sarto server.
 
-- **Classic**: deterministic SQL keyword + filters
-- **Semantic**: embedding retrieval + optional LLM intent parsing
+Then in your AI CLI:
 
-### 3. Typical production workflows
+```
+@telescope-sarto give me the latest failed jobs for user id 1, except auth requests
+@telescope-sarto slow queries last 6h hitting orders over 200ms
+@telescope-sarto explain batch 9c8e2-... — what went wrong?
+@telescope-sarto find batches semantically similar to 7af3...
+```
 
-1. Incident triage: `/entries?type=exception&time_range=1h`
-2. Slow DB hunt: `/entries?type=query&slow=true&time_range=24h`
-3. User-specific trace: `/entries?user_id=123`
-4. Semantic exploration: `/search?q=payment retries timing out after deploy`
+📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — 8 tools, 14 filters, power patterns.
+
+---
+
+## Architecture (one diagram)
+
+```mermaid
+flowchart LR
+    Browser((Browser)) --> SPA[Alpine SPA]
+    AI((AI Assistant)) -- stdio JSON-RPC --> MCP[mcp-server]
+    SPA --> SC[SearchController]
+    MCP --> SC
+    SC --> EQ[EntryQueryService<br/>SQL filters]
+    SC --> QP[QueryProcessor<br/>LLM intent]
+    SC --> Emb[Embedder]
+    SC --> VS{{VectorStore}}
+    VS -. implements .- Qd[Qdrant]
+    VS -. implements .- Pg[pgvector]
+    EQ --> DB[(telescope_entries)]
+    Telescope[Telescope::afterStoring] --> Listener
+    Listener --> Job[IndexBatchJob<br/>queued]
+    Job --> Emb
+    Job --> VS
+    Job --> DB
+```
+
+📖 **Deep dive:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — flow diagrams, class diagram, failure semantics, security boundaries.
 
 ---
 
@@ -155,123 +109,88 @@ Go to:
 
 | Command | Purpose |
 |---|---|
-| `php artisan telescope-sarto:install` | Interactive install + provider/vector setup |
-| `php artisan telescope-sarto:install --quick` | Non-interactive defaults (good for CI/dev bootstrap) |
-| `php artisan telescope-sarto:configure` | Reconfigure providers/vector store after install |
-| `php artisan telescope-sarto:configure --embedding` | Reconfigure embedding provider only |
-| `php artisan telescope-sarto:configure --llm` | Reconfigure LLM provider only |
-| `php artisan telescope-sarto:configure --vector-store` | Reconfigure vector store only |
-| `php artisan telescope-sarto:status` | Show config + connectivity + entry counts |
-| `php artisan telescope-sarto:sync-entries` | Backfill entries into vector store |
-| `php artisan telescope-sarto:sync-entries --fresh` | Force re-embed entries even if already synced |
-| `php artisan telescope-sarto:sync-entries --limit=1000` | Sync only N most recent entries |
-| `php artisan telescope-sarto:sync-entries --type=request,exception` | Sync selected entry types |
-| `php artisan telescope-sarto:prune` | Interactive prune wizard |
-| `php artisan telescope-sarto:prune --keep=50000` | Keep only most recent N vectors |
-| `php artisan telescope-sarto:prune --before="30 days ago"` | Delete vectors older than date expression |
-| `php artisan telescope-sarto:mcp-server` | Start MCP JSON-RPC bridge for external tooling |
+| `telescope-sarto:install [--quick]` | Interactive (or non-interactive) install |
+| `telescope-sarto:configure [--embedding\|--llm\|--vector-store]` | Reconfigure providers |
+| `telescope-sarto:status` | Config + connectivity + counts |
+| `telescope-sarto:sync-entries [--fresh] [--limit=N] [--type=...]` | Backfill / re-embed |
+| `telescope-sarto:prune [--keep=N] [--before="..."]` | Trim vectors |
+| `telescope-sarto:mcp-server [--health-check]` | JSON-RPC stdio server for AI CLIs |
+| `telescope-sarto:mcp-install [--client=...] [--print]` | Auto-wire the MCP into your CLIs |
 
 ---
 
-## Configuration quick reference
-
-### Core mode toggles
-
-| Env key | Meaning |
-|---|---|
-| `TELESCOPE_VECTOR_STORE` | `qdrant` or `pgvector` |
-| `TELESCOPE_AI_QUERY_PROCESSING` | Enables/disables LLM query parsing |
-| `TELESCOPE_AI_ROUTE_PREFIX` | Route prefix (default: `telescope-sarto`) |
-
-### Provider defaults
-
-| Env key | Meaning |
-|---|---|
-| `TELESCOPE_AI_PROVIDER` | Optional shortcut to default both embedding + LLM provider |
-| `TELESCOPE_AI_EMBEDDING_PROVIDER` | Explicit embedding provider |
-| `TELESCOPE_AI_LLM_DRIVER` | Explicit LLM provider |
-
-### Embedding model key
-
-- Preferred: `TELESCOPE_AI_EMBED_MODEL`
-- Backward-compatible alias still supported: `TELESCOPE_AI_EMBEDDING_MODEL`
-
-### Example: shared provider
-
-```dotenv
-TELESCOPE_AI_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-```
-
-### Example: split providers
-
-```dotenv
-TELESCOPE_AI_EMBEDDING_PROVIDER=huggingface
-HF_API_KEY=hf_...
-
-TELESCOPE_AI_LLM_DRIVER=openai
-OPENAI_API_KEY=sk-...
-```
-
----
-
-## API overview (concise)
+## API reference
 
 Default prefix: `/telescope-sarto`
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /` | Render SPA page |
-| `GET /entries` | Classic retrieval with SQL filters |
-| `GET /entries/{uuid}` | Single entry details + related context |
-| `GET /search?q=...` | Semantic search pipeline (with fallback) |
-| `GET /batch-tree?batch_id=...` | Grouped batch lifecycle view |
-| `GET /sequence?batch_id=...` | Ordered timeline (`delta_ms`, performance hints) |
-| `GET /types` | Type counts |
-| `GET /tags` | Tag counts |
-| `GET /family?family_hash=...` | Vector-family lookup |
-| `GET /batch?batch_id=...` | Vector batch lookup |
-
-High-value examples:
-
-```text
-GET /telescope-sarto/entries?type=exception&time_range=24h&limit=50
-GET /telescope-sarto/search?q=failed%20jobs%20after%20deploy
-GET /telescope-sarto/sequence?batch_id=<uuid>
-```
-
----
-
-## Reliability and fallback behavior
-
-- If Qdrant is unavailable, semantic retrieval is unavailable, but classic endpoints remain usable.
-- If LLM parsing fails or is disabled, search falls back to classic SQL matching.
-- `sync-entries` is safe to rerun; use `--fresh` only when forcing re-embeds.
-- Hidden secondary Telescope types are excluded from top-level index/search responses and shown in batch/sequence context.
-
----
-
-## Screenshot placeholders
-
-Create images under `docs/screenshots/` using these names:
-
-| File | Intent | Suggested caption |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| `docs/screenshots/01-home-overview.png` | Main dashboard with filters + results list | `Telescope Sarto dashboard overview` |
-| `docs/screenshots/02-ai-search-results.png` | Semantic mode query and ranked results | `Semantic search with natural-language query` |
-| `docs/screenshots/03-batch-tree.png` | Right-side grouped batch panel | `Batch tree: request lifecycle grouped by type` |
-| `docs/screenshots/04-sequence-timeline.png` | Sequence endpoint/timeline visual | `Execution timeline with relative deltas` |
-| `docs/screenshots/05-entry-detail.png` | Single entry detail panel + metadata | `Deep entry inspection with related context` |
+| `GET` | `/` | SPA dashboard |
+| `GET` | `/entries` | SQL retrieval — filters + cursor pagination |
+| `GET` | `/entries/{uuid}` | Single entry + same-batch siblings |
+| `GET` | `/search` | Semantic search (falls back to SQL on any AI failure) |
+| `GET` | `/search/similar` | Batches similar to `?batch_id=…` (requires AI) |
+| `GET` | `/batch-tree` | Grouped batch lifecycle |
+| `GET` | `/sequence` | Timeline with `delta_ms`, `memory_kb`, `traceparent` |
+| `GET` | `/batches/{batchId}/explain` | N+1, slow queries, memory peak, severity |
+| `GET` | `/types` | Entry-type counts |
+| `GET` | `/tags` | Tag counts |
 
-Markdown slots (replace once images exist):
+### Examples
 
-```md
-![Telescope Sarto dashboard overview](docs/screenshots/01-home-overview.png)
-![Semantic search with natural-language query](docs/screenshots/02-ai-search-results.png)
-![Batch tree: request lifecycle grouped by type](docs/screenshots/03-batch-tree.png)
-![Execution timeline with relative deltas](docs/screenshots/04-sequence-timeline.png)
-![Deep entry inspection with related context](docs/screenshots/05-entry-detail.png)
+```http
+GET /telescope-sarto/entries?type=exception&time_range=1h&limit=50
+GET /telescope-sarto/entries?type=query&slow=true&time_range=24h
+GET /telescope-sarto/search?q=payment+retries+timing+out+after+deploy
+GET /telescope-sarto/sequence?batch_id=<uuid>
+GET /telescope-sarto/batches/<uuid>/explain
+GET /telescope-sarto/search/similar?batch_id=<uuid>&limit=5
 ```
+
+---
+
+## Configuration cheatsheet
+
+```dotenv
+# ── Track A (no AI) ─ classic SQL search; nothing else needed.
+
+# ── Track B (AI) ─ pick a vector store + embedding + LLM.
+TELESCOPE_VECTOR_STORE=pgvector            # or qdrant
+TELESCOPE_AI_EMBEDDING_PROVIDER=ollama     # or hf_api, custom, auto
+TELESCOPE_AI_PROVIDER=ollama               # or openai, anthropic, openrouter, groq, gemini, huggingface
+
+# Examples
+OPENAI_API_KEY=sk-...
+ANTHROPIC_API_KEY=sk-ant-...
+HF_API_KEY=hf_...
+QDRANT_HOST=localhost
+QDRANT_PORT=6333
+QDRANT_API_KEY=
+```
+
+Full reference: [`config/telescope-sarto.php`](config/telescope-sarto.php).
+
+---
+
+## Reliability guarantees
+
+- Vector store down → semantic endpoints return empty; SQL endpoints unaffected
+- LLM parse fails → silent fallback to SQL `LIKE`; no 5xx
+- `TelescopeListener` wraps all embedding/vector work in `try/catch` — never breaks Telescope's `afterStoring` chain
+- `sync-entries` is idempotent via `content_hash`; `--fresh` forces full re-embed
+- `HIDDEN_ENTRY_TYPES` (`query`, `log`, `gate`, `model`, `cache`, `redis`, `view`, `dump`) never appear at top-level — only inside batch/sequence
+
+---
+
+## Requirements
+
+| Component | Version |
+|---|---|
+| PHP | `^8.2` |
+| Laravel | `10 / 11 / 12` |
+| Laravel Telescope | `^4 / ^5 / ^6` |
+| pgvector or Qdrant | Optional — for semantic search |
+| LLM provider | Optional — for natural-language query parsing |
 
 ---
 
@@ -280,6 +199,18 @@ Markdown slots (replace once images exist):
 ```bash
 ./vendor/bin/pest --no-coverage
 ```
+
+131 tests, 419 assertions. SQLite `:memory:` via Orchestra Testbench. All HTTP mocked — zero network calls.
+
+---
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — flow diagrams, class diagram, failure semantics, security boundaries
+- [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — MCP tool reference, prompt examples, power patterns
+- [`docs/mcp/SETUP.md`](docs/mcp/SETUP.md) — manual MCP wiring per client
+- [`AGENTS.md`](AGENTS.md) — guidance for AI agents working on this codebase
+- [`CHANGELOG.md`](CHANGELOG.md) — release notes
 
 ---
 

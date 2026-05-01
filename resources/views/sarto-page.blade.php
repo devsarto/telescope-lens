@@ -355,27 +355,42 @@
             font-size: .8rem;
         }
         .ts-code-block { position: relative; margin-bottom: .75rem; }
-        .ts-code-block:hover .ts-copy-btn { opacity: 1; }
         .ts-copy-btn {
             position: absolute;
-            top: .4rem;
-            right: .4rem;
-            opacity: 0;
-            background: rgba(255,255,255,0.1);
-            border: 1px solid rgba(255,255,255,0.22);
-            border-radius: .25rem;
+            top: .55rem;
+            right: .55rem;
+            opacity: .85;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.18);
+            border-radius: .375rem;
             color: #cbd5e1;
             cursor: pointer;
-            padding: .3rem .4rem;
+            padding: .35rem .6rem;
+            font-size: .72rem;
+            font-weight: 600;
             line-height: 1;
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            justify-content: center;
-            transition: opacity .15s, background .15s;
+            gap: .35rem;
+            letter-spacing: .02em;
+            transition: opacity .15s, background .15s, color .15s, border-color .15s, transform .12s;
             z-index: 1;
             font-family: inherit;
         }
-        .ts-copy-btn:hover { background: rgba(255,255,255,0.22); color: #fff; }
+        .ts-copy-btn:hover {
+            background: rgba(255,255,255,0.18);
+            border-color: rgba(255,255,255,0.32);
+            color: #fff;
+            opacity: 1;
+        }
+        .ts-copy-btn:active { transform: scale(.96); }
+        .ts-copy-btn.copied {
+            background: rgba(34,197,94,0.18);
+            border-color: rgba(34,197,94,0.4);
+            color: #86efac;
+            opacity: 1;
+        }
+        .ts-copy-btn.copied svg { stroke: #86efac; }
         .ts-badge-list { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .5rem; }
         .ts-chip-plain {
             font-size: .78rem;
@@ -494,27 +509,30 @@
         }
         .ts-tree-section-header:hover { background: #f3f4f6; }
         .ts-tree-row {
-            padding: 0.375rem 0.75rem;
+            padding: 0.55rem 0.85rem;
             border-top: 1px solid #f3f4f6;
             font-size: 0.78rem;
             color: #374151;
             display: flex;
             align-items: flex-start;
-            gap: 0.5rem;
+            gap: 0.6rem;
+            line-height: 1.6;
         }
         .ts-tree-row:hover { background: #f9fafb; }
         .ts-tree-row-content { flex: 1; word-break: break-all; line-height: 1.45; }
         .ts-tree-row-meta { font-size: 0.7rem; color: #9ca3af; white-space: nowrap; }
         .ts-tree-expanded {
             background: #1e293b;
-            padding: 0.75rem;
-            font-family: monospace;
-            font-size: 0.8rem;
+            padding: 1rem 1.15rem;
+            font-family: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+            font-size: 0.82rem;
             color: #e2e8f0;
             white-space: pre;
-            overflow-x: auto;
-            max-height: 200px;
-            overflow-y: auto;
+            overflow: auto;
+            max-height: 70vh;
+            line-height: 1.65;
+            border-radius: .5rem;
+            tab-size: 2;
         }
 
         /* ─── Timeline ─────────────────────────────────────────── */
@@ -560,13 +578,43 @@
             text-overflow: ellipsis;
             cursor: pointer;
         }
+        /* Two-line origin: primary (Class@method) above, file:line below */
+        .ts-origin-stack {
+            display: flex;
+            flex-direction: column;
+            gap: .12rem;
+            margin-top: .3rem;
+            line-height: 1.5;
+            cursor: pointer;
+            min-width: 0;
+        }
+        .ts-origin-primary {
+            font-size: .85rem;
+            font-weight: 600;
+            color: #4f46e5;
+            font-family: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            letter-spacing: -.01em;
+        }
+        .ts-origin-secondary {
+            font-size: .72rem;
+            color: #94a3b8;
+            font-family: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
         .ts-timeline-item {
             display: flex;
-            gap: 0.625rem;
-            padding: 0.375rem 0;
+            gap: 0.85rem;
+            padding: 0.85rem 0;
             align-items: flex-start;
             cursor: pointer;
+            line-height: 1.55;
         }
+        .ts-timeline-item + .ts-timeline-item { border-top: 1px solid #f3f4f6; }
         .ts-timeline-item:hover .ts-timeline-summary { color: #111827; }
         .ts-timeline-delta {
             width: 52px;
@@ -585,23 +633,24 @@
             align-self: stretch;
         }
         .ts-timeline-body { flex: 1; min-width: 0; }
-        .ts-timeline-summary { font-size: 0.875rem; color: #374151; word-break: break-all; }
+        .ts-timeline-summary { font-size: 0.92rem; color: #374151; word-break: break-all; line-height: 1.55; }
         /* Utility classes to replace hardcoded inline colors */
         .ts-timeline-dur  { color: #374151; font-weight: 600; }
         .ts-sub-text      { font-size: .75rem; color: #6b7280; }
         .ts-batch-id-line { font-size: .78rem; color: #6b7280; margin-top: .5rem; }
         .ts-timeline-inline-json {
             background: #1e293b;
-            padding: 0.625rem;
-            font-family: monospace;
-            font-size: 0.8rem;
+            padding: 1rem 1.15rem;
+            font-family: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+            font-size: 0.82rem;
             color: #e2e8f0;
             white-space: pre;
-            overflow-x: auto;
-            max-height: 180px;
-            overflow-y: auto;
-            border-radius: 0.375rem;
-            margin-top: 0.375rem;
+            overflow: auto;
+            max-height: 70vh;
+            line-height: 1.65;
+            border-radius: .5rem;
+            margin-top: .5rem;
+            tab-size: 2;
         }
         .ts-timeline-sep { height: 1px; background: #f3f4f6; margin: 0.125rem 0 0.125rem 76px; }
         /* Pinned root entry at top of timeline */
@@ -700,13 +749,46 @@
         /* ─── Timeline entry type-colored left bar ─────────────── */
         .ts-timeline-item {
             display: flex;
-            gap: 0.625rem;
-            padding: 0.5rem 0.5rem 0.5rem 0;
-            align-items: flex-start;
+            gap: 0.85rem;
+            padding: 0.7rem 0.5rem 0.7rem 0;
+            align-items: stretch;
             cursor: pointer;
             border-radius: 0.375rem;
             transition: background 0.07s;
         }
+        .ts-timeline-item > .ts-timeline-delta { flex: 0 0 64px; }
+        .ts-timeline-item > .ts-timeline-body-col { flex: 1 1 auto; min-width: 0; }
+        .ts-timeline-item > .ts-timeline-lane {
+            flex: 0 0 clamp(240px, 38%, 520px);
+            position: relative;
+            display: flex;
+            align-items: center;
+            min-height: 100%;
+            padding-left: 0.5rem;
+            border-left: 1px dashed #e5e7eb;
+        }
+        .ts-timeline-lane .ts-wf-track {
+            width: 100%;
+            margin: 0;
+        }
+        .ts-wf-axis-row {
+            display: flex;
+            gap: 0.85rem;
+            padding: 0 0.5rem 0 0;
+            margin-bottom: 0.25rem;
+            position: sticky;
+            top: 0;
+            background: #fff;
+            z-index: 2;
+        }
+        .ts-wf-axis-row > .ts-wf-axis-spacer { flex: 1 1 auto; min-width: 0; }
+        .ts-wf-axis-row > .ts-wf-axis-spacer-delta { flex: 0 0 64px; }
+        .ts-wf-axis-row > .ts-wf-axis-lane {
+            flex: 0 0 clamp(240px, 38%, 520px);
+            padding-left: 0.5rem;
+            border-left: 1px dashed #e5e7eb;
+        }
+        .ts-wf-axis-row .ts-wf-axis { margin: 0; }
         .ts-timeline-item:hover { background: #f8faff; }
         .ts-timeline-entry-wrap {
             display: flex;
@@ -721,14 +803,209 @@
             border-radius: 2px 0 0 2px;
         }
 
-        /* ─── Duration waterfall bar ───────────────────────────── */
-        .ts-waterfall-bar {
-            height: 4px;
-            border-radius: 2px;
-            margin-top: 0.25rem;
-            max-width: 100%;
-            transition: width 0.2s ease;
+        /* ─── Waterfall (proper time-positioned bars) ──────────── */
+        .ts-wf-axis {
+            position: relative;
+            height: 18px;
+            margin: 0.25rem 0 0.5rem 0;
+            border-bottom: 1px dashed #e5e7eb;
+            font-family: 'Fira Code', 'Cascadia Code', monospace;
+            font-size: 0.62rem;
+            color: #9ca3af;
         }
+        .ts-wf-tick {
+            position: absolute;
+            top: 0;
+            transform: translateX(-50%);
+            white-space: nowrap;
+        }
+        .ts-wf-tick::before {
+            content: "";
+            position: absolute;
+            left: 50%;
+            top: 12px;
+            width: 1px;
+            height: 6px;
+            background: #d1d5db;
+        }
+        .ts-wf-track {
+            position: relative;
+            height: 14px;
+            background: #f3f4f6;
+            border-radius: 3px;
+            overflow: hidden;
+            margin-top: 0.4rem;
+        }
+        .ts-wf-fill {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            border-radius: 3px;
+            min-width: 2px;
+            transition: opacity 0.15s;
+        }
+        .ts-wf-fill:hover { opacity: 1 !important; filter: brightness(1.1); }
+        .ts-wf-fill.slow {
+            box-shadow: 0 0 0 1px #b91c1c inset, 0 0 4px rgba(185,28,28,.4);
+        }
+
+        /* ─── Performance / bottleneck panel ───────────────────── */
+        .ts-perf-panel {
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            background: #fff;
+            margin: 0.5rem 0 1rem 0;
+            overflow: hidden;
+        }
+        .ts-perf-panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.65rem 0.85rem;
+            background: #f8f9fb;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #374151;
+            letter-spacing: 0.02em;
+        }
+        .ts-perf-panel-head .ts-perf-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-weight: 600;
+            font-size: 0.72rem;
+        }
+        .ts-perf-status-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .ts-perf-status-dot.ok    { background: #16a34a; }
+        .ts-perf-status-dot.warn  { background: #d97706; }
+        .ts-perf-status-dot.high  { background: #dc2626; box-shadow: 0 0 0 3px rgba(220,38,38,.18); }
+
+        .ts-perf-tiles {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+            gap: 0.5rem;
+            padding: 0.75rem 0.85rem;
+            border-bottom: 1px solid #f1f3f5;
+        }
+        .ts-perf-tile {
+            background: #f8f9fb;
+            border-radius: 0.35rem;
+            padding: 0.5rem 0.65rem;
+            line-height: 1.45;
+        }
+        .ts-perf-tile-label {
+            font-size: 0.62rem;
+            color: #6b7280;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            font-weight: 600;
+        }
+        .ts-perf-tile-value {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #111827;
+            margin-top: 0.15rem;
+            font-variant-numeric: tabular-nums;
+        }
+        .ts-perf-tile-value.danger { color: #b91c1c; }
+        .ts-perf-tile-value.warn   { color: #b45309; }
+        .ts-perf-tile-sub {
+            font-size: 0.65rem;
+            color: #9ca3af;
+            margin-top: 0.1rem;
+        }
+
+        .ts-perf-section {
+            padding: 0.65rem 0.85rem;
+            border-bottom: 1px solid #f1f3f5;
+        }
+        .ts-perf-section:last-child { border-bottom: 0; }
+        .ts-perf-section-title {
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: #6b7280;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 0.45rem;
+        }
+        .ts-perf-issue-row {
+            display: grid;
+            grid-template-columns: 16px 1fr auto;
+            gap: 0.55rem;
+            align-items: start;
+            padding: 0.4rem 0;
+            border-top: 1px solid #f3f4f6;
+            font-size: 0.78rem;
+            line-height: 1.55;
+        }
+        .ts-perf-issue-row:first-child { border-top: 0; }
+        .ts-perf-issue-row .ts-perf-status-dot { margin-top: 0.45rem; }
+        .ts-perf-issue-type {
+            font-weight: 600;
+            color: #111827;
+            text-transform: capitalize;
+        }
+        .ts-perf-issue-msg { color: #4b5563; }
+        .ts-perf-offender {
+            display: grid;
+            grid-template-columns: 60px 1fr auto;
+            gap: 0.6rem;
+            padding: 0.5rem 0;
+            border-top: 1px solid #f3f4f6;
+            align-items: start;
+            font-size: 0.74rem;
+            line-height: 1.55;
+        }
+        .ts-perf-offender:first-child { border-top: 0; }
+        .ts-perf-offender-time {
+            font-family: 'Fira Code', monospace;
+            font-weight: 700;
+            color: #b91c1c;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+        }
+        .ts-perf-offender-sql {
+            font-family: 'Fira Code', monospace;
+            color: #1f2937;
+            white-space: pre-wrap;
+            word-break: break-word;
+            overflow: hidden;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+        }
+        .ts-perf-offender-meta {
+            font-size: 0.66rem;
+            color: #6b7280;
+            margin-top: 0.2rem;
+            font-family: 'Fira Code', monospace;
+        }
+        .ts-perf-offender-jump {
+            font-size: 0.7rem;
+            color: #6366f1;
+            background: none;
+            border: 1px solid #e0e3e8;
+            border-radius: 0.25rem;
+            padding: 0.15rem 0.45rem;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .ts-perf-offender-jump:hover { background: #eef2ff; border-color: #c7d2fe; }
+
+        /* ─── Spacing pass: more breathing room ────────────────── */
+        .ts-page { line-height: 1.6; }
+        .ts-acc-card { padding: 0.85rem 1rem; }
+        .ts-acc-chips { margin-top: 0.45rem; }
+        .ts-detail-pane { line-height: 1.65; }
+        .ts-detail-pane h4 { margin: 0.85rem 0 0.45rem; }
+        .ts-detail-pane .ts-section { margin-bottom: 1rem; }
+        .ts-stack-frame-body { padding: 0.5rem 0.65rem; line-height: 1.55; }
+        .ts-timeline-sep { height: 0.5rem; }
 
         /* ─── Pretty exception/log stack trace ─────────────────── */
         .ts-stack-wrap {
@@ -902,6 +1179,9 @@
         .ts-dark .ts-perf-pill.warn { background: rgba(245,158,11,0.15); color: #fbbf24; }
         .ts-dark .ts-perf-pill.danger { background: rgba(239,68,68,0.15); color: #f87171; }
         .ts-dark .ts-origin, .ts-dark .ts-tree-origin { color: #a5b4fc; }
+        .ts-dark .ts-origin-primary { color: #a5b4fc; }
+        .ts-dark .ts-origin-secondary { color: #64748b; }
+        .ts-dark .ts-timeline-item + .ts-timeline-item { border-top-color: var(--ts-border); }
         .ts-dark .ts-stack-wrap { border-color: var(--ts-border); }
         .ts-dark .ts-stack-header { background: var(--ts-bg-2); border-bottom-color: var(--ts-border); color: var(--ts-text-muted); }
         .ts-dark .ts-stack-header:hover { background: var(--ts-bg-3); }
@@ -939,6 +1219,72 @@
         .ts-dark .ts-empty { color: var(--ts-text-dim); }
         .ts-dark .ts-loading { color: var(--ts-text-muted); }
         .ts-dark .ts-spinner { border-color: var(--ts-border); border-top-color: var(--ts-accent); }
+
+        /* Timeline order toggle button */
+        .ts-timeline-order-btn {
+            font-size: .7rem;
+            padding: .15rem .45rem;
+            border: 1px solid #e0e3e8;
+            border-radius: .25rem;
+            background: #f8f9fb;
+            color: #4b5563;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .ts-timeline-order-btn:hover { background: #eef0f3; color: #111827; }
+        .ts-dark .ts-timeline-order-btn { background: var(--ts-bg-3); color: var(--ts-text-muted); border-color: var(--ts-border); }
+        .ts-dark .ts-timeline-order-btn:hover { background: var(--ts-border); color: var(--ts-text); }
+
+        /* Performance tab — static (non-collapsible) header */
+        .ts-perf-panel-tab { padding: .25rem .25rem .75rem; }
+        .ts-perf-panel-head-static {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: .5rem .25rem .75rem; gap: 1rem; flex-wrap: wrap;
+        }
+        .ts-perf-head-strong { font-weight: 700; color: #111827; }
+        .ts-perf-head-muted  { color: #4b5563; }
+        .ts-dark .ts-perf-head-strong { color: var(--ts-text); }
+        .ts-dark .ts-perf-head-muted  { color: var(--ts-text-muted); }
+
+        .ts-ai-explain-btn {
+            background: #6366f1; color: #fff; border: 0;
+            padding: .25rem .55rem; border-radius: .3rem; font-weight: 600;
+            cursor: pointer;
+        }
+        .ts-ai-explain-btn:hover  { background: #4f46e5; }
+        .ts-ai-explain-btn:disabled { opacity: .55; cursor: progress; }
+
+        .ts-ai-explain-section { border-top: 1px solid #e5e7eb; margin-top: .4rem; padding-top: .7rem; }
+        .ts-dark .ts-ai-explain-section { border-top-color: var(--ts-border); }
+
+        .ts-ai-dismiss {
+            margin-left: auto; background: transparent;
+            border: 1px solid #d1d5db; color: #6b7280;
+            border-radius: .3rem; padding: .15rem .4rem; cursor: pointer;
+        }
+        .ts-dark .ts-ai-dismiss { border-color: var(--ts-border); color: var(--ts-text-muted); }
+        .ts-dark .ts-ai-dismiss:hover { background: var(--ts-bg-3); color: var(--ts-text); }
+
+        /* ─── Performance panel — dark mode ──────────────────────── */
+        .ts-dark .ts-perf-tiles { border-bottom-color: var(--ts-border); }
+        .ts-dark .ts-perf-tile { background: var(--ts-bg-3); }
+        .ts-dark .ts-perf-tile-label { color: var(--ts-text-muted); }
+        .ts-dark .ts-perf-tile-value { color: var(--ts-text); }
+        .ts-dark .ts-perf-tile-value.danger { color: #fca5a5; }
+        .ts-dark .ts-perf-tile-value.warn   { color: #fcd34d; }
+        .ts-dark .ts-perf-tile-sub { color: var(--ts-text-dim); }
+        .ts-dark .ts-perf-section { border-bottom-color: var(--ts-border); }
+        .ts-dark .ts-perf-section-title { color: var(--ts-text-muted); }
+        .ts-dark .ts-perf-issue-row { border-top-color: var(--ts-border); }
+        .ts-dark .ts-perf-issue-type { color: var(--ts-text); }
+        .ts-dark .ts-perf-issue-msg  { color: var(--ts-text-muted); }
+        .ts-dark .ts-perf-offender   { border-top-color: var(--ts-border); }
+        .ts-dark .ts-perf-offender-time { color: #fca5a5; }
+        .ts-dark .ts-perf-offender-sql  { color: var(--ts-text); }
+        .ts-dark .ts-perf-offender-meta { color: var(--ts-text-muted); }
+        .ts-dark .ts-perf-offender-jump { background: var(--ts-bg-3); border-color: var(--ts-border); color: var(--ts-text-muted); }
+        .ts-dark .ts-perf-offender-jump:hover { background: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-perf-pill { background: var(--ts-bg-3); color: var(--ts-text-muted); border-color: var(--ts-border); }
         /* Dark theme toggle button in header */
         .ts-theme-toggle {
             display: inline-flex;
@@ -985,7 +1331,7 @@
                         </template>
                         <span x-text="darkMode ? 'Light' : 'Dark'"></span>
                     </button>
-                    <span class="ts-badge ts-badge-request" style="font-size:.65rem" x-text="'v0.3'"></span>
+                    <span class="ts-badge ts-badge-request" style="font-size:.65rem" x-text="'v2.0'"></span>
                     <a href="{{ $telescope_path }}" style="font-size:.8rem; color:inherit; opacity:.6; text-decoration:none">← Back to Telescope</a>
                 </div>
             </div>
@@ -1012,9 +1358,10 @@
                     <button
                         type="button"
                         class="ts-ai-pill"
-                        :class="{ active: semanticMode }"
-                        @click="semanticMode = !semanticMode"
-                        :title="semanticMode ? 'AI semantic search active — click to switch to classic SQL search' : 'Enable AI semantic search via Qdrant'"
+                        :class="{ active: semanticMode, disabled: !aiAvailable }"
+                        @click="aiAvailable ? (semanticMode = !semanticMode) : null"
+                        :title="!aiAvailable ? 'AI search unavailable — no embedding provider configured. Set TELESCOPE_EMBEDDING_PROVIDER in your .env.' : (semanticMode ? 'AI semantic search active — click to switch to classic SQL search' : 'Enable AI semantic search')"
+                        :style="!aiAvailable ? 'opacity:.45;cursor:not-allowed' : ''"
                     >✨ AI</button>
                 </div>
                 <button class="ts-btn ts-btn-primary" @click="search()">Search</button>
@@ -1117,7 +1464,11 @@
                     </template>
 
                     <template x-if="!loading && entries.length === 0">
-                        <div class="ts-empty">No entries found. Try adjusting filters or your query.</div>
+                        <div class="ts-empty" style="display:flex;flex-direction:column;align-items:center;gap:.5rem;padding:2rem">
+                            <svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="opacity:.35"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+                            <span style="color:#6b7280;font-size:.875rem">No entries found.</span>
+                            <button class="ts-btn ts-btn-muted ts-btn-sm" @click="resetAll()" style="margin-top:.25rem">Clear filters &amp; reset</button>
+                        </div>
                     </template>
 
                     {{-- ═══ BATCH CARDS ═══ --}}
@@ -1184,6 +1535,20 @@
                                     @click="loadTimeline()"
                                     x-show="selectedEntry && selectedEntry.batch_id"
                                 >Timeline</button>
+                                <button
+                                    class="ts-tab"
+                                    :class="{active: detailTab==='performance'}"
+                                    @click="loadPerformance()"
+                                    x-show="selectedEntry && selectedEntry.batch_id"
+                                >Performance</button>
+                                <button
+                                    class="ts-tab"
+                                    :class="{active: detailTab==='similar'}"
+                                    @click="loadSimilarBatches()"
+                                    x-show="selectedEntry && selectedEntry.batch_id"
+                                    :title="!aiAvailable ? 'Requires AI/vector search to be configured' : 'Find similar batches using semantic similarity'"
+                                    :style="!aiAvailable ? 'opacity:.45;cursor:not-allowed' : ''"
+                                >✨ Similar</button>
                             </div>
 
                             {{-- Entry tab --}}
@@ -1217,7 +1582,7 @@
                                             <div>
                                                 <div class="ts-detail-section-title" x-text="section.title"></div>
                                                 <div class="ts-code-block">
-                                                    <button class="ts-copy-btn" @click.stop="copyToClipboard($el, section.val)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                    <button class="ts-copy-btn" @click.stop="copyToClipboard($el, section.val)" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy</span></button>
                                                     <pre class="ts-json" style="max-height:280px" x-text="typeof section.val === 'string' ? section.val : JSON.stringify(section.val, null, 2)"></pre>
                                                 </div>
                                             </div>
@@ -1308,7 +1673,7 @@
                                     <button class="ts-detail-link" style="background:none;border:none;cursor:pointer;padding:0;font-size:.78rem" @click.stop="showRawEntry=!showRawEntry" x-text="showRawEntry ? '▼ Hide raw JSON' : '▶ Show raw JSON'"></button>
                                     <template x-if="showRawEntry">
                                         <div class="ts-code-block" style="margin-top:.5rem">
-                                            <button class="ts-copy-btn" @click.stop="copyToClipboard($el, selectedEntry.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                            <button class="ts-copy-btn" @click.stop="copyToClipboard($el, selectedEntry.content)" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy</span></button>
                                             <pre class="ts-json" x-text="JSON.stringify(selectedEntry.content, null, 2)"></pre>
                                         </div>
                                     </template>
@@ -1394,7 +1759,10 @@
                                                                             </span>
                                                                         </div>
                                                                         <template x-if="row.origin">
-                                                                            <div class="ts-tree-origin" x-text="originLabel(row.origin)" :title="originLabel(row.origin)"></div>
+                                                                            <div class="ts-origin-stack" :title="originLabel(row.origin)" x-data="{ op: originParts(row.origin) }">
+                                                                                <div class="ts-origin-primary" x-show="op.primary" x-text="op.primary"></div>
+                                                                                <div class="ts-origin-secondary" x-text="op.secondary"></div>
+                                                                            </div>
                                                                         </template>
                                                                     </div>
                                                                     <div style="display:flex;gap:.375rem;align-items:center">
@@ -1404,7 +1772,7 @@
                                                                 </div>
                                                                 <template x-if="expandedTreeRows.includes(row.uuid)">
                                                                     <div class="ts-code-block" style="margin-top:.25rem" @click.stop>
-                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, row.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, row.content)" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy</span></button>
                                                                         <pre class="ts-tree-expanded" x-text="JSON.stringify(row.content, null, 2)"></pre>
                                                                     </div>
                                                                 </template>
@@ -1425,23 +1793,6 @@
                                 </template>
                                 <template x-if="!timelineLoading && timeline">
                                     <div class="ts-timeline">
-                                        {{-- Performance summary bar --}}
-                                        <template x-if="timeline.summary && timeline.summary.total_queries > 0">
-                                            <div class="ts-perf-summary">
-                                                <span class="ts-perf-pill" x-text="`${timeline.summary.total_queries} queries`"></span>
-                                                <span class="ts-perf-pill" x-text="`${timeline.summary.total_db_ms}ms DB`"></span>
-                                                <template x-if="timeline.summary.slow_count > 0">
-                                                    <span class="ts-perf-pill danger" x-text="`${timeline.summary.slow_count} slow`"></span>
-                                                </template>
-                                                <template x-if="timeline.summary.duplicate_groups > 0">
-                                                    <span class="ts-perf-pill warn" x-text="`${timeline.summary.duplicate_groups} dup group(s)`"></span>
-                                                </template>
-                                                <template x-if="timeline.summary.n_plus_one > 0">
-                                                    <span class="ts-perf-pill danger" x-text="`${timeline.summary.n_plus_one} N+1`"></span>
-                                                </template>
-                                            </div>
-                                        </template>
-
                                         {{-- Header --}}
                                         <div class="ts-sub-text" style="margin-bottom:.375rem;display:flex;justify-content:space-between;align-items:center">
                                             <span x-text="`${timeline.total} events` + (timeline.truncated ? ` (showing first ${timeline.limit})` : '')"></span>
@@ -1449,14 +1800,28 @@
                                                 <span x-text="timeline.duration_ms > 0 ? `≥${timeline.duration_ms}ms total` : 'same second'"></span>
                                                 <button
                                                     type="button"
-                                                    class="ts-btn-link"
-                                                    style="font-size:.7rem;padding:.1rem .35rem;border:1px solid #e0e3e8;border-radius:.25rem;background:#f8f9fb"
+                                                    class="ts-btn-link ts-timeline-order-btn"
                                                     @click="timelineOrder = timelineOrder === 'asc' ? 'desc' : 'asc'"
                                                     :title="timelineOrder === 'asc' ? 'Oldest first — click for newest first' : 'Newest first — click for oldest first'"
                                                     x-text="timelineOrder === 'asc' ? '↑ oldest' : '↓ newest'"
                                                 ></button>
                                             </div>
                                         </div>
+
+                                        {{-- ── Waterfall axis (aligned to per-row lane) ── --}}
+                                        <template x-if="(timeline.duration_ms || 0) > 0">
+                                            <div class="ts-wf-axis-row">
+                                                <div class="ts-wf-axis-spacer-delta"></div>
+                                                <div class="ts-wf-axis-spacer"></div>
+                                                <div class="ts-wf-axis-lane">
+                                                    <div class="ts-wf-axis">
+                                                        <template x-for="t in waterfallTicks()" :key="t.pct">
+                                                            <span class="ts-wf-tick" :style="`left:${t.pct}%`" x-text="t.label"></span>
+                                                        </template>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </template>
 
                                         {{-- Timeline items --}}
                                         <template x-for="(item, i) in sortedTimeline()" :key="item.uuid">
@@ -1485,19 +1850,40 @@
                                                                             <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(item.content.level)}`" x-text="(item.content.level || '').toUpperCase()"></span>
                                                                         </template>
                                                                         <div class="ts-sub-text" x-text="entrySub(item)"></div>
-                                                                        {{-- Waterfall bar: root uses its own scale (full width = its duration) --}}
-                                                                        <template x-if="item.duration_own_ms != null && timeline.root_max_ms > 0">
-                                                                            <div class="ts-waterfall-bar" :style="`width:100%;background:${typeColor(item.type)};opacity:.3`"></div>
-                                                                        </template>
+                                                                        {{-- Phase 6 diagnostic chips --}}
+                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null || item.traceparent" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
+                                                                            <template x-if="item.memory_kb">
+                                                                                <span class="ts-perf-pill" x-text="`${(item.memory_kb/1024).toFixed(1)}MB`"></span>
+                                                                            </template>
+                                                                            <template x-if="item.queue_wait_ms != null">
+                                                                                <span class="ts-perf-pill" x-text="`wait ${fmtMs(item.queue_wait_ms)}`"></span>
+                                                                            </template>
+                                                                            <template x-if="item.traceparent">
+                                                                                <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
+                                                                            </template>
+                                                                        </div>
+                                                                        {{-- Waterfall lives in the dedicated lane (3rd column of .ts-timeline-item) --}}
                                                                     </div>
                                                                 </div>
                                                                 <template x-if="expandedTimelineRows.includes(item.uuid)">
                                                                     <div class="ts-code-block" style="margin-top:.5rem" @click.stop>
-                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, item.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, item.content)" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy</span></button>
                                                                         <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
                                                                     </div>
                                                                 </template>
                                                             </div>
+                                                            {{-- Lane: aligned waterfall track --}}
+                                                            <div class="ts-timeline-lane">
+                                                                <template x-if="(timeline.duration_ms||0) > 0">
+                                                                    <div class="ts-wf-track" :id="`wf-${item.uuid}`">
+                                                                        <div class="ts-wf-fill"
+                                                                             :class="{ slow: item.is_slow }"
+                                                                             :style="`left:${waterfallPos(item).left}%;width:${waterfallPos(item).width}%;background:${typeColor(item.type)};opacity:.85`"
+                                                                             :title="`+${item.delta_ms||0}ms · ${formatDuration(item.duration_own_ms||0)}`"></div>
+                                                                    </div>
+                                                                </template>
+                                                            </div>
+                                                            {{-- /lane --}}
                                                         </div>
                                                     </div>
                                                 </template>
@@ -1529,18 +1915,30 @@
                                                                         <template x-if="item.type === 'log' && item.content?.level">
                                                                             <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(item.content.level)}`" x-text="(item.content.level || '').toUpperCase()"></span>
                                                                         </template>
-                                                                        {{-- Origin: file:line (logs show "call site not captured" if absent) --}}
+                                                                        {{-- Origin: Class@method (bold) above file:line (muted) for max debuggability --}}
                                                                         <template x-if="item.origin">
-                                                                            <div class="ts-origin" x-text="originLabel(item.origin)" :title="item.origin"></div>
+                                                                            <div class="ts-origin-stack" :title="originLabel(item.origin)" x-data="{ op: originParts(item.origin) }">
+                                                                                <div class="ts-origin-primary" x-show="op.primary" x-text="op.primary"></div>
+                                                                                <div class="ts-origin-secondary" x-text="op.secondary"></div>
+                                                                            </div>
                                                                         </template>
                                                                         <template x-if="!item.origin && item.type === 'log'">
                                                                             <div class="ts-origin" style="opacity:.4;font-style:italic">call site not captured</div>
                                                                         </template>
                                                                         <div class="ts-sub-text" x-text="entrySub(item)"></div>
-                                                                        {{-- Waterfall duration bar --}}
-                                                                        <template x-if="item.duration_own_ms != null && timeline.max_ms > 0">
-                                                                            <div class="ts-waterfall-bar" :style="`width:${Math.max(2, (item.duration_own_ms / timeline.max_ms) * 100)}%;background:${typeColor(item.type)};opacity:.4`"></div>
-                                                                        </template>
+                                                                        {{-- Phase 6 diagnostic chips --}}
+                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null || item.traceparent" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
+                                                                            <template x-if="item.memory_kb">
+                                                                                <span class="ts-perf-pill" x-text="`${(item.memory_kb/1024).toFixed(1)}MB`"></span>
+                                                                            </template>
+                                                                            <template x-if="item.queue_wait_ms != null">
+                                                                                <span class="ts-perf-pill" x-text="`wait ${fmtMs(item.queue_wait_ms)}`"></span>
+                                                                            </template>
+                                                                            <template x-if="item.traceparent">
+                                                                                <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
+                                                                            </template>
+                                                                        </div>
+                                                                        {{-- Waterfall lives in the dedicated lane (3rd column of .ts-timeline-item) --}}
                                                                         {{-- Pretty stack trace --}}
                                                                         <template x-if="item.stack && item.stack.length > 0">
                                                                             <div class="ts-stack-wrap" style="margin-top:.375rem" @click.stop>
@@ -1587,8 +1985,19 @@
                                                                 </div>
                                                                 <template x-if="expandedTimelineRows.includes(item.uuid)">
                                                                     <div class="ts-code-block" style="margin-top:.5rem" @click.stop>
-                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, item.content)" title="Copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                                                        <button class="ts-copy-btn" @click.stop="copyToClipboard($el, item.content)" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy</span></button>
                                                                         <pre class="ts-timeline-inline-json" x-text="JSON.stringify(item.content, null, 2)"></pre>
+                                                                    </div>
+                                                                </template>
+                                                            </div>
+                                                            {{-- Lane: aligned waterfall track --}}
+                                                            <div class="ts-timeline-lane">
+                                                                <template x-if="(timeline.duration_ms||0) > 0">
+                                                                    <div class="ts-wf-track" :id="`wf-${item.uuid}`">
+                                                                        <div class="ts-wf-fill"
+                                                                             :class="{ slow: item.is_slow }"
+                                                                             :style="`left:${waterfallPos(item).left}%;width:${waterfallPos(item).width}%;background:${typeColor(item.type)};opacity:.85`"
+                                                                             :title="`+${item.delta_ms||0}ms · ${formatDuration(item.duration_own_ms||0)}`"></div>
                                                                     </div>
                                                                 </template>
                                                             </div>
@@ -1601,6 +2010,189 @@
                                     </div>
                                 </template>
                             </div>
+
+                            {{-- Performance tab --}}
+                            <div class="ts-tab-content" x-show="detailTab === 'performance'" x-cloak>
+                                <template x-if="timelineLoading">
+                                    <div class="ts-loading"><div class="ts-spinner"></div> Loading performance data…</div>
+                                </template>
+                                <template x-if="!timelineLoading && timeline && timeline.summary">
+                                    <div class="ts-perf-panel ts-perf-panel-tab">
+                                        {{-- Status header --}}
+                                        <div class="ts-perf-panel-head ts-perf-panel-head-static">
+                                            <span style="display:flex;align-items:center;gap:.5rem">
+                                                <span style="font-weight:700;font-size:.95rem">Performance</span>
+                                                <span class="ts-perf-status">
+                                                    <span class="ts-perf-status-dot" :class="perfStatus().level"></span>
+                                                    <span x-text="perfStatus().label"></span>
+                                                </span>
+                                            </span>
+                                            <span style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.78rem">
+                                                <span class="ts-perf-head-strong" x-text="`${fmtMs(timeline.duration_ms||0)}`"></span>
+                                                <span class="ts-perf-head-muted" x-text="`${timeline.summary.total_queries||0}q · ${fmtMs(timeline.summary.total_db_ms||0)} db`"></span>
+                                                <template x-if="(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0) > 0">
+                                                    <span style="color:#dc2626;font-weight:600" x-text="`${(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0)} issue${((timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0))>1?'s':''}`"></span>
+                                                </template>
+                                                <template x-if="aiExplainAvailable">
+                                                    <button class="ts-btn-sm ts-ai-explain-btn"
+                                                            @click="loadAiExplain()"
+                                                            :disabled="aiExplainLoading"
+                                                            x-text="aiExplainLoading ? '✨ analysing…' : '✨ AI Explain'"></button>
+                                                </template>
+                                            </span>
+                                        </div>
+
+                                        {{-- Tiles --}}
+                                        <div class="ts-perf-tiles">
+                                            <div class="ts-perf-tile">
+                                                <div class="ts-perf-tile-label">Duration</div>
+                                                <div class="ts-perf-tile-value" :class="(timeline.duration_ms||0) > 2000 ? 'danger' : ((timeline.duration_ms||0) > 800 ? 'warn' : '')" x-text="fmtMs(timeline.duration_ms || 0)"></div>
+                                                <div class="ts-perf-tile-sub" x-text="`${timeline.total} events`"></div>
+                                            </div>
+                                            <div class="ts-perf-tile">
+                                                <div class="ts-perf-tile-label">DB time</div>
+                                                <div class="ts-perf-tile-value" :class="(timeline.summary.total_db_ms||0) > 500 ? 'warn' : ''" x-text="fmtMs(timeline.summary.total_db_ms || 0)"></div>
+                                                <div class="ts-perf-tile-sub" x-text="`${timeline.summary.total_queries||0} queries`"></div>
+                                            </div>
+                                            <div class="ts-perf-tile">
+                                                <div class="ts-perf-tile-label">Slow queries</div>
+                                                <div class="ts-perf-tile-value" :class="(timeline.summary.slow_count||0) > 0 ? 'danger' : ''" x-text="timeline.summary.slow_count || 0"></div>
+                                                <div class="ts-perf-tile-sub">≥ slow threshold</div>
+                                            </div>
+                                            <div class="ts-perf-tile">
+                                                <div class="ts-perf-tile-label">N+1 groups</div>
+                                                <div class="ts-perf-tile-value" :class="(timeline.summary.n_plus_one||0) > 0 ? 'danger' : ''" x-text="timeline.summary.n_plus_one || 0"></div>
+                                                <div class="ts-perf-tile-sub">repeated patterns</div>
+                                            </div>
+                                            <div class="ts-perf-tile">
+                                                <div class="ts-perf-tile-label">Duplicates</div>
+                                                <div class="ts-perf-tile-value" :class="(timeline.summary.duplicate_groups||0) > 0 ? 'warn' : ''" x-text="timeline.summary.duplicate_groups || 0"></div>
+                                                <div class="ts-perf-tile-sub">distinct groups</div>
+                                            </div>
+                                            <template x-if="timeline.summary.peak_memory_kb">
+                                                <div class="ts-perf-tile">
+                                                    <div class="ts-perf-tile-label">Peak memory</div>
+                                                    <div class="ts-perf-tile-value" x-text="`${(timeline.summary.peak_memory_kb/1024).toFixed(1)} MB`"></div>
+                                                    <div class="ts-perf-tile-sub">across batch</div>
+                                                </div>
+                                            </template>
+                                        </div>
+
+                                        {{-- Issues --}}
+                                        <template x-if="timelineIssues.length > 0 && !(timelineIssues.length === 1 && timelineIssues[0].type === 'ok')">
+                                            <div class="ts-perf-section">
+                                                <div class="ts-perf-section-title">Issues detected</div>
+                                                <template x-for="issue in timelineIssues" :key="issue.type + (issue.message || issue.description)">
+                                                    <div class="ts-perf-issue-row">
+                                                        <span class="ts-perf-status-dot" :class="issue.severity === 'high' ? 'high' : (issue.severity === 'medium' ? 'warn' : 'ok')"></span>
+                                                        <div>
+                                                            <div class="ts-perf-issue-type" x-text="(issue.type||'').replace(/_/g,' ')"></div>
+                                                            <div class="ts-perf-issue-msg" x-text="issue.message || issue.description"></div>
+                                                        </div>
+                                                        <div></div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        {{-- Top slow queries --}}
+                                        <template x-if="topSlowQueries().length > 0">
+                                            <div class="ts-perf-section">
+                                                <div class="ts-perf-section-title" x-text="`Slowest queries (top ${topSlowQueries().length})`"></div>
+                                                <template x-for="q in topSlowQueries()" :key="q.uuid">
+                                                    <div class="ts-perf-offender">
+                                                        <div class="ts-perf-offender-time" x-text="fmtMs(q.duration_own_ms)"></div>
+                                                        <div>
+                                                            <div class="ts-perf-offender-sql" x-text="(q.content && (q.content.sql || q.content.query)) || entryTitle(q)"></div>
+                                                            <div class="ts-perf-offender-meta">
+                                                                <span x-show="q.origin" x-text="originLabel(q.origin)"></span>
+                                                                <span x-show="q.content && q.content.connection" x-text="` · ${q.content && q.content.connection}`"></span>
+                                                            </div>
+                                                        </div>
+                                                        <button class="ts-perf-offender-jump" @click.stop="detailTab='timeline'; loadTimeline(); $nextTick(() => jumpToTimelineRow(q.uuid))">go to timeline ↗</button>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        {{-- Top duplicate groups --}}
+                                        <template x-if="topDuplicateGroups().length > 0">
+                                            <div class="ts-perf-section">
+                                                <div class="ts-perf-section-title" x-text="`Duplicate query groups (top ${topDuplicateGroups().length})`"></div>
+                                                <template x-for="g in topDuplicateGroups()" :key="g.key">
+                                                    <div class="ts-perf-offender">
+                                                        <div class="ts-perf-offender-time" :style="g.is_n_plus_one ? '' : 'color:#b45309'" x-text="`×${g.count}`"></div>
+                                                        <div>
+                                                            <div class="ts-perf-offender-sql" x-text="g.sample"></div>
+                                                            <div class="ts-perf-offender-meta">
+                                                                <span x-text="`${fmtMs(g.total_ms)} total`"></span>
+                                                                <span x-show="g.is_n_plus_one" style="color:#dc2626;font-weight:700"> · N+1</span>
+                                                                <span x-show="g.origin" x-text="` · ${originLabel(g.origin)}`"></span>
+                                                            </div>
+                                                        </div>
+                                                        <button class="ts-perf-offender-jump" @click.stop="detailTab='timeline'; loadTimeline(); $nextTick(() => jumpToTimelineRow(g.first_uuid))">go to timeline ↗</button>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+
+                                        {{-- AI Explain output --}}
+                                        <template x-if="aiExplain">
+                                            <div class="ts-perf-section ts-ai-explain-section">
+                                                <div class="ts-perf-section-title" style="display:flex;align-items:center;gap:.4rem">
+                                                    <span>✨ AI analysis</span>
+                                                    <button class="ts-btn-sm ts-ai-dismiss" @click="aiExplain = null">dismiss</button>
+                                                </div>
+                                                <template x-if="aiExplain.available">
+                                                    <div class="ts-ai-explain-body" x-html="renderMarkdown(aiExplain.explanation || '')"></div>
+                                                </template>
+                                                <template x-if="!aiExplain.available">
+                                                    <div class="ts-perf-issue-msg" x-text="aiExplain.reason || 'AI explain unavailable.'"></div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                                <template x-if="!timelineLoading && timeline && !timeline.summary">
+                                    <div class="ts-empty" style="padding:1.5rem;text-align:center">
+                                        No performance data for this batch.
+                                    </div>
+                                </template>
+                            </div>
+
+                            {{-- Similar Batches tab --}}
+                            <div class="ts-tab-content" x-show="detailTab === 'similar'" x-cloak>
+                                <template x-if="similarLoading">
+                                    <div class="ts-loading"><div class="ts-spinner"></div> Finding similar batches…</div>
+                                </template>
+                                <template x-if="!similarLoading && similarBatches.length === 0 && similarLoaded">
+                                    <div class="ts-empty" style="padding:1.5rem;text-align:center;color:#6b7280;font-size:.875rem">
+                                        No similar batches found — or AI vector search is not configured.
+                                    </div>
+                                </template>
+                                <template x-if="!similarLoading && similarBatches.length > 0">
+                                    <div>
+                                        <div style="font-size:.72rem;color:#6b7280;margin-bottom:.75rem">
+                                            Batches most similar to this one (semantic search)
+                                        </div>
+                                        <template x-for="(similar, si) in similarBatches" :key="si">
+                                            <button
+                                                class="ts-entry-row"
+                                                style="width:100%;text-align:left"
+                                                @click="selectEntry(similar)"
+                                            >
+                                                <div class="ts-acc-top">
+                                                    <span class="ts-badge" :style="typeBadgeStyle(similar.type)" x-text="similar.type"></span>
+                                                    <span class="ts-acc-title" x-text="entryTitle(similar)"></span>
+                                                    <span class="ts-acc-time" x-text="relativeTime(similar.created_at)"></span>
+                                                </div>
+                                                <div class="ts-acc-sub" x-text="entrySub(similar)"></div>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+
                         </div>
                     </template>
                 </aside>
@@ -1610,8 +2202,9 @@
 </div>
 
 <script>
-const SARTO_PREFIX = '{{ $sarto_prefix }}';
-const TELESCOPE_PATH = '{{ $telescope_path }}';
+const SARTO_PREFIX    = '{{ $sarto_prefix }}';
+const TELESCOPE_PATH  = '{{ $telescope_path }}';
+const AI_AVAILABLE    = {{ $ai_available ? 'true' : 'false' }};
 
 const TYPE_ROUTES = {
     request:        'requests',
@@ -1667,6 +2260,7 @@ function telescopeSartoPage() {
         // ─── State ────────────────────────────────────────
         query:        '',
         semanticMode: false,
+        aiAvailable:  AI_AVAILABLE,
         darkMode:     false,
         loading:      false,
         loadingMore:  false,
@@ -1699,11 +2293,19 @@ function telescopeSartoPage() {
         expandedTreeRows:    [],
         timeline:            null,
         timelineLoading:     false,
+        timelineIssues:      [],
         timelineOrder:       'asc',
         expandedTimelineRows:[],
+        perfPanelOpen:       false,
+        aiExplain:           null,
+        aiExplainLoading:    false,
+        aiExplainAvailable:  true,
         expandedStacks:      [],
         entryStackExpanded:  false,
         showRawEntry:        false,
+        similarBatches:      [],
+        similarLoading:      false,
+        similarLoaded:       false,
 
         // ─── Resize state ──────────────────────────────────
         isResizing:       false,
@@ -1713,13 +2315,51 @@ function telescopeSartoPage() {
         // ─── Init ──────────────────────────────────────────
         init() {
             this.darkMode = localStorage.getItem('ts-dark-mode') === '1';
+            this._restoreFromUrl();
             this.loadTypes();
             this.search();
             this.$nextTick(() => this.$refs.searchInput && this.$refs.searchInput.focus());
-            
+
             document.addEventListener('mousemove', (e) => this.onResize(e));
             document.addEventListener('mouseup', () => this.endResize());
             document.addEventListener('mouseleave', () => this.endResize());
+
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                const tag = (e.target?.tagName || '').toLowerCase();
+                const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+                // / — focus search
+                if (e.key === '/' && !isInput && !e.metaKey && !e.ctrlKey) {
+                    e.preventDefault();
+                    this.$refs.searchInput && this.$refs.searchInput.focus();
+                }
+                // Escape — close detail / blur search
+                if (e.key === 'Escape') {
+                    if (isInput) { e.target.blur(); return; }
+                    this.selectedEntry = null;
+                }
+                // j — next entry
+                if (e.key === 'j' && !isInput) {
+                    e.preventDefault();
+                    const idx = this.entries.findIndex(en => en.uuid === this.selectedEntry?.uuid);
+                    const next = this.entries[idx + 1];
+                    if (next) this.selectEntry(next);
+                }
+                // k — previous entry
+                if (e.key === 'k' && !isInput) {
+                    e.preventDefault();
+                    const idx = this.entries.findIndex(en => en.uuid === this.selectedEntry?.uuid);
+                    const prev = this.entries[idx - 1];
+                    if (prev) this.selectEntry(prev);
+                }
+            });
+
+            // Restore URL state on browser back/forward
+            window.addEventListener('popstate', () => {
+                this._restoreFromUrl();
+                this.search();
+            });
         },
 
         // ─── Dark mode ─────────────────────────────────────
@@ -1830,6 +2470,7 @@ function telescopeSartoPage() {
                     this.resultType = d.type || '';
                     this.loading    = false;
                     this._updatePagination(d);
+                    this._pushUrl();
                 })
                 .catch(() => { this.loading = false; });
         },
@@ -1869,6 +2510,28 @@ function telescopeSartoPage() {
 
         _resetAccordion() {},
 
+        // ─── URL state sync ────────────────────────────────
+        _pushUrl() {
+            const params = new URLSearchParams();
+            if (this.query) params.set('q', this.query);
+            if (this.semanticMode) params.set('ai', '1');
+            for (const [k, v] of Object.entries(this.filters)) {
+                if (v && v !== '' && !(k === 'limit' && v === '50')) params.set(k, v);
+            }
+            const qs = params.toString();
+            const url = qs ? `?${qs}` : window.location.pathname;
+            window.history.replaceState({}, '', url);
+        },
+
+        _restoreFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            if (params.has('q'))           this.query = params.get('q');
+            if (params.get('ai') === '1')  this.semanticMode = true;
+            for (const k of Object.keys(this.filters)) {
+                if (params.has(k)) this.filters[k] = params.get(k);
+            }
+        },
+
         resetAll() {
             this.query        = '';
             this.semanticMode = false;
@@ -1890,9 +2553,14 @@ function telescopeSartoPage() {
             this.openTreeSections     = [];
             this.expandedTreeRows     = [];
             this.expandedTimelineRows = [];
+            this.aiExplain            = null;
+            this.aiExplainLoading     = false;
+            this.perfPanelOpen        = false;
             this.expandedStacks       = [];
             this.entryStackExpanded   = false;
             this.showRawEntry         = false;
+            this.similarBatches       = [];
+            this.similarLoaded        = false;
         },
 
         // ─── Batch tree (right panel, All-entries view) ───
@@ -1908,7 +2576,8 @@ function telescopeSartoPage() {
                 .then(d => {
                     this.batchTree        = d;
                     this.batchTreeLoading = false;
-                    if (d.grouped) this.openTreeSections = Object.keys(d.grouped);
+                    // Batch tree starts fully collapsed by user request.
+                    this.openTreeSections = [];
                 })
                 .catch(() => { this.batchTreeLoading = false; });
         },
@@ -1931,8 +2600,20 @@ function telescopeSartoPage() {
 
         // ─── Timeline ──────────────────────────────────────
         loadTimeline() {
-            if (this.detailTab === 'timeline' && this.timeline) return;
-            this.detailTab       = 'timeline';
+            const had = !!this.timeline;
+            this.detailTab = 'timeline';
+            if (had) return;
+            this._fetchTimeline();
+        },
+
+        loadPerformance() {
+            const had = !!this.timeline;
+            this.detailTab = 'performance';
+            if (had) return;
+            this._fetchTimeline();
+        },
+
+        _fetchTimeline() {
             this.timelineLoading = true;
             this.timeline        = null;
 
@@ -1951,8 +2632,43 @@ function telescopeSartoPage() {
                     d.root_max_ms  = Math.max(rootMs, 1);       // scale for root entry only
                     this.timeline        = d;
                     this.timelineLoading = false;
+
+                    // Fetch explain issues in the background (non-blocking)
+                    this.timelineIssues = [];
+                    const batchIdForExplain = this.selectedEntry?.batch_id;
+                    if (batchIdForExplain) {
+                        fetch(`${SARTO_PREFIX}/batches/${encodeURIComponent(batchIdForExplain)}/explain`)
+                            .then(r => r.ok ? r.json() : null)
+                            .then(ed => { if (ed?.issues) this.timelineIssues = ed.issues; })
+                            .catch(() => {});
+                    }
                 })
                 .catch(() => { this.timelineLoading = false; });
+        },
+
+        // ─── Similar batches (AI vector search) ───────────
+        loadSimilarBatches() {
+            if (!this.aiAvailable) return;
+            if (this.detailTab === 'similar' && this.similarLoaded) return;
+            this.detailTab      = 'similar';
+            this.similarLoading = true;
+            this.similarBatches = [];
+            this.similarLoaded  = false;
+
+            const batchId = this.selectedEntry?.batch_id;
+            if (!batchId) { this.similarLoading = false; return; }
+
+            fetch(`${SARTO_PREFIX}/search/similar?batch_id=${encodeURIComponent(batchId)}&limit=5`)
+                .then(r => r.json())
+                .then(d => {
+                    this.similarBatches = d.entries || [];
+                    this.similarLoading = false;
+                    this.similarLoaded  = true;
+                })
+                .catch(() => {
+                    this.similarLoading = false;
+                    this.similarLoaded  = true;
+                });
         },
 
         toggleTimelineRow(uuid) {
@@ -1983,6 +2699,157 @@ function telescopeSartoPage() {
                 : this.timeline.entries;
             const sorted = this.timelineOrder === 'desc' ? [...children].reverse() : [...children];
             return root ? [root, ...sorted] : sorted;
+        },
+
+        // ─── Waterfall helpers ─────────────────────────────
+        waterfallPos(item) {
+            const total = (this.timeline && this.timeline.duration_ms) || 0;
+            if (!total) return { left: 0, width: 100 };
+            const start = Math.max(0, Math.min(total, item.delta_ms || 0));
+            const dur   = Math.max(0, item.duration_own_ms || 0);
+            const left  = (start / total) * 100;
+            // Always reserve a couple of px so zero-duration events remain visible
+            const widthPct = Math.max(0.6, (dur / total) * 100);
+            const right = Math.min(100, left + widthPct);
+            return { left: Number(left.toFixed(2)), width: Number((right - left).toFixed(2)) };
+        },
+
+        waterfallTicks() {
+            const total = (this.timeline && this.timeline.duration_ms) || 0;
+            if (!total) return [];
+            return [0, 0.25, 0.5, 0.75, 1].map(p => ({
+                pct: p * 100,
+                label: fmtMs(Math.round(total * p)),
+            }));
+        },
+
+        // ─── Performance / bottleneck derivations ──────────
+        perfStatus() {
+            const s = (this.timeline && this.timeline.summary) || {};
+            const issues = this.timelineIssues || [];
+            const high = issues.some(i => i.severity === 'high');
+            const med  = issues.some(i => i.severity === 'medium');
+            if (high || (s.n_plus_one || 0) > 0 || (s.slow_count || 0) > 0) {
+                return { level: 'high', label: 'Issues found' };
+            }
+            if (med || (s.duplicate_groups || 0) > 0 || ((this.timeline && this.timeline.duration_ms) || 0) > 800) {
+                return { level: 'warn', label: 'Watch closely' };
+            }
+            return { level: 'ok', label: 'Healthy' };
+        },
+
+        topSlowQueries() {
+            const entries = (this.timeline && this.timeline.entries) || [];
+            return entries
+                .filter(e => e.type === 'query' && e.is_slow && e.duration_own_ms != null)
+                .sort((a, b) => (b.duration_own_ms || 0) - (a.duration_own_ms || 0))
+                .slice(0, 5);
+        },
+
+        topDuplicateGroups() {
+            const entries = (this.timeline && this.timeline.entries) || [];
+            const groups  = new Map();
+            for (const e of entries) {
+                if (e.type !== 'query') continue;
+                if (!(e.duplicate_count > 1 || e.is_n_plus_one)) continue;
+                const key = e.family_hash || ((e.content && (e.content.sql || e.content.query)) || e.uuid);
+                if (!groups.has(key)) {
+                    groups.set(key, {
+                        key,
+                        count: 0,
+                        total_ms: 0,
+                        sample: (e.content && (e.content.sql || e.content.query)) || '(unknown query)',
+                        origin: e.origin || null,
+                        is_n_plus_one: !!e.is_n_plus_one,
+                        first_uuid: e.uuid,
+                    });
+                }
+                const g = groups.get(key);
+                g.count    += 1;
+                g.total_ms += (e.duration_own_ms || 0);
+                if (e.is_n_plus_one) g.is_n_plus_one = true;
+            }
+            return [...groups.values()]
+                .sort((a, b) => b.count - a.count || b.total_ms - a.total_ms)
+                .slice(0, 3);
+        },
+
+        jumpToTimelineRow(uuid) {
+            if (!uuid) return;
+            if (!this.expandedTimelineRows.includes(uuid)) {
+                this.expandedTimelineRows.push(uuid);
+            }
+            this.$nextTick(() => {
+                const el = document.getElementById(`wf-${uuid}`);
+                if (el && el.scrollIntoView) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.style.outline = '2px solid #6366f1';
+                    setTimeout(() => { el.style.outline = ''; }, 1400);
+                }
+            });
+        },
+
+        loadAiExplain() {
+            if (this.aiExplainLoading) return;
+            const batchId = this.timeline?.batch_id;
+            if (!batchId) return;
+            this.aiExplainLoading = true;
+            this.aiExplain = null;
+            const url = `${SARTO_PREFIX}/batches/${encodeURIComponent(batchId)}/ai-explain`;
+            fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+                credentials: 'same-origin',
+            })
+            .then(r => {
+                if (r.status === 429) { this.aiExplain = { available: false, reason: 'Rate limit exceeded — try again in a minute.' }; return null; }
+                if (!r.ok)            { this.aiExplain = { available: false, reason: `Server returned ${r.status}.` }; return null; }
+                return r.json();
+            })
+            .then(data => { if (data) this.aiExplain = data; })
+            .catch(err => { this.aiExplain = { available: false, reason: `Network error: ${err && err.message || err}` }; })
+            .finally(() => { this.aiExplainLoading = false; });
+        },
+
+        // Tiny safe markdown renderer for AI Explain output.
+        // Supports: **bold**, `code`, headings (# / ##), simple paragraphs, "- " lists.
+        renderMarkdown(src) {
+            if (!src) return '';
+            const esc = (s) => String(s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const lines = String(src).split(/\r?\n/);
+            const out = []; let inList = false;
+            const flushList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+            for (let raw of lines) {
+                const line = raw.replace(/\s+$/, '');
+                if (!line.trim()) { flushList(); continue; }
+                let m;
+                if ((m = line.match(/^#{1,3}\s+(.*)$/))) {
+                    flushList();
+                    const lvl = (line.match(/^#+/) || ['#'])[0].length;
+                    out.push(`<h${lvl + 3} style="margin:.4rem 0 .2rem;font-size:.95rem">${esc(m[1])}</h${lvl + 3}>`);
+                    continue;
+                }
+                if (line.match(/^\s*[-*]\s+/)) {
+                    if (!inList) { out.push('<ul style="margin:.2rem 0 .4rem 1.1rem;padding:0">'); inList = true; }
+                    out.push(`<li>${this.inlineMd(line.replace(/^\s*[-*]\s+/, ''))}</li>`);
+                    continue;
+                }
+                flushList();
+                out.push(`<p style="margin:.3rem 0">${this.inlineMd(line)}</p>`);
+            }
+            flushList();
+            return out.join('');
+        },
+        inlineMd(s) {
+            const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            return esc(s)
+                .replace(/`([^`]+)`/g, '<code style="background:#f3f4f6;padding:0 .25rem;border-radius:.2rem;font-family:ui-monospace,monospace;font-size:.85rem">$1</code>')
+                .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         },
 
         // ─── Helpers ───────────────────────────────────────
@@ -2163,7 +3030,46 @@ function telescopeSartoPage() {
         originLabel(origin) {
             if (!origin) return '';
             const file = (origin.file || '').replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
-            return origin.line ? `${file}:${origin.line}` : file;
+            const fileLine = origin.line ? `${file}:${origin.line}` : file;
+
+            // Prefer Class@method for max debuggability when the backtrace gave us them.
+            if (origin.class && origin.function) {
+                const shortClass = String(origin.class).split('\\').pop();
+                return `${shortClass}@${origin.function} · ${fileLine}`;
+            }
+            if (origin.function) {
+                return `${origin.function}() · ${fileLine}`;
+            }
+
+            // Fallback: derive a class-ish name from the filename for readability.
+            const m = file.match(/([A-Za-z0-9_]+)\.php$/);
+            if (m) return `${m[1]} · ${fileLine}`;
+
+            return fileLine;
+        },
+
+        /**
+         * Split origin metadata into the two visual rows the timeline renders:
+         *   primary   = "Class@method"  (bold, indigo)  — the *what* you debug
+         *   secondary = "app/.../X.php:42" (muted)      — the *where* you click
+         * primary may be empty when only file/line are known; the SPA hides it.
+         */
+        originParts(origin) {
+            if (!origin) return { primary: '', secondary: '' };
+            const file = (origin.file || '').replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
+            const secondary = origin.line ? `${file}:${origin.line}` : file;
+            let primary = '';
+            if (origin.class && origin.function) {
+                primary = `${String(origin.class).split('\\').pop()}@${origin.function}`;
+            } else if (origin.function) {
+                primary = `${origin.function}()`;
+            } else if (origin.class) {
+                primary = String(origin.class).split('\\').pop();
+            } else {
+                const m = file.match(/([A-Za-z0-9_]+)\.php$/);
+                if (m) primary = m[1];
+            }
+            return { primary, secondary };
         },
 
         /** Trim absolute path to show from app/ or vendor/ */
@@ -2531,16 +3437,29 @@ function telescopeSartoPage() {
             return sections;
         },
 
-        /** Copy value to clipboard; briefly change button text as feedback. */
+        /**
+         * Copy a value to the clipboard with non-destructive button feedback.
+         * Stores the original innerHTML on the element so the icon survives
+         * the temporary "Copied" swap (the previous version overwrote
+         * textContent and erased the SVG permanently).
+         */
         async copyToClipboard(btn, val) {
             const text = typeof val === 'string' ? val : JSON.stringify(val, null, 2);
             try {
                 await navigator.clipboard.writeText(text);
-                const orig = btn.textContent;
-                btn.textContent = '✓ Copied';
-                btn.style.opacity = '1';
-                setTimeout(() => { btn.textContent = orig; btn.style.opacity = ''; }, 1300);
-            } catch (_) {}
+            } catch (_) { return; }
+            if (btn._tsCopyTimer) {
+                clearTimeout(btn._tsCopyTimer);
+            } else {
+                btn._tsOrigHtml = btn.innerHTML;
+            }
+            btn.classList.add('copied');
+            btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Copied</span>';
+            btn._tsCopyTimer = setTimeout(() => {
+                btn.classList.remove('copied');
+                btn.innerHTML = btn._tsOrigHtml;
+                btn._tsCopyTimer = null;
+            }, 1400);
         },
     };
 }

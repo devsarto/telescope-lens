@@ -208,6 +208,137 @@ class EntryQueryService
     }
 
     /**
+     * Hydrate vector search hits stored at batch granularity.
+     *
+     * Vector point IDs are batch_id values for batched entries and the entry uuid
+     * for standalone synthetic batches. This method maps those IDs back to the
+     * top-level visible Telescope entry that should represent each hit, while
+     * preserving the vector-store ranking order.
+     *
+     * @param string[] $exclude Entry types to exclude (also dropped at SQL level
+     *                          so batch siblings can't smuggle excluded types in).
+     */
+    public function fetchVectorMatches(array $ids, int $limit = 100, array $filters = [], array $exclude = []): array
+    {
+        $ids = array_values(array_unique(array_filter(array_slice($ids, 0, $limit))));
+        if (empty($ids)) {
+            return [];
+        }
+
+        $queryFilters = $filters;
+        unset($queryFilters['batch_id'], $queryFilters['before_sequence']);
+
+        $explicitHiddenType = !empty($queryFilters['type'])
+            && in_array($queryFilters['type'], self::HIDDEN_ENTRY_TYPES, true);
+
+        $builder = $this->telescopeQuery()
+            ->where(function ($q) use ($ids) {
+                $q->whereIn('batch_id', $ids)
+                  ->orWhereIn('uuid', $ids);
+            });
+
+        // Only enforce the top-level visibility constraints when the caller
+        // hasn't explicitly asked for a hidden type (e.g. semantic search
+        // for `type=query`). Otherwise the SQL hydration would always return [].
+        if (!$explicitHiddenType) {
+            $builder->where('should_display_on_index', 1)
+                    ->whereNotIn('type', self::HIDDEN_ENTRY_TYPES);
+        }
+
+        $exclude = array_values(array_filter($exclude, 'is_string'));
+        if (!empty($exclude)) {
+            $builder->whereNotIn('type', $exclude);
+        }
+
+        if (!empty($queryFilters)) {
+            $builder = $this->applyFiltersToBuilder($builder, $queryFilters);
+        }
+
+        $rows = $builder->get();
+
+        $priority = ['request' => 1, 'job' => 2, 'command' => 3, 'schedule' => 4, 'exception' => 5];
+        $bestById = [];
+
+        foreach ($rows as $entry) {
+            $key = $entry->batch_id ?: $entry->uuid;
+            if (!in_array($key, $ids, true)) {
+                continue;
+            }
+
+            $current = $bestById[$key] ?? null;
+            $entryPriority = $priority[$entry->type] ?? 99;
+            $currentPriority = $current ? ($priority[$current->type] ?? 99) : PHP_INT_MAX;
+
+            if ($current === null
+                || $entryPriority < $currentPriority
+                || ($entryPriority === $currentPriority && $entry->sequence < $current->sequence)) {
+                $bestById[$key] = $entry;
+            }
+        }
+
+        $ordered = [];
+        foreach ($ids as $id) {
+            if (isset($bestById[$id])) {
+                $ordered[] = $this->formatter->formatEntry($bestById[$id]);
+            }
+        }
+
+        return $this->attachBatchStats($ordered);
+    }
+
+    /**
+     * Fetch one representative (priority: request > job > command > schedule > exception)
+     * entry per batch_id in a single query. Preserves the input ordering. Used by
+     * searchSimilar to avoid N+1 hydration after vector search.
+     *
+     * @param string[] $batchIds
+     */
+    public function fetchPrimariesByBatchIds(array $batchIds): array
+    {
+        $batchIds = array_values(array_unique(array_filter($batchIds)));
+        if (empty($batchIds)) {
+            return [];
+        }
+
+        $rows = $this->telescopeQuery()
+            ->where(function ($q) use ($batchIds) {
+                $q->whereIn('batch_id', $batchIds)
+                  ->orWhereIn('uuid', $batchIds);
+            })
+            ->whereNotIn('type', self::HIDDEN_ENTRY_TYPES)
+            ->get();
+
+        $priority = ['request' => 1, 'job' => 2, 'command' => 3, 'schedule' => 4, 'exception' => 5];
+        $bestById = [];
+
+        foreach ($rows as $entry) {
+            $key = $entry->batch_id ?: $entry->uuid;
+            if (!in_array($key, $batchIds, true)) {
+                continue;
+            }
+
+            $current = $bestById[$key] ?? null;
+            $entryPriority = $priority[$entry->type] ?? 99;
+            $currentPriority = $current ? ($priority[$current->type] ?? 99) : PHP_INT_MAX;
+
+            if ($current === null
+                || $entryPriority < $currentPriority
+                || ($entryPriority === $currentPriority && $entry->sequence < $current->sequence)) {
+                $bestById[$key] = $entry;
+            }
+        }
+
+        $ordered = [];
+        foreach ($batchIds as $id) {
+            if (isset($bestById[$id])) {
+                $ordered[] = $this->formatter->formatEntry($bestById[$id]);
+            }
+        }
+
+        return $this->attachBatchStats($ordered);
+    }
+
+    /**
      * SQL LIKE fallback search on the content column, excluding hidden entry types.
      *
      * Used when the AI search pipeline fails or when the classic /entries endpoint
@@ -495,7 +626,24 @@ class EntryQueryService
                 'duration_own_ms' => $this->formatter->extractOwnDuration($entry->type, $content),
                 'origin'          => $this->formatter->extractOrigin($entry, $content),
                 'is_slow'         => !empty($content['slow']),
+                // Memory usage in KB (Telescope stores MB; multiply × 1024)
+                'memory_kb'       => isset($content['memory'])
+                    ? (int) round((float) $content['memory'] * 1024)
+                    : null,
+                // Traceparent for OpenTelemetry correlation (W3C trace-context header)
+                'traceparent'     => $content['traceparent'] ?? $content['trace_id'] ?? null,
             ];
+
+            // Queue wait time: delta between job dispatch time and start of this batch
+            if ($entry->type === 'job' && isset($content['queued_at'])) {
+                try {
+                    $queuedUs = (float) $parseTs($content['queued_at'])->format('U.u');
+                    $firstBatchUs = $firstUs; // use batch start as proxy for job start
+                    $extra['queue_wait_ms'] = max(0, round(($firstBatchUs - $queuedUs) * 1000, 1));
+                } catch (\Throwable) {
+                    $extra['queue_wait_ms'] = null;
+                }
+            }
 
             if ($entry->type === 'query') {
                 $hash  = $content['hash'] ?? null;
@@ -509,10 +657,19 @@ class EntryQueryService
 
         $totalDbMs = 0;
         $slowCount = 0;
-        foreach ($entries->where('type', 'query') as $e) {
+        $peakMemoryKb = 0;
+        $typeCounts = [];
+        foreach ($entries as $e) {
             $c = json_decode($e->content, true) ?? [];
-            $totalDbMs += (float) ($c['time'] ?? 0);
-            if (!empty($c['slow'])) $slowCount++;
+            $typeCounts[$e->type] = ($typeCounts[$e->type] ?? 0) + 1;
+            if ($e->type === 'query') {
+                $totalDbMs += (float) ($c['time'] ?? 0);
+                if (!empty($c['slow'])) $slowCount++;
+            }
+            if (isset($c['memory'])) {
+                $kb = (int) round((float) $c['memory'] * 1024);
+                if ($kb > $peakMemoryKb) $peakMemoryKb = $kb;
+            }
         }
 
         return [
@@ -529,6 +686,8 @@ class EntryQueryService
                 'slow_count'       => $slowCount,
                 'duplicate_groups' => count(array_filter($hashCounts, fn ($n) => $n >= 2)),
                 'n_plus_one'       => count(array_filter($hashCounts, fn ($n) => $n >= 3)),
+                'peak_memory_kb'   => $peakMemoryKb ?: null,
+                'type_counts'      => $typeCounts,
             ],
         ];
     }
@@ -583,7 +742,7 @@ class EntryQueryService
             $this->applyJsonLikeFilter($builder, $driver, 'user.name', $filters['user_name']);
         }
         if (!empty($filters['status'])) {
-            $this->applyJsonFilter($builder, $driver, 'response_status', $filters['status']);
+            $this->applyStatusFilter($builder, $driver, (string) $filters['status']);
         }
         if (!empty($filters['method'])) {
             $this->applyJsonFilter($builder, $driver, 'method', strtoupper($filters['method']));
@@ -630,33 +789,81 @@ class EntryQueryService
     }
 
     /**
-     * Apply an exact-match JSON path filter using JSON_EXTRACT on MySQL or a LIKE fallback.
-     *
-     * On MySQL, JSON_UNQUOTE ensures reliable string comparison. On other drivers the value
-     * is matched against both quoted-string and bare-number representations.
+     * Apply an exact-match JSON path filter using JSON_EXTRACT on MySQL,
+     * native JSON path operators on Postgres, json_extract() on SQLite, and a
+     * key-scoped LIKE for any other driver.
      */
     public function applyJsonFilter(Builder $builder, string $driver, string $path, mixed $value): void
     {
-        if ($driver === 'mysql') {
+        if ($driver === 'mysql' || $driver === 'mariadb') {
             $builder->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(content, '$.{$path}')) = ?", [$value]);
-        } else {
-            $builder->where(function ($q) use ($path, $value) {
-                $q->where('content', 'LIKE', "%\"{$path}\":\"{$value}\"%")
-                  ->orWhere('content', 'LIKE', "%\"{$path}\":{$value}%");
-            });
+            return;
         }
+
+        if ($driver === 'pgsql') {
+            $builder->whereRaw("(content::jsonb #>> ?) = ?", [$this->jsonPathArray($path), (string) $value]);
+            return;
+        }
+
+        if ($driver === 'sqlite') {
+            $builder->whereRaw("json_extract(content, '$.{$path}') = ?", [$value]);
+            return;
+        }
+
+        // Generic fallback — scope LIKE to the JSON key so we don't match unrelated content
+        $builder->where(function ($q) use ($path, $value) {
+            $q->where('content', 'LIKE', "%\"{$path}\":\"{$value}\"%")
+              ->orWhere('content', 'LIKE', "%\"{$path}\":{$value}%");
+        });
     }
 
     /**
-     * Apply a partial-match JSON path filter using JSON_EXTRACT LIKE on MySQL or content LIKE on others.
+     * Apply a partial-match JSON path filter. Same driver matrix as applyJsonFilter,
+     * but using LIKE semantics. The previous implementation collapsed the non-MySQL
+     * branch to a content-wide LIKE, producing false positives across unrelated
+     * JSON keys — fixed here by always anchoring the match to the requested path.
      */
     public function applyJsonLikeFilter(Builder $builder, string $driver, string $path, string $value): void
     {
-        if ($driver === 'mysql') {
+        if ($driver === 'mysql' || $driver === 'mariadb') {
             $builder->whereRaw("JSON_EXTRACT(content, '$.{$path}') LIKE ?", ["%{$value}%"]);
-        } else {
-            $builder->where('content', 'LIKE', "%{$value}%");
+            return;
         }
+
+        if ($driver === 'pgsql') {
+            $builder->whereRaw("(content::jsonb #>> ?) ILIKE ?", [$this->jsonPathArray($path), "%{$value}%"]);
+            return;
+        }
+
+        if ($driver === 'sqlite') {
+            $builder->whereRaw("json_extract(content, '$.{$path}') LIKE ?", ["%{$value}%"]);
+            return;
+        }
+
+        $builder->where('content', 'LIKE', "%\"{$path}\":\"%{$value}%\"%");
+    }
+
+    /**
+     * Convert a dotted JSON path (e.g. "user.email") to the Postgres array
+     * literal form (`{user,email}`) used by the `#>>` operator.
+     */
+    private function jsonPathArray(string $path): string
+    {
+        $parts = array_map(fn ($p) => str_replace([',', '{', '}'], '', $p), explode('.', $path));
+        return '{' . implode(',', $parts) . '}';
+    }
+
+    /**
+     * Status exists as response_status on request entries and status on job entries.
+     */
+    public function applyStatusFilter(Builder $builder, string $driver, string $value): void
+    {
+        $builder->where(function ($q) use ($driver, $value) {
+            $this->applyJsonFilter($q, $driver, 'response_status', $value);
+            $q->orWhere(function ($q2) use ($driver, $value) {
+                $this->applyJsonFilter($q2, $driver, 'status', $value);
+            });
+        });
     }
 
     /**
