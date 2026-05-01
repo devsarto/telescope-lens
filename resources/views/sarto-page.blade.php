@@ -19,6 +19,92 @@
         .ts-page { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
         .ts-page-body { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
 
+        /* ─── App header ────────────────────────────────────────── */
+        .ts-app-header {
+            border-bottom: 1px solid #e5e7eb;
+            background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+            flex-shrink: 0;
+        }
+        .ts-app-header-inner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0.85rem 1rem;
+        }
+        .ts-brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.75rem;
+            color: inherit;
+            min-width: 0;
+            text-decoration: none;
+        }
+        .ts-brand:hover { color: inherit; text-decoration: none; }
+        .ts-brand-mark {
+            display: inline-grid;
+            place-items: center;
+            width: 2.25rem;
+            height: 2.25rem;
+            border-radius: 0.75rem;
+            color: #4f46e5;
+            background: #eef2ff;
+            border: 1px solid #dbe4ff;
+            flex-shrink: 0;
+        }
+        .ts-brand-copy { min-width: 0; }
+        .ts-brand-title {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: #111827;
+            font-size: 0.98rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            line-height: 1.2;
+        }
+        .ts-brand-subtitle {
+            color: #6b7280;
+            font-size: 0.76rem;
+            line-height: 1.35;
+            margin-top: 0.1rem;
+        }
+        .ts-header-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.6rem;
+            flex-wrap: wrap;
+        }
+        .ts-version-pill {
+            color: #4338ca;
+            background: #eef2ff;
+            border: 1px solid #c7d2fe;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 600;
+            line-height: 1;
+            padding: 0.32rem 0.55rem;
+            white-space: nowrap;
+        }
+        .ts-back-link {
+            color: #4b5563;
+            border: 1px solid #e0e3e8;
+            border-radius: 999px;
+            padding: 0.32rem 0.7rem;
+            font-size: 0.78rem;
+            font-weight: 500;
+            text-decoration: none;
+            white-space: nowrap;
+            transition: background .15s, border-color .15s, color .15s;
+        }
+        .ts-back-link:hover {
+            color: #111827;
+            background: #f3f4f6;
+            border-color: #d1d5db;
+            text-decoration: none;
+        }
+
         /* ─── Main content ─────────────────────────────────────── */
         .ts-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 
@@ -155,9 +241,6 @@
             align-items: center;
             flex-wrap: wrap;
             gap: 0.375rem;
-            position: sticky;
-            top: 0;
-            z-index: 1;
         }
         .ts-load-more {
             width: 100%;
@@ -252,9 +335,6 @@
             border-bottom: 1px solid #eaecef;
             background: #f8f9fb;
             flex-shrink: 0;
-            position: sticky;
-            top: 0;
-            z-index: 2;
         }
         .ts-tab {
             border: 0;
@@ -590,7 +670,7 @@
         }
         .ts-origin-primary {
             font-size: .85rem;
-            font-weight: 600;
+            font-weight: 500;
             color: #4f46e5;
             font-family: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
             white-space: nowrap;
@@ -776,10 +856,6 @@
             gap: 0.85rem;
             padding: 0 0.5rem 0 0;
             margin-bottom: 0.25rem;
-            position: sticky;
-            top: 0;
-            background: #fff;
-            z-index: 2;
         }
         .ts-wf-axis-row > .ts-wf-axis-spacer { flex: 1 1 auto; min-width: 0; }
         .ts-wf-axis-row > .ts-wf-axis-spacer-delta { flex: 0 0 64px; }
@@ -832,6 +908,7 @@
             position: relative;
             height: 14px;
             background: #f3f4f6;
+            border: 1px solid #e5e7eb;
             border-radius: 3px;
             overflow: hidden;
             margin-top: 0.4rem;
@@ -851,21 +928,22 @@
 
         /* ─── Performance / bottleneck panel ───────────────────── */
         .ts-perf-panel {
-            border: 1px solid #e5e7eb;
-            border-radius: 0.5rem;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.75rem;
             background: #fff;
             margin: 0.5rem 0 1rem 0;
             overflow: hidden;
+            box-shadow: 0 1px 2px rgba(15,23,42,0.04);
         }
         .ts-perf-panel-head {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0.65rem 0.85rem;
-            background: #f8f9fb;
-            border-bottom: 1px solid #e5e7eb;
+            padding: 0.75rem 0.9rem;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
             font-size: 0.78rem;
-            font-weight: 600;
+            font-weight: 500;
             color: #374151;
             letter-spacing: 0.02em;
         }
@@ -893,8 +971,9 @@
             border-bottom: 1px solid #f1f3f5;
         }
         .ts-perf-tile {
-            background: #f8f9fb;
-            border-radius: 0.35rem;
+            background: #f8fafc;
+            border: 1px solid #eef2f7;
+            border-radius: 0.5rem;
             padding: 0.5rem 0.65rem;
             line-height: 1.45;
         }
@@ -1050,7 +1129,7 @@
         /* App frame: prominent class name + method + location */
         .ts-stack-class-short {
             font-size: .93rem;
-            font-weight: 700;
+            font-weight: 500;
             color: #3730a3;
             white-space: nowrap;
             overflow: hidden;
@@ -1059,7 +1138,7 @@
         .ts-stack-method-row { display: flex; align-items: baseline; gap: .35rem; flex-wrap: wrap; margin-top: .05rem; }
         .ts-stack-method {
             font-size: .845rem;
-            font-weight: 600;
+            font-weight: 400;
             color: #1f2937;
             font-family: 'Fira Code', 'Consolas', monospace;
         }
@@ -1073,11 +1152,11 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .ts-stack-line-badge { font-weight: 700; color: #4f46e5; font-size: .82rem; }
+        .ts-stack-line-badge { font-weight: 500; color: #4f46e5; font-size: .82rem; }
         /* Vendor frame: compact */
         .ts-stack-func {
             font-size: 0.8rem;
-            font-weight: 600;
+            font-weight: 500;
             color: #1e293b;
             white-space: nowrap;
             overflow: hidden;
@@ -1098,7 +1177,7 @@
             border-radius: 0.2rem;
             padding: 0 0.25rem;
             font-size: 0.76rem;
-            font-weight: 700;
+            font-weight: 500;
             margin-left: 0.25rem;
         }
         .ts-stack-frame.vendor .ts-stack-line-num { background: #f3f4f6; color: #6b7280; }
@@ -1124,8 +1203,14 @@
         .ts-dark .ts-filter-panel,
         .ts-dark .ts-results-panel,
         .ts-dark .ts-detail-panel,
-        .ts-dark .ts-results-header,
-        .ts-dark .content-header { background: var(--ts-bg-2); border-color: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-results-header { background: var(--ts-bg-2); border-color: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-app-header { background: linear-gradient(180deg, #111c31 0%, #0f172a 100%); border-color: var(--ts-border); color: var(--ts-text); }
+        .ts-dark .ts-brand-title { color: var(--ts-text); }
+        .ts-dark .ts-brand-subtitle { color: var(--ts-text-muted); }
+        .ts-dark .ts-brand-mark { background: rgba(99,102,241,0.16); border-color: rgba(129,140,248,0.32); color: #a5b4fc; }
+        .ts-dark .ts-version-pill { background: rgba(99,102,241,0.16); border-color: rgba(129,140,248,0.32); color: #c7d2fe; }
+        .ts-dark .ts-back-link { background: transparent; border-color: var(--ts-border); color: var(--ts-text-muted); }
+        .ts-dark .ts-back-link:hover { background: var(--ts-bg-3); border-color: var(--ts-border-2); color: var(--ts-text); }
         .ts-dark .ts-toolbar { box-shadow: 0 1px 3px rgba(0,0,0,0.3); border-bottom-color: var(--ts-border); }
         .ts-dark .ts-search-wrap { background: var(--ts-bg); border-color: var(--ts-border); }
         .ts-dark .ts-search-wrap:focus-within { border-color: var(--ts-accent); box-shadow: 0 0 0 3px rgba(129,140,248,0.15); }
@@ -1161,6 +1246,10 @@
         .ts-dark .ts-timeline-root-item { background: rgba(99,102,241,0.1); border-color: rgba(99,102,241,0.3); }
         .ts-dark .ts-timeline-sep { background: var(--ts-border); }
         .ts-dark .ts-timeline-summary { color: var(--ts-text); }
+        .ts-dark .ts-timeline-lane { border-left-color: var(--ts-border); }
+        .ts-dark .ts-wf-axis { border-bottom-color: var(--ts-border-2); color: var(--ts-text-dim); }
+        .ts-dark .ts-wf-tick::before { background: var(--ts-border-2); }
+        .ts-dark .ts-wf-track { background: #0f172a; border-color: var(--ts-border); }
         /* Duration text (was inline #374151 — dark gray, invisible on dark bg) */
         .ts-dark .ts-timeline-dur  { color: var(--ts-text-muted) !important; }
         /* Sub-text utility (was inline #6b7280 / #9ca3af) */
@@ -1236,10 +1325,10 @@
         .ts-dark .ts-timeline-order-btn:hover { background: var(--ts-border); color: var(--ts-text); }
 
         /* Performance tab — static (non-collapsible) header */
-        .ts-perf-panel-tab { padding: .25rem .25rem .75rem; }
+        .ts-perf-panel-tab { padding: 0; }
         .ts-perf-panel-head-static {
             display: flex; justify-content: space-between; align-items: center;
-            padding: .5rem .25rem .75rem; gap: 1rem; flex-wrap: wrap;
+            padding: .75rem .9rem; gap: 1rem; flex-wrap: wrap;
         }
         .ts-perf-head-strong { font-weight: 700; color: #111827; }
         .ts-perf-head-muted  { color: #4b5563; }
@@ -1266,8 +1355,10 @@
         .ts-dark .ts-ai-dismiss:hover { background: var(--ts-bg-3); color: var(--ts-text); }
 
         /* ─── Performance panel — dark mode ──────────────────────── */
+        .ts-dark .ts-perf-panel { background: var(--ts-bg-2); border-color: var(--ts-border); box-shadow: none; }
+        .ts-dark .ts-perf-panel-head { background: var(--ts-bg-3); border-bottom-color: var(--ts-border); color: var(--ts-text); }
         .ts-dark .ts-perf-tiles { border-bottom-color: var(--ts-border); }
-        .ts-dark .ts-perf-tile { background: var(--ts-bg-3); }
+        .ts-dark .ts-perf-tile { background: #111c31; border-color: var(--ts-border); }
         .ts-dark .ts-perf-tile-label { color: var(--ts-text-muted); }
         .ts-dark .ts-perf-tile-value { color: var(--ts-text); }
         .ts-dark .ts-perf-tile-value.danger { color: #fca5a5; }
@@ -1303,40 +1394,50 @@
         .ts-theme-toggle:hover { background: #f3f4f6; }
         .ts-dark .ts-theme-toggle { border-color: var(--ts-border); color: var(--ts-text-muted); }
         .ts-dark .ts-theme-toggle:hover { background: var(--ts-bg-3); }
+
+        @media (max-width: 768px) {
+            .ts-app-header-inner { align-items: flex-start; flex-direction: column; }
+            .ts-header-actions { justify-content: flex-start; }
+            .ts-brand-title { flex-wrap: wrap; }
+        }
     </style>
 </head>
 <body>
 <div class="ts-page" x-data="telescopeSartoPage()" x-init="init()" :class="{ 'ts-dark': darkMode }">
 
     {{-- ─── Header ───────────────────────────────────────────── --}}
-    <div class="content-header">
-        <div class="container-fluid">
-            <div class="row">
-                <div class="col-6">
-                    <a href="{{ $telescope_path }}" style="text-decoration:none; color:inherit; display:flex; align-items:center; gap:0.5rem;">
-                        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" style="opacity:.7">
-                            <path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z"/>
-                            <path fill-rule="evenodd" d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/>
-                        </svg>
-                        <span style="font-weight:600">Telescope Sarto</span>
-                    </a>
-                </div>
-                <div class="col-6 d-flex align-items-center justify-content-end" style="gap:.75rem">
-                    <button class="ts-theme-toggle" @click="toggleDark()">
-                        <template x-if="darkMode">
-                            <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20"><path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4.243 2.757a1 1 0 010 1.414l-.707.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM18 9a1 1 0 110 2h-1a1 1 0 110-2h1zm-2.757 5.243a1 1 0 010-1.414l.707-.707a1 1 0 111.414 1.414l-.707.707a1 1 0 01-1.414 0zM10 17a1 1 0 01-1-1v-1a1 1 0 112 0v1a1 1 0 01-1 1zm-4.243-2.757a1 1 0 010-1.414l-.707-.707a1 1 0 011.414-1.414l.707.707a1 1 0 010 1.414zM3 11a1 1 0 110-2H2a1 1 0 110 2h1zm2.757-5.243a1 1 0 010 1.414l-.707.707A1 1 0 113.636 6.464l.707-.707a1 1 0 011.414 0zM10 7a3 3 0 100 6 3 3 0 000-6z"/></svg>
-                        </template>
-                        <template x-if="!darkMode">
-                            <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"/></svg>
-                        </template>
-                        <span x-text="darkMode ? 'Light' : 'Dark'"></span>
-                    </button>
-                    <span class="ts-badge ts-badge-request" style="font-size:.65rem" x-text="'v2.0'"></span>
-                    <a href="{{ $telescope_path }}" style="font-size:.8rem; color:inherit; opacity:.6; text-decoration:none">← Back to Telescope</a>
-                </div>
+    <header class="ts-app-header">
+        <div class="ts-app-header-inner">
+            <a href="{{ $telescope_path }}" class="ts-brand">
+                <span class="ts-brand-mark" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z"/>
+                        <path fill-rule="evenodd" d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/>
+                    </svg>
+                </span>
+                <span class="ts-brand-copy">
+                    <span class="ts-brand-title">
+                        Telescope Sarto
+                        <span class="ts-version-pill">v2.0</span>
+                    </span>
+                    <span class="ts-brand-subtitle">Search, trace, and inspect Telescope batches</span>
+                </span>
+            </a>
+
+            <div class="ts-header-actions">
+                <button class="ts-theme-toggle" @click="toggleDark()" type="button">
+                    <template x-if="darkMode">
+                        <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20"><path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4.243 2.757a1 1 0 010 1.414l-.707.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM18 9a1 1 0 110 2h-1a1 1 0 110-2h1zm-2.757 5.243a1 1 0 010-1.414l.707-.707a1 1 0 111.414 1.414l-.707.707a1 1 0 01-1.414 0zM10 17a1 1 0 01-1-1v-1a1 1 0 112 0v1a1 1 0 01-1 1zm-4.243-2.757a1 1 0 010-1.414l-.707-.707a1 1 0 011.414-1.414l.707.707a1 1 0 010 1.414zM3 11a1 1 0 110-2H2a1 1 0 110 2h1zm2.757-5.243a1 1 0 010 1.414l-.707.707A1 1 0 113.636 6.464l.707-.707a1 1 0 011.414 0zM10 7a3 3 0 100 6 3 3 0 000-6z"/></svg>
+                    </template>
+                    <template x-if="!darkMode">
+                        <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"/></svg>
+                    </template>
+                    <span x-text="darkMode ? 'Light' : 'Dark'"></span>
+                </button>
+                <a href="{{ $telescope_path }}" class="ts-back-link">Back to Telescope</a>
             </div>
         </div>
-    </div>
+    </header>
 
     {{-- ─── Body (main only, no sidebar) ────────────────────────── --}}
     <div class="ts-page-body">
@@ -1915,7 +2016,7 @@
                                                                         <template x-if="item.type === 'log' && item.content?.level">
                                                                             <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(item.content.level)}`" x-text="(item.content.level || '').toUpperCase()"></span>
                                                                         </template>
-                                                                        {{-- Origin: Class@method (bold) above file:line (muted) for max debuggability --}}
+                                                                        {{-- Origin: callable label above file:line for fast debugging --}}
                                                                         <template x-if="item.origin">
                                                                             <div class="ts-origin-stack" :title="originLabel(item.origin)" x-data="{ op: originParts(item.origin) }">
                                                                                 <div class="ts-origin-primary" x-show="op.primary" x-text="op.primary"></div>
@@ -3050,8 +3151,8 @@ function telescopeSartoPage() {
 
         /**
          * Split origin metadata into the two visual rows the timeline renders:
-         *   primary   = "Class@method"  (bold, indigo)  — the *what* you debug
-         *   secondary = "app/.../X.php:42" (muted)      — the *where* you click
+         *   primary   = "Class@method"      — the operation you debug
+         *   secondary = "app/.../X.php:42"  — the location you open
          * primary may be empty when only file/line are known; the SPA hides it.
          */
         originParts(origin) {
