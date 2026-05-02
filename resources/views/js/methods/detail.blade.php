@@ -18,6 +18,12 @@
             this.similarLoaded        = false;
         },
 
+        // Returns the execution batch_id for async queued jobs (content.updated_batch_id),
+        // or falls back to the entry's own batch_id for all other entry types.
+        effectiveBatchId() {
+            return this.selectedEntry?.content?.updated_batch_id || this.selectedEntry?.batch_id;
+        },
+
         // ─── Batch tree (right panel, All-entries view) ───
         loadBatchTree() {
             if (this.detailTab === 'batch-tree' && this.batchTree) return;
@@ -26,7 +32,7 @@
             this.batchTree        = null;
             this.openTreeSections = [];
 
-            fetch(`${SARTO_PREFIX}/batch-tree?batch_id=${encodeURIComponent(this.selectedEntry.batch_id)}`)
+            fetch(`${SARTO_PREFIX}/batch-tree?batch_id=${encodeURIComponent(this.effectiveBatchId())}`)
                 .then(r => r.json())
                 .then(d => {
                     this.batchTree        = d;
@@ -72,7 +78,7 @@
             this.timelineLoading = true;
             this.timeline        = null;
 
-            fetch(`${SARTO_PREFIX}/sequence?batch_id=${encodeURIComponent(this.selectedEntry.batch_id)}`)
+            fetch(`${SARTO_PREFIX}/sequence?batch_id=${encodeURIComponent(this.effectiveBatchId())}`)
                 .then(r => r.json())
                 .then(d => {
                     // Compute max duration for waterfall bars per-type group so that
@@ -90,7 +96,7 @@
 
                     // Fetch explain issues in the background (non-blocking)
                     this.timelineIssues = [];
-                    const batchIdForExplain = this.selectedEntry?.batch_id;
+                    const batchIdForExplain = this.effectiveBatchId();
                     if (batchIdForExplain) {
                         fetch(`${SARTO_PREFIX}/batches/${encodeURIComponent(batchIdForExplain)}/explain`)
                             .then(r => r.ok ? r.json() : null)
@@ -110,7 +116,7 @@
             this.similarBatches = [];
             this.similarLoaded  = false;
 
-            const batchId = this.selectedEntry?.batch_id;
+            const batchId = this.effectiveBatchId();
             if (!batchId) { this.similarLoading = false; return; }
 
             fetch(`${SARTO_PREFIX}/search/similar?batch_id=${encodeURIComponent(batchId)}&limit=5`)
