@@ -1,9 +1,9 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Listeners;
+namespace DevSarto\TelescopeLens\Listeners;
 
 use Illuminate\Support\Facades\Log;
-use DevSarto\TelescopeSarto\Jobs\IndexBatchJob;
+use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
 
 /**
  * TelescopeListener — called by Telescope::afterStoring().
@@ -28,7 +28,7 @@ class TelescopeListener
             $dispatched = [];
 
             foreach ($entries as $entry) {
-                if ($this->isTelescopeSartoEntry($entry)) {
+                if ($this->isTelescopeLensEntry($entry)) {
                     continue;
                 }
 
@@ -44,7 +44,7 @@ class TelescopeListener
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('telescope-sarto: TelescopeListener failed silently', [
+            Log::warning('telescope-lens: TelescopeListener failed silently', [
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),
             ]);
@@ -52,22 +52,23 @@ class TelescopeListener
     }
 
     /**
-     * Check if entry is from telescope-sarto package (should be excluded).
+     * Check if entry is from telescope-lens package (should be excluded).
      */
-    protected function isTelescopeSartoEntry(object $entry): bool
+    protected function isTelescopeLensEntry(object $entry): bool
     {
         $content = is_string($entry->content) ? json_decode($entry->content, true) : ($entry->content ?? []);
 
-        // Exclude request entries to telescope-sarto routes
+        // Exclude request entries to telescope-lens routes
         if ($entry->type === 'request' && isset($content['uri'])) {
-            if (str_contains($content['uri'], '/telescope-sarto/') || str_contains($content['uri'], 'telescope-sarto')) {
+            $prefix = config('telescope-lens.route.prefix', config('telescope-lens.path', 'telescope-lens'));
+            if (str_contains($content['uri'], '/' . $prefix . '/') || str_contains($content['uri'], $prefix)) {
                 return true;
             }
         }
 
-        // Exclude telescope-sarto commands
+        // Exclude telescope-lens commands
         if ($entry->type === 'command' && isset($content['command'])) {
-            if (str_starts_with($content['command'], 'telescope-sarto:')) {
+            if (str_starts_with($content['command'], 'telescope-lens:')) {
                 return true;
             }
         }

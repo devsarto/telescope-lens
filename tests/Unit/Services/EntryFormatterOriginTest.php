@@ -1,6 +1,6 @@
 <?php
 
-use DevSarto\TelescopeSarto\Services\EntryFormatterService;
+use DevSarto\TelescopeLens\Services\EntryFormatterService;
 
 /**
  * Verifies the source-file lookup that powers the timeline "Class@method · file:line"

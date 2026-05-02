@@ -1,6 +1,6 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Jobs;
+namespace DevSarto\TelescopeLens\Jobs;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -9,10 +9,10 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
-use DevSarto\TelescopeSarto\Services\Embedder;
-use DevSarto\TelescopeSarto\Traits\GeneratesSearchText;
-use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
+use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
  * Queued job that composes a batch-level search text, embeds it, and upserts to the vector store.
@@ -40,7 +40,7 @@ class IndexBatchJob implements ShouldQueue
         public readonly string $batchId,
         public readonly bool   $isSynthetic = false,
     ) {
-        $this->onQueue(config('telescope-sarto.queue.name', 'default'));
+        $this->onQueue(config('telescope-lens.queue.name', 'default'));
     }
 
     public function handle(Embedder $embedder, VectorStore $vectorStore): void
@@ -76,7 +76,7 @@ class IndexBatchJob implements ShouldQueue
 
             // Idempotency: skip if search_text has not changed since last embed.
             $hash = md5($searchText);
-            $existingHash = DB::connection($telescopeConn)
+            $existingHash = DB::connection($this->getTelescopeConnection())
                 ->table('telescope_vectors')
                 ->where('uuid', $this->batchId)
                 ->value('content_hash');
@@ -120,13 +120,11 @@ class IndexBatchJob implements ShouldQueue
                     'batch_id'                => $this->isSynthetic ? null : $this->batchId,
                     'primary_uuid'            => $primaryUuid,
                     'should_display_on_index' => (bool) ($primary?->should_display_on_index ?? 1),
-                    'user_id'                 => $userId,
-                    'status'                  => $status ? (string) $status : null,
                 ],
             ]]);
 
         } catch (\Throwable $e) {
-            Log::warning('telescope-sarto: IndexBatchJob failed', [
+            Log::warning('telescope-lens: IndexBatchJob failed', [
                 'batch_id'  => $this->batchId,
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),

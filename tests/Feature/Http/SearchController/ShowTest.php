@@ -1,13 +1,13 @@
 <?php
 
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 it('returns entry details for a valid uuid', function () {
     // Arrange
     $entry = TelescopeEntryFactory::new()->type('request')->create();
 
     // Act
-    $response = $this->getJson('/telescope-sarto/entries/' . $entry->uuid);
+    $response = $this->getJson('/telescope-lens/entries/' . $entry->uuid);
 
     // Assert
     $response->assertStatus(200);
@@ -23,7 +23,7 @@ it('returns 404 for unknown uuid', function () {
     $unknownUuid = '00000000-0000-0000-0000-000000000000';
 
     // Act
-    $response = $this->getJson('/telescope-sarto/entries/' . $unknownUuid);
+    $response = $this->getJson('/telescope-lens/entries/' . $unknownUuid);
 
     // Assert
     $response->assertStatus(404);
@@ -39,7 +39,7 @@ it('includes same_batch related entries', function () {
     $unrelated    = TelescopeEntryFactory::new()->type('log')->create();
 
     // Act
-    $response = $this->getJson('/telescope-sarto/entries/' . $mainEntry->uuid);
+    $response = $this->getJson('/telescope-lens/entries/' . $mainEntry->uuid);
 
     // Assert
     $response->assertStatus(200);

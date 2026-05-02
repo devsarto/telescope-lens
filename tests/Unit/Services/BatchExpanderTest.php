@@ -1,7 +1,7 @@
 <?php
 
-use DevSarto\TelescopeSarto\Services\BatchExpander;
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Services\BatchExpander;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 it('returns original UUIDs when entries have no batch_id', function () {
     // Arrange — log entries typically have no meaningful shared batch

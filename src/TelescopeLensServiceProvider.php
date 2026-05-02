@@ -1,66 +1,79 @@
 <?php
 
-namespace DevSarto\TelescopeSarto;
+namespace DevSarto\TelescopeLens;
 
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
-use DevSarto\TelescopeSarto\Commands\InstallCommand;
-use DevSarto\TelescopeSarto\Commands\McpServerCommand;
-use DevSarto\TelescopeSarto\Commands\PruneCommand;
-use DevSarto\TelescopeSarto\Commands\StatusCommand;
-use DevSarto\TelescopeSarto\Commands\ConfigureCommand;
-use DevSarto\TelescopeSarto\Commands\SyncEntriesCommand;
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
-use DevSarto\TelescopeSarto\Listeners\TelescopeListener;
-use DevSarto\TelescopeSarto\Services\Embedder;
-use DevSarto\TelescopeSarto\Services\LLMAdapter;
-use DevSarto\TelescopeSarto\Services\PgvectorService;
-use DevSarto\TelescopeSarto\Services\QdrantService;
-use DevSarto\TelescopeSarto\Services\QueryProcessorService;
+use DevSarto\TelescopeLens\Commands\InstallCommand;
+use DevSarto\TelescopeLens\Commands\McpServerCommand;
+use DevSarto\TelescopeLens\Commands\PruneCommand;
+use DevSarto\TelescopeLens\Commands\StatusCommand;
+use DevSarto\TelescopeLens\Commands\ConfigureCommand;
+use DevSarto\TelescopeLens\Commands\SyncEntriesCommand;
+use DevSarto\TelescopeLens\Contracts\EmbedderContract;
+use DevSarto\TelescopeLens\Contracts\LLMProvider;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Listeners\TelescopeListener;
+use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Services\FilterBuilder;
+use DevSarto\TelescopeLens\Services\BatchViewService;
+use DevSarto\TelescopeLens\Services\SourceMapResolver;
+use DevSarto\TelescopeLens\Services\LLMAdapter;
+use DevSarto\TelescopeLens\Services\PgvectorService;
+use DevSarto\TelescopeLens\Services\QdrantService;
+use DevSarto\TelescopeLens\Services\QueryProcessorService;
 
-class TelescopeSartoServiceProvider extends ServiceProvider
+class TelescopeLensServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
         $this->mergeConfigFrom(
-            __DIR__ . '/../config/telescope-sarto.php', 'telescope-sarto'
+            __DIR__ . '/../config/telescope-lens.php', 'telescope-lens'
         );
 
         // Bind VectorStore based on configured driver (qdrant or pgvector)
         $this->app->singleton(VectorStore::class, function ($app) {
-            $driver = config('telescope-sarto.vector_store.driver', 'qdrant');
+            $driver = config('telescope-lens.vector_store.driver', 'qdrant');
 
             if ($driver === 'pgvector') {
                 return new PgvectorService(
-                    config('telescope-sarto.pgvector.connection')
+                    config('telescope-lens.pgvector.connection')
                 );
             }
 
             // Default: Qdrant
-            $url    = parse_url(config('telescope-sarto.qdrant.url', 'http://localhost:6333'));
+            $url    = parse_url(config('telescope-lens.qdrant.url', 'http://localhost:6333'));
             $host   = $url['host'] ?? 'localhost';
             $port   = $url['port'] ?? 6333;
-            $apiKey = config('telescope-sarto.qdrant.api_key');
+            $apiKey = config('telescope-lens.qdrant.api_key');
             return new QdrantService($host, $port, $apiKey ?: null);
         });
 
         $this->app->singleton(Embedder::class, fn () => new Embedder(
-            config('telescope-sarto.embedding.provider', 'auto')
+            config('telescope-lens.embedding.provider', 'auto')
         ));
 
+        $this->app->alias(Embedder::class, EmbedderContract::class);
+
         $this->app->singleton(LLMAdapter::class, fn () => new LLMAdapter(
-            config('telescope-sarto.llm.driver', 'ollama')
+            config('telescope-lens.llm.driver', 'ollama')
         ));
+
+        $this->app->alias(LLMAdapter::class, LLMProvider::class);
 
         $this->app->singleton(QueryProcessorService::class, fn ($app) =>
             new QueryProcessorService($app->make(LLMAdapter::class))
         );
+
+        $this->app->singleton(FilterBuilder::class);
+        $this->app->singleton(BatchViewService::class);
+        $this->app->singleton(SourceMapResolver::class);
     }
 
     public function boot(): void
     {
-        $this->loadViewsFrom(__DIR__ . '/../resources/views', 'telescope-sarto');
+        $this->loadViewsFrom(__DIR__ . '/../resources/views', 'telescope-lens');
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
         $this->registerGate();
@@ -68,25 +81,35 @@ class TelescopeSartoServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->publishes([
-                __DIR__ . '/../config/telescope-sarto.php' => config_path('telescope-sarto.php'),
-            ], 'telescope-sarto-config');
+                __DIR__ . '/../config/telescope-lens.php' => config_path('telescope-lens.php'),
+            ], 'telescope-lens-config');
 
             $this->publishes([
                 __DIR__ . '/../database/migrations' => database_path('migrations'),
-            ], 'telescope-sarto-migrations');
+            ], 'telescope-lens-migrations');
 
             $this->publishes([
                 __DIR__ . '/../resources/views/telescope/layout.blade.php' => resource_path('views/vendor/telescope/layout.blade.php'),
-            ], 'telescope-sarto-telescope-views');
+            ], 'telescope-lens-telescope-views');
 
             $this->commands([
                 InstallCommand::class,
                 McpServerCommand::class,
-                \DevSarto\TelescopeSarto\Commands\McpInstallCommand::class,
+                \DevSarto\TelescopeLens\Commands\McpInstallCommand::class,
                 SyncEntriesCommand::class,
                 PruneCommand::class,
                 StatusCommand::class,
                 ConfigureCommand::class,
+            ]);
+        }
+
+        if (class_exists(\Illuminate\Foundation\Console\AboutCommand::class)) {
+            \Illuminate\Foundation\Console\AboutCommand::add('Telescope Sarto', fn () => [
+                'Version'       => '1.x',
+                'Vector Store'  => config('telescope-lens.vector_store.driver', 'qdrant'),
+                'LLM Provider'  => config('telescope-lens.llm.driver', 'ollama'),
+                'Embedder'      => config('telescope-lens.embedding.provider', 'auto'),
+                'Path'          => config('telescope-lens.path', 'telescope-lens'),
             ]);
         }
 
@@ -123,7 +146,7 @@ class TelescopeSartoServiceProvider extends ServiceProvider
             } catch (\Throwable $e) {
                 // Never let job dispatch failures break the request lifecycle
                 \Illuminate\Support\Facades\Log::warning(
-                    'telescope-sarto: afterStoring hook failed — ' . $e->getMessage()
+                    'telescope-lens: afterStoring hook failed — ' . $e->getMessage()
                 );
             }
         });
@@ -131,14 +154,14 @@ class TelescopeSartoServiceProvider extends ServiceProvider
 
     protected function registerGate(): void
     {
-        $gateName = config('telescope-sarto.authorization.gate', 'viewTelescopeSarto');
+        $gateName = config('telescope-lens.authorization.gate', 'viewTelescopeLens');
 
         if (!$gateName) {
             return;
         }
 
         Gate::define($gateName, function ($user) {
-            $allowed = config('telescope-sarto.authorization.allowed_emails', []);
+            $allowed = config('telescope-lens.authorization.allowed_emails', []);
 
             if (!empty($allowed)) {
                 return in_array($user->email, $allowed);
@@ -156,29 +179,29 @@ class TelescopeSartoServiceProvider extends ServiceProvider
 
     protected function registerRoutes(): void
     {
-        if (!config('telescope-sarto.route.enabled', true)) {
+        if (!config('telescope-lens.route.enabled', true)) {
             return;
         }
 
         // Skip registration in production unless the developer explicitly opts in
         $isProduction = $this->app->environment('production');
-        $productionEnabled = config('telescope-sarto.route.production_enabled', false);
+        $productionEnabled = config('telescope-lens.route.production_enabled', false);
 
         if ($isProduction && !$productionEnabled) {
             return;
         }
 
         Route::group([
-            'prefix'     => config('telescope-sarto.route.prefix', 'telescope-sarto'),
+            'prefix'     => config('telescope-lens.route.prefix', 'telescope-lens'),
             'middleware' => array_merge(
-                config('telescope-sarto.route.middleware', ['web']),
+                config('telescope-lens.route.middleware', ['web']),
                 [
-                    \DevSarto\TelescopeSarto\Http\Middleware\IgnoreTelescopeRecording::class,
-                    \DevSarto\TelescopeSarto\Http\Middleware\AuthorizeTelescopeSarto::class,
+                    \DevSarto\TelescopeLens\Http\Middleware\IgnoreTelescopeRecording::class,
+                    \DevSarto\TelescopeLens\Http\Middleware\AuthorizeTelescopeLens::class,
                 ]
             ),
         ], function () {
-            $this->loadRoutesFrom(__DIR__ . '/../routes/telescope-sarto.php');
+            $this->loadRoutesFrom(__DIR__ . '/../routes/telescope-lens.php');
         });
     }
 }

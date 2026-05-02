@@ -1,6 +1,6 @@
 <?php
 
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 beforeEach(function () {
     $batchId = 'sequence-test-' . uniqid();
@@ -40,7 +40,7 @@ beforeEach(function () {
 
 it('returns entries ordered by sequence ascending', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/sequence?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=' . $this->batchId);
 
     // Assert
     $response->assertStatus(200);
@@ -56,7 +56,7 @@ it('returns entries ordered by sequence ascending', function () {
 
 it('includes delta_ms for each entry', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/sequence?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=' . $this->batchId);
 
     // Assert
     $entries = $response->json('entries');
@@ -68,7 +68,7 @@ it('includes delta_ms for each entry', function () {
 
 it('first entry has delta_ms of zero', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/sequence?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=' . $this->batchId);
 
     // Assert
     $firstEntry = $response->json('entries.0');
@@ -77,7 +77,7 @@ it('first entry has delta_ms of zero', function () {
 
 it('returns total count and duration_ms', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/sequence?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=' . $this->batchId);
 
     // Assert
     $response->assertJsonStructure(['entries', 'total', 'duration_ms', 'batch_id']);
@@ -87,7 +87,7 @@ it('returns total count and duration_ms', function () {
 
 it('returns 400 when batch_id is missing', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/sequence');
+    $response = $this->getJson('/telescope-lens/sequence');
 
     // Assert
     $response->assertStatus(400);
@@ -96,7 +96,7 @@ it('returns 400 when batch_id is missing', function () {
 
 it('returns empty entries array for unknown batch_id', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/sequence?batch_id=nonexistent-batch-999');
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=nonexistent-batch-999');
 
     // Assert
     $response->assertStatus(200);

@@ -1,6 +1,6 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Contracts;
+namespace DevSarto\TelescopeLens\Contracts;
 
 interface VectorStore
 {

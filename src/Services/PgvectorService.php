@@ -1,26 +1,25 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Services;
+namespace DevSarto\TelescopeLens\Services;
 
 use Illuminate\Support\Facades\DB;
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
 
 /**
  * pgvector-backed vector store.
  *
  * Requires the pgvector extension on your PostgreSQL instance and the
- * `telescope_vectors` table created by the telescope-sarto pgvector migration.
+ * `telescope_vectors` table created by the telescope-lens pgvector migration.
  *
  * Enable by setting TELESCOPE_VECTOR_STORE=pgvector in your .env.
  */
 class PgvectorService implements VectorStore
 {
-    protected string $connection;
     protected string $table;
 
-    public function __construct(?string $connection = null, string $table = 'telescope_vectors')
+    public function __construct(protected ?string $connection = null, string $table = 'telescope_vectors')
     {
-        $this->connection = $connection ?? config('telescope-sarto.pgvector.connection', config('database.default', 'pgsql'));
+        $this->connection = $connection ?? config('telescope-lens.pgvector.connection', config('database.default', 'pgsql'));
         $this->table      = $table;
     }
 

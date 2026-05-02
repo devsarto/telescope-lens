@@ -1,14 +1,14 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Commands;
+namespace DevSarto\TelescopeLens\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
-use DevSarto\TelescopeSarto\Services\EntryQueryService;
-use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
+use DevSarto\TelescopeLens\Services\EntryQueryService;
+use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
  * Telescope Lens MCP Server
@@ -18,14 +18,14 @@ use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
  *
  * Correct stdio invocation in MCP clients:
  *   command: "php"
- *   args: ["artisan", "telescope-sarto:mcp-server"]
+ *   args: ["artisan", "telescope-lens:mcp-server"]
  *   cwd: "/path/to/your/laravel/app"
  */
 class McpServerCommand extends Command
 {
     use UsesTelescopeDatabase;
 
-    protected $signature = 'telescope-sarto:mcp-server
+    protected $signature = 'telescope-lens:mcp-server
                             {--health-check : Validate MCP runtime and exit}';
     protected $description = 'Start the Telescope Lens MCP server (stdio JSON-RPC 2.0 for AI assistants).';
 
@@ -161,8 +161,8 @@ class McpServerCommand extends Command
         // MCP uses stdio — disable verbose debug output to avoid stdout noise.
         $this->laravel['config']->set('app.debug', false);
 
-        if ((bool) config('telescope-sarto.mcp.stderr_banner', true)) {
-            $this->writeStderr('telescope-sarto MCP server started (stdio)');
+        if ((bool) config('telescope-lens.mcp.stderr_banner', true)) {
+            $this->writeStderr('telescope-lens MCP server started (stdio)');
         }
 
         while (($line = fgets(STDIN)) !== false) {
@@ -299,7 +299,7 @@ class McpServerCommand extends Command
             'protocolVersion' => '2024-11-05',
             'capabilities' => ['tools' => ['listChanged' => false]],
             'serverInfo' => [
-                'name' => 'telescope-sarto',
+                'name' => 'telescope-lens',
                 'version' => '2.0.0',
             ],
         ];
@@ -411,6 +411,9 @@ class McpServerCommand extends Command
         if ($uuid === '') {
             throw new InvalidArgumentException('uuid is required for get_telescope_entry.');
         }
+        if (strlen($uuid) > 36 || !\Illuminate\Support\Str::isUuid($uuid)) {
+            throw new InvalidArgumentException('uuid must be a valid UUID (e.g. 550e8400-e29b-41d4-a716-446655440000).');
+        }
 
         $entries = $this->queryService->fetchEntriesWithDetails([$uuid], 1);
         if (empty($entries)) {
@@ -490,10 +493,7 @@ class McpServerCommand extends Command
 
     private function toolGetBatch(array $input): string
     {
-        $batchId = trim((string) ($input['batch_id'] ?? ''));
-        if ($batchId === '') {
-            throw new InvalidArgumentException('batch_id is required for get_batch.');
-        }
+        $batchId = $this->resolveValidatedBatchId($input, 'get_batch');
 
         $limit = $this->resolveLimit($input['limit'] ?? 50, 50);
         $entries = $this->queryService->getRecentEntries(['batch_id' => $batchId], $limit);
@@ -507,10 +507,7 @@ class McpServerCommand extends Command
 
     private function toolGetSequence(array $input): string
     {
-        $batchId = trim((string) ($input['batch_id'] ?? ''));
-        if ($batchId === '') {
-            throw new InvalidArgumentException('batch_id is required for get_sequence.');
-        }
+        $batchId = $this->resolveValidatedBatchId($input, 'get_sequence');
 
         $limit  = $this->resolveLimit($input['limit'] ?? 100, 100);
         $result = $this->queryService->buildSequence($batchId, $limit);
@@ -600,10 +597,7 @@ class McpServerCommand extends Command
 
     private function toolFindSimilarBatches(array $input): string
     {
-        $batchId = trim((string) ($input['batch_id'] ?? ''));
-        if ($batchId === '') {
-            throw new InvalidArgumentException('batch_id is required for find_similar_batches.');
-        }
+        $batchId = $this->resolveValidatedBatchId($input, 'find_similar_batches');
 
         $limit = $this->resolveLimit($input['limit'] ?? 5, 5);
 
@@ -613,8 +607,8 @@ class McpServerCommand extends Command
             return "Batch not found: {$batchId}";
         }
 
-        $vectorStore = app(\DevSarto\TelescopeSarto\Contracts\VectorStore::class);
-        $embedder    = app(\DevSarto\TelescopeSarto\Services\Embedder::class);
+        $vectorStore = app(\DevSarto\TelescopeLens\Contracts\VectorStore::class);
+        $embedder    = app(\DevSarto\TelescopeLens\Services\Embedder::class);
 
         // Build search text from the batch's primary entry
         $root    = $rootEntries[0];
@@ -665,7 +659,7 @@ class McpServerCommand extends Command
 
     private function resolveLimit(mixed $value, int $default): int
     {
-        $max = max(1, (int) config('telescope-sarto.mcp.max_results', 100));
+        $max = max(1, (int) config('telescope-lens.mcp.max_results', 100));
 
         if ($value === null || $value === '') {
             return min($default, $max);
@@ -681,7 +675,7 @@ class McpServerCommand extends Command
 
     private function truncateResponse(string $text): string
     {
-        $maxChars = max(500, (int) config('telescope-sarto.mcp.max_response_chars', 50000));
+        $maxChars = max(500, (int) config('telescope-lens.mcp.max_response_chars', 50000));
         if (strlen($text) <= $maxChars) {
             return $text;
         }
@@ -730,6 +724,18 @@ class McpServerCommand extends Command
             'notification' => ($content['notifiable'] ?? '') . '  ' . ($content['notification'] ?? ''),
             default => '',
         };
+    }
+
+    private function resolveValidatedBatchId(array $input, string $toolName): string
+    {
+        $batchId = trim((string) ($input['batch_id'] ?? ''));
+        if ($batchId === '') {
+            throw new InvalidArgumentException("batch_id is required for {$toolName}.");
+        }
+        if (strlen($batchId) > 100) {
+            throw new InvalidArgumentException('batch_id must not exceed 100 characters.');
+        }
+        return $batchId;
     }
 
     private function sendResult(mixed $id, array $result): void

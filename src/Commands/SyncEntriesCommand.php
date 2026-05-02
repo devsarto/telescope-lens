@@ -1,13 +1,13 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Commands;
+namespace DevSarto\TelescopeLens\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
-use DevSarto\TelescopeSarto\Jobs\IndexBatchJob;
-use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
+use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
  * Backfill existing Telescope entries into the vector store.
@@ -24,7 +24,7 @@ class SyncEntriesCommand extends Command
 {
     use UsesTelescopeDatabase;
 
-    protected $signature = 'telescope-sarto:sync-entries
+    protected $signature = 'telescope-lens:sync-entries
                             {--dry-run  : Preview batch_ids without dispatching jobs}
                             {--fresh    : Re-index all batches, including already-indexed ones; prunes orphan vectors}
                             {--sync     : Dispatch jobs synchronously (no queue required)}
@@ -150,7 +150,7 @@ class SyncEntriesCommand extends Command
 
         $this->line("  Found <fg=white;options=bold>{$total}</> batch(es) to index.");
         if (! $sync && ! $dryRun) {
-            $this->line('  Jobs dispatched to queue: <fg=cyan>' . config('telescope-sarto.queue.name', 'default') . '</>');
+            $this->line('  Jobs dispatched to queue: <fg=cyan>' . config('telescope-lens.queue.name', 'default') . '</>');
             $this->line('  Use <fg=cyan>--sync</> to run without a queue worker.');
         }
         $this->newLine();
@@ -205,7 +205,7 @@ class SyncEntriesCommand extends Command
                     $dispatched++;
                 } catch (\Throwable $e) {
                     $failed++;
-                    Log::warning('telescope-sarto: SyncEntriesCommand job dispatch failed', [
+                    Log::warning('telescope-lens: SyncEntriesCommand job dispatch failed', [
                         'exception' => $e->getMessage(),
                     ]);
                 }

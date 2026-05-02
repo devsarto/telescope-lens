@@ -3,7 +3,7 @@
 This package exposes a stdio MCP server via:
 
 ```bash
-php artisan telescope-sarto:mcp-server
+php artisan telescope-lens:mcp-server
 ```
 
 Use this guide for desktop and CLI coding agents.
@@ -27,7 +27,7 @@ Runtime requirements:
 4. Validate before client hookup:
 
 ```bash
-php artisan telescope-sarto:mcp-server --health-check
+php artisan telescope-lens:mcp-server --health-check
 ```
 
 ---
@@ -40,12 +40,12 @@ Use this shape for clients that support stdio server config:
 {
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-sarto:mcp-server"],
+  "args": ["artisan", "telescope-lens:mcp-server"],
   "cwd": "/absolute/path/to/laravel-app"
 }
 ```
 
-> Common mistake: `command: "telescope-sarto:mcp-server"` is invalid.
+> Common mistake: `command: "telescope-lens:mcp-server"` is invalid.
 
 ---
 
@@ -58,7 +58,7 @@ Use this shape for clients that support stdio server config:
   "mcpServers": {
     "telescope-lens": {
       "command": "php",
-      "args": ["artisan", "telescope-sarto:mcp-server"],
+      "args": ["artisan", "telescope-lens:mcp-server"],
       "cwd": "/absolute/path/to/laravel-app"
     }
   }
@@ -76,7 +76,7 @@ Use the same stdio MCP block in Cursor MCP settings:
   "name": "telescope-lens",
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-sarto:mcp-server"],
+  "args": ["artisan", "telescope-lens:mcp-server"],
   "cwd": "/absolute/path/to/laravel-app"
 }
 ```
@@ -91,7 +91,7 @@ Register a stdio MCP server using the same invocation:
 {
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-sarto:mcp-server"],
+  "args": ["artisan", "telescope-lens:mcp-server"],
   "cwd": "/absolute/path/to/laravel-app"
 }
 ```
@@ -101,7 +101,7 @@ If your environment has multiple PHP binaries, use an absolute path:
 ```json
 {
   "command": "/usr/bin/php",
-  "args": ["artisan", "telescope-sarto:mcp-server"]
+  "args": ["artisan", "telescope-lens:mcp-server"]
 }
 ```
 
@@ -116,7 +116,7 @@ If your environment has multiple PHP binaries, use an absolute path:
   "mcp": {
     "telescope-lens": {
       "type": "local",
-      "command": ["php", "artisan", "telescope-sarto:mcp-server"],
+      "command": ["php", "artisan", "telescope-lens:mcp-server"],
       "cwd": "/absolute/path/to/laravel-app",
       "enabled": true
     }
@@ -147,7 +147,7 @@ Copilot CLI accepts the standard stdio MCP shape. In your Copilot MCP config
     "telescope-lens": {
       "type": "stdio",
       "command": "php",
-      "args": ["artisan", "telescope-sarto:mcp-server"],
+      "args": ["artisan", "telescope-lens:mcp-server"],
       "cwd": "/absolute/path/to/laravel-app"
     }
   }
@@ -171,7 +171,7 @@ Any CLI agent that speaks stdio MCP works with the same server definition:
 {
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-sarto:mcp-server"],
+  "args": ["artisan", "telescope-lens:mcp-server"],
   "cwd": "/absolute/path/to/laravel-app"
 }
 ```
@@ -183,7 +183,7 @@ Any CLI agent that speaks stdio MCP works with the same server definition:
 ### 1. Health check
 
 ```bash
-php artisan telescope-sarto:mcp-server --health-check
+php artisan telescope-lens:mcp-server --health-check
 ```
 
 Expected outcome: all checks `OK` and `MCP server is ready.`

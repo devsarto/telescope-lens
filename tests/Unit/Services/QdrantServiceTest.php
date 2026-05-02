@@ -4,7 +4,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
-use DevSarto\TelescopeSarto\Services\QdrantService;
+use DevSarto\TelescopeLens\Services\QdrantService;
 
 function makeQdrantService(array $responses): QdrantService
 {

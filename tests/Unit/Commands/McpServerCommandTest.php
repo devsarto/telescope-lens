@@ -1,12 +1,12 @@
 <?php
 
-use DevSarto\TelescopeSarto\Commands\McpServerCommand;
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Commands\McpServerCommand;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
 it('mcp health-check command succeeds when telescope tables are readable', function () {
-    $exit = Artisan::call('telescope-sarto:mcp-server', ['--health-check' => true]);
+    $exit = Artisan::call('telescope-lens:mcp-server', ['--health-check' => true]);
 
     expect($exit)->toBe(0);
     expect(Artisan::output())->toContain('MCP readiness checks');
@@ -37,7 +37,7 @@ it('search_telescope_entries requires query argument', function () {
 });
 
 it('truncateResponse enforces max response size', function () {
-    config()->set('telescope-sarto.mcp.max_response_chars', 500);
+    config()->set('telescope-lens.mcp.max_response_chars', 500);
 
     $command = app(McpServerCommand::class);
     $method  = new ReflectionMethod($command, 'truncateResponse');
@@ -175,19 +175,19 @@ it('find_similar_batches uses stored search_text and correct vector search argum
         ->update(['search_text' => 'source canonical search text']);
 
     $vector = [0.1, 0.2, 0.3];
-    $embedder = Mockery::mock(\DevSarto\TelescopeSarto\Services\Embedder::class);
+    $embedder = Mockery::mock(\DevSarto\TelescopeLens\Services\Embedder::class);
     $embedder->shouldReceive('embed')
         ->once()
         ->with('source canonical search text')
         ->andReturn($vector);
-    app()->instance(\DevSarto\TelescopeSarto\Services\Embedder::class, $embedder);
+    app()->instance(\DevSarto\TelescopeLens\Services\Embedder::class, $embedder);
 
-    $vectorStore = Mockery::mock(\DevSarto\TelescopeSarto\Contracts\VectorStore::class);
+    $vectorStore = Mockery::mock(\DevSarto\TelescopeLens\Contracts\VectorStore::class);
     $vectorStore->shouldReceive('search')
         ->once()
         ->with($vector, [], [], 6)
         ->andReturn([$sourceBatch, $targetBatch]);
-    app()->instance(\DevSarto\TelescopeSarto\Contracts\VectorStore::class, $vectorStore);
+    app()->instance(\DevSarto\TelescopeLens\Contracts\VectorStore::class, $vectorStore);
 
     $command = app(McpServerCommand::class);
     $method = new ReflectionMethod($command, 'handleToolCall');

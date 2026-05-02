@@ -13,7 +13,7 @@ Telescope Lens is a **read-side** extension on top of Laravel Telescope.
 - It **never writes** to `telescope_entries` (Telescope owns that table).
 - It adds one column (`search_text`) and one optional table (`telescope_vectors`).
 - All AI features (embeddings, vector search, LLM intent parsing) **degrade silently to SQL**. The package is fully usable with zero AI infrastructure.
-- Two entry points: HTTP (`/telescope-sarto/*` for the SPA + API) and stdio JSON-RPC (`telescope-sarto:mcp-server` for AI assistants).
+- Two entry points: HTTP (`/telescope-lens/*` for the SPA + API) and stdio JSON-RPC (`telescope-lens:mcp-server` for AI assistants).
 
 ---
 
@@ -81,7 +81,7 @@ flowchart LR
 ### Track A — classic SQL (always available)
 
 ```
-GET /telescope-sarto/entries?type=exception&user_id=42&time_range=24h
+GET /telescope-lens/entries?type=exception&user_id=42&time_range=24h
         │
         ▼
 SearchController::entries()
@@ -206,7 +206,7 @@ See [`MCP_USAGE.md`](MCP_USAGE.md) for the tool reference and prompt examples.
 
 ```mermaid
 classDiagram
-    class TelescopeSartoServiceProvider {
+    class TelescopeLensServiceProvider {
         +register()
         +boot()
         -bindVectorStore()
@@ -325,8 +325,8 @@ classDiagram
     IndexBatchJob --> VectorStore
     IndexBatchJob ..> GeneratesSearchText
 
-    TelescopeSartoServiceProvider ..> VectorStore
-    TelescopeSartoServiceProvider ..> TelescopeListener
+    TelescopeLensServiceProvider ..> VectorStore
+    TelescopeLensServiceProvider ..> TelescopeListener
 ```
 
 ---
@@ -376,7 +376,7 @@ This is the package's central design promise: **no AI failure surfaces as a 5xx*
 
 ## Security boundaries
 
-- **Auth gate:** every Sarto route is wrapped by `AuthorizeTelescopeSarto` → `viewTelescopeSarto` Gate. Production denies by default unless email is in `allowed_emails`.
+- **Auth gate:** every Sarto route is wrapped by `AuthorizeTelescopeLens` → `viewTelescopeLens` Gate. Production denies by default unless email is in `allowed_emails`.
 - **Recording loop guard:** `IgnoreTelescopeRecording` middleware brackets every Sarto route with `Telescope::stopRecording()` / `startRecording()` so the SPA's own queries don't pollute the dashboard.
 - **Filter whitelist:** LLM-parsed filters are *re-validated* against a hardcoded whitelist before reaching `EntryQueryService::buildFilters()`. An LLM returning `{"connection": "..."}` is rejected silently.
 - **MCP input validation:** `limit`, `type`, `uuid` are validated before any DB call.
@@ -405,7 +405,7 @@ This is the package's central design promise: **no AI failure surfaces as a 5xx*
 | Add an LLM provider                         | `src/Services/LLMAdapter.php`                                    |
 | Add an embedding provider                   | `src/Services/Embedder.php`                                      |
 | Add a vector store backend                  | Implement `src/Contracts/VectorStore.php` (5 methods)            |
-| Add an Artisan command                      | `src/Commands/` + register in `TelescopeSartoServiceProvider`    |
+| Add an Artisan command                      | `src/Commands/` + register in `TelescopeLensServiceProvider`    |
 | Change API response shape                   | Must stay backward-compatible with `resources/views/sarto-page.blade.php` |
 
 ---

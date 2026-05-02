@@ -1,7 +1,7 @@
 <?php
 
-use DevSarto\TelescopeSarto\Jobs\IndexBatchJob;
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +13,7 @@ it('sync-entries --dry-run completes without dispatching jobs', function () {
     TelescopeEntryFactory::new()->type('query')->batchId('batch-001')->create();
 
     // Act — dry-run must not throw and must not dispatch any jobs
-    expect(fn () => Artisan::call('telescope-sarto:sync-entries', ['--dry-run' => true]))
+    expect(fn () => Artisan::call('telescope-lens:sync-entries', ['--dry-run' => true]))
         ->not->toThrow(Throwable::class);
 
     Bus::assertNothingDispatched();
@@ -31,7 +31,7 @@ it('sync-entries dispatches IndexBatchJob for each distinct batch_id', function 
     TelescopeEntryFactory::new()->type('exception')->batchId('batch-bbb')->create();
 
     // Act
-    Artisan::call('telescope-sarto:sync-entries');
+    Artisan::call('telescope-lens:sync-entries');
 
     // Assert — one job per unique batch_id
     Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->batchId === 'batch-aaa' && ! $job->isSynthetic);

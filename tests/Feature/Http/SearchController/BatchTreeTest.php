@@ -1,6 +1,6 @@
 <?php
 
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 beforeEach(function () {
     $batchId = 'batch-tree-test-' . uniqid();
@@ -35,7 +35,7 @@ beforeEach(function () {
 
 it('returns primary and grouped entries for a valid batch_id', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/batch-tree?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/batch-tree?batch_id=' . $this->batchId);
 
     // Assert
     $response->assertStatus(200);
@@ -52,7 +52,7 @@ it('returns primary and grouped entries for a valid batch_id', function () {
 
 it('identifies the request type entry as primary', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/batch-tree?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/batch-tree?batch_id=' . $this->batchId);
 
     // Assert
     expect($response->json('primary.type'))->toBe('request');
@@ -61,7 +61,7 @@ it('identifies the request type entry as primary', function () {
 
 it('groups siblings by type', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/batch-tree?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/batch-tree?batch_id=' . $this->batchId);
 
     // Assert
     $grouped = $response->json('grouped');
@@ -73,7 +73,7 @@ it('groups siblings by type', function () {
 
 it('includes sequence in each grouped entry', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/batch-tree?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/batch-tree?batch_id=' . $this->batchId);
 
     // Assert
     $firstQuery = $response->json('grouped.query.0');
@@ -82,7 +82,7 @@ it('includes sequence in each grouped entry', function () {
 
 it('returns 400 when batch_id is missing', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/batch-tree');
+    $response = $this->getJson('/telescope-lens/batch-tree');
 
     // Assert
     $response->assertStatus(400);
@@ -91,7 +91,7 @@ it('returns 400 when batch_id is missing', function () {
 
 it('returns 404 when batch_id does not match any entries', function () {
     // Act
-    $response = $this->getJson('/telescope-sarto/batch-tree?batch_id=nonexistent-batch-id');
+    $response = $this->getJson('/telescope-lens/batch-tree?batch_id=nonexistent-batch-id');
 
     // Assert
     $response->assertStatus(404);

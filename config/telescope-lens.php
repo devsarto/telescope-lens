@@ -33,22 +33,32 @@ return [
     ],
 
     'embedding' => [
-        'provider'   => env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_AI_PROVIDER', 'huggingface')),
+        'provider'    => env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_AI_PROVIDER', 'huggingface')),
         // TELESCOPE_AI_EMBED_MODEL (preferred) or the legacy TELESCOPE_AI_EMBEDDING_MODEL both work.
         // Embedding and LLM use different model families and API endpoints — they CAN share a provider
         // (and API key) but need separate model configs.
         // Use TELESCOPE_AI_PROVIDER=openai to default both embedding and LLM to the same provider at once.
-        'model'      => env('TELESCOPE_AI_EMBED_MODEL', env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2')),
-        'hf_api_key' => env('HF_API_KEY'),
+        'model'       => env('TELESCOPE_AI_EMBED_MODEL', env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2')),
+        // Vector dimension of the chosen model. Must match the pgvector column size and Qdrant collection size.
+        // Common values: 384 (bge-small, MiniLM), 512 (voyage-3-lite), 768 (nomic-embed-text),
+        //                1024 (bge-m3, mistral-embed, jina-v3, cohere-v3), 1536 (text-embedding-3-small)
+        'dimensions'  => (int) env('TELESCOPE_AI_EMBED_DIM', 384),
+        'hf_api_key'  => env('HF_TOKEN', env('HF_API_KEY')), // HF_TOKEN is the canonical HuggingFace env var
         'ollama_url'   => env('OLLAMA_URL', 'http://localhost:11434'),
         'ollama_model' => env('OLLAMA_EMBED_MODEL', 'nomic-embed-text'),
         'custom_url'   => env('TELESCOPE_AI_EMBED_URL'),
+        // Provider-specific API keys
+        'openai_api_key'  => env('OPENAI_API_KEY'),
+        'mistral_api_key' => env('MISTRAL_API_KEY'),
+        'jina_api_key'    => env('JINA_API_KEY'),
+        'voyage_api_key'  => env('VOYAGE_API_KEY'),
+        'cohere_api_key'  => env('COHERE_API_KEY'),
         'cache_ttl'    => 86400,
     ],
 
     'llm' => [
         'driver'    => env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_AI_PROVIDER', 'openai')),
-        // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface' | 'groq' | 'gemini'
+        // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface' | 'groq' | 'gemini' | 'mistral'
 
         'openai' => [
             'api_key'  => env('OPENAI_API_KEY'),
@@ -58,34 +68,40 @@ return [
 
         'anthropic' => [
             'api_key' => env('ANTHROPIC_API_KEY'),
-            'model'   => env('ANTHROPIC_LLM_MODEL', 'claude-3-haiku-20240307'),
+            'model'   => env('ANTHROPIC_LLM_MODEL', 'claude-3-5-haiku-20241022'),
         ],
 
         'openrouter' => [
             'api_key' => env('OPENROUTER_API_KEY'),
-            'model'   => env('OPENROUTER_LLM_MODEL', 'mistralai/mistral-7b-instruct'),
+            'model'   => env('OPENROUTER_LLM_MODEL', 'meta-llama/llama-3.1-8b-instruct:free'),
         ],
 
         'ollama' => [
             'url'   => env('OLLAMA_URL', 'http://localhost:11434'),
-            'model' => env('OLLAMA_LLM_MODEL', 'llama3'),
+            'model' => env('OLLAMA_LLM_MODEL', 'llama3.2'),
         ],
 
         'huggingface' => [
             'api_key' => env('HF_API_KEY'),
-            'model'   => env('HF_LLM_MODEL', 'mistralai/Mistral-7B-Instruct-v0.2'),
+            'model'   => env('HF_LLM_MODEL', 'mistralai/Mistral-7B-Instruct-v0.3'),
         ],
 
         // Groq — ultra-fast inference, OpenAI-compatible API
         'groq' => [
             'api_key' => env('GROQ_API_KEY'),
-            'model'   => env('GROQ_LLM_MODEL', 'llama3-8b-8192'),
+            'model'   => env('GROQ_LLM_MODEL', 'llama-3.1-8b-instant'),
         ],
 
         // Google Gemini
         'gemini' => [
             'api_key' => env('GEMINI_API_KEY'),
-            'model'   => env('GEMINI_LLM_MODEL', 'gemini-1.5-flash'),
+            'model'   => env('GEMINI_LLM_MODEL', 'gemini-2.0-flash'),
+        ],
+
+        // Mistral AI — OpenAI-compatible with JSON mode
+        'mistral' => [
+            'api_key' => env('MISTRAL_API_KEY'),
+            'model'   => env('MISTRAL_LLM_MODEL', 'mistral-small-latest'),
         ],
     ],
 
@@ -102,7 +118,7 @@ return [
 
     'route' => [
         'enabled'              => true,
-        'prefix'               => env('TELESCOPE_AI_ROUTE_PREFIX', 'telescope-sarto'),
+        'prefix'               => env('TELESCOPE_AI_ROUTE_PREFIX', 'telescope-lens'),
         'middleware'           => ['web'],
         'production_enabled'   => env('TELESCOPE_AI_ROUTE_PRODUCTION', false),
     ],
@@ -119,7 +135,7 @@ return [
     | Mirrors the pattern used by Laravel Telescope and Horizon.
     */
     'authorization' => [
-        'gate'           => env('TELESCOPE_AI_GATE', 'viewTelescopeSarto'),
+        'gate'           => env('TELESCOPE_AI_GATE', 'viewTelescopeLens'),
         'allowed_emails' => [],
     ],
 

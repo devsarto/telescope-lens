@@ -7,7 +7,7 @@
 ## One-liner setup
 
 ```bash
-php artisan telescope-sarto:mcp-install
+php artisan telescope-lens:mcp-install
 ```
 
 The installer auto-detects the CLIs you already have, backs up their config, and merges in the Telescope Lens MCP server. Re-run any time to wire a new tool.
@@ -15,13 +15,13 @@ The installer auto-detects the CLIs you already have, backs up their config, and
 To preview the JSON without writing anything:
 
 ```bash
-php artisan telescope-sarto:mcp-install --print
+php artisan telescope-lens:mcp-install --print
 ```
 
 To verify the runtime is healthy:
 
 ```bash
-php artisan telescope-sarto:mcp-server --health-check
+php artisan telescope-lens:mcp-server --health-check
 ```
 
 ---
@@ -163,7 +163,7 @@ If your client isn't covered by `mcp-install`, drop this into its config:
   "mcpServers": {
     "telescope-lens": {
       "command": "php",
-      "args": ["artisan", "telescope-sarto:mcp-server"],
+      "args": ["artisan", "telescope-lens:mcp-server"],
       "cwd": "/absolute/path/to/your/laravel/app"
     }
   }
@@ -195,13 +195,13 @@ All filters are whitelist-validated and parameter-bound — you cannot smuggle S
 ## Troubleshooting
 
 **The CLI says "no MCP tools registered" or "telescope-lens unknown".**
-Run `php artisan telescope-sarto:mcp-install --print` to confirm the JSON is correct, then make sure your CLI's config file actually contains it (the installer prints which file it wrote).
+Run `php artisan telescope-lens:mcp-install --print` to confirm the JSON is correct, then make sure your CLI's config file actually contains it (the installer prints which file it wrote).
 
 **Tools list works but every search returns empty.**
-You probably haven't run `php artisan telescope-sarto:sync-entries` yet. The vector store is empty until backfilled.
+You probably haven't run `php artisan telescope-lens:sync-entries` yet. The vector store is empty until backfilled.
 
 **`find_similar_batches` always returns nothing.**
 That tool requires AI to be configured (vector store + embedding provider). With no AI, the rest of the tools still work.
 
 **Health check passes but tools time out.**
-Check `php artisan telescope-sarto:status` — it shows config + connectivity + entry counts and pinpoints which dependency is unreachable.
+Check `php artisan telescope-lens:status` — it shows config + connectivity + entry counts and pinpoints which dependency is unreachable.

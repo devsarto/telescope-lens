@@ -1,6 +1,6 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Services;
+namespace DevSarto\TelescopeLens\Services;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -16,17 +16,17 @@ class QueryProcessorService
      */
     public function process(string $query): array
     {
-        if (!config('telescope-sarto.query_processing.enabled', true)) {
+        if (!config('telescope-lens.query_processing.enabled', true)) {
             return $this->fallback($query);
         }
 
-        $cacheKey = 'telescope-sarto:intent:' . md5($query);
-        $ttl      = config('telescope-sarto.query_processing.cache_ttl', 3600);
+        $cacheKey = 'telescope-lens:intent:' . md5($query);
+        $ttl      = config('telescope-lens.query_processing.cache_ttl', 3600);
 
         try {
             return Cache::remember($cacheKey, $ttl, fn () => $this->llm->parseIntent($query));
         } catch (\Throwable $e) {
-            Log::warning('telescope-sarto: QueryProcessorService failed, using passthrough fallback', [
+            Log::warning('telescope-lens: QueryProcessorService failed, using passthrough fallback', [
                 'query'     => $query,
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),

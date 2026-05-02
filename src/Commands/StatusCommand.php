@@ -1,15 +1,15 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Commands;
+namespace DevSarto\TelescopeLens\Commands;
 
 use Illuminate\Console\Command;
-use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
+use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 class StatusCommand extends Command
 {
     use UsesTelescopeDatabase;
 
-    protected $signature = 'telescope-sarto:status';
+    protected $signature = 'telescope-lens:status';
     protected $description = 'Show Telescope Lens health: config, connections, and entry counts.';
 
     public function handle(): int
@@ -21,27 +21,27 @@ class StatusCommand extends Command
 
         // ── Config ─────────────────────────────────────────────────────────
         $this->line('<options=bold>Config</>');
-        $this->components->twoColumnDetail('Vector store', config('telescope-sarto.vector_store.driver', 'qdrant'));
+        $this->components->twoColumnDetail('Vector store', config('telescope-lens.vector_store.driver', 'qdrant'));
         $this->components->twoColumnDetail(
             'Embedding',
-            config('telescope-sarto.embedding.provider', '—') . ' / ' . config('telescope-sarto.embedding.model', '—')
+            config('telescope-lens.embedding.provider', '—') . ' / ' . config('telescope-lens.embedding.model', '—')
         );
-        $llmDriver = config('telescope-sarto.llm.driver', '—');
-        $llmModel  = config("telescope-sarto.llm.{$llmDriver}.model", '—');
+        $llmDriver = config('telescope-lens.llm.driver', '—');
+        $llmModel  = config("telescope-lens.llm.{$llmDriver}.model", '—');
         $this->components->twoColumnDetail('LLM', "{$llmDriver} / {$llmModel}");
         $this->components->twoColumnDetail(
             'Query processing',
-            config('telescope-sarto.query_processing.enabled') ? '<fg=green>enabled</>' : '<fg=yellow>disabled</>'
+            config('telescope-lens.query_processing.enabled') ? '<fg=green>enabled</>' : '<fg=yellow>disabled</>'
         );
-        $this->components->twoColumnDetail('Route prefix', '/' . config('telescope-sarto.route.prefix', 'telescope-sarto'));
+        $this->components->twoColumnDetail('Route prefix', '/' . config('telescope-lens.route.prefix', 'telescope-lens'));
 
         // ── Connections ────────────────────────────────────────────────────
         $this->newLine();
         $this->line('<options=bold>Connections</>');
 
-        $vectorDriver = config('telescope-sarto.vector_store.driver', 'qdrant');
+        $vectorDriver = config('telescope-lens.vector_store.driver', 'qdrant');
         if ($vectorDriver === 'qdrant') {
-            $qdrantUrl = config('telescope-sarto.qdrant.url', 'http://localhost:6333');
+            $qdrantUrl = config('telescope-lens.qdrant.url', 'http://localhost:6333');
             $qdrantOk  = $this->checkHttp($qdrantUrl);
             $this->components->twoColumnDetail(
                 'Qdrant',
@@ -53,16 +53,16 @@ class StatusCommand extends Command
             $this->components->twoColumnDetail('pgvector', '<fg=green>✓ (uses app DB connection)</>');
         }
 
-        $this->checkApiKey('OpenAI',      'telescope-sarto.llm.openai.api_key');
-        $this->checkApiKey('HuggingFace', 'telescope-sarto.llm.huggingface.api_key');
-        $this->checkApiKey('Groq',        'telescope-sarto.llm.groq.api_key');
-        $this->checkApiKey('Gemini',      'telescope-sarto.llm.gemini.api_key');
-        $this->checkApiKey('Anthropic',   'telescope-sarto.llm.anthropic.api_key');
-        $this->checkApiKey('OpenRouter',  'telescope-sarto.llm.openrouter.api_key');
+        $this->checkApiKey('OpenAI',      'telescope-lens.llm.openai.api_key');
+        $this->checkApiKey('HuggingFace', 'telescope-lens.llm.huggingface.api_key');
+        $this->checkApiKey('Groq',        'telescope-lens.llm.groq.api_key');
+        $this->checkApiKey('Gemini',      'telescope-lens.llm.gemini.api_key');
+        $this->checkApiKey('Anthropic',   'telescope-lens.llm.anthropic.api_key');
+        $this->checkApiKey('OpenRouter',  'telescope-lens.llm.openrouter.api_key');
 
-        if (config('telescope-sarto.embedding.provider') === 'ollama'
-            || config('telescope-sarto.llm.driver') === 'ollama') {
-            $ollamaUrl = config('telescope-sarto.llm.ollama.url', 'http://localhost:11434');
+        if (config('telescope-lens.embedding.provider') === 'ollama'
+            || config('telescope-lens.llm.driver') === 'ollama') {
+            $ollamaUrl = config('telescope-lens.llm.ollama.url', 'http://localhost:11434');
             $ollamaOk  = $this->checkHttp($ollamaUrl);
             $this->components->twoColumnDetail(
                 'Ollama',
@@ -116,7 +116,7 @@ class StatusCommand extends Command
                 } else {
                     $this->components->twoColumnDetail(
                         'Last vector sync',
-                        '<fg=yellow>never — run telescope-sarto:sync-entries</>'
+                        '<fg=yellow>never — run telescope-lens:sync-entries</>'
                     );
                 }
             } catch (\Throwable) {

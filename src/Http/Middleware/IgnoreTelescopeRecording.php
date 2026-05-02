@@ -1,6 +1,6 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Http\Middleware;
+namespace DevSarto\TelescopeLens\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;

@@ -1,13 +1,13 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Commands;
+namespace DevSarto\TelescopeLens\Commands;
 
 use Illuminate\Console\Command;
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
 
 class PruneCommand extends Command
 {
-    protected $signature = 'telescope-sarto:prune
+    protected $signature = 'telescope-lens:prune
                             {--before= : Delete vectors created before this date (YYYY-MM-DD or any strtotime string)}
                             {--keep=   : Keep only the N most recent vectors}
                             {--force   : Skip the confirmation prompt (for scheduled/CI use)}';

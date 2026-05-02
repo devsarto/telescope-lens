@@ -66,13 +66,19 @@
                     <path fill-rule="evenodd" d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd" />
                 </svg>
             </router-link>
-            <button
-                class="btn btn-muted ml-3 d-flex align-items-center py-2"
-                title="AI Search (Ctrl+K)"
-                onclick="window.location.href='{{ '/' . ltrim(config('telescope-sarto.route.prefix', 'telescope-sarto'), '/') }}'; return false;"
+            <a
+                href="{{ '/' . ltrim(config('telescope-lens.route.prefix', 'telescope-lens'), '/') }}"
+                title="Telescope Lens — AI Search (Ctrl+K)"
+                style="display:inline-flex;align-items:center;gap:6px;padding:5px 14px;border-radius:20px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-size:13px;font-weight:600;text-decoration:none;letter-spacing:.01em;box-shadow:0 1px 4px rgba(99,102,241,.35);transition:opacity .15s;"
+                onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'"
+                class="ml-3"
             >
-                <span>AI Search</span>
-            </button>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" style="width:15px;height:15px;flex-shrink:0;">
+                    <path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" />
+                    <path fill-rule="evenodd" d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd" />
+                </svg>
+                <span>Telescope Lens</span>
+            </a>
         </div>
 
         <div class="row mt-4">
@@ -228,12 +234,13 @@
                             <span>Views</span>
                         </router-link>
                     </li>
-                    <li class="nav-item mt-3">
-                        <a href="{{ '/' . ltrim(config('telescope-sarto.route.prefix', 'telescope-sarto'), '/') }}" class="nav-link d-flex align-items-center">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
+                    <li class="nav-item mt-3" style="border-top:1px solid rgba(99,102,241,.2);padding-top:10px;">
+                        <a href="{{ '/' . ltrim(config('telescope-lens.route.prefix', 'telescope-lens'), '/') }}" class="nav-link d-flex align-items-center" style="color:#6366f1;font-weight:600;" title="Telescope Lens — AI-powered search">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" style="color:#6366f1;">
+                                <path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" />
+                                <path fill-rule="evenodd" d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd" />
                             </svg>
-                            <span>AI Search</span>
+                            <span>Telescope Lens</span>
                         </a>
                     </li>
                 </ul>
@@ -249,7 +256,7 @@
 window.addEventListener('keydown', function(e) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
-        window.location.href = '{{ "/" . ltrim(config("telescope-sarto.route.prefix", "telescope-sarto"), "/") }}';
+        window.location.href = '{{ "/" . ltrim(config("telescope-lens.route.prefix", "telescope-lens"), "/") }}';
     }
 });
 </script>

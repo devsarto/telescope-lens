@@ -10,7 +10,7 @@ Keep Telescope as your source of truth. Add a faster UI, a smarter search, and l
 
 ## What you get
 
-- **Modern SPA dashboard** at `/telescope-sarto` — batch tree, waterfall timeline, performance panel, AI explain, dark mode
+- **Modern SPA dashboard** at `/telescope-lens` — batch tree, waterfall timeline, performance panel, AI explain, dark mode
 - **Hybrid search** — keyword (SQL `LIKE`) or natural language (vector + LLM intent parsing)
 - **Batch lifecycle view** — every query/log/event/exception that happened in one request, ordered by `delta_ms`, with N+1 detection and slow flags
 - **MCP server** — let Claude Code, Cursor, Copilot, opencode, Continue, etc. query your Telescope data with `@telescope-lens …`
@@ -39,17 +39,17 @@ Keep Telescope as your source of truth. Add a faster UI, a smarter search, and l
 
 ```bash
 composer require devsarto/telescope-lens
-php artisan telescope-sarto:install --quick
+php artisan telescope-lens:install --quick
 ```
 
-Open `/telescope-sarto`. Done.
+Open `/telescope-lens`. Done.
 
 ### AI mode (semantic search + NL queries)
 
 ```bash
 composer require devsarto/telescope-lens
-php artisan telescope-sarto:install        # interactive — picks vector store, embedding, LLM
-php artisan telescope-sarto:sync-entries   # backfill existing entries
+php artisan telescope-lens:install        # interactive — picks vector store, embedding, LLM
+php artisan telescope-lens:sync-entries   # backfill existing entries
 ```
 
 The installer wires `pgvector` (if your DB is Postgres) or `qdrant` and an Ollama / OpenAI / Anthropic / Gemini / Groq / OpenRouter / HuggingFace provider — all interactively.
@@ -61,7 +61,7 @@ The installer wires `pgvector` (if your DB is Postgres) or `qdrant` and an Ollam
 ## MCP — use Telescope from your AI CLI
 
 ```bash
-php artisan telescope-sarto:mcp-install
+php artisan telescope-lens:mcp-install
 ```
 
 Auto-detects Claude Desktop, Claude Code, Cursor, Continue (VS Code / JetBrains), opencode and Copilot. Backs up existing config, merges in the Telescope Lens server.
@@ -109,19 +109,19 @@ flowchart LR
 
 | Command | Purpose |
 |---|---|
-| `telescope-sarto:install [--quick]` | Interactive (or non-interactive) install |
-| `telescope-sarto:configure [--embedding\|--llm\|--vector-store]` | Reconfigure providers |
-| `telescope-sarto:status` | Config + connectivity + counts |
-| `telescope-sarto:sync-entries [--fresh] [--limit=N] [--type=...]` | Backfill / re-embed |
-| `telescope-sarto:prune [--keep=N] [--before="..."]` | Trim vectors |
-| `telescope-sarto:mcp-server [--health-check]` | JSON-RPC stdio server for AI CLIs |
-| `telescope-sarto:mcp-install [--client=...] [--print]` | Auto-wire the MCP into your CLIs |
+| `telescope-lens:install [--quick]` | Interactive (or non-interactive) install |
+| `telescope-lens:configure [--embedding\|--llm\|--vector-store]` | Reconfigure providers |
+| `telescope-lens:status` | Config + connectivity + counts |
+| `telescope-lens:sync-entries [--fresh] [--limit=N] [--type=...]` | Backfill / re-embed |
+| `telescope-lens:prune [--keep=N] [--before="..."]` | Trim vectors |
+| `telescope-lens:mcp-server [--health-check]` | JSON-RPC stdio server for AI CLIs |
+| `telescope-lens:mcp-install [--client=...] [--print]` | Auto-wire the MCP into your CLIs |
 
 ---
 
 ## API reference
 
-Default prefix: `/telescope-sarto`
+Default prefix: `/telescope-lens`
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -139,12 +139,12 @@ Default prefix: `/telescope-sarto`
 ### Examples
 
 ```http
-GET /telescope-sarto/entries?type=exception&time_range=1h&limit=50
-GET /telescope-sarto/entries?type=query&slow=true&time_range=24h
-GET /telescope-sarto/search?q=payment+retries+timing+out+after+deploy
-GET /telescope-sarto/sequence?batch_id=<uuid>
-GET /telescope-sarto/batches/<uuid>/explain
-GET /telescope-sarto/search/similar?batch_id=<uuid>&limit=5
+GET /telescope-lens/entries?type=exception&time_range=1h&limit=50
+GET /telescope-lens/entries?type=query&slow=true&time_range=24h
+GET /telescope-lens/search?q=payment+retries+timing+out+after+deploy
+GET /telescope-lens/sequence?batch_id=<uuid>
+GET /telescope-lens/batches/<uuid>/explain
+GET /telescope-lens/search/similar?batch_id=<uuid>&limit=5
 ```
 
 ---
@@ -168,7 +168,7 @@ QDRANT_PORT=6333
 QDRANT_API_KEY=
 ```
 
-Full reference: [`config/telescope-sarto.php`](config/telescope-sarto.php).
+Full reference: [`config/telescope-lens.php`](config/telescope-lens.php).
 
 ---
 

@@ -1,8 +1,8 @@
 <?php
 
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
-use DevSarto\TelescopeSarto\Services\Embedder;
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -16,7 +16,7 @@ beforeEach(function () {
 });
 
 it('returns 400 when batch_id is missing', function () {
-    $response = $this->getJson('/telescope-sarto/search/similar');
+    $response = $this->getJson('/telescope-lens/search/similar');
 
     $response->assertStatus(400);
     $response->assertJson(['error' => 'batch_id is required']);
@@ -27,14 +27,14 @@ it('returns empty entries when vector store throws', function () {
     $embedder->shouldReceive('embed')->andThrow(new RuntimeException('no embedding service'));
     app()->instance(Embedder::class, $embedder);
 
-    $response = $this->getJson('/telescope-sarto/search/similar?batch_id=' . $this->batchId);
+    $response = $this->getJson('/telescope-lens/search/similar?batch_id=' . $this->batchId);
 
     $response->assertStatus(200);
     $response->assertJson(['entries' => [], 'has_more' => false]);
 });
 
 it('returns empty entries when source batch is not found', function () {
-    $response = $this->getJson('/telescope-sarto/search/similar?batch_id=nonexistent-batch-xyz');
+    $response = $this->getJson('/telescope-lens/search/similar?batch_id=nonexistent-batch-xyz');
 
     $response->assertStatus(200);
     $response->assertJson(['entries' => [], 'has_more' => false]);
@@ -67,7 +67,7 @@ it('returns similar batch entries when vector store returns matches', function (
         ->andReturn([$this->batchId, $similarBatchId]);
     app()->instance(VectorStore::class, $mockVectorStore);
 
-    $response = $this->getJson('/telescope-sarto/search/similar?batch_id=' . $this->batchId . '&limit=5');
+    $response = $this->getJson('/telescope-lens/search/similar?batch_id=' . $this->batchId . '&limit=5');
 
     $response->assertStatus(200);
     $response->assertJsonStructure(['entries', 'has_more']);
@@ -98,6 +98,6 @@ it('uses stored search_text when embedding source batch for similar search', fun
         ->andReturn([$this->batchId]);
     app()->instance(VectorStore::class, $mockVectorStore);
 
-    $this->getJson('/telescope-sarto/search/similar?batch_id=' . $this->batchId . '&limit=5')
+    $this->getJson('/telescope-lens/search/similar?batch_id=' . $this->batchId . '&limit=5')
         ->assertStatus(200);
 });

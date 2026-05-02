@@ -25,13 +25,13 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $connectionName = config('telescope-sarto.pgvector.connection')
+        $connectionName = config('telescope-lens.pgvector.connection')
             ?: config('telescope.storage.database.connection');
 
         $connection = DB::connection($connectionName);
         $schema     = Schema::connection($connectionName);
         $driver     = $connection->getDriverName();
-        $store      = config('telescope-sarto.vector_store.driver', 'qdrant');
+        $store      = config('telescope-lens.vector_store.driver', 'qdrant');
 
         // ── 1. Base metadata table — every driver ────────────────────────────
         if (! $schema->hasTable('telescope_vectors')) {
@@ -73,7 +73,7 @@ return new class extends Migration
             $connection->statement('CREATE EXTENSION IF NOT EXISTS vector');
         } catch (\Throwable $e) {
             throw new \RuntimeException(
-                "telescope-sarto: failed to enable the pgvector PostgreSQL extension.\n"
+                "telescope-lens: failed to enable the pgvector PostgreSQL extension.\n"
                 . "Underlying error: {$e->getMessage()}\n\n"
                 . "Fix one of the following and re-run `php artisan migrate`:\n"
                 . "  1. Install pgvector on your Postgres server:\n"
@@ -107,7 +107,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $connectionName = config('telescope-sarto.pgvector.connection')
+        $connectionName = config('telescope-lens.pgvector.connection')
             ?: config('telescope.storage.database.connection');
 
         Schema::connection($connectionName)->dropIfExists('telescope_vectors');

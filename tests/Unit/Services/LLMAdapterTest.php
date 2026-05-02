@@ -4,7 +4,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
-use DevSarto\TelescopeSarto\Services\LLMAdapter;
+use DevSarto\TelescopeLens\Services\LLMAdapter;
 
 it('parseIntent returns structured result from openai provider', function () {
     // Arrange — mock HTTP response

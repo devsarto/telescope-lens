@@ -1,7 +1,7 @@
 <?php
 
-use DevSarto\TelescopeSarto\Services\LLMAdapter;
-use DevSarto\TelescopeSarto\Services\QueryProcessorService;
+use DevSarto\TelescopeLens\Services\LLMAdapter;
+use DevSarto\TelescopeLens\Services\QueryProcessorService;
 
 afterEach(function () {
     Mockery::close();
@@ -50,7 +50,7 @@ it('falls back to raw query when LLM throws', function () {
 
 it('falls back when LLM is disabled in config', function () {
     // Arrange — LLM disabled
-    config(['telescope-sarto.query_processing.enabled' => false]);
+    config(['telescope-lens.query_processing.enabled' => false]);
 
     $llm = Mockery::mock(LLMAdapter::class);
     $llm->shouldNotReceive('parseIntent');

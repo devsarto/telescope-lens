@@ -1,27 +1,29 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Http\Controllers;
+namespace DevSarto\TelescopeLens\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
-use DevSarto\TelescopeSarto\Services\Embedder;
-use DevSarto\TelescopeSarto\Services\EntryFormatterService;
-use DevSarto\TelescopeSarto\Services\EntryQueryService;
-use DevSarto\TelescopeSarto\Services\QueryProcessorService;
-use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
+use DevSarto\TelescopeLens\Contracts\EmbedderContract;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Services\EntryFormatterService;
+use DevSarto\TelescopeLens\Services\EntryQueryService;
+use DevSarto\TelescopeLens\Services\LLMAdapter;
+use DevSarto\TelescopeLens\Services\QueryProcessorService;
 
 class SearchController extends Controller
 {
-    use UsesTelescopeDatabase;
-
     public function __construct(
-        private EntryQueryService $queryService,
+        private EntryQueryService     $queryService,
         private EntryFormatterService $formatterService,
+        private EmbedderContract      $embedder,
+        private VectorStore           $vectorStore,
+        private QueryProcessorService $processor,
+        private LLMAdapter            $llm,
     ) {}
 
     /**
@@ -31,12 +33,12 @@ class SearchController extends Controller
     private function enforceRateLimit(Request $request, string $bucket, ?int $maxAttemptsOverride = null): ?JsonResponse
     {
         $userId = $request->user()?->id ?? 'guest';
-        $key = "telescope-sarto:{$bucket}:{$userId}:{$request->ip()}";
+        $key = "telescope-lens:{$bucket}:{$userId}:{$request->ip()}";
         $maxAttempts = $maxAttemptsOverride
-            ?? config("telescope-sarto.rate_limit.{$bucket}")
-            ?? config('telescope-sarto.rate_limit.default', 120);
+            ?? config("telescope-lens.rate_limit.{$bucket}")
+            ?? config('telescope-lens.rate_limit.default', 120);
 
-        if (!RateLimiter::attempt($key, (int) $maxAttempts, fn () => true, 60)) {
+        if (!RateLimiter::attempt($key, (int) $maxAttempts, fn () => true, (int) (config('telescope-lens.rate_limit.per_minutes', 1) * 60))) {
             return response()->json(['error' => 'Rate limit exceeded'], 429);
         }
         return null;
@@ -50,13 +52,8 @@ class SearchController extends Controller
      * configured VectorStore. Falls back to SQL LIKE on any pipeline error. Returns recent
      * entries when no query is given.
      */
-    public function search(
-        Request $request,
-        Embedder $embedder,
-        VectorStore $vectorStore,
-        QueryProcessorService $processor,
-    ): JsonResponse {
-        if ($limited = $this->enforceRateLimit($request, 'search', config('telescope-sarto.rate_limit.search', 100))) {
+    public function search(Request $request): JsonResponse {
+        if ($limited = $this->enforceRateLimit($request, 'search', config('telescope-lens.rate_limit.search', 100))) {
             return $limited;
         }
 
@@ -77,7 +74,7 @@ class SearchController extends Controller
         try {
             // LLM query processing: parse intent → cleaned_query + hard filters
             // (filter keys are already whitelisted inside LLMAdapter::parseJsonResponse)
-            $intent = $processor->process($rawQuery);
+            $intent = $this->processor->process($rawQuery);
 
             // Merge LLM-derived filters with explicit request filters (request params win)
             $mergedFilters = array_merge($intent['filters'], array_filter($filters));
@@ -85,7 +82,7 @@ class SearchController extends Controller
                 $mergedFilters['date_range'] = ['from' => $this->queryService->resolveTimeRange($intent['time_hint'])];
             }
 
-            $vector        = $embedder->embed($intent['cleaned_query']);
+            $vector        = $this->embedder->embed($intent['cleaned_query']);
             $indexOnly     = $request->query('index_only', 'true') === 'true';
             $vectorFilters = $this->queryService->filtersToQdrant($mergedFilters);
             $vectorExclude = is_array($intent['exclude'])
@@ -93,12 +90,27 @@ class SearchController extends Controller
                 : [];
 
             $ids = $indexOnly
-                ? $vectorStore->searchIndexableEntries($vector, $vectorFilters, $vectorExclude, $limit)
-                : $vectorStore->search($vector, $vectorFilters, $vectorExclude, $limit);
+                ? $this->vectorStore->searchIndexableEntries($vector, $vectorFilters, $vectorExclude, $limit)
+                : $this->vectorStore->search($vector, $vectorFilters, $vectorExclude, $limit);
+
+            // When the vector store returns no matches, fall back to keyword SQL search
+            // rather than returning an empty result set silently.
+            if (empty($ids)) {
+                $entries = $this->queryService->fallbackSearch($intent['cleaned_query'], $mergedFilters, $limit);
+                return response()->json([
+                    'entries'         => $entries,
+                    'total'           => count($entries),
+                    'has_more'        => false,
+                    'type'            => 'fallback_search',
+                    'query'           => $rawQuery,
+                    'processed_query' => $intent['cleaned_query'],
+                    'filters_applied' => $intent['filters'],
+                ]);
+            }
 
             // Pass the same exclude list to SQL hydration so batch siblings can't
             // smuggle excluded types past the vector store filter.
-            $entries = $ids ? $this->queryService->fetchVectorMatches($ids, $limit, $mergedFilters, $vectorExclude) : [];
+            $entries = $this->queryService->fetchVectorMatches($ids, $limit, $mergedFilters, $vectorExclude);
 
             return response()->json([
                 'entries'         => $entries,
@@ -110,7 +122,7 @@ class SearchController extends Controller
                 'filters_applied' => $intent['filters'],
             ]);
         } catch (\Throwable $e) {
-            Log::warning('telescope-sarto: semantic search pipeline failed, falling back to SQL', [
+            Log::warning('telescope-lens: semantic search pipeline failed, falling back to SQL', [
                 'query'     => $rawQuery,
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),
@@ -181,29 +193,13 @@ class SearchController extends Controller
      */
     public function show(string $uuid): JsonResponse
     {
-        $entry = $this->telescopeQuery()->where('uuid', $uuid)->first();
+        $result = $this->queryService->findEntryWithBatch($uuid);
 
-        if (!$entry) {
+        if ($result === null) {
             return response()->json(['error' => 'Entry not found'], 404);
         }
 
-        $relatedByBatch = [];
-
-        if ($entry->batch_id) {
-            $relatedByBatch = $this->telescopeQuery()
-                ->where('batch_id', $entry->batch_id)
-                ->where('uuid', '!=', $uuid)
-                ->orderBy('created_at')
-                ->get(['uuid', 'type', 'created_at'])
-                ->toArray();
-        }
-
-        return response()->json([
-            'entry'   => $this->formatterService->formatEntry($entry),
-            'related' => [
-                'same_batch' => $relatedByBatch,
-            ],
-        ]);
+        return response()->json($result);
     }
 
     /**
@@ -409,9 +405,9 @@ class SearchController extends Controller
 
         $digest = $this->buildBatchDigest($result);
 
-        $driver = (string) config('telescope-sarto.llm.driver', '');
+        $driver = (string) config('telescope-lens.llm.driver', '');
         $apiKey = $driver !== ''
-            ? (string) config("telescope-sarto.llm.{$driver}.api_key", '')
+            ? (string) config("telescope-lens.llm.{$driver}.api_key", '')
             : '';
 
         if ($driver === '' || ($driver !== 'ollama' && $apiKey === '')) {
@@ -425,11 +421,9 @@ class SearchController extends Controller
         $system = "You are a senior Laravel performance engineer. Given a JSON digest of a single Telescope request/job/command batch, produce a brief, technical incident-style report. Be concrete: name the bottleneck (N+1, slow query, exception, queue wait), point at the file:line origin if present, and suggest one or two fixes. No fluff, no greetings. Output plain markdown — short sections with bold headings, max ~180 words.";
 
         try {
-            /** @var \DevSarto\TelescopeSarto\Services\LLMAdapter $llm */
-            $llm  = app(\DevSarto\TelescopeSarto\Services\LLMAdapter::class);
-            $body = $llm->chat($system, json_encode($digest, JSON_UNESCAPED_SLASHES), 600);
+            $body = $this->llm->chat($system, json_encode($digest, JSON_UNESCAPED_SLASHES), 600);
         } catch (\Throwable $e) {
-            Log::warning('telescope-sarto: AI explain failed', ['error' => $e->getMessage()]);
+            Log::warning('telescope-lens: AI explain failed', ['error' => $e->getMessage()]);
             return response()->json([
                 'available' => false,
                 'reason'    => 'AI provider call failed.',
@@ -516,44 +510,14 @@ class SearchController extends Controller
         ];
     }
 
-    /**
-     * Return all non-hidden entry types with their counts, ordered by frequency.
-     */
     public function types(): JsonResponse
     {
-        $types = $this->telescopeQuery()
-            ->select('type')
-            ->selectRaw('COUNT(*) as count')
-            ->whereNotIn('type', EntryQueryService::HIDDEN_ENTRY_TYPES)
-            ->groupBy('type')
-            ->orderByDesc('count')
-            ->get()
-            ->toArray();
-
-        return response()->json(['types' => $types]);
+        return response()->json(['types' => $this->queryService->getTypeCounts()]);
     }
 
-    /**
-     * Return tag counts from telescope_entries_tags, optionally filtered by a search string.
-     */
     public function tags(Request $request): JsonResponse
     {
-        $q     = $request->query('q', '');
-        $query = DB::connection($this->getTelescopeConnection())
-            ->table('telescope_entries_tags');
-
-        if ($q !== '') {
-            $query->where('tag', 'LIKE', "%{$q}%");
-        }
-
-        $tags = $query->select('tag')
-            ->selectRaw('COUNT(*) as count')
-            ->groupBy('tag')
-            ->orderByDesc('count')
-            ->limit(50)
-            ->get()
-            ->toArray();
-
+        $tags = $this->queryService->getTagCounts((string) $request->query('q', ''));
         return response()->json(['tags' => $tags]);
     }
 
@@ -563,12 +527,8 @@ class SearchController extends Controller
      * Requires vector store to be configured. Falls back to an empty result on
      * any pipeline error so the SPA degrades gracefully.
      */
-    public function searchSimilar(
-        Request $request,
-        Embedder $embedder,
-        VectorStore $vectorStore,
-    ): JsonResponse {
-        if ($limited = $this->enforceRateLimit($request, 'similar', config('telescope-sarto.rate_limit.similar', 60))) {
+    public function searchSimilar(Request $request): JsonResponse {
+        if ($limited = $this->enforceRateLimit($request, 'similar', config('telescope-lens.rate_limit.similar', 60))) {
             return $limited;
         }
 
@@ -596,8 +556,8 @@ class SearchController extends Controller
                 return response()->json(['entries' => [], 'has_more' => false]);
             }
 
-            $vector   = $embedder->embed($searchText);
-            $batchIds = $vectorStore->search($vector, [], [], $limit + 1);
+            $vector   = $this->embedder->embed($searchText);
+            $batchIds = $this->vectorStore->search($vector, [], [], $limit + 1);
 
             // Exclude the source batch from results
             $batchIds = array_values(array_filter($batchIds, fn ($id) => $id !== $batchId));
@@ -615,7 +575,7 @@ class SearchController extends Controller
                 'has_more' => false,
             ]);
         } catch (\Throwable $e) {
-            Log::debug('telescope-sarto searchSimilar failed', ['error' => $e->getMessage()]);
+            Log::debug('telescope-lens searchSimilar failed', ['error' => $e->getMessage()]);
             return response()->json(['entries' => [], 'has_more' => false]);
         }
     }

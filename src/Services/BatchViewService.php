@@ -1,0 +1,361 @@
+<?php
+
+namespace DevSarto\TelescopeLens\Services;
+
+use DateTime;
+use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
+
+/**
+ * Handles batch-view, batch-tree, and timeline (sequence) queries.
+ *
+ * Depends on FilterBuilder for applying filter clauses and EntryFormatterService
+ * for output formatting. Uses the UsesTelescopeDatabase trait for connection management.
+ */
+class BatchViewService
+{
+    use UsesTelescopeDatabase;
+
+    /** Types that are always secondary — never shown at the top level. */
+    private const HIDDEN_ENTRY_TYPES = ['query', 'log', 'gate', 'model', 'cache', 'redis', 'view', 'dump'];
+
+    public function __construct(
+        private EntryFormatterService $formatter,
+        private FilterBuilder         $filterBuilder,
+    ) {}
+
+    /**
+     * Fetch the most recent Telescope entries matching the given filters.
+     */
+    public function getRecentEntries(array $filters = [], int $limit = 50): array
+    {
+        $builder = $this->telescopeQuery()->orderBy('sequence', 'desc');
+        $builder = $this->filterBuilder->applyFiltersToBuilder($builder, $filters);
+
+        $hasActiveFilter = !empty($filters['type'])
+            || !empty($filters['tag'])
+            || !empty($filters['user_id'])
+            || !empty($filters['batch_id'])
+            || !empty($filters['family_hash'])
+            || !empty($filters['status'])
+            || !empty($filters['method'])
+            || !empty($filters['level'])
+            || !empty($filters['date_range']);
+
+        if (!$hasActiveFilter) {
+            $builder->where('should_display_on_index', 1)
+                    ->whereNotIn('type', self::HIDDEN_ENTRY_TYPES);
+        }
+
+        return $builder->limit($limit)
+            ->get()
+            ->map(fn ($entry) => $this->formatter->formatEntry($entry))
+            ->toArray();
+    }
+
+    /**
+     * Return one representative entry per batch, ordered by most recent activity.
+     *
+     * @return array{0: array, 1: bool}  [formatted entries, hasMore]
+     */
+    public function getBatchViewRoots(array $filters, int $limit): array
+    {
+        $typePriority = ['request' => 1, 'job' => 2, 'command' => 3, 'schedule' => 4, 'exception' => 5];
+
+        $batchBest  = [];
+        $standalone = [];
+
+        $baseFilters = $filters;
+        unset($baseFilters['before_sequence']);
+        $cursor    = $filters['before_sequence'] ?? null;
+
+        $chunkSize = 100;
+        $maxRows   = 2000;
+        $scanned   = 0;
+        $hasMore   = false;
+
+        while ($scanned < $maxRows) {
+            $iterFilters = array_merge($baseFilters, ['index_only' => true]);
+            if ($cursor !== null) {
+                $iterFilters['before_sequence'] = $cursor;
+            }
+
+            $chunk    = $this->getRecentEntries($iterFilters, $chunkSize);
+            $scanned += count($chunk);
+
+            foreach ($chunk as $entry) {
+                $bid      = $entry['batch_id'] ?? null;
+                $priority = $typePriority[$entry['type']] ?? 99;
+
+                if ($bid === null) {
+                    $standalone[] = $entry;
+                } elseif (!isset($batchBest[$bid])) {
+                    $batchBest[$bid] = $entry;
+                } elseif ($priority < ($typePriority[$batchBest[$bid]['type']] ?? 99)) {
+                    $batchBest[$bid] = $entry;
+                }
+            }
+
+            $totalUnique = count($standalone) + count($batchBest);
+
+            if ($totalUnique > $limit) {
+                $hasMore = true;
+                break;
+            }
+
+            if (count($chunk) < $chunkSize) {
+                break;
+            }
+
+            $last   = end($chunk);
+            $cursor = $last['sequence'] ?? null;
+            if ($cursor === null) break;
+        }
+
+        $result = array_merge($standalone, array_values($batchBest));
+        usort($result, fn ($a, $b) => ($b['sequence'] ?? 0) <=> ($a['sequence'] ?? 0));
+        $result = array_slice($result, 0, $limit);
+
+        if (!empty($result)) {
+            $shownBatchIds = array_values(array_filter(array_column($result, 'batch_id')));
+            $minSeq        = null;
+
+            if (!empty($shownBatchIds)) {
+                $dbMin  = $this->telescopeQuery()
+                    ->selectRaw('MIN(sequence) as min_seq')
+                    ->whereIn('batch_id', $shownBatchIds)
+                    ->where('should_display_on_index', 1)
+                    ->value('min_seq');
+                $minSeq = $dbMin !== null ? (int) $dbMin : null;
+            }
+
+            foreach ($result as $e) {
+                if (($e['batch_id'] ?? null) === null) {
+                    $seq = $e['sequence'] ?? null;
+                    if ($seq !== null && ($minSeq === null || $seq < $minSeq)) {
+                        $minSeq = $seq;
+                    }
+                }
+            }
+
+            if ($minSeq !== null) {
+                $result[count($result) - 1]['_batch_cursor'] = $minSeq;
+            }
+        }
+
+        return [$this->attachBatchStats($result), $hasMore];
+    }
+
+    /**
+     * Append per-batch non-hidden type counts to each entry that has a batch_id.
+     */
+    public function attachBatchStats(array $entries): array
+    {
+        $batchIds = array_values(array_unique(array_filter(array_column($entries, 'batch_id'))));
+
+        if (empty($batchIds)) {
+            return $entries;
+        }
+
+        $rows = $this->telescopeQuery()
+            ->selectRaw('batch_id, type, COUNT(*) as cnt')
+            ->whereIn('batch_id', $batchIds)
+            ->groupBy('batch_id', 'type')
+            ->get();
+
+        $lookup = [];
+        foreach ($rows as $row) {
+            $lookup[$row->batch_id][$row->type] = (int) $row->cnt;
+        }
+
+        return array_map(function (array $entry) use ($lookup) {
+            if ($entry['batch_id'] && isset($lookup[$entry['batch_id']])) {
+                $entry['batch_stats'] = $lookup[$entry['batch_id']];
+            }
+            return $entry;
+        }, $entries);
+    }
+
+    /**
+     * Build the complete batch-tree response payload for a given batch_id.
+     *
+     * Returns null when no entries exist for the batch_id.
+     */
+    public function buildBatchTree(string $batchId, int $limit): ?array
+    {
+        $total = $this->telescopeQuery()->where('batch_id', $batchId)->count();
+
+        if ($total === 0) {
+            return null;
+        }
+
+        $entries = $this->telescopeQuery()
+            ->where('batch_id', $batchId)
+            ->orderBy('sequence', 'asc')
+            ->limit($limit)
+            ->get();
+
+        $primaryTypes = ['request', 'job', 'command', 'schedule'];
+        $primary      = $entries->first(fn ($e) => in_array($e->type, $primaryTypes))
+            ?? $entries->first(fn ($e) => (bool) ($e->should_display_on_index ?? 1))
+            ?? $entries->first();
+
+        $hashCounts = [];
+        foreach ($entries as $e) {
+            if ($e->type === 'query') {
+                $c    = json_decode($e->content, true) ?? [];
+                $hash = $c['hash'] ?? null;
+                if ($hash) {
+                    $hashCounts[$hash] = ($hashCounts[$hash] ?? 0) + 1;
+                }
+            }
+        }
+
+        $primaryUuid = $primary->uuid;
+        $grouped     = $entries
+            ->filter(fn ($e) => $e->uuid !== $primaryUuid)
+            ->groupBy('type')
+            ->map(fn ($group) => $group->map(fn ($e) => $this->formatter->formatEntryForTree($e, $hashCounts))->values())
+            ->toArray();
+
+        $queryEntries = $entries->filter(fn ($e) => $e->type === 'query');
+        $totalDbMs    = 0;
+        $slowCount    = 0;
+        foreach ($queryEntries as $e) {
+            $c = json_decode($e->content, true) ?? [];
+            $totalDbMs += (float) ($c['time'] ?? 0);
+            if (!empty($c['slow'])) $slowCount++;
+        }
+
+        return [
+            'batch_id'      => $batchId,
+            'total'         => $total,
+            'truncated'     => $total > $limit,
+            'limit'         => $limit,
+            'primary'       => $this->formatter->formatEntryWithSequence($primary),
+            'grouped'       => $grouped,
+            'query_summary' => [
+                'total_queries'    => $queryEntries->count(),
+                'total_db_ms'      => round($totalDbMs, 2),
+                'slow_count'       => $slowCount,
+                'duplicate_groups' => count(array_filter($hashCounts, fn ($n) => $n >= 2)),
+                'n_plus_one'       => count(array_filter($hashCounts, fn ($n) => $n >= 3)),
+            ],
+        ];
+    }
+
+    /**
+     * Build the complete timeline (sequence) response payload for a given batch_id.
+     *
+     * Returns null when no entries exist for the batch.
+     */
+    public function buildSequence(string $batchId, int $limit): ?array
+    {
+        $total = $this->telescopeQuery()->where('batch_id', $batchId)->count();
+
+        if ($total === 0) {
+            return null;
+        }
+
+        $entries = $this->telescopeQuery()
+            ->where('batch_id', $batchId)
+            ->orderBy('sequence', 'asc')
+            ->limit($limit)
+            ->get();
+
+        $parseTs = fn ($ts) => DateTime::createFromFormat('Y-m-d H:i:s.u', (string) $ts)
+            ?: DateTime::createFromFormat('Y-m-d H:i:s', (string) $ts)
+            ?: new DateTime((string) $ts);
+
+        $firstUs = (float) $parseTs($entries->first()->created_at)->format('U.u');
+        $lastUs  = (float) $parseTs($entries->last()->created_at)->format('U.u');
+
+        $hashCounts = [];
+        foreach ($entries as $e) {
+            if ($e->type === 'query') {
+                $c = json_decode($e->content, true) ?? [];
+                if ($hash = $c['hash'] ?? null) {
+                    $hashCounts[$hash] = ($hashCounts[$hash] ?? 0) + 1;
+                }
+            }
+        }
+
+        $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
+        $primary = $entries
+            ->filter(fn ($e) => in_array($e->type, $primaryTypes))
+            ->sortBy(fn ($e) => array_search($e->type, $primaryTypes))
+            ->first() ?? $entries->first();
+        $primaryUuid  = $primary?->uuid;
+
+        $formatted = $entries->map(function ($entry) use ($firstUs, $hashCounts, $parseTs) {
+            $entryUs = (float) $parseTs($entry->created_at)->format('U.u');
+            $deltaMs = max(0, round(($entryUs - $firstUs) * 1000, 1));
+            $content = json_decode($entry->content, true) ?? [];
+
+            $extra = [
+                'delta_ms'        => $deltaMs,
+                'duration_own_ms' => $this->formatter->extractOwnDuration($entry->type, $content),
+                'origin'          => $this->formatter->extractOrigin($entry, $content),
+                'is_slow'         => !empty($content['slow']),
+                'memory_kb'       => isset($content['memory'])
+                    ? (int) round((float) $content['memory'] * 1024)
+                    : null,
+                'traceparent'     => $content['traceparent'] ?? $content['trace_id'] ?? null,
+            ];
+
+            if ($entry->type === 'job' && isset($content['queued_at'])) {
+                try {
+                    $queuedUs = (float) $parseTs($content['queued_at'])->format('U.u');
+                    $firstBatchUs = $firstUs;
+                    $extra['queue_wait_ms'] = max(0, round(($firstBatchUs - $queuedUs) * 1000, 1));
+                } catch (\Throwable) {
+                    $extra['queue_wait_ms'] = null;
+                }
+            }
+
+            if ($entry->type === 'query') {
+                $hash  = $content['hash'] ?? null;
+                $count = $hash ? ($hashCounts[$hash] ?? 1) : 1;
+                $extra['duplicate_count'] = $count;
+                $extra['is_n_plus_one']   = $count >= 3;
+            }
+
+            return array_merge($this->formatter->formatEntryWithSequence($entry, true), $extra);
+        })->values()->toArray();
+
+        $totalDbMs = 0;
+        $slowCount = 0;
+        $peakMemoryKb = 0;
+        $typeCounts = [];
+        foreach ($entries as $e) {
+            $c = json_decode($e->content, true) ?? [];
+            $typeCounts[$e->type] = ($typeCounts[$e->type] ?? 0) + 1;
+            if ($e->type === 'query') {
+                $totalDbMs += (float) ($c['time'] ?? 0);
+                if (!empty($c['slow'])) $slowCount++;
+            }
+            if (isset($c['memory'])) {
+                $kb = (int) round((float) $c['memory'] * 1024);
+                if ($kb > $peakMemoryKb) $peakMemoryKb = $kb;
+            }
+        }
+
+        return [
+            'batch_id'    => $batchId,
+            'total'       => $total,
+            'truncated'   => $total > $limit,
+            'limit'       => $limit,
+            'primary_uuid' => $primaryUuid,
+            'duration_ms' => max(0, round(($lastUs - $firstUs) * 1000, 1)),
+            'entries'     => $formatted,
+            'summary'     => [
+                'total_queries'    => $entries->where('type', 'query')->count(),
+                'total_db_ms'      => round($totalDbMs, 2),
+                'slow_count'       => $slowCount,
+                'duplicate_groups' => count(array_filter($hashCounts, fn ($n) => $n >= 2)),
+                'n_plus_one'       => count(array_filter($hashCounts, fn ($n) => $n >= 3)),
+                'peak_memory_kb'   => $peakMemoryKb ?: null,
+                'type_counts'      => $typeCounts,
+            ],
+        ];
+    }
+}

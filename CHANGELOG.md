@@ -4,6 +4,26 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- `EmbedderContract` interface (`DevSarto\TelescopeLens\Contracts\EmbedderContract`) — type-hint against this for easier mocking and future provider swaps.
+- `LLMProvider` interface (`DevSarto\TelescopeLens\Contracts\LLMProvider`) — `chat(string $system, string $user, int $maxTokens): string`. Bound to `LLMAdapter` in the container.
+- `FilterBuilder` service (`DevSarto\TelescopeLens\Services\FilterBuilder`) — all filter-building, time-range, Qdrant filter-conversion logic extracted from `EntryQueryService`.
+- `BatchViewService` service (`DevSarto\TelescopeLens\Services\BatchViewService`) — batch index view, cursor pagination, batch-tree, sequence/timeline logic extracted from `EntryQueryService`.
+- `SourceMapResolver` service (`DevSarto\TelescopeLens\Services\SourceMapResolver`) — PHP tokenizer I/O logic extracted from `EntryFormatterService`. Caches tokenized file maps per instance.
+- `src/Services/LLM/` — seven dedicated provider classes (`OpenAIProvider`, `AnthropicProvider`, `OpenRouterProvider`, `OllamaProvider`, `HuggingFaceProvider`, `GroqProvider`, `GeminiProvider`) each implementing `LLMProvider`. `LLMAdapter` is now a thin dispatcher that delegates to them.
+
+### Changed
+
+- `Embedder` now implements `EmbedderContract`. HTTP client initialisation is lazy (deferred to first `embed()` call). Fixed state-mutation bug in `embedWithAutoDetection()` where `$this->provider` was incorrectly overwritten to `hf_api`.
+- `EntryQueryService` constructor now requires `FilterBuilder` and `BatchViewService` (auto-resolved by Laravel DI). All existing public methods are retained as thin delegates — no controller or MCP command changes needed.
+- `EntryFormatterService` constructor now requires `SourceMapResolver` (auto-resolved; has a `new SourceMapResolver()` default for manual construction in tests).
+- `IndexBatchJob` now resolves the Telescope DB connection via `getTelescopeConnection()` (from `UsesTelescopeDatabase` trait) — no more fully-qualified `DB::connection()` call.
+
+---
+
 ## [2.0.0] — 2026-04-28
 
 ### Breaking changes
@@ -24,7 +44,7 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 - Keyboard shortcuts: `/` focuses the search input, `Esc` closes the detail panel, `j`/`k` navigate the result list.
 - **"✨ Similar" tab** in the detail panel — finds semantically similar batches via ANN search.
 - AI mode pill now shows a tooltip when AI is not configured instead of silently hiding the button.
-- `AI_AVAILABLE` JavaScript constant injected server-side from `SartoPageController`.
+- `AI_AVAILABLE` JavaScript constant injected server-side from `LensPageController`.
 - Empty-state "Clear filters & reset" button.
 - Version badge updated to `v2.0`.
 
@@ -64,7 +84,7 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 #### Testing
 - 102 tests, 312 assertions (up from 79 / 239).
 - New test files: `ExplainBatchTest`, `SearchSimilarTest`, `SequenceEnrichmentTest`.
-- `SartoPageController` `$ai_available` variable coverage added to `PageTest`.
+- `LensPageController` `$ai_available` variable coverage added to `PageTest`.
 
 ### Fixed
 - `VectorStore::search` call in `searchSimilar` was passing `$limit` as `$filters` (positional mismatch). Fixed to `search($vector, [], [], $limit)`.
@@ -72,7 +92,7 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 - `InstallCommand` publish steps are now non-destructive (guards with `--force` prompts).
 
 ### Changed
-- Default LLM driver changed from `none` → `ollama` in `TelescopeSartoServiceProvider`.
+- Default LLM driver changed from `none` → `ollama` in `TelescopeLensServiceProvider`.
 - `QdrantService` concrete class alias removed from service provider — bind via `VectorStore` contract only.
 - `LLMAdapter` `exclude` field changed from object to array in the SYSTEM_PROMPT contract.
 - `LLMAdapter` `time_hint` now supports `15m` and `6h` options.

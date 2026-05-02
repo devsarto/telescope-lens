@@ -1,6 +1,6 @@
 <?php
 
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 it('returns a list of types with counts', function () {
     // Arrange — query and log are secondary types, excluded from the types endpoint
@@ -11,7 +11,7 @@ it('returns a list of types with counts', function () {
     TelescopeEntryFactory::new()->type('query')->create();  // hidden — secondary type
 
     // Act
-    $response = $this->getJson('/telescope-sarto/types');
+    $response = $this->getJson('/telescope-lens/types');
 
     // Assert
     $response->assertStatus(200);
@@ -28,7 +28,7 @@ it('returns zero types when no entries exist', function () {
     // Arrange — database is empty after setUp
 
     // Act
-    $response = $this->getJson('/telescope-sarto/types');
+    $response = $this->getJson('/telescope-lens/types');
 
     // Assert
     $response->assertStatus(200);

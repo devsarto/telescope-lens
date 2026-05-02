@@ -1,6 +1,6 @@
 <?php
 
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 it('returns tags with counts', function () {
     // Arrange
@@ -10,7 +10,7 @@ it('returns tags with counts', function () {
     TelescopeEntryFactory::new()->type('model')->withTag('App\\Models\\Order:42')->create();
 
     // Act
-    $response = $this->getJson('/telescope-sarto/tags');
+    $response = $this->getJson('/telescope-lens/tags');
 
     // Assert
     $response->assertStatus(200);
@@ -29,7 +29,7 @@ it('filters tags by q parameter', function () {
     TelescopeEntryFactory::new()->type('model')->withTag('App\\Models\\Order:99')->create();
 
     // Act
-    $response = $this->getJson('/telescope-sarto/tags?q=' . urlencode('App\\Models\\User'));
+    $response = $this->getJson('/telescope-lens/tags?q=' . urlencode('App\\Models\\User'));
 
     // Assert
     $response->assertStatus(200);

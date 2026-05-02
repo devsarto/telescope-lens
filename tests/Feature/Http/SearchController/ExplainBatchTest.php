@@ -1,13 +1,13 @@
 <?php
 
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 beforeEach(function () {
     $this->batchId = 'explain-test-' . uniqid();
 });
 
 it('returns 404 for an unknown batch_id', function () {
-    $response = $this->getJson('/telescope-sarto/batches/nonexistent-batch-xyz/explain');
+    $response = $this->getJson('/telescope-lens/batches/nonexistent-batch-xyz/explain');
 
     $response->assertStatus(404);
     $response->assertJson(['error' => 'Batch not found']);
@@ -20,7 +20,7 @@ it('returns explain structure for a valid batch', function () {
         ->content(['method' => 'GET', 'uri' => '/api/orders', 'response_status' => 200, 'duration' => 120])
         ->create();
 
-    $response = $this->getJson("/telescope-sarto/batches/{$this->batchId}/explain");
+    $response = $this->getJson("/telescope-lens/batches/{$this->batchId}/explain");
 
     $response->assertStatus(200);
     $response->assertJsonStructure([
@@ -44,7 +44,7 @@ it('includes ok issue when no problems detected', function () {
         ->content(['method' => 'GET', 'uri' => '/api/fast', 'response_status' => 200, 'duration' => 40])
         ->create();
 
-    $response = $this->getJson("/telescope-sarto/batches/{$this->batchId}/explain");
+    $response = $this->getJson("/telescope-lens/batches/{$this->batchId}/explain");
 
     $issues = $response->json('issues');
     expect($issues)->not->toBeEmpty();
@@ -61,7 +61,7 @@ it('reports slow_queries issue when batch has slow queries', function () {
         ->content(['sql' => 'SELECT * FROM orders', 'time' => 800, 'slow' => true])
         ->create();
 
-    $response = $this->getJson("/telescope-sarto/batches/{$this->batchId}/explain");
+    $response = $this->getJson("/telescope-lens/batches/{$this->batchId}/explain");
 
     $types = array_column($response->json('issues'), 'type');
     expect($types)->toContain('slow_queries');
@@ -83,7 +83,7 @@ it('reports n_plus_one issue when three or more identical queries exist', functi
             ->create();
     }
 
-    $response = $this->getJson("/telescope-sarto/batches/{$this->batchId}/explain");
+    $response = $this->getJson("/telescope-lens/batches/{$this->batchId}/explain");
 
     $types = array_column($response->json('issues'), 'type');
     expect($types)->toContain('n_plus_one');

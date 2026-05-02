@@ -1,6 +1,6 @@
 <?php
 
-use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
+use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Database\Query\Builder;
 
 $traitUser = new class {

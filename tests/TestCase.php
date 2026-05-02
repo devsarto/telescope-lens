@@ -1,11 +1,11 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Tests;
+namespace DevSarto\TelescopeLens\Tests;
 
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
-use DevSarto\TelescopeSarto\TelescopeSartoServiceProvider;
+use DevSarto\TelescopeLens\TelescopeLensServiceProvider;
 
 class TestCase extends OrchestraTestCase
 {
@@ -17,7 +17,7 @@ class TestCase extends OrchestraTestCase
 
     protected function getPackageProviders($app): array
     {
-        return [TelescopeSartoServiceProvider::class];
+        return [TelescopeLensServiceProvider::class];
     }
 
     protected function defineEnvironment($app): void
@@ -29,10 +29,10 @@ class TestCase extends OrchestraTestCase
             'prefix'   => '',
         ]);
         $app['config']->set('telescope.storage.database.connection', 'testing');
-        $app['config']->set('telescope-sarto.qdrant.enabled', false);
-        $app['config']->set('telescope-sarto.llm.driver', 'none');
-        $app['config']->set('telescope-sarto.route.prefix', 'telescope-sarto');
-        $app['config']->set('telescope-sarto.route.middleware', []);
+        $app['config']->set('telescope-lens.qdrant.enabled', false);
+        $app['config']->set('telescope-lens.llm.driver', 'none');
+        $app['config']->set('telescope-lens.route.prefix', 'telescope-lens');
+        $app['config']->set('telescope-lens.route.middleware', []);
     }
 
     protected function setUpDatabase(): void

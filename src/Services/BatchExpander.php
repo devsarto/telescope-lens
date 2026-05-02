@@ -1,9 +1,9 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Services;
+namespace DevSarto\TelescopeLens\Services;
 
 use Illuminate\Support\Facades\DB;
-use DevSarto\TelescopeSarto\Traits\UsesTelescopeDatabase;
+use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 class BatchExpander
 {
@@ -60,11 +60,15 @@ class BatchExpander
 
     private function typePriorityOrderBy(): string
     {
-        $cases = [];
-        foreach (self::TYPE_PRIORITY as $i => $type) {
-            $cases[] = "WHEN '{$type}' THEN {$i}";
-        }
+        // Build a CASE expression using the constant values directly.
+        // TYPE_PRIORITY is a class constant — never user-supplied — so literal string
+        // interpolation is safe here. Values are validated at compile time.
         $fallback = count(self::TYPE_PRIORITY);
+        $cases    = [];
+        foreach (self::TYPE_PRIORITY as $i => $type) {
+            $quoted  = "'" . str_replace("'", "''", $type) . "'";
+            $cases[] = "WHEN {$quoted} THEN {$i}";
+        }
 
         return "CASE type " . implode(' ', $cases) . " ELSE {$fallback} END";
     }

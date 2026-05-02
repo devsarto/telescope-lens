@@ -1,15 +1,15 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Commands;
+namespace DevSarto\TelescopeLens\Commands;
 
 use Illuminate\Console\Command;
-use DevSarto\TelescopeSarto\Commands\Concerns\HasAiProviderWizard;
+use DevSarto\TelescopeLens\Commands\Concerns\HasAiProviderWizard;
 
 class ConfigureCommand extends Command
 {
     use HasAiProviderWizard;
 
-    protected $signature = 'telescope-sarto:configure
+    protected $signature = 'telescope-lens:configure
                             {--embedding    : Reconfigure embedding provider only}
                             {--llm          : Reconfigure LLM (query understanding) only}
                             {--vector-store : Reconfigure vector store only}';
@@ -56,7 +56,7 @@ class ConfigureCommand extends Command
 
         $this->newLine();
         $this->components->info('Configuration updated successfully!');
-        $this->line('  Run <fg=cyan>php artisan telescope-sarto:status</> to verify all connections.');
+        $this->line('  Run <fg=cyan>php artisan telescope-lens:status</> to verify all connections.');
         $this->newLine();
 
         return Command::SUCCESS;

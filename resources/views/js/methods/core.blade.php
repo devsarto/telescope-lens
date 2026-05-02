@@ -1,0 +1,167 @@
+        // ─── State ────────────────────────────────────────
+        query:        '',
+        semanticMode: false,
+        aiAvailable:  AI_AVAILABLE,
+        darkMode:     false,
+        loading:      false,
+        loadingMore:  false,
+        hasMore:      false,
+        lastSequence: null,
+        entries:      [],
+        resultType:   '',
+        types:        [],
+
+        filters: {
+            type:           '',
+            date_from:      '',
+            date_to:        '',
+            time_range:     '',
+            user_id:        '',
+            tag:            '',
+            status:         '',
+            method:         '',
+            log_level:      '',
+            batch_id:       '',
+            limit:          '50',
+        },
+
+        // ─── Detail panel ──────────────────────────────────
+        selectedEntry:       null,
+        detailTab:           'entry',
+        batchTree:           null,
+        batchTreeLoading:    false,
+        openTreeSections:    [],
+        expandedTreeRows:    [],
+        timeline:            null,
+        timelineLoading:     false,
+        timelineIssues:      [],
+        timelineOrder:       'asc',
+        expandedTimelineRows:[],
+        perfPanelOpen:       false,
+        aiExplain:           null,
+        aiExplainLoading:    false,
+        aiExplainAvailable:  true,
+        expandedStacks:      [],
+        entryStackExpanded:  false,
+        showRawEntry:        false,
+        similarBatches:      [],
+        similarLoading:      false,
+        similarLoaded:       false,
+
+        // ─── Resize state ──────────────────────────────────
+        isResizing:       false,
+        startX:           0,
+        startWidth:       0,
+
+        // ─── Init ──────────────────────────────────────────
+        init() {
+            this.darkMode = localStorage.getItem('ts-dark-mode') === '1';
+            this._restoreFromUrl();
+            this.loadTypes();
+            this.search();
+            this.$nextTick(() => this.$refs.searchInput && this.$refs.searchInput.focus());
+
+            document.addEventListener('mousemove', (e) => this.onResize(e));
+            document.addEventListener('mouseup', () => this.endResize());
+            document.addEventListener('mouseleave', () => this.endResize());
+
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                const tag = (e.target?.tagName || '').toLowerCase();
+                const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+                // / — focus search
+                if (e.key === '/' && !isInput && !e.metaKey && !e.ctrlKey) {
+                    e.preventDefault();
+                    this.$refs.searchInput && this.$refs.searchInput.focus();
+                }
+                // Escape — close detail / blur search
+                if (e.key === 'Escape') {
+                    if (isInput) { e.target.blur(); return; }
+                    this.selectedEntry = null;
+                }
+                // j — next entry
+                if (e.key === 'j' && !isInput) {
+                    e.preventDefault();
+                    const idx = this.entries.findIndex(en => en.uuid === this.selectedEntry?.uuid);
+                    const next = this.entries[idx + 1];
+                    if (next) this.selectEntry(next);
+                }
+                // k — previous entry
+                if (e.key === 'k' && !isInput) {
+                    e.preventDefault();
+                    const idx = this.entries.findIndex(en => en.uuid === this.selectedEntry?.uuid);
+                    const prev = this.entries[idx - 1];
+                    if (prev) this.selectEntry(prev);
+                }
+            });
+
+            // Restore URL state on browser back/forward
+            window.addEventListener('popstate', () => {
+                this._restoreFromUrl();
+                this.search();
+            });
+        },
+
+        // ─── Dark mode ─────────────────────────────────────
+        toggleDark() {
+            this.darkMode = !this.darkMode;
+            localStorage.setItem('ts-dark-mode', this.darkMode ? '1' : '0');
+        },
+
+        // ─── Resize methods ────────────────────────────────
+        startResize(e) {
+            e.preventDefault();
+            this.isResizing = true;
+            this.startX = e.clientX;
+            const panel = this.$refs.detailPanel;
+            this.startWidth = panel ? panel.offsetWidth : Math.round(window.innerWidth * 0.4);
+            document.body.style.userSelect = 'none';
+            document.body.style.cursor = 'col-resize';
+        },
+
+        onResize(e) {
+            if (!this.isResizing) return;
+            e.preventDefault();
+            const delta = e.clientX - this.startX;
+            const panel = this.$refs.detailPanel;
+            if (!panel) return;
+            
+            const newWidth = Math.max(300, Math.min(this.startWidth - delta, window.innerWidth - 200));
+            panel.style.width = newWidth + 'px';
+            panel.style.maxWidth = newWidth + 'px';
+        },
+
+        endResize() {
+            if (this.isResizing) {
+                document.body.style.userSelect = '';
+                document.body.style.cursor = '';
+            }
+            this.isResizing = false;
+        },
+
+        // ─── Types ─────────────────────────────────────────
+        loadTypes() {
+            const ORDER = [
+                'request', 'exception', 'job', 'command',
+                'mail', 'notification', 'schedule', 'event', 'client_request',
+            ];
+
+            fetch(`${SARTO_PREFIX}/types`)
+                .then(r => r.json())
+                .then(d => {
+                    const fromDb = d.types || [];
+                    const dbMap  = Object.fromEntries(fromDb.map(t => [t.type, t.count]));
+
+                    // Known types in priority order, then any unknown custom types appended
+                    const ordered = ORDER.filter(t => t in dbMap).map(t => ({ type: t, count: dbMap[t] }));
+                    const custom  = fromDb.filter(t => !ORDER.includes(t.type));
+
+                    this.types = [...ordered, ...custom];
+                });
+        },
+
+        // ─── Type filter change ────────────────────────────
+        onTypeChange() {
+            this.search();
+        },

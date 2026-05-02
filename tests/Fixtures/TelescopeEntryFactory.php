@@ -1,6 +1,6 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Tests\Fixtures;
+namespace DevSarto\TelescopeLens\Tests\Fixtures;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;

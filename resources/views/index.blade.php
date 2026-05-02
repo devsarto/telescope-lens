@@ -518,7 +518,7 @@ function telescopeSarto() {
 
         async loadTypes() {
             try {
-                const r = await fetch('{{ url(config("telescope-sarto.route.prefix", "telescope-sarto") . "/types") }}');
+                const r = await fetch('{{ url(config("telescope-lens.route.prefix", "telescope-lens") . "/types") }}');
                 const d = await r.json();
                 this.availableTypes = d.types || [];
             } catch (e) { console.warn('types load failed', e); }
@@ -548,11 +548,11 @@ function telescopeSarto() {
 
                 if (this.semanticMode && this.query.trim()) {
                     params = this.buildParams({ q: this.query });
-                    url = '{{ url(config("telescope-sarto.route.prefix", "telescope-sarto") . "/search") }}?' + params;
+                    url = '{{ url(config("telescope-lens.route.prefix", "telescope-lens") . "/search") }}?' + params;
                 } else {
                     params = this.buildParams(this.query.trim() ? { q: this.query } : {});
                     if (append && this.lastSequence) params.set('before_sequence', this.lastSequence);
-                    url = '{{ url(config("telescope-sarto.route.prefix", "telescope-sarto") . "/entries") }}?' + params;
+                    url = '{{ url(config("telescope-lens.route.prefix", "telescope-lens") . "/entries") }}?' + params;
                 }
 
                 const r = await fetch(url);
@@ -600,7 +600,7 @@ function telescopeSarto() {
             try {
                 // fetch the last entry's actual sequence from DB via a detail call
                 const last = this.entries[this.entries.length - 1];
-                const r2 = await fetch(`{{ url(config("telescope-sarto.route.prefix", "telescope-sarto") . "/entries") }}/${last.uuid}`);
+                const r2 = await fetch(`{{ url(config("telescope-lens.route.prefix", "telescope-lens") . "/entries") }}/${last.uuid}`);
                 const d2 = await r2.json();
                 // Telescope entries have sequence — we don't expose it in detail... use another approach
                 // Instead use: offset via total already fetched
@@ -609,7 +609,7 @@ function telescopeSarto() {
                 // Fall back: request with before_sequence if we stored it
                 if (this.lastSequence) params.set('before_sequence', this.lastSequence);
 
-                const r = await fetch('{{ url(config("telescope-sarto.route.prefix", "telescope-sarto") . "/entries") }}?' + params);
+                const r = await fetch('{{ url(config("telescope-lens.route.prefix", "telescope-lens") . "/entries") }}?' + params);
                 const d = await r.json();
                 const newEntries = (d.entries || []).filter(e => !this.entries.find(ex => ex.uuid === e.uuid));
                 this.entries.push(...newEntries);
@@ -648,7 +648,7 @@ function telescopeSarto() {
             this.entryDetail = null;
             this.selectedEntry = entry;
             try {
-                const r = await fetch(`{{ url(config("telescope-sarto.route.prefix", "telescope-sarto") . "/entries") }}/${entry.uuid}`);
+                const r = await fetch(`{{ url(config("telescope-lens.route.prefix", "telescope-lens") . "/entries") }}/${entry.uuid}`);
                 this.entryDetail = await r.json();
             } catch(e) {
                 console.error('detail load failed', e);
@@ -660,7 +660,7 @@ function telescopeSarto() {
         async fetchTagSuggestions() {
             if (this.tagInput.length < 2) { this.tagSuggestions = []; return; }
             try {
-                const r = await fetch(`{{ url(config("telescope-sarto.route.prefix", "telescope-sarto") . "/tags") }}?q=${encodeURIComponent(this.tagInput)}`);
+                const r = await fetch(`{{ url(config("telescope-lens.route.prefix", "telescope-lens") . "/tags") }}?q=${encodeURIComponent(this.tagInput)}`);
                 const d = await r.json();
                 this.tagSuggestions = (d.tags || []).slice(0, 8);
             } catch(e) { this.tagSuggestions = []; }

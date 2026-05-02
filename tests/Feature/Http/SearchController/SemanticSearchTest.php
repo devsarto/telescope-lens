@@ -1,9 +1,9 @@
 <?php
 
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
-use DevSarto\TelescopeSarto\Services\Embedder;
-use DevSarto\TelescopeSarto\Services\QueryProcessorService;
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Services\QueryProcessorService;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 afterEach(function () {
     Mockery::close();
@@ -38,7 +38,7 @@ it('hydrates semantic vector hits stored as batch ids', function () {
         ->andReturn([$batchId]);
     app()->instance(VectorStore::class, $vectorStore);
 
-    $response = $this->getJson('/telescope-sarto/search?q=orders');
+    $response = $this->getJson('/telescope-lens/search?q=orders');
 
     $response->assertOk()
         ->assertJsonPath('type', 'ai_search')
@@ -67,7 +67,7 @@ it('passes LLM exclude entry types to vector search as type exclusions', functio
         ->andReturn([]);
     app()->instance(VectorStore::class, $vectorStore);
 
-    $this->getJson('/telescope-sarto/search?q=failed+jobs')->assertOk();
+    $this->getJson('/telescope-lens/search?q=failed+jobs')->assertOk();
 });
 
 it('drops excluded types at SQL hydration so batch siblings cannot smuggle them in', function () {
@@ -106,7 +106,7 @@ it('drops excluded types at SQL hydration so batch siblings cannot smuggle them 
         ->andReturn([$batchId]);
     app()->instance(VectorStore::class, $vectorStore);
 
-    $response = $this->getJson('/telescope-sarto/search?q=failed+sync');
+    $response = $this->getJson('/telescope-lens/search?q=failed+sync');
 
     $response->assertOk();
     $uuids = collect($response->json('entries'))->pluck('uuid')->all();
@@ -141,7 +141,7 @@ it('returns hidden types from semantic search when explicitly filtered (eg type=
         ->andReturn([$batchId]);
     app()->instance(VectorStore::class, $vectorStore);
 
-    $response = $this->getJson('/telescope-sarto/search?q=orders');
+    $response = $this->getJson('/telescope-lens/search?q=orders');
 
     $response->assertOk();
     $uuids = collect($response->json('entries'))->pluck('uuid')->all();
@@ -149,7 +149,7 @@ it('returns hidden types from semantic search when explicitly filtered (eg type=
 });
 
 it('returns 429 when the search rate limit is exceeded', function () {
-    config()->set('telescope-sarto.rate_limit.search', 1);
+    config()->set('telescope-lens.rate_limit.search', 1);
 
     $processor = Mockery::mock(QueryProcessorService::class);
     $processor->shouldReceive('process')->andReturn([
@@ -168,6 +168,6 @@ it('returns 429 when the search rate limit is exceeded', function () {
     $vectorStore->shouldReceive('searchIndexableEntries')->andReturn([]);
     app()->instance(VectorStore::class, $vectorStore);
 
-    $this->getJson('/telescope-sarto/search?q=a')->assertOk();
-    $this->getJson('/telescope-sarto/search?q=a')->assertStatus(429);
+    $this->getJson('/telescope-lens/search?q=a')->assertOk();
+    $this->getJson('/telescope-lens/search?q=a')->assertStatus(429);
 });

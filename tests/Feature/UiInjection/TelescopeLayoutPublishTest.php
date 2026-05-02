@@ -11,12 +11,12 @@ it('publishes telescope layout override from package', function () {
 
     // Act
     Artisan::call('vendor:publish', [
-        '--tag' => 'telescope-sarto-telescope-views',
+        '--tag' => 'telescope-lens-telescope-views',
         '--force' => true,
     ]);
 
     // Assert
     expect(file_exists($target))->toBeTrue()
-        ->and(file_get_contents($target))->toContain('telescope-sarto')
+        ->and(file_get_contents($target))->toContain('telescope-lens')
         ->and(file_get_contents($target))->toContain('AI Search');
 });

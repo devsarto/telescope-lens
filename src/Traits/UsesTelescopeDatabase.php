@@ -1,6 +1,6 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Traits;
+namespace DevSarto\TelescopeLens\Traits;
 
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;

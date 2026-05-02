@@ -2,7 +2,7 @@
 
 it('returns 200 at the sarto page route', function () {
     // Act
-    $response = $this->get('/telescope-sarto');
+    $response = $this->get('/telescope-lens');
 
     // Assert
     $response->assertStatus(200);
@@ -10,16 +10,16 @@ it('returns 200 at the sarto page route', function () {
 
 it('page contains Alpine.js component marker', function () {
     // Act
-    $response = $this->get('/telescope-sarto');
+    $response = $this->get('/telescope-lens');
 
     // Assert
-    $response->assertSee('telescopeSartoPage', false);
+    $response->assertSee('telescopeLensPage', false);
     $response->assertSee('x-data', false);
 });
 
 it('page contains search input', function () {
     // Act
-    $response = $this->get('/telescope-sarto');
+    $response = $this->get('/telescope-lens');
 
     // Assert
     $response->assertSee('ts-search-input', false);
@@ -27,7 +27,7 @@ it('page contains search input', function () {
 
 it('page contains links back to native telescope pages', function () {
     // Act
-    $response = $this->get('/telescope-sarto');
+    $response = $this->get('/telescope-lens');
 
     // Assert
     // Sidebar links back to telescope
@@ -37,7 +37,7 @@ it('page contains links back to native telescope pages', function () {
 
 it('page contains batch tree and timeline UI markers', function () {
     // Act
-    $response = $this->get('/telescope-sarto');
+    $response = $this->get('/telescope-lens');
 
     // Assert
     $response->assertSee('batch-tree', false);
@@ -47,9 +47,9 @@ it('page contains batch tree and timeline UI markers', function () {
 });
 
 it('passes ai_available as true when embedding provider is not none', function () {
-    config()->set('telescope-sarto.embedding.provider', 'ollama');
+    config()->set('telescope-lens.embedding.provider', 'ollama');
 
-    $response = $this->get('/telescope-sarto');
+    $response = $this->get('/telescope-lens');
 
     $response->assertStatus(200);
     // The view injects AI_AVAILABLE as a JS constant
@@ -58,9 +58,9 @@ it('passes ai_available as true when embedding provider is not none', function (
 });
 
 it('passes ai_available as false when embedding provider is none', function () {
-    config()->set('telescope-sarto.embedding.provider', 'none');
+    config()->set('telescope-lens.embedding.provider', 'none');
 
-    $response = $this->get('/telescope-sarto');
+    $response = $this->get('/telescope-lens');
 
     $response->assertStatus(200);
     $response->assertSee('AI_AVAILABLE', false);

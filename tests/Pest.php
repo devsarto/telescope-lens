@@ -1,3 +1,3 @@
 <?php
 
-uses(DevSarto\TelescopeSarto\Tests\TestCase::class)->in('Feature', 'Unit');
+uses(DevSarto\TelescopeLens\Tests\TestCase::class)->in('Feature', 'Unit');

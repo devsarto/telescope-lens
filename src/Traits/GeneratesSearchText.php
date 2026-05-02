@@ -1,6 +1,6 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Traits;
+namespace DevSarto\TelescopeLens\Traits;
 
 /**
  * GeneratesSearchText — per-type search text composers.
@@ -51,6 +51,21 @@ trait GeneratesSearchText
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
+
+    /**
+     * Expand a PascalCase/CamelCase identifier into space-separated words alongside
+     * the original, so sentence-transformer models can match natural-language queries.
+     *
+     * SyncInvoiceWithOdooJob → "Sync Invoice With Odoo Job SyncInvoiceWithOdooJob"
+     */
+    private function expandCamelCase(string $name): string
+    {
+        $spaced = preg_replace('/(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/', ' ', $name);
+        // Only prepend the spaced version when it actually differs from the original
+        return ($spaced !== null && $spaced !== $name)
+            ? trim($spaced) . ' ' . $name
+            : $name;
+    }
 
     /**
      * Return "user_id=N email=foo@bar.com name=Foo" identity anchor from a content.user block.
@@ -116,11 +131,12 @@ trait GeneratesSearchText
     private function searchTextForException(array $content): string
     {
         $class   = $content['class'] ?? 'Exception';
+        $expanded = $this->expandCamelCase(class_basename($class));
         $message = isset($content['message']) ? substr($content['message'], 0, 300) : '';
         $file    = $content['file'] ?? '';
         $line    = isset($content['line']) ? 'line:' . $content['line'] : '';
 
-        $parts = array_filter([$class, $message, $file, $line]);
+        $parts = array_filter([$expanded, $message, $file, $line]);
         $text  = implode(' ', $parts);
 
         $userAnchor = $this->userAnchor($content);
@@ -134,7 +150,7 @@ trait GeneratesSearchText
     private function searchTextForJob(array $content): string
     {
         $name       = $content['displayName'] ?? $content['job'] ?? 'UnknownJob';
-        $shortName  = class_basename($name);
+        $shortName  = $this->expandCamelCase(class_basename($name));
         $status     = $content['status'] ?? '';
         $queue      = $content['queue'] ?? '';
         $connection = $content['connection'] ?? '';
@@ -190,7 +206,7 @@ trait GeneratesSearchText
     {
         $model      = $content['model'] ?? '';
         $action     = $content['action'] ?? '';
-        $shortModel = class_basename($model);
+        $shortModel = $this->expandCamelCase(class_basename($model));
         $key        = isset($content['key']) ? 'id=' . $content['key'] : '';
 
         return implode(' ', array_filter([$shortModel, $action, $key, $model]));
@@ -199,7 +215,7 @@ trait GeneratesSearchText
     private function searchTextForNotification(array $content): string
     {
         $notification      = $content['notification'] ?? '';
-        $shortNotification = class_basename($notification);
+        $shortNotification = $this->expandCamelCase(class_basename($notification));
         $channel           = $content['channel'] ?? '';
         $notifiable        = $content['notifiable'] ?? '';
         $subject           = isset($content['subject']) ? substr($content['subject'], 0, 200) : '';
@@ -211,8 +227,11 @@ trait GeneratesSearchText
     private function searchTextForEvent(array $content): string
     {
         $name      = $content['name'] ?? '';
-        $shortName = class_basename($name);
-        $listeners = implode(' ', array_map('class_basename', (array) ($content['listeners'] ?? [])));
+        $shortName = $this->expandCamelCase(class_basename($name));
+        $listeners = implode(' ', array_map(
+            fn ($l) => $this->expandCamelCase(class_basename($l)),
+            (array) ($content['listeners'] ?? [])
+        ));
 
         return implode(' ', array_filter([$shortName, $name, $listeners]));
     }

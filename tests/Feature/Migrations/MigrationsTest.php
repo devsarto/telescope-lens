@@ -29,7 +29,7 @@ beforeEach(function () {
 });
 
 it('package migrations are auto-loaded by the service provider', function () {
-    config()->set('telescope-sarto.vector_store.driver', 'qdrant');
+    config()->set('telescope-lens.vector_store.driver', 'qdrant');
 
     $exit = Artisan::call('migrate', ['--database' => 'fresh', '--force' => true]);
     expect($exit)->toBe(0);
@@ -48,7 +48,7 @@ it('package migrations are auto-loaded by the service provider', function () {
 });
 
 it('pgvector migration is a no-op on non-pgsql driver even when driver=pgvector', function () {
-    config()->set('telescope-sarto.vector_store.driver', 'pgvector');
+    config()->set('telescope-lens.vector_store.driver', 'pgvector');
 
     $exit = Artisan::call('migrate', ['--database' => 'fresh', '--force' => true]);
     expect($exit)->toBe(0);

@@ -1,7 +1,7 @@
 <?php
 
-use DevSarto\TelescopeSarto\Tests\Fixtures\TelescopeEntryFactory;
-use DevSarto\TelescopeSarto\Traits\GeneratesSearchText;
+use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
+use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
 
 // Concrete test class that uses the trait
 $traitUser = new class {

@@ -1,11 +1,11 @@
 <?php
 
-namespace DevSarto\TelescopeSarto\Services;
+namespace DevSarto\TelescopeLens\Services;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\RequestOptions;
-use DevSarto\TelescopeSarto\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Contracts\VectorStore;
 
 class QdrantService implements VectorStore
 {
@@ -44,7 +44,7 @@ class QdrantService implements VectorStore
     {
         $body = [
             'vectors' => [
-                'size'     => 384,
+                'size'     => (int) config('telescope-lens.embedding.dimensions', 384),
                 'distance' => 'Cosine',
             ],
         ];
@@ -267,14 +267,11 @@ class QdrantService implements VectorStore
                 return true;
             } catch (GuzzleException $e) {
                 $attempts++;
-                // Log error for observability
-                if (function_exists('logger')) {
-                    logger()->warning("QdrantService request failed (attempt $attempts/$retries): " . $e->getMessage());
-                }
+                usleep(200000); // 200ms
                 if ($attempts >= $retries) {
                     throw $e;
                 }
-                usleep(200000); // 200ms
+                \Illuminate\Support\Facades\Log::warning("QdrantService request failed (attempt {$attempts}/{$retries}): " . $e->getMessage());
             }
         } while ($attempts < $retries);
         return false;
