@@ -48,7 +48,7 @@ return [
         'ollama_model' => env('OLLAMA_EMBED_MODEL', 'nomic-embed-text'),
         'custom_url'   => env('TELESCOPE_AI_EMBED_URL'),
         // Provider-specific API keys
-        'openai_api_key'  => env('OPENAI_API_KEY'),
+        'openai_api_key'  => env('OPENAI_API_KEY', env('TELESCOPE_AI_API_KEY')),
         'mistral_api_key' => env('MISTRAL_API_KEY'),
         'jina_api_key'    => env('JINA_API_KEY'),
         'voyage_api_key'  => env('VOYAGE_API_KEY'),
@@ -61,7 +61,7 @@ return [
         // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface' | 'groq' | 'gemini' | 'mistral'
 
         'openai' => [
-            'api_key'  => env('OPENAI_API_KEY'),
+            'api_key'  => env('OPENAI_API_KEY', env('TELESCOPE_AI_API_KEY')),
             'model'    => env('OPENAI_LLM_MODEL', 'gpt-4o-mini'),
             'base_url' => 'https://api.openai.com/v1',
         ],
@@ -103,6 +103,24 @@ return [
             'api_key' => env('MISTRAL_API_KEY'),
             'model'   => env('MISTRAL_LLM_MODEL', 'mistral-small-latest'),
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Queue settings for IndexBatchJob
+    |--------------------------------------------------------------------------
+    | The embedding job defaults to 'sync' so it runs immediately after each
+    | Telescope entry is stored — no queue worker required. This is the right
+    | default for development; Qdrant stays up-to-date with no extra setup.
+    |
+    | For staging / production where embedding latency matters, set:
+    |   TELESCOPE_LENS_QUEUE_CONNECTION=database  (or redis, sqs, …)
+    |   TELESCOPE_LENS_QUEUE=telescope            (optional dedicated queue)
+    | and run:  php artisan queue:work --queue=telescope
+    */
+    'queue' => [
+        'connection' => env('TELESCOPE_LENS_QUEUE_CONNECTION', 'sync'),
+        'name'       => env('TELESCOPE_LENS_QUEUE', 'default'),
     ],
 
     'query_processing' => [

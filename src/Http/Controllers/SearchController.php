@@ -8,9 +8,10 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use DevSarto\TelescopeLens\Contracts\EmbedderContract;
-use DevSarto\TelescopeLens\Contracts\LLMProvider;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\BatchContext;
+use DevSarto\TelescopeLens\Services\BatchAnalysisService;
+use DevSarto\TelescopeLens\Services\BatchExpander;
 use DevSarto\TelescopeLens\Services\BatchViewService;
 use DevSarto\TelescopeLens\Services\EntryQueryService;
 use DevSarto\TelescopeLens\Services\FilterBuilder;
@@ -19,13 +20,14 @@ use DevSarto\TelescopeLens\Services\QueryProcessorService;
 class SearchController extends Controller
 {
     public function __construct(
-        private readonly EntryQueryService     $queryService,
-        private readonly FilterBuilder         $filterBuilder,
-        private readonly BatchViewService      $batchViewService,
-        private readonly EmbedderContract      $embedder,
-        private readonly VectorStore           $vectorStore,
+        private readonly EntryQueryService    $queryService,
+        private readonly FilterBuilder        $filterBuilder,
+        private readonly BatchViewService     $batchViewService,
+        private readonly BatchAnalysisService $analysisService,
+        private readonly BatchExpander        $expander,
+        private readonly EmbedderContract     $embedder,
+        private readonly VectorStore          $vectorStore,
         private readonly QueryProcessorService $processor,
-        private readonly LLMProvider           $llm,
     ) {}
 
     /** Returns 429 JsonResponse when rate limit exceeded, null to proceed. */
@@ -82,6 +84,10 @@ class SearchController extends Controller
             $ids = $indexOnly
                 ? $this->vectorStore->searchIndexableEntries($vector, $vectorFilters, $vectorExclude, $limit)
                 : $this->vectorStore->search($vector, $vectorFilters, $vectorExclude, $limit);
+
+            if (!empty($ids) && config('telescope-lens.batch_expansion.enabled', true)) {
+                $ids = $this->expander->expand($ids, (int) config('telescope-lens.batch_expansion.max_siblings', 50));
+            }
 
             if (empty($ids)) {
                 $entries = $this->queryService->fallbackSearch($intent->cleanedQuery, $mergedFilters, $limit);
@@ -242,113 +248,19 @@ class SearchController extends Controller
         return response()->json($result);
     }
 
-    /**
-     * Structured performance analysis for a batch: issues, perf summary, primary entry metadata.
-     */
+    /** Structured performance analysis for a batch: issues, perf summary, primary entry metadata. */
     public function explainBatch(Request $request, string $batchId): JsonResponse
     {
         if ($limited = $this->enforceRateLimit($request, 'inspect')) {
             return $limited;
         }
 
-        $limit  = 500;
-        $result = $this->batchViewService->buildSequence(BatchContext::fromIds($batchId), $limit);
-
+        $result = $this->batchViewService->buildSequence(BatchContext::fromIds($batchId), 500);
         if ($result === null) {
             return response()->json(['error' => 'Batch not found'], 404);
         }
 
-        $summary = $result['summary'] ?? [];
-        $issues  = [];
-
-        // Detect N+1 queries
-        if (($summary['n_plus_one'] ?? 0) > 0) {
-            $issues[] = [
-                'severity' => 'high',
-                'type'     => 'n_plus_one',
-                'message'  => sprintf('%d N+1 query group(s) detected — consider eager loading.', $summary['n_plus_one']),
-            ];
-        }
-
-        if (($summary['duplicate_groups'] ?? 0) > 0 && ($summary['n_plus_one'] ?? 0) === 0) {
-            $issues[] = [
-                'severity' => 'medium',
-                'type'     => 'duplicate_queries',
-                'message'  => sprintf('%d duplicate query group(s) detected.', $summary['duplicate_groups']),
-            ];
-        }
-
-        if (($summary['slow_count'] ?? 0) > 0) {
-            $issues[] = [
-                'severity' => 'high',
-                'type'     => 'slow_queries',
-                'message'  => sprintf('%d slow quer%s detected.', $summary['slow_count'], $summary['slow_count'] > 1 ? 'ies' : 'y'),
-            ];
-        }
-
-        $totalDbMs = (float) ($summary['total_db_ms'] ?? 0);
-        if ($totalDbMs > 500 && ($summary['slow_count'] ?? 0) === 0) {
-            $issues[] = [
-                'severity' => 'medium',
-                'type'     => 'high_db_time',
-                'message'  => sprintf('Total DB time is %sms across %d quer%s.',
-                    round($totalDbMs, 1),
-                    $summary['total_queries'] ?? 0,
-                    ($summary['total_queries'] ?? 0) !== 1 ? 'ies' : 'y',
-                ),
-            ];
-        }
-
-        $durationMs = (float) ($result['duration_ms'] ?? 0);
-        if ($durationMs > 2000) {
-            $issues[] = [
-                'severity' => 'medium',
-                'type'     => 'slow_request',
-                'message'  => sprintf('Total batch duration is %sms — exceeds 2s threshold.', round($durationMs, 1)),
-            ];
-        }
-
-        $primaryEntry   = null;
-        $primarySummary = '';
-        if ($result['primary_uuid']) {
-            foreach ($result['entries'] as $e) {
-                if ($e['uuid'] === $result['primary_uuid']) {
-                    $primaryEntry = $e;
-                    break;
-                }
-            }
-        }
-        if ($primaryEntry) {
-            $c = is_array($primaryEntry['content'] ?? null) ? $primaryEntry['content'] : (json_decode($primaryEntry['content'] ?? '{}', true) ?? []);
-            $primarySummary = match ($primaryEntry['type'] ?? '') {
-                'request'  => ($c['method'] ?? '') . ' ' . ($c['uri'] ?? '') . ' → ' . ($c['response_status'] ?? '?'),
-                'job'      => ($c['displayName'] ?? $c['job'] ?? 'Job') . ' [' . ($c['status'] ?? '?') . ']',
-                'command'  => ($c['command'] ?? 'artisan') . ' exit:' . ($c['exit_code'] ?? '?'),
-                'exception'=> ($c['class'] ?? 'Exception') . ': ' . substr($c['message'] ?? '', 0, 100),
-                default    => ($primaryEntry['type'] ?? ''),
-            };
-        }
-
-        if (empty($issues)) {
-            $issues[] = ['severity' => 'info', 'type' => 'ok', 'message' => 'No performance issues detected.'];
-        }
-
-        return response()->json([
-            'batch_id'        => $batchId,
-            'primary_type'    => $primaryEntry['type'] ?? null,
-            'primary_summary' => $primarySummary,
-            'duration_ms'     => $durationMs,
-            'peak_memory_kb'  => $summary['peak_memory_kb'] ?? null,
-            'entries_count'   => $result['total'],
-            'performance'     => [
-                'total_queries'    => $summary['total_queries'] ?? 0,
-                'total_db_ms'      => round($totalDbMs, 2),
-                'slow_queries'     => $summary['slow_count'] ?? 0,
-                'n_plus_one_groups'=> $summary['n_plus_one'] ?? 0,
-                'duplicate_groups' => $summary['duplicate_groups'] ?? 0,
-            ],
-            'issues' => $issues,
-        ]);
+        return response()->json(['batch_id' => $batchId] + $this->analysisService->analyse($result));
     }
 
     /**
@@ -366,106 +278,7 @@ class SearchController extends Controller
             return response()->json(['error' => 'Batch not found'], 404);
         }
 
-        $digest = $this->buildBatchDigest($result);
-
-        $driver = (string) config('telescope-lens.llm.driver', '');
-        $apiKey = $driver !== ''
-            ? (string) config("telescope-lens.llm.{$driver}.api_key", '')
-            : '';
-
-        if ($driver === '' || ($driver !== 'ollama' && $apiKey === '')) {
-            return response()->json([
-                'available' => false,
-                'reason'    => 'No LLM driver configured. Set TELESCOPE_AI_PROVIDER and the matching API key.',
-                'digest'    => $digest,
-            ]);
-        }
-
-        $system = "You are a senior Laravel performance engineer. Given a JSON digest of a single Telescope request/job/command batch, produce a brief, technical incident-style report. Be concrete: name the bottleneck (N+1, slow query, exception, queue wait), point at the file:line origin if present, and suggest one or two fixes. No fluff, no greetings. Output plain markdown — short sections with bold headings, max ~180 words.";
-
-        try {
-            $body = $this->llm->chat($system, json_encode($digest, JSON_UNESCAPED_SLASHES), 600);
-        } catch (\Throwable $e) {
-            Log::warning('telescope-lens: AI explain failed', ['error' => $e->getMessage()]);
-            return response()->json([
-                'available' => false,
-                'reason'    => 'AI provider call failed.',
-                'digest'    => $digest,
-            ]);
-        }
-
-        return response()->json([
-            'available'   => true,
-            'explanation' => $body,
-            'digest'      => $digest,
-        ]);
-    }
-
-    /** Builds a compact LLM-safe digest: summary, top-5 slow queries, up to 3 exceptions. */
-    private function buildBatchDigest(array $result): array
-    {
-        $entries = $result['entries'] ?? [];
-        $summary = $result['summary'] ?? [];
-        $primary = null;
-        if (!empty($result['primary_uuid'])) {
-            foreach ($entries as $e) {
-                if (($e['uuid'] ?? null) === $result['primary_uuid']) { $primary = $e; break; }
-            }
-        }
-
-        $primaryDigest = null;
-        if ($primary) {
-            $c = is_array($primary['content'] ?? null) ? $primary['content'] : [];
-            $primaryDigest = match ($primary['type'] ?? '') {
-                'request'  => ['kind'=>'request', 'method'=>$c['method'] ?? null, 'uri'=>$c['uri'] ?? null, 'status'=>$c['response_status'] ?? null, 'duration_ms'=>$primary['duration_own_ms'] ?? null],
-                'job'      => ['kind'=>'job', 'name'=>$c['displayName'] ?? $c['job'] ?? null, 'status'=>$c['status'] ?? null, 'connection'=>$c['connection'] ?? null, 'queue'=>$c['queue'] ?? null],
-                'command'  => ['kind'=>'command', 'command'=>$c['command'] ?? null, 'exit_code'=>$c['exit_code'] ?? null],
-                'exception'=> ['kind'=>'exception', 'class'=>$c['class'] ?? null, 'message'=>mb_substr((string)($c['message'] ?? ''), 0, 200)],
-                default    => ['kind'=>$primary['type'] ?? 'unknown'],
-            };
-        }
-
-        $queries = array_filter($entries, fn ($e) => ($e['type'] ?? null) === 'query' && isset($e['duration_own_ms']));
-        usort($queries, fn ($a, $b) => ($b['duration_own_ms'] ?? 0) <=> ($a['duration_own_ms'] ?? 0));
-        $topSlow = array_map(function ($q) {
-            $c = is_array($q['content'] ?? null) ? $q['content'] : [];
-            return [
-                'duration_ms' => $q['duration_own_ms'] ?? null,
-                'sql'         => mb_substr((string) ($c['sql'] ?? $c['query'] ?? ''), 0, 220),
-                'origin'      => $q['origin'] ?? null,
-                'is_slow'     => (bool) ($q['is_slow'] ?? false),
-                'duplicate_x' => $q['duplicate_count'] ?? 1,
-                'is_n_plus_one' => (bool) ($q['is_n_plus_one'] ?? false),
-            ];
-        }, array_slice($queries, 0, 5));
-
-        $exceptions = [];
-        foreach ($entries as $e) {
-            if (($e['type'] ?? null) !== 'exception') continue;
-            $c = is_array($e['content'] ?? null) ? $e['content'] : [];
-            $exceptions[] = [
-                'class'   => $c['class'] ?? 'Exception',
-                'message' => mb_substr((string) ($c['message'] ?? ''), 0, 220),
-                'origin'  => $e['origin'] ?? null,
-            ];
-            if (count($exceptions) >= 3) break;
-        }
-
-        return [
-            'primary'         => $primaryDigest,
-            'duration_ms'     => $result['duration_ms'] ?? null,
-            'total_entries'   => $result['total'] ?? count($entries),
-            'performance'     => [
-                'total_queries'    => $summary['total_queries'] ?? 0,
-                'total_db_ms'      => $summary['total_db_ms'] ?? 0,
-                'slow_count'       => $summary['slow_count'] ?? 0,
-                'duplicate_groups' => $summary['duplicate_groups'] ?? 0,
-                'n_plus_one'       => $summary['n_plus_one'] ?? 0,
-                'peak_memory_kb'   => $summary['peak_memory_kb'] ?? null,
-            ],
-            'top_slow_queries' => $topSlow,
-            'exceptions'       => $exceptions,
-        ];
+        return response()->json($this->analysisService->aiAnalyse($result));
     }
 
     public function types(): JsonResponse

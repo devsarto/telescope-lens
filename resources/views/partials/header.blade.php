@@ -10,7 +10,7 @@
                 <span class="ts-brand-copy">
                     <span class="ts-brand-title">
                         Telescope Lens
-                        <span class="ts-version-pill">v2.0</span>
+                        <span class="ts-version-pill">v0.1</span>
                     </span>
                     <span class="ts-brand-subtitle">Search, trace, and inspect Telescope batches</span>
                 </span>

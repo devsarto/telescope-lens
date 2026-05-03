@@ -2,66 +2,47 @@
 
 namespace DevSarto\TelescopeLens\Services;
 
-use Illuminate\Support\Facades\DB;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 class BatchExpander
 {
     use UsesTelescopeDatabase;
 
-    /** Priority ordering for result sorting: lower index = higher priority */
-    private const TYPE_PRIORITY = ['exception', 'request', 'job', 'query'];
-
-    public function expand(array $uuids, int $maxSiblings = 50): array
+    /**
+     * Validate and cap IDs returned by the vector store before hydration.
+     *
+     * The vector store stores one point per batch using batch_id as the Qdrant
+     * point ID, so $ids here are batch_ids (not entry UUIDs). This method:
+     *  1. Confirms which IDs are real batch_ids present in telescope_entries.
+     *  2. Caps the batch_id list at $maxSiblings to bound the hydration query.
+     *  3. Passes through any IDs not found as batch_ids — these are synthetic
+     *     entry UUIDs (standalone entries stored with uuid as the vector point ID)
+     *     and must be preserved so fetchVectorMatches can hydrate them via
+     *     orWhereIn('uuid', ...).
+     *
+     * fetchVectorMatches + pickBestPerBatch key entries by ($entry->batch_id ?: $entry->uuid),
+     * so the output of this method MUST contain batch_ids (not entry UUIDs) for
+     * batched entries, or the hydration step will find nothing.
+     */
+    public function expand(array $ids, int $maxSiblings = 50): array
     {
-        if (empty($uuids)) {
+        if (empty($ids)) {
             return [];
         }
 
-        // Fetch batch_ids for the seed UUIDs
-        $batchIds = $this->telescopeQuery()
-            ->whereIn('uuid', $uuids)
+        $foundBatchIds = $this->telescopeQuery()
+            ->whereIn('batch_id', $ids)
             ->whereNotNull('batch_id')
+            ->distinct()
             ->pluck('batch_id')
-            ->unique()
-            ->values()
-            ->toArray();
+            ->all();
 
-        if (empty($batchIds)) {
-            return $uuids;
-        }
+        // IDs not found as batch_ids are synthetic entry UUIDs — preserve them.
+        $notFoundIds = array_values(array_diff($ids, $foundBatchIds));
 
-        // Fetch all siblings from those batches
-        $siblings = $this->telescopeQuery()
-            ->whereIn('batch_id', $batchIds)
-            ->orderByRaw($this->typePriorityOrderBy())
-            ->orderBy('created_at')
-            ->limit($maxSiblings)
-            ->get(['uuid', 'type'])
-            ->toArray();
-
-        $expanded = array_map(fn ($row) => $row->uuid ?? $row['uuid'], $siblings);
-
-        // Include original UUIDs that may have had no batch_id
-        foreach ($uuids as $uuid) {
-            if (!in_array($uuid, $expanded, true)) {
-                $expanded[] = $uuid;
-            }
-        }
-
-        return array_values(array_unique($expanded));
-    }
-
-    private function typePriorityOrderBy(): string
-    {
-        // TYPE_PRIORITY is a class constant — literal interpolation is safe here.
-        $fallback = count(self::TYPE_PRIORITY);
-        $cases    = [];
-        foreach (self::TYPE_PRIORITY as $i => $type) {
-            $quoted  = "'" . str_replace("'", "''", $type) . "'";
-            $cases[] = "WHEN {$quoted} THEN {$i}";
-        }
-
-        return "CASE type " . implode(' ', $cases) . " ELSE {$fallback} END";
+        return array_values(array_unique(array_merge(
+            array_slice($foundBatchIds, 0, $maxSiblings),
+            $notFoundIds,
+        )));
     }
 }

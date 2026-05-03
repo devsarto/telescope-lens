@@ -34,8 +34,8 @@ it('sync-entries dispatches IndexBatchJob for each distinct batch_id', function 
     Artisan::call('telescope-lens:sync-entries');
 
     // Assert — one job per unique batch_id
-    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->batchId === 'batch-aaa' && ! $job->isSynthetic);
-    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->batchId === 'batch-bbb' && ! $job->isSynthetic);
+    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->telescopeBatchId === 'batch-aaa' && ! $job->isSynthetic);
+    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->telescopeBatchId === 'batch-bbb' && ! $job->isSynthetic);
 
     DB::statement('DROP TABLE IF EXISTS telescope_vectors');
 });

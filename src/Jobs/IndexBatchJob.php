@@ -37,10 +37,11 @@ class IndexBatchJob implements ShouldQueue
     public int $backoff = 5;
 
     public function __construct(
-        public readonly string $batchId,
+        public readonly string $telescopeBatchId,
         public readonly bool   $isSynthetic = false,
     ) {
-        $this->onQueue(config('telescope-lens.queue.name', 'default'));
+        $this->onConnection(config('telescope-lens.queue.connection'))
+             ->onQueue(config('telescope-lens.queue.name', 'default'));
     }
 
     public function handle(Embedder $embedder, VectorStore $vectorStore): void
@@ -48,7 +49,7 @@ class IndexBatchJob implements ShouldQueue
         try {
             // Load all entries for this batch
             $entries = $this->telescopeQuery()
-                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->batchId)
+                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->telescopeBatchId)
                 ->orderBy('sequence')
                 ->get();
 
@@ -75,7 +76,7 @@ class IndexBatchJob implements ShouldQueue
             // Reads from telescope_entries (present for all backends, unlike telescope_vectors which is pgvector-only).
             $hash = md5($searchText);
             $existingSearchText = $this->telescopeQuery()
-                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->batchId)
+                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->telescopeBatchId)
                 ->value('search_text');
 
             if ($existingSearchText !== null && md5($existingSearchText) === $hash) {
@@ -86,7 +87,7 @@ class IndexBatchJob implements ShouldQueue
 
             // Update search_text on all entries in the batch (used by the SQL fallback search path).
             $this->telescopeQuery()
-                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->batchId)
+                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->telescopeBatchId)
                 ->update(['search_text' => $searchText]);
 
             // Embed and upsert to vector store.
@@ -97,11 +98,11 @@ class IndexBatchJob implements ShouldQueue
                 : (string) ($primary?->created_at ?? now()->toDateTimeString());
 
             $vectorStore->upsertBatch([new VectorPoint(
-                uuid:    $this->batchId,
+                uuid:    $this->telescopeBatchId,
                 vector:  $vector,
                 payload: [
                     'type'        => $primary?->type,
-                    'batch_id'    => $this->isSynthetic ? null : $this->batchId,
+                    'batch_id'    => $this->isSynthetic ? null : $this->telescopeBatchId,
                     'family_hash' => $primary?->family_hash ?? null,
                     'created_at'  => $createdAt,
                     // content retained for pgvector hybrid-search column; QdrantService strips it via qdrantPayload()
@@ -111,7 +112,7 @@ class IndexBatchJob implements ShouldQueue
 
         } catch (\Throwable $e) {
             Log::warning('telescope-lens: IndexBatchJob failed', [
-                'batch_id'  => $this->batchId,
+                'batch_id'  => $this->telescopeBatchId,
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),
             ]);

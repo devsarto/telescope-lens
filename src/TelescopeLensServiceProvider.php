@@ -103,7 +103,7 @@ class TelescopeLensServiceProvider extends ServiceProvider
 
         if (class_exists(\Illuminate\Foundation\Console\AboutCommand::class)) {
             \Illuminate\Foundation\Console\AboutCommand::add('Telescope Sarto', fn () => [
-                'Version'       => '1.x',
+                'Version'       => '0.1.0',
                 'Vector Store'  => config('telescope-lens.vector_store.driver', 'qdrant'),
                 'LLM Provider'  => config('telescope-lens.llm.driver', 'ollama'),
                 'Embedder'      => config('telescope-lens.embedding.provider', 'auto'),

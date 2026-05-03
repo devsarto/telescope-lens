@@ -20,14 +20,31 @@ Keep Telescope as your source of truth. Add a faster UI, a smarter search, and l
 
 ## Screenshots
 
-| | |
-|---|---|
-| **Batch tree + filters** | **Waterfall timeline with origins** |
-| ![Batch tree](docs/screenshots/01-batch-tree.png) | ![Waterfall](docs/screenshots/02-timeline-waterfall.png) |
-| **Performance tab — N+1, slow queries, AI Explain** | **Entry detail with stack trace + source preview** |
-| ![Performance](docs/screenshots/03-performance.png) | ![Detail](docs/screenshots/04-entry-detail.png) |
-| **Semantic search results** | **MCP in your AI CLI** |
-| ![Semantic search](docs/screenshots/05-search.png) | ![MCP](docs/screenshots/06-mcp.png) |
+### Dashboard overview
+
+<!-- Screenshot: full lens page — search bar, filters, entry list, dark mode -->
+![Telescope Lens dashboard](docs/screenshots/01-lens-overview.png)
+
+---
+
+### Batch timeline
+
+<!-- Screenshot: waterfall timeline ordered by delta_ms — entries with origin file:line, slow flags, N+1 badges -->
+![Batch timeline](docs/screenshots/02-timeline.png)
+
+---
+
+### Performance tab
+
+<!-- Screenshot: performance panel — N+1 detection, slow query list, memory peak, AI Explain output -->
+![Performance tab](docs/screenshots/03-performance.png)
+
+---
+
+### MCP in your AI CLI
+
+<!-- Screenshot: AI CLI (e.g. Claude Code / Cursor / Copilot) receiving @telescope-lens results -->
+![MCP in AI CLI](docs/screenshots/04-mcp.png)
 
 ---
 
@@ -73,7 +90,45 @@ Then in your AI CLI:
 @telescope-lens find batches semantically similar to 7af3...
 ```
 
-📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — 8 tools, 14 filters, power patterns.
+### MCP tools
+
+| Tool | What it does |
+|---|---|
+| `search_telescope_entries` | Hybrid search (vector + SQL filters). The Swiss-army knife. |
+| `get_telescope_entry` | Full detail of one entry by UUID. |
+| `get_recent_exceptions` | Latest exceptions, filterable by class / user / time. |
+| `list_entry_types` | Counts per entry type — discovery helper. |
+| `get_batch` | Everything that happened in one request/job (by `batch_id`). |
+| `get_sequence` | Full timeline with `delta_ms`, N+1 detection, slow flags, memory totals. |
+| `get_slow_queries` | Slowest queries with `min_ms` threshold + time range. |
+| `find_similar_batches` | Semantic similarity over batches — finds recurring patterns. |
+
+### Key filters (`search_telescope_entries`)
+
+`type`, `time_range` (e.g. `1h`, `24h`, `7d`), `user_id`, `status`, `method`, `uri_contains`, `sql_contains`, `exception_class`, `level`, `slow`, `tag`, `limit` — all AND-combined. Fully parameterised; prompt injection is not possible.
+
+### Health check
+
+```bash
+php artisan telescope-lens:mcp-server --health-check
+php artisan telescope-lens:status
+```
+
+### Manual snippet (any other MCP client)
+
+```json
+{
+  "mcpServers": {
+    "telescope-lens": {
+      "command": "php",
+      "args": ["artisan", "telescope-lens:mcp-server"],
+      "cwd": "/absolute/path/to/your/laravel/app"
+    }
+  }
+}
+```
+
+📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — all 8 tools, all 14 filters, power patterns, troubleshooting.
 
 ---
 
