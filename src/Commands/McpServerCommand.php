@@ -163,14 +163,42 @@ class McpServerCommand extends Command
             return $this->runHealthCheck();
         }
 
-        // MCP uses stdio — disable verbose debug output to avoid stdout noise.
+        // Suppress stray stdout (deprecation notices, package boot output) that would corrupt the JSON-RPC stream.
+        ob_start(static fn () => '');
+
         $this->laravel['config']->set('app.debug', false);
 
         if ((bool) config('telescope-lens.mcp.stderr_banner', true)) {
             $this->writeStderr('telescope-lens MCP server started (stdio)');
         }
 
-        while (($line = fgets(STDIN)) !== false) {
+        // Non-blocking so stream_select can detect EOF vs idle without hanging.
+        stream_set_blocking(STDIN, false);
+
+        while (true) {
+            $read  = [STDIN];
+            $write = $except = null;
+
+            // Wait up to 30 s for data; loop again on timeout so the process stays alive during idle periods.
+            $ready = @stream_select($read, $write, $except, 30);
+
+            if ($ready === false) {
+                break; // select error — unrecoverable
+            }
+
+            if ($ready === 0) {
+                continue; // idle timeout, keep waiting
+            }
+
+            $line = fgets(STDIN);
+
+            if ($line === false) {
+                if (feof(STDIN)) {
+                    break; // client closed the pipe
+                }
+                continue; // transient non-blocking empty read
+            }
+
             $line = trim($line);
             if ($line === '') {
                 continue;
@@ -305,7 +333,7 @@ class McpServerCommand extends Command
             'capabilities' => ['tools' => ['listChanged' => false]],
             'serverInfo' => [
                 'name' => 'telescope-lens',
-                'version' => '2.0.0',
+                'version' => '0.1.0',
             ],
         ];
     }
@@ -321,6 +349,8 @@ class McpServerCommand extends Command
         if (! is_string($name) || $name === '') {
             throw new InvalidArgumentException('name is required for tools/call.');
         }
+
+        $this->reconnectDb();
 
         $input = $params['arguments'] ?? [];
         if (! is_array($input)) {
@@ -741,6 +771,16 @@ class McpServerCommand extends Command
             throw new InvalidArgumentException('batch_id must not exceed 100 characters.');
         }
         return $batchId;
+    }
+
+    /** Ensure the DB connection is alive — silently reconnects after MySQL idle timeout. */
+    private function reconnectDb(): void
+    {
+        try {
+            DB::connection($this->getTelescopeConnection())->getPdo();
+        } catch (Throwable) {
+            DB::reconnect($this->getTelescopeConnection());
+        }
     }
 
     private function sendResult(mixed $id, array $result): void
