@@ -126,8 +126,11 @@ class EntryQueryService
         $relatedByBatch = [];
 
         if ($entry->batch_id) {
+            $content = json_decode($entry->content ?? '{}', true) ?? [];
+            $effectiveBatchId = $content['updated_batch_id'] ?? $entry->batch_id;
+
             $relatedByBatch = $this->telescopeQuery()
-                ->where('batch_id', $entry->batch_id)
+                ->where('batch_id', $effectiveBatchId)
                 ->where('uuid', '!=', $uuid)
                 ->orderBy('created_at')
                 ->get(['uuid', 'type', 'created_at'])

@@ -49,3 +49,35 @@ it('includes same_batch related entries', function () {
         ->not->toContain($mainEntry->uuid)
         ->not->toContain($unrelated->uuid);
 });
+
+it('uses execution batch for same_batch related entries when job has updated_batch_id', function () {
+    // Arrange: async job dispatched by a schedule (dispatch batch)
+    $dispatchBatchId   = 'dispatch-batch-001';
+    $executionBatchId  = 'execution-batch-001';
+
+    // The job entry lives in the dispatch batch; its content has updated_batch_id = execution batch
+    $jobEntry = TelescopeEntryFactory::new()
+        ->type('job')
+        ->batchId($dispatchBatchId)
+        ->content(['updated_batch_id' => $executionBatchId])
+        ->create();
+
+    // Dispatch siblings (other jobs from same schedule run) — should NOT appear in related
+    $dispatchSibling = TelescopeEntryFactory::new()->type('job')->batchId($dispatchBatchId)->create();
+
+    // Execution siblings (queries/logs from the worker run) — SHOULD appear in related
+    $execQuery = TelescopeEntryFactory::new()->type('query')->batchId($executionBatchId)->create();
+    $execLog   = TelescopeEntryFactory::new()->type('log')->batchId($executionBatchId)->create();
+
+    // Act
+    $response = $this->getJson('/telescope-lens/entries/' . $jobEntry->uuid);
+
+    // Assert: execution context siblings appear; dispatch siblings do not
+    $response->assertStatus(200);
+    $relatedUuids = collect($response->json('related.same_batch'))->pluck('uuid')->toArray();
+    expect($relatedUuids)
+        ->toContain($execQuery->uuid)
+        ->toContain($execLog->uuid)
+        ->not->toContain($dispatchSibling->uuid)
+        ->not->toContain($jobEntry->uuid);
+});
