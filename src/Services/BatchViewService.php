@@ -3,6 +3,8 @@
 namespace DevSarto\TelescopeLens\Services;
 
 use DateTime;
+use DevSarto\TelescopeLens\Dtos\BatchContext;
+use DevSarto\TelescopeLens\Enums\EntryType;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -14,9 +16,6 @@ use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 class BatchViewService
 {
     use UsesTelescopeDatabase;
-
-    /** Types that are always secondary — never shown at the top level. */
-    private const HIDDEN_ENTRY_TYPES = ['query', 'log', 'gate', 'model', 'cache', 'redis', 'view', 'dump'];
 
     public function __construct(
         private EntryFormatterService $formatter,
@@ -43,7 +42,7 @@ class BatchViewService
 
         if (!$hasActiveFilter) {
             $builder->where('should_display_on_index', 1)
-                    ->whereNotIn('type', self::HIDDEN_ENTRY_TYPES);
+                    ->whereNotIn('type', EntryType::hiddenValues());
         }
 
         return $builder->limit($limit)

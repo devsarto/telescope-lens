@@ -12,12 +12,6 @@ class BatchExpander
     /** Priority ordering for result sorting: lower index = higher priority */
     private const TYPE_PRIORITY = ['exception', 'request', 'job', 'query'];
 
-    /**
-     * Expand a list of UUIDs to include all siblings from the same batches.
-     *
-     * @param  string[] $uuids
-     * @return string[] Expanded list of UUIDs, prioritised by type
-     */
     public function expand(array $uuids, int $maxSiblings = 50): array
     {
         if (empty($uuids)) {
@@ -60,9 +54,7 @@ class BatchExpander
 
     private function typePriorityOrderBy(): string
     {
-        // Build a CASE expression using the constant values directly.
-        // TYPE_PRIORITY is a class constant — never user-supplied — so literal string
-        // interpolation is safe here. Values are validated at compile time.
+        // TYPE_PRIORITY is a class constant — literal interpolation is safe here.
         $fallback = count(self::TYPE_PRIORITY);
         $cases    = [];
         foreach (self::TYPE_PRIORITY as $i => $type) {

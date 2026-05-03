@@ -32,7 +32,6 @@ class TelescopeLensServiceProvider extends ServiceProvider
             __DIR__ . '/../config/telescope-lens.php', 'telescope-lens'
         );
 
-        // Bind VectorStore based on configured driver (qdrant or pgvector)
         $this->app->singleton(VectorStore::class, function ($app) {
             $driver = config('telescope-lens.vector_store.driver', 'qdrant');
 
@@ -42,7 +41,6 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 );
             }
 
-            // Default: Qdrant
             $url    = parse_url(config('telescope-lens.qdrant.url', 'http://localhost:6333'));
             $host   = $url['host'] ?? 'localhost';
             $port   = $url['port'] ?? 6333;
@@ -118,14 +116,11 @@ class TelescopeLensServiceProvider extends ServiceProvider
 
     protected function registerTelescopeListener(): void
     {
-        // Auto-wire TelescopeListener via Telescope::afterStoring() so new entries dispatch
-        // IndexBatchJob for real-time vector indexing (queued, non-blocking).
         if (!class_exists(\Laravel\Telescope\Telescope::class)) {
             return;
         }
 
-        // afterStoring passes IncomingEntry[] objects; we normalise them to the
-        // shape that TelescopeListener::handle() expects (snake_case, same as EntryModel).
+        // Normalize IncomingEntry objects to the snake_case shape TelescopeListener::handle() expects.
         \Laravel\Telescope\Telescope::afterStoring(function (array $incomingEntries) {
             try {
                 $entries = array_map(function ($e) {
@@ -144,7 +139,6 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 $listener = $this->app->make(TelescopeListener::class);
                 $listener->handle($entries);
             } catch (\Throwable $e) {
-                // Never let job dispatch failures break the request lifecycle
                 \Illuminate\Support\Facades\Log::warning(
                     'telescope-lens: afterStoring hook failed — ' . $e->getMessage()
                 );
@@ -167,12 +161,10 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 return in_array($user->email, $allowed);
             }
 
-            // Fall back to Telescope's own gate if it is defined
             if (Gate::has('viewTelescope')) {
                 return Gate::check('viewTelescope');
             }
 
-            // Default: deny in production, allow in all other environments
             return !app()->environment('production');
         });
     }
@@ -183,8 +175,7 @@ class TelescopeLensServiceProvider extends ServiceProvider
             return;
         }
 
-        // Skip registration in production unless the developer explicitly opts in
-        $isProduction = $this->app->environment('production');
+        $isProduction      = $this->app->environment('production');
         $productionEnabled = config('telescope-lens.route.production_enabled', false);
 
         if ($isProduction && !$productionEnabled) {

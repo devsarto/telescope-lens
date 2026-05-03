@@ -1,20 +1,13 @@
 <?php
 
-namespace DevSarto\TelescopeLens\Services;
+namespace DevSarto\TelescopeLens\Dtos;
 
 /**
  * Encapsulates the dispatch/execution batch duality for async queued jobs.
  *
- * Telescope stores async jobs with two distinct batch IDs:
- *   - dispatch  (batch_id column)      : the request/schedule/command that dispatched the job
- *   - execution (content.updated_batch_id): the worker's own batch — queries, logs, models
- *
- * For sync jobs / non-job entries, only the dispatch batch exists (execution = null).
- *
- * Usage:
- *   $ctx = BatchContext::fromEntry($dbRow);
- *   $ctx->workBatchId();     // execution if async, dispatch otherwise
- *   $ctx->isAsync();         // true when two separate batches exist
+ * Async jobs have two batch IDs: dispatch (batch_id column — where the job entry lives)
+ * and execution (content.updated_batch_id — the worker's own batch of queries/logs).
+ * For sync jobs and all other entry types, only the dispatch batch exists.
  */
 final class BatchContext
 {
@@ -42,10 +35,7 @@ final class BatchContext
         return new self($dispatchBatchId, $executionBatchId);
     }
 
-    /**
-     * Build from explicit IDs (e.g. from HTTP query params already extracted by the controller).
-     * Pass $executionBatchId = null for sync jobs or when the caller only has one ID.
-     */
+    /** Build from explicit IDs. Pass null for $executionBatchId on sync jobs or when only one ID is available. */
     public static function fromIds(string $dispatchBatchId, ?string $executionBatchId = null): self
     {
         $execution = ($executionBatchId && $executionBatchId !== $dispatchBatchId)

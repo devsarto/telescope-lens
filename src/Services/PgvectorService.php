@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Services;
 
 use Illuminate\Support\Facades\DB;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Dtos\VectorPoint;
 
 /**
  * pgvector-backed vector store.
@@ -26,6 +27,8 @@ class PgvectorService implements VectorStore
     /**
      * Multi-row upsert for efficiency. created_at is intentionally excluded from the
      * update column list so the original insertion timestamp is preserved on re-index.
+     *
+     * @param VectorPoint[] $points
      */
     public function upsertBatch(array $points): bool
     {
@@ -35,11 +38,10 @@ class PgvectorService implements VectorStore
 
         $rows = [];
         foreach ($points as $point) {
-            $vector  = $point['vector'];
-            $payload = $point['payload'];
+            $payload = $point->payload;
             $rows[]  = [
-                'uuid'                    => $point['uuid'],
-                'vector'                  => '[' . implode(',', $vector) . ']',
+                'uuid'                    => $point->uuid,
+                'vector'                  => '[' . implode(',', $point->vector) . ']',
                 'type'                    => $payload['type'],
                 'content'                 => $payload['content'] ?? $payload['search_text'] ?? '',
                 'content_hash'            => $payload['content_hash'] ?? null,
@@ -52,7 +54,6 @@ class PgvectorService implements VectorStore
             ];
         }
 
-        // created_at deliberately excluded from update columns — preserve insertion timestamp.
         DB::connection($this->connection)->table($this->table)->upsert(
             $rows,
             ['uuid'],
@@ -62,6 +63,7 @@ class PgvectorService implements VectorStore
         return true;
     }
 
+    /** ANN search; returns matched UUIDs ranked by cosine distance. */
     public function search(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array
     {
         $vectorStr = '[' . implode(',', $vector) . ']';
@@ -96,6 +98,7 @@ class PgvectorService implements VectorStore
         return $this->search($vector, $filters, $exclude, $limit);
     }
 
+    /** Delete all but the $keep most-recent entries (by created_at). Returns deleted count. */
     public function pruneKeepRecent(int $keep): int
     {
         $subQuery = DB::connection($this->connection)
@@ -110,6 +113,7 @@ class PgvectorService implements VectorStore
             ->delete();
     }
 
+    /** Delete all entries created before $before (ISO-8601). Returns deleted count. */
     public function pruneBefore(string $before): int
     {
         return DB::connection($this->connection)

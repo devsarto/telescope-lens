@@ -10,17 +10,27 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 - `EmbedderContract` interface (`DevSarto\TelescopeLens\Contracts\EmbedderContract`) — type-hint against this for easier mocking and future provider swaps.
 - `LLMProvider` interface (`DevSarto\TelescopeLens\Contracts\LLMProvider`) — `chat(string $system, string $user, int $maxTokens): string`. Bound to `LLMAdapter` in the container.
-- `FilterBuilder` service (`DevSarto\TelescopeLens\Services\FilterBuilder`) — all filter-building, time-range, Qdrant filter-conversion logic extracted from `EntryQueryService`.
-- `BatchViewService` service (`DevSarto\TelescopeLens\Services\BatchViewService`) — batch index view, cursor pagination, batch-tree, sequence/timeline logic extracted from `EntryQueryService`.
-- `SourceMapResolver` service (`DevSarto\TelescopeLens\Services\SourceMapResolver`) — PHP tokenizer I/O logic extracted from `EntryFormatterService`. Caches tokenized file maps per instance.
-- `src/Services/LLM/` — seven dedicated provider classes (`OpenAIProvider`, `AnthropicProvider`, `OpenRouterProvider`, `OllamaProvider`, `HuggingFaceProvider`, `GroqProvider`, `GeminiProvider`) each implementing `LLMProvider`. `LLMAdapter` is now a thin dispatcher that delegates to them.
+- `FilterBuilder` service (`DevSarto\TelescopeLens\Services\FilterBuilder`) — all filter-building, time-range, and Qdrant filter-conversion logic in one place.
+- `BatchViewService` service (`DevSarto\TelescopeLens\Services\BatchViewService`) — batch index, cursor pagination, batch-tree, and sequence/timeline queries.
+- `SourceMapResolver` service (`DevSarto\TelescopeLens\Services\SourceMapResolver`) — PHP tokenizer logic extracted from `EntryFormatterService`; caches per instance.
+- `src/Services/LLM/` — seven provider classes (`OpenAIProvider`, `AnthropicProvider`, `OpenRouterProvider`, `OllamaProvider`, `HuggingFaceProvider`, `GroqProvider`, `GeminiProvider`) each implementing `LLMProvider`. `LLMAdapter` dispatches to them.
+- `src/Enums/EntryType.php` — backed string enum replacing all `HIDDEN_ENTRY_TYPES` duplication; provides `isHidden()`, `isPrimary()`, `hiddenValues()`, `primaryValues()`.
+- `src/Dtos/SearchIntent.php` — readonly DTO for LLM query intent (`cleanedQuery`, `filters`, `timeHint`, `exclude`); `fromArray()` named constructor.
+- `src/Dtos/VectorPoint.php` — readonly DTO for vector upsert unit (`uuid`, `vector`, `payload`); `toArray()` for serialization.
+- `src/Dtos/BatchContext.php` — readonly DTO encapsulating the dispatch/execution batch duality for async jobs.
 
 ### Changed
 
-- `Embedder` now implements `EmbedderContract`. HTTP client initialisation is lazy (deferred to first `embed()` call). Fixed state-mutation bug in `embedWithAutoDetection()` where `$this->provider` was incorrectly overwritten to `hf_api`.
-- `EntryQueryService` constructor now requires `FilterBuilder` and `BatchViewService` (auto-resolved by Laravel DI). All existing public methods are retained as thin delegates — no controller or MCP command changes needed.
-- `EntryFormatterService` constructor now requires `SourceMapResolver` (auto-resolved; has a `new SourceMapResolver()` default for manual construction in tests).
-- `IndexBatchJob` now resolves the Telescope DB connection via `getTelescopeConnection()` (from `UsesTelescopeDatabase` trait) — no more fully-qualified `DB::connection()` call.
+- `Embedder` now implements `EmbedderContract`. HTTP client initialisation is lazy (deferred to first `embed()` call). Fixed state-mutation bug in `embedWithAutoDetection()`.
+- `EntryQueryService` constructor injects `FilterBuilder` and `BatchViewService` directly; no intermediate delegate layer.
+- `SearchController` and `McpServerCommand` inject `FilterBuilder` and `BatchViewService` directly via constructor.
+- `QueryProcessorService::process()` now returns `SearchIntent` instead of a raw `array`.
+- `VectorStore` contract and all implementations (`QdrantService`, `PgvectorService`) accept `VectorPoint[]` in `upsertBatch`.
+- `IndexBatchJob` uses `new VectorPoint(...)` construction and reads `md5()` of `search_text` for idempotency.
+- `IndexBatchJob` strips payload to non-PII fields: `uuid`, `type`, `batch_id`, `family_hash`, `created_at`, `should_display_on_index`.
+- `LLMAdapter` uses the `ALLOWED_FILTER_KEYS` whitelist to reject LLM-injected keys before they reach `buildFilters()`.
+- `EntryFormatterService` constructor requires `SourceMapResolver` (container-resolved).
+- `UsesTelescopeDatabase::telescopeQuery()` now accepts an optional `$table` parameter (default: `telescope_entries`).
 
 ---
 

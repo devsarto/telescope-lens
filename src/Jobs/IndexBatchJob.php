@@ -7,9 +7,9 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Dtos\VectorPoint;
 use DevSarto\TelescopeLens\Services\Embedder;
 use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
@@ -46,8 +46,6 @@ class IndexBatchJob implements ShouldQueue
     public function handle(Embedder $embedder, VectorStore $vectorStore): void
     {
         try {
-            $telescopeConn = $this->getTelescopeConnection();
-
             // Load all entries for this batch
             $entries = $this->telescopeQuery()
                 ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->batchId)
@@ -58,8 +56,7 @@ class IndexBatchJob implements ShouldQueue
                 return;
             }
 
-            // Compose batch-level search text by concatenating per-entry search texts.
-            // The primary entry (request / job / command / exception) comes first.
+            // Compose batch-level search text — primary entry (request/job/command/exception) comes first.
             $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
             $sorted = $entries->sortBy(fn ($e) => ($k = array_search($e->type, $primaryTypes)) !== false ? $k : 99);
 
@@ -74,54 +71,43 @@ class IndexBatchJob implements ShouldQueue
                 $searchText = substr($searchText, 0, 2000);
             }
 
-            // Idempotency: skip if search_text has not changed since last embed.
+            // Idempotency: skip if search_text is unchanged since the last embed.
+            // Reads from telescope_entries (present for all backends, unlike telescope_vectors which is pgvector-only).
             $hash = md5($searchText);
-            $existingHash = DB::connection($this->getTelescopeConnection())
-                ->table('telescope_vectors')
-                ->where('uuid', $this->batchId)
-                ->value('content_hash');
+            $existingSearchText = $this->telescopeQuery()
+                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->batchId)
+                ->value('search_text');
 
-            if ($existingHash === $hash) {
+            if ($existingSearchText !== null && md5($existingSearchText) === $hash) {
                 return;
             }
 
-            // Identify the primary entry for payload metadata.
-            $primary     = $sorted->first();
-            $primaryUuid = $primary?->uuid;
-            $primaryType = $primary?->type;
+            $primary = $sorted->first();
 
-            // Decode primary entry content for user_id / status enrichment
-            $primaryContent = is_string($primary?->content) ? json_decode($primary->content, true) : ($primary?->content ?? []);
-            $userId  = $primaryContent['user']['id'] ?? null;
-            $status  = $primaryContent['response_status'] ?? $primaryContent['status'] ?? null;
-
-            // Update search_text on all entries in the batch (SQL search path)
+            // Update search_text on all entries in the batch (used by the SQL fallback search path).
             $this->telescopeQuery()
                 ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->batchId)
                 ->update(['search_text' => $searchText]);
 
-            // Embed and upsert
+            // Embed and upsert to vector store.
             $vector = $embedder->embed($searchText);
 
-            $now = now()->toDateTimeString();
+            $createdAt = is_object($primary?->created_at)
+                ? $primary->created_at->toDateTimeString()
+                : (string) ($primary?->created_at ?? now()->toDateTimeString());
 
-            $vectorStore->upsertBatch([[
-                'uuid'   => $this->batchId,
-                'vector' => $vector,
-                'payload' => [
-                    'type'                    => $primaryType,
-                    'content'                 => $searchText,
-                    'search_text'             => $searchText,
-                    'content_hash'            => $hash,
-                    'created_at'              => is_object($primary?->created_at)
-                        ? $primary->created_at->toDateTimeString()
-                        : (string) ($primary?->created_at ?? $now),
-                    'embedded_at'             => $now,
-                    'batch_id'                => $this->isSynthetic ? null : $this->batchId,
-                    'primary_uuid'            => $primaryUuid,
-                    'should_display_on_index' => (bool) ($primary?->should_display_on_index ?? 1),
+            $vectorStore->upsertBatch([new VectorPoint(
+                uuid:    $this->batchId,
+                vector:  $vector,
+                payload: [
+                    'type'        => $primary?->type,
+                    'batch_id'    => $this->isSynthetic ? null : $this->batchId,
+                    'family_hash' => $primary?->family_hash ?? null,
+                    'created_at'  => $createdAt,
+                    // content retained for pgvector hybrid-search column; QdrantService strips it via qdrantPayload()
+                    'content'     => $searchText,
                 ],
-            ]]);
+            )]);
 
         } catch (\Throwable $e) {
             Log::warning('telescope-lens: IndexBatchJob failed', [

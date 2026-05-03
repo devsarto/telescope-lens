@@ -4,7 +4,7 @@
 
 Keep Telescope as your source of truth. Add a faster UI, a smarter search, and let your AI coding CLI query your telemetry directly.
 
-[![Tests](https://img.shields.io/badge/tests-131%20passed-success)]() [![Laravel](https://img.shields.io/badge/Laravel-10%20%7C%2011%20%7C%2012-red)]() [![PHP](https://img.shields.io/badge/PHP-%5E8.2-777BB4)]() [![License](https://img.shields.io/badge/license-MIT-blue)]()
+[![Tests](https://img.shields.io/badge/tests-150%20passed-success)]() [![Laravel](https://img.shields.io/badge/Laravel-10%20%7C%2011%20%7C%2012-red)]() [![PHP](https://img.shields.io/badge/PHP-%5E8.2-777BB4)]() [![License](https://img.shields.io/badge/license-MIT-blue)]()
 
 ---
 
@@ -19,8 +19,6 @@ Keep Telescope as your source of truth. Add a faster UI, a smarter search, and l
 ---
 
 ## Screenshots
-
-> _Replace these placeholders with PNGs in `docs/screenshots/`._
 
 | | |
 |---|---|
@@ -200,7 +198,7 @@ Full reference: [`config/telescope-lens.php`](config/telescope-lens.php).
 ./vendor/bin/pest --no-coverage
 ```
 
-131 tests, 419 assertions. SQLite `:memory:` via Orchestra Testbench. All HTTP mocked — zero network calls.
+150 tests, 517 assertions. SQLite `:memory:` via Orchestra Testbench. All HTTP mocked — zero network calls.
 
 ---
 

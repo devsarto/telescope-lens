@@ -26,9 +26,9 @@ it('returns structured intent from LLM response', function () {
     $result = $service->process('payment gateway timeout errors');
 
     // Assert
-    expect($result['cleaned_query'])->toBe('payment gateway timeout exception')
-        ->and($result['filters'])->toBe(['type' => 'exception'])
-        ->and($result['time_hint'])->toBe('24h');
+    expect($result->cleanedQuery)->toBe('payment gateway timeout exception')
+        ->and($result->filters)->toBe(['type' => 'exception'])
+        ->and($result->timeHint)->toBe('24h');
 });
 
 it('falls back to raw query when LLM throws', function () {
@@ -42,10 +42,10 @@ it('falls back to raw query when LLM throws', function () {
     $result = $service->process('slow database queries');
 
     // Assert — graceful fallback
-    expect($result['cleaned_query'])->toBe('slow database queries')
-        ->and($result['filters'])->toBe([])
-        ->and($result['exclude'])->toBe([])
-        ->and($result['time_hint'])->toBeNull();
+    expect($result->cleanedQuery)->toBe('slow database queries')
+        ->and($result->filters)->toBe([])
+        ->and($result->exclude)->toBe([])
+        ->and($result->timeHint)->toBeNull();
 });
 
 it('falls back when LLM is disabled in config', function () {
@@ -61,7 +61,7 @@ it('falls back when LLM is disabled in config', function () {
     $result = $service->process('failed jobs last hour');
 
     // Assert
-    expect($result['cleaned_query'])->toBe('failed jobs last hour');
+    expect($result->cleanedQuery)->toBe('failed jobs last hour');
 });
 
 it('caches the LLM result for the same query', function () {

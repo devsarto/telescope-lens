@@ -7,8 +7,10 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
-use DevSarto\TelescopeLens\Services\BatchContext;
+use DevSarto\TelescopeLens\Dtos\BatchContext;
+use DevSarto\TelescopeLens\Services\BatchViewService;
 use DevSarto\TelescopeLens\Services\EntryQueryService;
+use DevSarto\TelescopeLens\Services\FilterBuilder;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -148,7 +150,9 @@ class McpServerCommand extends Command
     ];
 
     public function __construct(
-        private EntryQueryService $queryService,
+        private readonly EntryQueryService $queryService,
+        private readonly FilterBuilder     $filterBuilder,
+        private readonly BatchViewService  $batchViewService,
     ) {
         parent::__construct();
     }
@@ -382,7 +386,7 @@ class McpServerCommand extends Command
         }
 
         if (! empty($input['time_range'])) {
-            $since = $this->queryService->resolveTimeRange((string) $input['time_range']);
+            $since = $this->filterBuilder->resolveTimeRange((string) $input['time_range']);
             if ($since) {
                 $filters['date_range'] = ['from' => $since];
             }
@@ -396,7 +400,7 @@ class McpServerCommand extends Command
         // CLI agents often pass a natural-language phrase plus structured
         // filters. If the literal phrase misses, trust validated filters.
         if (empty($entries) && ! empty($filters)) {
-            $entries = $this->queryService->getRecentEntries($filters, $limit);
+            $entries = $this->batchViewService->getRecentEntries($filters, $limit);
         }
 
         if (empty($entries)) {
@@ -456,13 +460,13 @@ class McpServerCommand extends Command
             $filters['user_id'] = (int) $input['user_id'];
         }
         if (! empty($input['time_range'])) {
-            $since = $this->queryService->resolveTimeRange((string) $input['time_range']);
+            $since = $this->filterBuilder->resolveTimeRange((string) $input['time_range']);
             if ($since) {
                 $filters['date_range'] = ['from' => $since];
             }
         }
 
-        $entries = $this->queryService->getRecentEntries($filters, $limit);
+        $entries = $this->batchViewService->getRecentEntries($filters, $limit);
 
         if (empty($entries)) {
             return 'No exceptions found.';
@@ -497,7 +501,7 @@ class McpServerCommand extends Command
         $batchId = $this->resolveValidatedBatchId($input, 'get_batch');
 
         $limit = $this->resolveLimit($input['limit'] ?? 50, 50);
-        $entries = $this->queryService->getRecentEntries(['batch_id' => $batchId], $limit);
+        $entries = $this->batchViewService->getRecentEntries(['batch_id' => $batchId], $limit);
 
         if (empty($entries)) {
             return "No entries found for batch_id: {$batchId}";
@@ -511,7 +515,7 @@ class McpServerCommand extends Command
         $batchId = $this->resolveValidatedBatchId($input, 'get_sequence');
 
         $limit  = $this->resolveLimit($input['limit'] ?? 100, 100);
-        $result = $this->queryService->buildSequence(BatchContext::fromIds($batchId), $limit);
+        $result = $this->batchViewService->buildSequence(BatchContext::fromIds($batchId), $limit);
 
         if ($result === null) {
             return "No entries found for batch_id: {$batchId}";
@@ -573,13 +577,13 @@ class McpServerCommand extends Command
         }
 
         if (! empty($input['time_range'])) {
-            $since = $this->queryService->resolveTimeRange((string) $input['time_range']);
+            $since = $this->filterBuilder->resolveTimeRange((string) $input['time_range']);
             if ($since) {
                 $filters['date_range'] = ['from' => $since];
             }
         }
 
-        $entries = $this->queryService->getRecentEntries($filters, $limit);
+        $entries = $this->batchViewService->getRecentEntries($filters, $limit);
 
         // If caller passed min_ms, post-filter by actual duration
         if ($minMs > 0 && ! empty($entries)) {
@@ -603,7 +607,7 @@ class McpServerCommand extends Command
         $limit = $this->resolveLimit($input['limit'] ?? 5, 5);
 
         // Resolve the batch's root entry to get its search_text for embedding
-        $rootEntries = $this->queryService->getRecentEntries(['batch_id' => $batchId], 1);
+        $rootEntries = $this->batchViewService->getRecentEntries(['batch_id' => $batchId], 1);
         if (empty($rootEntries)) {
             return "Batch not found: {$batchId}";
         }
@@ -639,7 +643,7 @@ class McpServerCommand extends Command
         $lines = ["Similar batches to {$batchId}:", str_repeat('─', 60), ''];
         foreach ($batchIds as $i => $similarBatchId) {
             $n    = $i + 1;
-            $rows = $this->queryService->getRecentEntries(['batch_id' => $similarBatchId], 1);
+            $rows = $this->batchViewService->getRecentEntries(['batch_id' => $similarBatchId], 1);
             if (empty($rows)) {
                 $lines[] = "[{$n}] Batch: {$similarBatchId} (details unavailable)";
             } else {

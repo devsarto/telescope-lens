@@ -4,17 +4,20 @@ namespace DevSarto\TelescopeLens\Services;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use DevSarto\TelescopeLens\Contracts\LLMProvider;
+use DevSarto\TelescopeLens\Dtos\SearchIntent;
 
 class QueryProcessorService
 {
-    public function __construct(protected LLMAdapter $llm) {}
+    public function __construct(protected readonly LLMProvider $llm) {}
 
     /**
-     * Process a raw user query into structured search intent.
+     * Process a raw user query into a typed SearchIntent.
      *
-     * @return array{cleaned_query: string, filters: array, exclude: array, time_hint: string|null}
+     * On LLM failure the query is returned as-is with no filters so the caller
+     * can still perform a vector or fallback SQL search.
      */
-    public function process(string $query): array
+    public function process(string $query): SearchIntent
     {
         if (!config('telescope-lens.query_processing.enabled', true)) {
             return $this->fallback($query);
@@ -24,7 +27,8 @@ class QueryProcessorService
         $ttl      = config('telescope-lens.query_processing.cache_ttl', 3600);
 
         try {
-            return Cache::remember($cacheKey, $ttl, fn () => $this->llm->parseIntent($query));
+            $raw = Cache::remember($cacheKey, $ttl, fn (): array => $this->llm->parseIntent($query));
+            return SearchIntent::fromArray($raw);
         } catch (\Throwable $e) {
             Log::warning('telescope-lens: QueryProcessorService failed, using passthrough fallback', [
                 'query'     => $query,
@@ -35,13 +39,13 @@ class QueryProcessorService
         }
     }
 
-    private function fallback(string $query): array
+    private function fallback(string $query): SearchIntent
     {
-        return [
-            'cleaned_query' => $query,
-            'filters'       => [],
-            'exclude'       => [],
-            'time_hint'     => null,
-        ];
+        return new SearchIntent(
+            cleanedQuery: $query,
+            filters:      [],
+            timeHint:     null,
+            exclude:      [],
+        );
     }
 }
