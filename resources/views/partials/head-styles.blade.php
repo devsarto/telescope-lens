@@ -696,7 +696,7 @@
         .ts-origin-method {
             font-size: .82rem;
             font-weight: 500;
-            color: #94a3b8;
+            color: #0891b2;
             font-family: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
             white-space: nowrap;
             flex-shrink: 0;
@@ -1226,7 +1226,7 @@
         .ts-dark .ts-origin, .ts-dark .ts-tree-origin { color: #a5b4fc; }
         .ts-dark .ts-origin-class   { color: #a5b4fc; }
         .ts-dark .ts-origin-at      { color: #64748b; }
-        .ts-dark .ts-origin-method  { color: #94a3b8; }
+        .ts-dark .ts-origin-method  { color: #2dd4bf; }
         .ts-dark .ts-origin-lineno  { color: #fbbf24; }
         .ts-dark .ts-origin-secondary { color: #94a3b8; }
         .ts-dark .ts-timeline-item + .ts-timeline-item { border-top-color: var(--ts-border); }
