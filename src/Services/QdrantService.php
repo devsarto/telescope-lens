@@ -202,6 +202,21 @@ class QdrantService implements VectorStore
         return count($ids);
     }
 
+    /**
+     * Drop and recreate the Qdrant collection using the current configured dimensions.
+     * All existing vectors are permanently deleted. Use when switching embedding models/providers.
+     */
+    public function reset(): bool
+    {
+        try {
+            $this->requestWithRetry('DELETE', "/collections/{$this->collection}");
+        } catch (\Throwable) {
+            // 404 means the collection doesn't exist yet — that's fine
+        }
+
+        return $this->createCollection();
+    }
+
     /** HTTP request with exponential-like retry. Returns decoded JSON when $returnJson, true on plain success. */
     protected function requestWithRetry(string $method, string $uri, array $options = [], bool $returnJson = false, int $retries = 3)
     {

@@ -42,4 +42,11 @@ interface VectorStore
      * Delete all entries created before the given ISO-8601 / date string.
      */
     public function pruneBefore(string $before): int;
+
+    /**
+     * Drop and recreate the vector store using the current configured dimensions.
+     * All existing vectors are permanently deleted. Use when switching embedding
+     * models or providers that produce a different vector dimension.
+     */
+    public function reset(): bool;
 }

@@ -121,4 +121,15 @@ class PgvectorService implements VectorStore
             ->where('created_at', '<', $before)
             ->delete();
     }
+
+    /**
+     * Truncate the telescope_vectors table.
+     * Use when switching embedding models — clears stale vectors so --fresh re-indexes everything.
+     * A dimension change on pgvector also requires a manual migration to alter the column type.
+     */
+    public function reset(): bool
+    {
+        DB::connection($this->connection)->table($this->table)->truncate();
+        return true;
+    }
 }
