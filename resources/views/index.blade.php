@@ -321,9 +321,9 @@
                                 <div class="flex items-center gap-3 mt-1">
                                     <span class="text-xs text-slate-400" x-text="formatTime(entry.created_at)"></span>
                                     <template x-if="entry.batch_id">
-                                        <button @click.stop="filterByBatch(entry.content?.updated_batch_id || entry.batch_id)"
+                                        <button @click.stop="filterByBatch(entry.batch_id)"
                                             class="text-xs text-indigo-400 hover:text-indigo-600 font-mono truncate max-w-[8rem]"
-                                            x-text="`batch: ${(entry.content?.updated_batch_id || entry.batch_id).substring(0,8)}…`" title="Filter by this batch"></button>
+                                            x-text="`batch: ${entry.batch_id.substring(0,8)}…`" title="Filter by this batch"></button>
                                     </template>
                                     <template x-if="entry.type === 'exception'">
                                         <span class="text-xs text-red-400">⚠</span>
@@ -366,7 +366,7 @@
                 </div>
                 <div class="flex items-center gap-2">
                     <template x-if="selectedEntry?.batch_id">
-                        <button @click="filterByBatch(effectiveBatchId())"
+                        <button @click="filterByBatch(selectedEntry.batch_id)"
                             class="text-xs text-indigo-500 hover:underline" title="Show all entries in this batch">
                             Show batch
                         </button>

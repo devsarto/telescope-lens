@@ -36,7 +36,7 @@
 
             const params   = this._buildParams();
             const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
-            fetch(`${SARTO_PREFIX}${endpoint}?${params}`)
+            fetch(`${LENS_PREFIX}${endpoint}?${params}`)
                 .then(r => r.json())
                 .then(d => {
                     this.entries    = d.entries || [];
@@ -54,7 +54,7 @@
 
             const params   = this._buildParams(this.lastSequence);
             const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
-            fetch(`${SARTO_PREFIX}${endpoint}?${params}`)
+            fetch(`${LENS_PREFIX}${endpoint}?${params}`)
                 .then(r => r.json())
                 .then(d => {
                     const more   = d.entries || [];

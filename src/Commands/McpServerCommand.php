@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use DevSarto\TelescopeLens\Services\BatchContext;
 use DevSarto\TelescopeLens\Services\EntryQueryService;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -510,7 +511,7 @@ class McpServerCommand extends Command
         $batchId = $this->resolveValidatedBatchId($input, 'get_sequence');
 
         $limit  = $this->resolveLimit($input['limit'] ?? 100, 100);
-        $result = $this->queryService->buildSequence($batchId, $limit);
+        $result = $this->queryService->buildSequence(BatchContext::fromIds($batchId), $limit);
 
         if ($result === null) {
             return "No entries found for batch_id: {$batchId}";

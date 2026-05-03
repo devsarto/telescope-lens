@@ -147,7 +147,7 @@
                 'mail', 'notification', 'schedule', 'event', 'client_request',
             ];
 
-            fetch(`${SARTO_PREFIX}/types`)
+            fetch(`${LENS_PREFIX}/types`)
                 .then(r => r.json())
                 .then(d => {
                     const fromDb = d.types || [];

@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Services;
 
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
+use DevSarto\TelescopeLens\Services\BatchContext;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -98,14 +99,14 @@ class EntryQueryService
         return $this->batchViewService->attachBatchStats($entries);
     }
 
-    public function buildBatchTree(string $batchId, int $limit): ?array
+    public function buildBatchTree(BatchContext $context, int $limit): ?array
     {
-        return $this->batchViewService->buildBatchTree($batchId, $limit);
+        return $this->batchViewService->buildBatchTree($context, $limit);
     }
 
-    public function buildSequence(string $batchId, int $limit): ?array
+    public function buildSequence(BatchContext $context, int $limit): ?array
     {
-        return $this->batchViewService->buildSequence($batchId, $limit);
+        return $this->batchViewService->buildSequence($context, $limit);
     }
 
     // ─── Entry fetching ─────────────────────────────────────────────────────────

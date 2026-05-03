@@ -24,6 +24,29 @@ it('returns a list of types with counts', function () {
         ->and($types->get('query'))->toBeNull(); // secondary — not returned
 });
 
+it('counts every entry row per type regardless of shared batch_id', function () {
+    // Arrange — 5 job entries that all share the same batch_id (one request dispatched 5 jobs).
+    // Each job is a distinct event and must appear individually in the type count.
+    $sharedBatchId = (string) \Illuminate\Support\Str::uuid();
+    for ($i = 0; $i < 5; $i++) {
+        TelescopeEntryFactory::new()->type('job')->batchId($sharedBatchId)->create();
+    }
+
+    // 2 exception entries each in their own batch
+    TelescopeEntryFactory::new()->type('exception')->create();
+    TelescopeEntryFactory::new()->type('exception')->create();
+
+    // Act
+    $response = $this->getJson('/telescope-lens/types');
+
+    // Assert — jobs: 5 rows → count = 5 (not 1); exceptions: 2 rows → count = 2
+    $response->assertStatus(200);
+    $types = collect($response->json('types'))->keyBy('type');
+
+    expect((int) $types->get('job')['count'])->toBe(5)
+        ->and((int) $types->get('exception')['count'])->toBe(2);
+});
+
 it('returns zero types when no entries exist', function () {
     // Arrange — database is empty after setUp
 

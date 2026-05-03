@@ -192,6 +192,31 @@ it('filters by index_only true', function () {
         ->not->toContain($nonIndexable->uuid);
 });
 
+it('shows all entries of a type individually when index_only and type filter are both set', function () {
+    // Arrange — 4 job entries share the same batch_id (e.g. one request dispatched 4 jobs).
+    // When filtering by type=job the user expects to see all 4 individually, not 1.
+    $batchId = (string) \Illuminate\Support\Str::uuid();
+    $jobs = [];
+    for ($i = 0; $i < 4; $i++) {
+        $jobs[] = TelescopeEntryFactory::new()->type('job')->batchId($batchId)->create();
+    }
+
+    // A request entry in the same batch should not appear in the job-filtered list
+    TelescopeEntryFactory::new()->type('request')->batchId($batchId)->create();
+
+    // Act
+    $response = $this->getJson('/telescope-lens/entries?index_only=true&type=job');
+
+    // Assert — all 4 jobs returned individually, not collapsed to 1
+    $response->assertStatus(200);
+    $uuids = collect($response->json('entries'))->pluck('uuid')->toArray();
+
+    expect(count($uuids))->toBe(4);
+    foreach ($jobs as $job) {
+        expect($uuids)->toContain($job->uuid);
+    }
+});
+
 it('includes batch_stats when index_only is set', function () {
     // Arrange — one primary request + query/log siblings + exception
     $batchId = 'batch-stats-test-001';

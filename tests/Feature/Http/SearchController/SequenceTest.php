@@ -103,3 +103,47 @@ it('returns empty entries array for unknown batch_id', function () {
     expect($response->json('entries'))->toBe([]);
     expect($response->json('total'))->toBe(0);
 });
+
+it('prepends dispatch root trigger with is_root_trigger=true when dispatch_batch_id provided (async job)', function () {
+    $dispatchBatchId  = 'dispatch-seq-' . uniqid();
+    $executionBatchId = 'exec-seq-' . uniqid();
+
+    // Dispatch batch contains the triggering request
+    $triggerRequest = TelescopeEntryFactory::new()
+        ->type('request')
+        ->batchId($dispatchBatchId)
+        ->content(['method' => 'POST', 'uri' => '/api/invoices', 'response_status' => 200])
+        ->create();
+
+    // Execution batch contains worker entries
+    $execQuery = TelescopeEntryFactory::new()
+        ->type('query')
+        ->batchId($executionBatchId)
+        ->content(['sql' => 'SELECT * FROM invoices', 'time' => 8])
+        ->create();
+
+    $execLog = TelescopeEntryFactory::new()
+        ->type('log')
+        ->batchId($executionBatchId)
+        ->content(['level' => 'info', 'message' => 'Processing invoice'])
+        ->create();
+
+    $response = $this->getJson(
+        '/telescope-lens/sequence'
+        . '?batch_id=' . $executionBatchId
+        . '&dispatch_batch_id=' . $dispatchBatchId
+    );
+
+    $response->assertStatus(200);
+    $entries = $response->json('entries');
+
+    // Should have execution entries + 1 prepended root trigger
+    expect(count($entries))->toBe(3);
+
+    // First entry must be the root trigger
+    expect($entries[0]['uuid'])->toBe($triggerRequest->uuid);
+    expect($entries[0]['is_root_trigger'])->toBeTrue();
+
+    // primary_uuid must point to the root trigger
+    expect($response->json('primary_uuid'))->toBe($triggerRequest->uuid);
+});

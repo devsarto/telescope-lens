@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use DevSarto\TelescopeLens\Contracts\EmbedderContract;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Services\BatchContext;
 use DevSarto\TelescopeLens\Services\Embedder;
 use DevSarto\TelescopeLens\Services\EntryFormatterService;
 use DevSarto\TelescopeLens\Services\EntryQueryService;
@@ -164,8 +165,11 @@ class SearchController extends Controller
             ]);
         }
 
-        // Batch view: one representative entry per batch (works with or without type filter)
-        if (!empty($filters['index_only'])) {
+        // Batch view: one representative entry per batch.
+        // Exception: when a type filter is active the caller wants every individual
+        // entry of that type (like Telescope's own Jobs / Exceptions pages), not
+        // one-per-batch. In that case fall through to the flat recent-entries path.
+        if (!empty($filters['index_only']) && empty($filters['type'])) {
             [$entries, $hasMore] = $this->queryService->getBatchViewRoots($filters, $limit);
         } else {
             // Fetch limit+1 to know if there's a next page without an extra COUNT query
@@ -219,8 +223,15 @@ class SearchController extends Controller
             return response()->json(['error' => 'Missing batch_id'], 400);
         }
 
+        // The SPA passes batch_id = execution batch (execBatchId()), and optionally
+        // dispatch_batch_id = the dispatch batch. Build the context accordingly.
+        $dispatchBatchId = $request->query('dispatch_batch_id') ?: null;
+        $context = $dispatchBatchId
+            ? BatchContext::fromIds($dispatchBatchId, $batchId)
+            : BatchContext::fromIds($batchId);
+
         $limit  = max(1, min((int) $request->query('limit', 200), 500));
-        $result = $this->queryService->buildBatchTree($batchId, $limit);
+        $result = $this->queryService->buildBatchTree($context, $limit);
 
         if ($result === null) {
             return response()->json(['error' => 'Batch not found'], 404);
@@ -248,8 +259,15 @@ class SearchController extends Controller
             return response()->json(['error' => 'Missing batch_id'], 400);
         }
 
+        // The SPA passes batch_id = execution batch (execBatchId()), and optionally
+        // dispatch_batch_id = the dispatch batch. Build the context accordingly.
+        $dispatchBatchId = $request->query('dispatch_batch_id') ?: null;
+        $context = $dispatchBatchId
+            ? BatchContext::fromIds($dispatchBatchId, $batchId)
+            : BatchContext::fromIds($batchId);
+
         $limit  = max(1, min((int) $request->query('limit', 200), 500));
-        $result = $this->queryService->buildSequence($batchId, $limit);
+        $result = $this->queryService->buildSequence($context, $limit);
 
         if ($result === null) {
             return response()->json(['entries' => [], 'total' => 0, 'duration_ms' => 0]);
@@ -280,7 +298,7 @@ class SearchController extends Controller
         }
 
         $limit  = 500;
-        $result = $this->queryService->buildSequence($batchId, $limit);
+        $result = $this->queryService->buildSequence(BatchContext::fromIds($batchId), $limit);
 
         if ($result === null) {
             return response()->json(['error' => 'Batch not found'], 404);
@@ -398,7 +416,7 @@ class SearchController extends Controller
             return $limited;
         }
 
-        $result = $this->queryService->buildSequence($batchId, 500);
+        $result = $this->queryService->buildSequence(BatchContext::fromIds($batchId), 500);
         if ($result === null) {
             return response()->json(['error' => 'Batch not found'], 404);
         }

@@ -127,6 +127,6 @@
                                 <div x-show="selectedEntry.batch_id" class="ts-batch-id-line">
                                     Batch: <code style="font-size:.72rem" x-text="selectedEntry.batch_id"></code>
                                     &nbsp;·&nbsp;
-                                    <a href="#" @click.prevent="filters.batch_id = effectiveBatchId(); search()" class="ts-detail-link">Filter batch</a>
+                                    <a href="#" @click.prevent="filters.batch_id = selectedEntry.batch_id; search()" class="ts-detail-link">Filter batch</a>
                                 </div>
                             </div>

@@ -18,10 +18,19 @@
             this.similarLoaded        = false;
         },
 
-        // Returns the execution batch_id for async queued jobs (content.updated_batch_id),
-        // or falls back to the entry's own batch_id for all other entry types.
-        effectiveBatchId() {
+        // Returns the execution batch_id: for async queued jobs this is content.updated_batch_id,
+        // for everything else (sync, requests, commands) it falls back to batch_id column.
+        execBatchId() {
             return this.selectedEntry?.content?.updated_batch_id || this.selectedEntry?.batch_id;
+        },
+        // Returns true when the entry is an async job (has a different execution batch from dispatch).
+        isAsyncJob() {
+            const u = this.selectedEntry?.content?.updated_batch_id;
+            return !!(u && u !== this.selectedEntry?.batch_id);
+        },
+        // Returns the dispatch batch_id (the batch_id column — where the job entry itself lives).
+        dispatchBatchId() {
+            return this.selectedEntry?.batch_id;
         },
 
         // ─── Batch tree (right panel, All-entries view) ───
@@ -32,7 +41,9 @@
             this.batchTree        = null;
             this.openTreeSections = [];
 
-            fetch(`${SARTO_PREFIX}/batch-tree?batch_id=${encodeURIComponent(this.effectiveBatchId())}`)
+            const batchTreeUrl = `${LENS_PREFIX}/batch-tree?batch_id=${encodeURIComponent(this.execBatchId())}`
+                + (this.isAsyncJob() ? `&dispatch_batch_id=${encodeURIComponent(this.dispatchBatchId())}` : '');
+            fetch(batchTreeUrl)
                 .then(r => r.json())
                 .then(d => {
                     this.batchTree        = d;
@@ -78,7 +89,9 @@
             this.timelineLoading = true;
             this.timeline        = null;
 
-            fetch(`${SARTO_PREFIX}/sequence?batch_id=${encodeURIComponent(this.effectiveBatchId())}`)
+            const sequenceUrl = `${LENS_PREFIX}/sequence?batch_id=${encodeURIComponent(this.execBatchId())}`
+                + (this.isAsyncJob() ? `&dispatch_batch_id=${encodeURIComponent(this.dispatchBatchId())}` : '');
+            fetch(sequenceUrl)
                 .then(r => r.json())
                 .then(d => {
                     // Compute max duration for waterfall bars per-type group so that
@@ -96,9 +109,9 @@
 
                     // Fetch explain issues in the background (non-blocking)
                     this.timelineIssues = [];
-                    const batchIdForExplain = this.effectiveBatchId();
+                    const batchIdForExplain = this.execBatchId();
                     if (batchIdForExplain) {
-                        fetch(`${SARTO_PREFIX}/batches/${encodeURIComponent(batchIdForExplain)}/explain`)
+                        fetch(`${LENS_PREFIX}/batches/${encodeURIComponent(batchIdForExplain)}/explain`)
                             .then(r => r.ok ? r.json() : null)
                             .then(ed => { if (ed?.issues) this.timelineIssues = ed.issues; })
                             .catch(() => {});
@@ -116,10 +129,10 @@
             this.similarBatches = [];
             this.similarLoaded  = false;
 
-            const batchId = this.effectiveBatchId();
+            const batchId = this.execBatchId();
             if (!batchId) { this.similarLoading = false; return; }
 
-            fetch(`${SARTO_PREFIX}/search/similar?batch_id=${encodeURIComponent(batchId)}&limit=5`)
+            fetch(`${LENS_PREFIX}/search/similar?batch_id=${encodeURIComponent(batchId)}&limit=5`)
                 .then(r => r.json())
                 .then(d => {
                     this.similarBatches = d.entries || [];
@@ -256,7 +269,7 @@
             if (!batchId) return;
             this.aiExplainLoading = true;
             this.aiExplain = null;
-            const url = `${SARTO_PREFIX}/batches/${encodeURIComponent(batchId)}/ai-explain`;
+            const url = `${LENS_PREFIX}/batches/${encodeURIComponent(batchId)}/ai-explain`;
             fetch(url, {
                 method: 'POST',
                 headers: {

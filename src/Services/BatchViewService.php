@@ -176,13 +176,18 @@ class BatchViewService
     }
 
     /**
-     * Build the complete batch-tree response payload for a given batch_id.
+     * Build the complete batch-tree response payload for a given batch context.
      *
-     * Returns null when no entries exist for the batch_id.
+     * For async jobs ($context->isAsync() === true), the execution batch provides entries/stats
+     * and the dispatch batch provides the root trigger (request/schedule/command) shown as primary.
+     * For sync jobs / all other entry types, everything comes from the single batch.
+     *
+     * Returns null when no entries exist for the work batch.
      */
-    public function buildBatchTree(string $batchId, int $limit): ?array
+    public function buildBatchTree(BatchContext $context, int $limit): ?array
     {
-        $total = $this->telescopeQuery()->where('batch_id', $batchId)->count();
+        $batchId = $context->workBatchId();
+        $total   = $this->telescopeQuery()->where('batch_id', $batchId)->count();
 
         if ($total === 0) {
             return null;
@@ -194,8 +199,26 @@ class BatchViewService
             ->limit($limit)
             ->get();
 
-        $primaryTypes = ['request', 'job', 'command', 'schedule'];
-        $primary      = $entries->first(fn ($e) => in_array($e->type, $primaryTypes))
+        // Primary entry resolution:
+        // - Async job: fetch the root trigger (request/schedule/command) from the DISPATCH batch.
+        //   This gives the user context about what triggered this job run.
+        // - Otherwise: find the highest-sequence primary-type entry in the work batch.
+        $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
+
+        if ($context->isAsync()) {
+            $primary = $this->telescopeQuery()
+                ->where('batch_id', $context->dispatchBatchId)
+                ->whereIn('type', $primaryTypes)
+                ->orderByDesc('sequence')
+                ->first();
+        }
+
+        // Fallback for async (e.g. dispatch batch was pruned) or standard sync path.
+        $primary ??= $this->telescopeQuery()
+            ->where('batch_id', $batchId)
+            ->whereIn('type', $primaryTypes)
+            ->orderByDesc('sequence')
+            ->first()
             ?? $entries->first(fn ($e) => (bool) ($e->should_display_on_index ?? 1))
             ?? $entries->first();
 
@@ -227,13 +250,14 @@ class BatchViewService
         }
 
         return [
-            'batch_id'      => $batchId,
-            'total'         => $total,
-            'truncated'     => $total > $limit,
-            'limit'         => $limit,
-            'primary'       => $this->formatter->formatEntryWithSequence($primary),
-            'grouped'       => $grouped,
-            'query_summary' => [
+            'batch_id'         => $batchId,
+            'dispatch_batch_id'=> $context->isAsync() ? $context->dispatchBatchId : null,
+            'total'            => $total,
+            'truncated'        => $total > $limit,
+            'limit'            => $limit,
+            'primary'          => $this->formatter->formatEntryWithSequence($primary),
+            'grouped'          => $grouped,
+            'query_summary'    => [
                 'total_queries'    => $queryEntries->count(),
                 'total_db_ms'      => round($totalDbMs, 2),
                 'slow_count'       => $slowCount,
@@ -244,13 +268,18 @@ class BatchViewService
     }
 
     /**
-     * Build the complete timeline (sequence) response payload for a given batch_id.
+     * Build the complete timeline (sequence) response payload for a given batch context.
      *
-     * Returns null when no entries exist for the batch.
+     * For async jobs, the execution batch provides the entries. The dispatch root trigger
+     * (request/schedule/command) is prepended as the first timeline entry so the user can
+     * see what initiated this job run.
+     *
+     * Returns null when no entries exist for the work batch.
      */
-    public function buildSequence(string $batchId, int $limit): ?array
+    public function buildSequence(BatchContext $context, int $limit): ?array
     {
-        $total = $this->telescopeQuery()->where('batch_id', $batchId)->count();
+        $batchId = $context->workBatchId();
+        $total   = $this->telescopeQuery()->where('batch_id', $batchId)->count();
 
         if ($total === 0) {
             return null;
@@ -279,14 +308,27 @@ class BatchViewService
             }
         }
 
+        // Primary: for async jobs fetch root trigger from dispatch batch; otherwise highest-seq
+        // primary-type entry from work batch.
         $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
-        $primary = $entries
-            ->filter(fn ($e) => in_array($e->type, $primaryTypes))
-            ->sortBy(fn ($e) => array_search($e->type, $primaryTypes))
-            ->first() ?? $entries->first();
-        $primaryUuid  = $primary?->uuid;
+        $rootTrigger  = null;
 
-        $formatted = $entries->map(function ($entry) use ($firstUs, $hashCounts, $parseTs) {
+        if ($context->isAsync()) {
+            $rootTrigger = $this->telescopeQuery()
+                ->where('batch_id', $context->dispatchBatchId)
+                ->whereIn('type', $primaryTypes)
+                ->orderByDesc('sequence')
+                ->first();
+        }
+
+        $primary = $rootTrigger
+            ?? $entries->filter(fn ($e) => in_array($e->type, $primaryTypes))
+                ->sortByDesc('sequence')
+                ->first()
+            ?? $entries->first();
+        $primaryUuid = $primary?->uuid;
+
+        $formatEntry = function ($entry, bool $isRootTrigger = false) use ($firstUs, $hashCounts, $parseTs) {
             $entryUs = (float) $parseTs($entry->created_at)->format('U.u');
             $deltaMs = max(0, round(($entryUs - $firstUs) * 1000, 1));
             $content = json_decode($entry->content, true) ?? [];
@@ -300,13 +342,13 @@ class BatchViewService
                     ? (int) round((float) $content['memory'] * 1024)
                     : null,
                 'traceparent'     => $content['traceparent'] ?? $content['trace_id'] ?? null,
+                'is_root_trigger' => $isRootTrigger,
             ];
 
             if ($entry->type === 'job' && isset($content['queued_at'])) {
                 try {
                     $queuedUs = (float) $parseTs($content['queued_at'])->format('U.u');
-                    $firstBatchUs = $firstUs;
-                    $extra['queue_wait_ms'] = max(0, round(($firstBatchUs - $queuedUs) * 1000, 1));
+                    $extra['queue_wait_ms'] = max(0, round(($firstUs - $queuedUs) * 1000, 1));
                 } catch (\Throwable) {
                     $extra['queue_wait_ms'] = null;
                 }
@@ -320,7 +362,14 @@ class BatchViewService
             }
 
             return array_merge($this->formatter->formatEntryWithSequence($entry, true), $extra);
-        })->values()->toArray();
+        };
+
+        $formatted = $entries->map(fn ($entry) => $formatEntry($entry))->values()->toArray();
+
+        // Prepend the root trigger as the first entry so it anchors the timeline.
+        if ($rootTrigger) {
+            array_unshift($formatted, $formatEntry($rootTrigger, true));
+        }
 
         $totalDbMs = 0;
         $slowCount = 0;
@@ -340,14 +389,15 @@ class BatchViewService
         }
 
         return [
-            'batch_id'    => $batchId,
-            'total'       => $total,
-            'truncated'   => $total > $limit,
-            'limit'       => $limit,
-            'primary_uuid' => $primaryUuid,
-            'duration_ms' => max(0, round(($lastUs - $firstUs) * 1000, 1)),
-            'entries'     => $formatted,
-            'summary'     => [
+            'batch_id'         => $batchId,
+            'dispatch_batch_id'=> $context->isAsync() ? $context->dispatchBatchId : null,
+            'total'            => $total,
+            'truncated'        => $total > $limit,
+            'limit'            => $limit,
+            'primary_uuid'     => $primaryUuid,
+            'duration_ms'      => max(0, round(($lastUs - $firstUs) * 1000, 1)),
+            'entries'          => $formatted,
+            'summary'          => [
                 'total_queries'    => $entries->where('type', 'query')->count(),
                 'total_db_ms'      => round($totalDbMs, 2),
                 'slow_count'       => $slowCount,

@@ -11,7 +11,7 @@ class LensPageController extends Controller
     public function __invoke(Request $request): View
     {
         $telescopePath  = config('telescope.path', 'telescope');
-        $sartoPrefix    = config('telescope-lens.route.prefix', 'telescope-lens');
+        $lensPrefix     = config('telescope-lens.route.prefix', 'telescope-lens');
 
         // Determine if vector/AI search is configured so the SPA can render
         // the AI pill in a disabled state with a tooltip when not available.
@@ -19,9 +19,9 @@ class LensPageController extends Controller
         $vectorStore       = config('telescope-lens.vector_store', 'qdrant');
         $aiAvailable       = $embeddingProvider !== 'none' && $embeddingProvider !== '';
 
-        return view('telescope-lens::sarto-page', [
+        return view('telescope-lens::lens-page', [
             'telescope_path'  => '/' . ltrim($telescopePath, '/'),
-            'sarto_prefix'    => '/' . ltrim($sartoPrefix, '/'),
+            'lens_prefix'     => '/' . ltrim($lensPrefix, '/'),
             'ai_available'    => $aiAvailable,
         ]);
     }
