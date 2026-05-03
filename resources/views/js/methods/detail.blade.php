@@ -107,6 +107,13 @@
                     this.timeline        = d;
                     this.timelineLoading = false;
 
+                    // Execute any pending "go to timeline" jump now that rows are in the DOM.
+                    if (this.pendingJumpUuid) {
+                        const uuid = this.pendingJumpUuid;
+                        this.pendingJumpUuid = null;
+                        this.$nextTick(() => this.jumpToTimelineRow(uuid));
+                    }
+
                     // Fetch explain issues in the background (non-blocking)
                     this.timelineIssues = [];
                     const batchIdForExplain = this.execBatchId();
@@ -261,6 +268,21 @@
                     setTimeout(() => { el.style.outline = ''; }, 1400);
                 }
             });
+        },
+
+        // Navigate from performance tab to the matching timeline row.
+        // Handles both the "already loaded" and "needs fetch" cases.
+        goToTimelineEntry(uuid) {
+            if (!uuid) return;
+            this.detailTab = 'timeline';
+            if (this.timeline) {
+                // Data already in memory — switch tab and scroll after render.
+                this.$nextTick(() => this.jumpToTimelineRow(uuid));
+            } else {
+                // Data not yet loaded — store the target and let _fetchTimeline fire the jump.
+                this.pendingJumpUuid = uuid;
+                this._fetchTimeline();
+            }
         },
 
         loadAiExplain() {

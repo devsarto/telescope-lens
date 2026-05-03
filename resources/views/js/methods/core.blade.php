@@ -37,6 +37,7 @@
         timelineIssues:      [],
         timelineOrder:       'asc',
         expandedTimelineRows:[],
+        pendingJumpUuid:     null,
         perfPanelOpen:       false,
         aiExplain:           null,
         aiExplainLoading:    false,
