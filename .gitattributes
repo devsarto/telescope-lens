@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.png binary
+
+# Left out of the archive Composer downloads (`composer require` installs only what the package needs to run).
+/.github            export-ignore
+/docs               export-ignore
+/tests              export-ignore
+/workbench          export-ignore
+/.gitattributes     export-ignore
+/.gitignore         export-ignore
+/phpunit.xml        export-ignore
+/testbench.yaml     export-ignore
+/AGENTS.md          export-ignore

@@ -96,7 +96,7 @@
                                                                 <span x-show="q.content && q.content.connection" x-text="` · ${q.content && q.content.connection}`"></span>
                                                             </div>
                                                         </div>
-                                                        <button class="ts-perf-offender-jump" @click.stop="detailTab='timeline'; loadTimeline(); $nextTick(() => jumpToTimelineRow(q.uuid))">go to timeline ↗</button>
+                                                        <button class="ts-perf-offender-jump" @click.stop="goToTimelineEntry(q.uuid)">go to timeline ↗</button>
                                                     </div>
                                                 </template>
                                             </div>
@@ -117,7 +117,7 @@
                                                                 <span x-show="g.origin" x-text="` · ${originLabel(g.origin)}`"></span>
                                                             </div>
                                                         </div>
-                                                        <button class="ts-perf-offender-jump" @click.stop="detailTab='timeline'; loadTimeline(); $nextTick(() => jumpToTimelineRow(g.first_uuid))">go to timeline ↗</button>
+                                                        <button class="ts-perf-offender-jump" @click.stop="goToTimelineEntry(g.first_uuid)">go to timeline ↗</button>
                                                     </div>
                                                 </template>
                                             </div>

@@ -10,11 +10,20 @@
                 <span class="ts-brand-copy">
                     <span class="ts-brand-title">
                         Telescope Lens
-                        <span class="ts-version-pill">v2.0</span>
+                        <span class="ts-version-pill">v{{ $lens_version }}</span>
                     </span>
-                    <span class="ts-brand-subtitle">Search, trace, and inspect Telescope batches</span>
+                    <span class="ts-brand-subtitle">Issues, alerts, search and tracing on top of Telescope</span>
                 </span>
             </a>
+
+            <nav class="ts-view-switch" aria-label="View" x-show="issuesEnabled" x-cloak>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'explore' }" @click="setView('explore')">Explore</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'issues' }" @click="setView('issues')">
+                    Issues
+                    <span class="ts-view-count" :class="{ zero: !issueCounts.unresolved }" x-text="compactNumber(issueCounts.unresolved || 0)"
+                        :title="`${issueCounts.unresolved || 0} unresolved`"></span>
+                </button>
+            </nav>
 
             <div class="ts-header-actions">
                 <button class="ts-theme-toggle" @click="toggleDark()" type="button">

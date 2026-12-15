@@ -59,9 +59,13 @@ class SourceMapResolver
         $stack     = [];   // open declarations awaiting their closing brace
         $depth     = 0;
 
-        $count = count($tokens);
+        $count   = count($tokens);
+        $curLine = 1;   // single-character tokens carry no line number, so track it ourselves
         for ($i = 0; $i < $count; $i++) {
             $t = $tokens[$i];
+            if (is_array($t)) {
+                $curLine = $t[2] + substr_count($t[1], "\n");
+            }
 
             // Namespace declaration ─ collect until ; or {
             if (is_array($t) && $t[0] === T_NAMESPACE) {
@@ -115,10 +119,16 @@ class SourceMapResolver
 
             // Function / method
             if (is_array($t) && $t[0] === T_FUNCTION) {
-                $name = null;
+                $name      = null;
+                $sawParen  = false;
                 for ($j = $i + 1; $j < $count; $j++) {
                     $tt = $tokens[$j];
-                    if (is_array($tt) && $tt[0] === T_STRING && $name === null) {
+                    if ($tt === '(') {
+                        // Past the parameter list everything that looks like a name is a
+                        // type hint. A closure has no name, and must not borrow one.
+                        $sawParen = true;
+                    }
+                    if (is_array($tt) && $tt[0] === T_STRING && $name === null && ! $sawParen) {
                         $name = $tt[1];
                     }
                     if ($tt === '{') {
@@ -142,8 +152,9 @@ class SourceMapResolver
                 }
             }
 
-            // Track unrelated braces so $depth stays accurate
-            if ($t === '{') {
+            // Track unrelated braces so $depth stays accurate. "{$var}" and "${var}" open with
+            // a token of their own but close with a plain "}".
+            if ($t === '{' || (is_array($t) && in_array($t[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
                 $depth++;
             } elseif ($t === '}') {
                 // Close any declaration whose depth matches
@@ -153,7 +164,7 @@ class SourceMapResolver
                         'kind'  => $closed['kind'],
                         'name'  => $closed['name'],
                         'start' => $closed['start'],
-                        'end'   => $t[2] ?? PHP_INT_MAX,
+                        'end'   => $curLine,
                     ];
                 }
                 $depth--;

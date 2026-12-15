@@ -8,8 +8,9 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Checks the 'viewTelescopeLens' gate (or whichever gate is configured).
- * Returns a 403 JSON response for API routes, or redirects to login for
- * browser requests, when the authenticated user is not authorised.
+ * Answers 403 (JSON for API calls, the application's 403 page otherwise) when
+ * the visitor is not authorised. It does not redirect to a login page: add your
+ * own `auth` middleware to `telescope-lens.route.middleware` for that.
  *
  * Mirrors the approach used by Laravel Telescope's Authorize middleware.
  */

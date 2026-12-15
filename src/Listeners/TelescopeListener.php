@@ -57,11 +57,15 @@ class TelescopeListener
     protected function isTelescopeLensEntry(object $entry): bool
     {
         $content = is_string($entry->content) ? json_decode($entry->content, true) : ($entry->content ?? []);
+        if (! is_array($content)) {
+            return false;
+        }
 
         // Exclude request entries to telescope-lens routes
         if ($entry->type === 'request' && isset($content['uri'])) {
-            $prefix = config('telescope-lens.route.prefix', config('telescope-lens.path', 'telescope-lens'));
-            if (str_contains($content['uri'], '/' . $prefix . '/') || str_contains($content['uri'], $prefix)) {
+            // The prefix as a whole path segment: a prefix of "lens" must not hide /api/lenses/5.
+            $prefix = trim((string) config('telescope-lens.route.prefix', 'telescope-lens'), '/');
+            if ($prefix !== '' && preg_match('#(^|/)' . preg_quote($prefix, '#') . '(/|\?|$)#', (string) $content['uri']) === 1) {
                 return true;
             }
         }

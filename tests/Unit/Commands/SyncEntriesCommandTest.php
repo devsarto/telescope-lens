@@ -34,8 +34,29 @@ it('sync-entries dispatches IndexBatchJob for each distinct batch_id', function 
     Artisan::call('telescope-lens:sync-entries');
 
     // Assert — one job per unique batch_id
-    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->batchId === 'batch-aaa' && ! $job->isSynthetic);
-    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->batchId === 'batch-bbb' && ! $job->isSynthetic);
+    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->telescopeBatchId === 'batch-aaa' && ! $job->isSynthetic);
+    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->telescopeBatchId === 'batch-bbb' && ! $job->isSynthetic);
+
+    DB::statement('DROP TABLE IF EXISTS telescope_vectors');
+});
+
+it('sync-entries --reindex calls VectorStore::reset then re-indexes all entries', function () {
+    Bus::fake();
+
+    DB::statement('CREATE TABLE IF NOT EXISTS telescope_vectors (uuid TEXT PRIMARY KEY, embedded_at TEXT NULL)');
+    // Seed an already-indexed vector so we can confirm --reindex re-queues it anyway
+    DB::table('telescope_vectors')->insert(['uuid' => 'batch-zzz', 'embedded_at' => now()->toDateTimeString()]);
+
+    TelescopeEntryFactory::new()->type('request')->batchId('batch-zzz')->create();
+
+    $mockStore = Mockery::mock(\DevSarto\TelescopeLens\Contracts\VectorStore::class);
+    $mockStore->shouldReceive('reset')->once()->andReturn(true);
+    app()->instance(\DevSarto\TelescopeLens\Contracts\VectorStore::class, $mockStore);
+
+    $exitCode = Artisan::call('telescope-lens:sync-entries', ['--reindex' => true, '--force' => true]);
+
+    expect($exitCode)->toBe(0);
+    Bus::assertDispatched(IndexBatchJob::class, fn ($job) => $job->telescopeBatchId === 'batch-zzz');
 
     DB::statement('DROP TABLE IF EXISTS telescope_vectors');
 });

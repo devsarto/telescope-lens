@@ -107,6 +107,13 @@
                     this.timeline        = d;
                     this.timelineLoading = false;
 
+                    // Execute any pending "go to timeline" jump now that rows are in the DOM.
+                    if (this.pendingJumpUuid) {
+                        const uuid = this.pendingJumpUuid;
+                        this.pendingJumpUuid = null;
+                        this.$nextTick(() => this.jumpToTimelineRow(uuid));
+                    }
+
                     // Fetch explain issues in the background (non-blocking)
                     this.timelineIssues = [];
                     const batchIdForExplain = this.execBatchId();
@@ -263,6 +270,21 @@
             });
         },
 
+        // Navigate from performance tab to the matching timeline row.
+        // Handles both the "already loaded" and "needs fetch" cases.
+        goToTimelineEntry(uuid) {
+            if (!uuid) return;
+            this.detailTab = 'timeline';
+            if (this.timeline) {
+                // Data already in memory — switch tab and scroll after render.
+                this.$nextTick(() => this.jumpToTimelineRow(uuid));
+            } else {
+                // Data not yet loaded — store the target and let _fetchTimeline fire the jump.
+                this.pendingJumpUuid = uuid;
+                this._fetchTimeline();
+            }
+        },
+
         loadAiExplain() {
             if (this.aiExplainLoading) return;
             const batchId = this.timeline?.batch_id;
@@ -322,6 +344,6 @@
         inlineMd(s) {
             const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             return esc(s)
-                .replace(/`([^`]+)`/g, '<code style="background:#f3f4f6;padding:0 .25rem;border-radius:.2rem;font-family:ui-monospace,monospace;font-size:.85rem">$1</code>')
+                .replace(/`([^`]+)`/g, '<code class="ts-md-code">$1</code>')
                 .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         },

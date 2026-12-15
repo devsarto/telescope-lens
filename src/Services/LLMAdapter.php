@@ -45,19 +45,14 @@ Allowed filter keys and their expected types:
 Do NOT invent filter keys. Respond ONLY with the JSON object, no explanation, no markdown.
 PROMPT;
 
-    public function __construct(string $driver = null, ?string $apiKey = null, ?Client $http = null)
+    public function __construct(?string $driver = null, ?string $apiKey = null, ?Client $http = null)
     {
         $this->driver = $driver ?? config('telescope-lens.llm.driver', 'openai');
         $this->apiKey = $apiKey;
         $this->http   = $http ?? new Client(['timeout' => 15.0]);
     }
 
-    /**
-     * Parse a raw user query into structured search intent.
-     *
-     * @return array{cleaned_query: string, filters: array, exclude: array, time_hint: string|null}
-     * @throws \RuntimeException
-     */
+    /** Parses a raw user query into structured search intent. */
     public function parseIntent(string $query): array
     {
         $raw = $this->dispatch($this->driver, self::SYSTEM_PROMPT, $query, 256);
@@ -93,13 +88,9 @@ PROMPT;
         };
     }
 
-    // ─── JSON extraction ─────────────────────────────────────────────────────
+    // ─── JSON parsing ────────────────────────────────────────────────────────
 
-    /**
-     * Allow-list of filter keys the LLM is permitted to emit. Anything else is
-     * silently dropped — the LLM is untrusted input and must not be able to
-     * inject scope-changing keys (user_id, before_sequence, batch_id, etc.).
-     */
+    /** Filter keys the LLM may emit; others are silently dropped (untrusted input). */
     private const ALLOWED_FILTER_KEYS = [
         'type', 'status', 'method', 'level', 'user_email', 'tag', 'slow',
         'uri_contains', 'sql_contains', 'exception_class', 'queue', 'connection',
@@ -107,9 +98,6 @@ PROMPT;
 
     private const ALLOWED_TIME_HINTS = ['15m', '1h', '6h', '24h', '7d', '30d'];
 
-    /**
-     * @throws \RuntimeException
-     */
     private function parseJsonResponse(string $raw): array
     {
         // Strip markdown code blocks if present
@@ -134,11 +122,7 @@ PROMPT;
         ];
     }
 
-    /**
-     * Stack-based extraction of the first balanced JSON object in a string.
-     * Avoids the greedy `\{.*\}` regex pitfall when an LLM emits trailing text
-     * or multiple JSON blocks. Respects strings and escapes.
-     */
+    /** Stack-based extraction of the first balanced JSON object; handles nested braces and string escapes. */
     private function extractFirstJsonObject(string $s): ?string
     {
         $len = strlen($s);
