@@ -4,12 +4,13 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
-## [2.1.0] — 2026-12-15
+## [1.0.0] — 2026-12-15
 
 Telescope Lens becomes an error tracker: exceptions are grouped into issues that outlive
 Telescope's pruning, and it can tell you about them by mail, Slack or webhook.
 
-Upgrading from 2.0: run `php artisan migrate` (four new tables). Nothing else is required;
+First public release. If you ran a pre-release build from `main`, run `php artisan migrate`
+(four new tables). Nothing else is required;
 alerts stay silent until a channel is configured.
 
 ### Added — issues
@@ -138,7 +139,7 @@ alerts stay silent until a channel is configured.
 
 ---
 
-## [2.0.0] — 2026-04-28
+## Pre-release 2.0.0 — 2026-04-28 (never tagged)
 
 ### Breaking changes
 
@@ -213,6 +214,6 @@ alerts stay silent until a channel is configured.
 
 ---
 
-## [1.x]
+## Pre-release 1.x (never tagged)
 
 Initial release. See git history for details.
