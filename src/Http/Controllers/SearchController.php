@@ -6,10 +6,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\RateLimiter;
 use DevSarto\TelescopeLens\Contracts\EmbedderContract;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\BatchContext;
+use DevSarto\TelescopeLens\Http\Concerns\EnforcesRateLimit;
 use DevSarto\TelescopeLens\Services\BatchAnalysisService;
 use DevSarto\TelescopeLens\Services\BatchExpander;
 use DevSarto\TelescopeLens\Services\BatchViewService;
@@ -19,6 +19,8 @@ use DevSarto\TelescopeLens\Services\QueryProcessorService;
 
 class SearchController extends Controller
 {
+    use EnforcesRateLimit;
+
     public function __construct(
         private readonly EntryQueryService    $queryService,
         private readonly FilterBuilder        $filterBuilder,
@@ -29,21 +31,6 @@ class SearchController extends Controller
         private readonly VectorStore          $vectorStore,
         private readonly QueryProcessorService $processor,
     ) {}
-
-    /** Returns 429 JsonResponse when rate limit exceeded, null to proceed. */
-    private function enforceRateLimit(Request $request, string $bucket, ?int $maxAttemptsOverride = null): ?JsonResponse
-    {
-        $userId = $request->user()?->id ?? 'guest';
-        $key = "telescope-lens:{$bucket}:{$userId}:{$request->ip()}";
-        $maxAttempts = $maxAttemptsOverride
-            ?? config("telescope-lens.rate_limit.{$bucket}")
-            ?? config('telescope-lens.rate_limit.default', 120);
-
-        if (!RateLimiter::attempt($key, (int) $maxAttempts, fn () => true, (int) (config('telescope-lens.rate_limit.per_minutes', 1) * 60))) {
-            return response()->json(['error' => 'Rate limit exceeded'], 429);
-        }
-        return null;
-    }
 
     /**
      * AI-powered semantic search. Rate-limited. Falls back to SQL LIKE on any pipeline error.
@@ -313,7 +300,7 @@ class SearchController extends Controller
             }
 
             $root       = $rootEntries[0];
-            $searchText = trim((string) ($root['search_text'] ?? ''));
+            $searchText = $this->batchViewService->batchSearchText($batchId);
 
             // Only embed search_text — raw content may contain PII (tokens, emails in URIs).
             if ($searchText === '') {

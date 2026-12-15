@@ -29,7 +29,7 @@ flowchart LR
     subgraph Sarto["Telescope Lens"]
         direction TB
         Listener[TelescopeListener]
-        Job[IndexBatchJob<br/>queued]
+        Job[IndexBatchJob]
         SP[GeneratesSearchText trait]
         Emb[Embedder]
         VS{{VectorStore<br/>contract}}
@@ -45,7 +45,7 @@ flowchart LR
 
         MCP[McpServerCommand<br/>stdio JSON-RPC 2.0]
 
-        SPA[Alpine.js SPA<br/>sarto-page.blade.php]
+        SPA[Alpine.js SPA<br/>lens-page.blade.php]
     end
 
     Browser((Browser)) -->|HTTP| SPA
@@ -154,7 +154,7 @@ sequenceDiagram
     participant App as Laravel App
     participant T as Telescope
     participant L as TelescopeListener
-    participant J as IndexBatchJob (queued)
+    participant J as IndexBatchJob
     participant SP as GeneratesSearchText
     participant E as Embedder
     participant V as VectorStore
@@ -175,7 +175,57 @@ sequenceDiagram
     Note over J: idempotent via content_hash<br/>chunked in batches of 1000
 ```
 
-**Why it's queued, not inline:** the listener fires inside the request lifecycle. Inline embedding HTTP calls would add 100–400 ms to every request. Queueing decouples response latency from AI latency.
+**Queue it in production.** The job runs on `telescope-lens.queue.connection`, which
+defaults to `sync` — on the process that served the request, after Telescope stores its
+entries. Set `TELESCOPE_LENS_QUEUE_CONNECTION` to a real queue so embedding latency
+(100–400 ms) stays off your workers.
+
+**Two writes, tracked separately.** The keyword `search_text` is always written, with or
+without an embedding provider. The vector is written only when a provider is configured
+and healthy, and success is recorded in `telescope_vectors` (`content_hash`,
+`embedded_at`) — that checkpoint, not `search_text`, decides whether a batch still needs
+embedding, so a failed embed is retried. After three consecutive failures embedding
+pauses for five minutes (`embedding.failure_threshold`, `embedding.failure_cooldown`).
+
+**Hook order.** Telescope calls its `afterStoring` hooks with `Collection::every()`,
+which stops at the first falsy return, and its own ModelWatcher registers a hook that
+returns nothing. The package therefore puts its hook first and returns `true`.
+
+---
+
+## Issues and alerts
+
+```mermaid
+sequenceDiagram
+    participant T as Telescope::afterStoring
+    participant R as IssueRecorder
+    participant F as IssueFingerprinter
+    participant DB as telescope_lens_issues (+events, users, stats)
+    participant D as AlertDispatcher
+    participant Q as SendIssueAlertJob
+    participant S as AlertSender
+
+    T->>R: entries of the batch
+    R->>F: exception content
+    F-->>R: fingerprint (class + top 3 app frames)
+    R->>DB: find or insert issue, atomic counters, hourly bucket, event
+    R->>D: new / regression / spike?
+    D->>DB: claim cooldown (conditional UPDATE)
+    D-->>T: IssueAlertRaised event
+    D->>Q: dispatch (only if a channel is configured)
+    Q->>S: mail / Slack / webhook, each tried independently
+```
+
+- **Hot path:** database writes only, on Telescope's connection. No network call.
+- **Concurrency:** `INSERT … ON CONFLICT DO NOTHING` for creation, `col = col + 1` for
+  counters, and conditional `UPDATE`s for "reopen" and "claim the alert cooldown", so two
+  requests racing on the same exception produce one issue and one alert.
+- **Failure:** the recorder and the alert job catch everything and log; they cannot break
+  Telescope's hook chain or the host application.
+- **Privacy:** the user is stored as an id; the snapshot holds no request payload or
+  headers. Anything sent to an LLM goes through `Privacy\Redactor` first.
+
+Guide: [`ISSUES_AND_ALERTS.md`](ISSUES_AND_ALERTS.md).
 
 ---
 
@@ -406,15 +456,16 @@ This is the package's central design promise: **no AI failure surfaces as a 5xx*
 | Add an embedding provider                   | `src/Services/Embedder.php`                                      |
 | Add a vector store backend                  | Implement `src/Contracts/VectorStore.php` (5 methods)            |
 | Add an Artisan command                      | `src/Commands/` + register in `TelescopeLensServiceProvider`    |
-| Change API response shape                   | Must stay backward-compatible with `resources/views/sarto-page.blade.php` |
+| Change API response shape                   | Must stay backward-compatible with `resources/views/lens-page.blade.php` |
 
 ---
 
 ## Testing layout
 
-- 131 tests / 419 assertions, runs in ~1.5 s.
+- Runs in a few seconds. The GitHub Actions workflow runs it on PHP 8.2–8.5 with Laravel 11, 12 and 13.
 - SQLite `:memory:` via Orchestra Testbench (`tests/TestCase.php`).
-- All HTTP mocked via Mockery — zero network calls.
+- All HTTP, mail and queues are faked — zero network calls.
+- `composer serve` runs a demo application (`workbench/`) for checking things by hand.
 - Fluent fixtures: `tests/Fixtures/TelescopeEntryFactory.php`.
 
 ```bash

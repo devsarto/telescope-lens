@@ -86,6 +86,11 @@
         // ─── URL state sync ────────────────────────────────
         _pushUrl() {
             const params = new URLSearchParams();
+            if (this.view === 'issues') {
+                params.set('view', 'issues');
+                if (this.issueStatus !== 'unresolved') params.set('issue_status', this.issueStatus);
+                if (this.selectedIssue) params.set('issue', this.selectedIssue.id);
+            }
             if (this.query) params.set('q', this.query);
             if (this.semanticMode) params.set('ai', '1');
             for (const [k, v] of Object.entries(this.filters)) {
@@ -98,6 +103,13 @@
 
         _restoreFromUrl() {
             const params = new URLSearchParams(window.location.search);
+            this.view = (params.get('view') === 'issues' && this.issuesEnabled) ? 'issues' : 'explore';
+            if (['unresolved', 'resolved', 'ignored', 'all'].includes(params.get('issue_status'))) this.issueStatus = params.get('issue_status');
+            // An alert links to ?view=issues&issue=<id>; open it whatever its status is.
+            if (/^\d+$/.test(params.get('issue') || '')) {
+                this.pendingIssueId = parseInt(params.get('issue'), 10);
+                if (!params.has('issue_status')) this.issueStatus = 'all';
+            }
             if (params.has('q'))           this.query = params.get('q');
             if (params.get('ai') === '1')  this.semanticMode = true;
             for (const k of Object.keys(this.filters)) {

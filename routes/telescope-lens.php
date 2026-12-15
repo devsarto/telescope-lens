@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use DevSarto\TelescopeLens\Http\Controllers\IssueController;
 use DevSarto\TelescopeLens\Http\Controllers\SearchController;
 use DevSarto\TelescopeLens\Http\Controllers\LensPageController;
 
@@ -15,3 +16,23 @@ Route::get('/batches/{batchId}/explain', [SearchController::class, 'explainBatch
 Route::get('/batches/{batchId}/ai-explain', [SearchController::class, 'aiExplainBatch']);
 Route::get('/types',          [SearchController::class, 'types']);
 Route::get('/tags',           [SearchController::class, 'tags']);
+
+// Issues — grouped exceptions with a lifecycle. The POST routes change state and
+// need the CSRF token when the `web` middleware group is used (the SPA sends it).
+Route::get('/releases',              [IssueController::class, 'releases']);
+Route::get('/apps',                  [IssueController::class, 'apps']);
+Route::get('/issues',                [IssueController::class, 'index']);
+Route::get('/issues/{id}',           [IssueController::class, 'show'])->whereNumber('id');
+Route::post('/issues/{id}/analyse',  [IssueController::class, 'analyse'])->whereNumber('id');
+
+// Changes. With `authorization.manage_gate` set, these need that gate on top of the one for viewing.
+Route::middleware(\DevSarto\TelescopeLens\Http\Middleware\AuthorizeIssueChanges::class)->group(function () {
+    Route::post('/issues/bulk',          [IssueController::class, 'bulk']);
+    Route::delete('/issues/{id}',        [IssueController::class, 'destroy'])->whereNumber('id');
+    Route::post('/issues/{id}/status',   [IssueController::class, 'updateStatus'])->whereNumber('id');
+    Route::post('/issues/{id}/assign',   [IssueController::class, 'assign'])->whereNumber('id');
+    Route::post('/issues/{id}/comments', [IssueController::class, 'comment'])->whereNumber('id');
+    Route::post('/issues/{id}/snooze',   [IssueController::class, 'snooze'])->whereNumber('id');
+    Route::post('/issues/{id}/merge',    [IssueController::class, 'merge'])->whereNumber('id');
+    Route::post('/issues/{id}/unmerge',  [IssueController::class, 'unmerge'])->whereNumber('id');
+});

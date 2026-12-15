@@ -91,9 +91,22 @@ class InstallCommand extends Command
         $this->newLine();
         $this->sectionHeader('Vector Store', 4, $totalSteps);
         if ($quick) {
-            $vectorStore                               = 'pgvector';
-            $this->envWrites['TELESCOPE_VECTOR_STORE'] = 'pgvector';
-            $this->components->twoColumnDetail('Vector store', '<fg=green>pgvector (default)</>');
+            // pgvector only makes sense on PostgreSQL; elsewhere leave the setting alone
+            // (nothing is embedded in a --quick install anyway).
+            $driver = null;
+            try {
+                $driver = DB::connection(config('telescope.storage.database.connection'))->getDriverName();
+            } catch (\Throwable) {
+            }
+
+            if ($driver === 'pgsql') {
+                $vectorStore                               = 'pgvector';
+                $this->envWrites['TELESCOPE_VECTOR_STORE'] = 'pgvector';
+                $this->components->twoColumnDetail('Vector store', '<fg=green>pgvector (PostgreSQL detected)</>');
+            } else {
+                $vectorStore = (string) config('telescope-lens.vector_store.driver', 'qdrant');
+                $this->components->twoColumnDetail('Vector store', '<fg=gray>not used without an embedding provider</>');
+            }
         } else {
             $vectorStore = $this->chooseVectorStore();
         }
@@ -102,9 +115,15 @@ class InstallCommand extends Command
         $this->newLine();
         $this->sectionHeader('Embedding Provider', 5, $totalSteps);
         if ($quick) {
-            $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'ollama';
-            $this->envWrites['TELESCOPE_AI_EMBED_MODEL']        = 'bge-small-en-v1.5';
-            $this->components->twoColumnDetail('Embedding', '<fg=green>ollama / bge-small-en-v1.5 (default)</>');
+            // --quick is the no-AI install: issues, alerts and keyword search. It never
+            // points the app at a provider that may not be running, and it leaves a
+            // provider you already configured alone.
+            if ($this->envHasAny(['TELESCOPE_AI_EMBEDDING_PROVIDER', 'TELESCOPE_AI_PROVIDER'])) {
+                $this->components->twoColumnDetail('Embedding', '<fg=green>kept — ' . config('telescope-lens.embedding.provider') . '</>');
+            } else {
+                $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'none';
+                $this->components->twoColumnDetail('Embedding', '<fg=gray>none — keyword search (add AI later with telescope-lens:configure)</>');
+            }
         } else {
             $this->chooseEmbeddingProvider();
         }
@@ -113,9 +132,12 @@ class InstallCommand extends Command
         $this->newLine();
         $this->sectionHeader('LLM — Query Understanding', 6, $totalSteps);
         if ($quick) {
-            $this->envWrites['TELESCOPE_AI_LLM_DRIVER'] = 'ollama';
-            $this->envWrites['OLLAMA_LLM_MODEL']        = 'llama3';
-            $this->components->twoColumnDetail('LLM', '<fg=green>ollama / llama3 (default)</>');
+            if ($this->envHasAny(['TELESCOPE_AI_LLM_DRIVER', 'TELESCOPE_AI_PROVIDER'])) {
+                $this->components->twoColumnDetail('LLM', '<fg=green>kept — ' . config('telescope-lens.llm.driver') . '</>');
+            } else {
+                $this->envWrites['TELESCOPE_AI_LLM_DRIVER'] = 'none';
+                $this->components->twoColumnDetail('LLM', '<fg=gray>none — AI explain / root cause off (add later with telescope-lens:configure)</>');
+            }
         } else {
             $this->chooseLlmDriver();
         }
@@ -208,8 +230,21 @@ class InstallCommand extends Command
         $this->components->twoColumnDetail('MCP',          '<fg=green>started automatically by your AI CLI</>');
         $this->components->twoColumnDetail('MCP health',   '<fg=gray>php artisan telescope-lens:mcp-server --health-check</>');
 
+        $channels = app(\DevSarto\TelescopeLens\Services\Alerts\AlertDispatcher::class)->channels();
+        $this->components->twoColumnDetail('Issues', '<fg=green>recording — every exception Telescope stores is grouped</>');
+        $this->components->twoColumnDetail(
+            'Alerts',
+            $channels ? '<fg=green>' . implode(', ', $channels) . '</>' : '<fg=yellow>no channel yet</>'
+        );
+
         $this->newLine();
         $this->line('<fg=yellow>Next steps:</>');
+        $this->components->bulletList(array_merge($channels ? [] : [
+            'Add TELESCOPE_LENS_ALERT_MAIL_TO and / or TELESCOPE_LENS_ALERT_SLACK_WEBHOOK to .env, then:',
+        ], [
+            'php artisan telescope-lens:alerts:test    — send a sample alert to each configured channel',
+            'php artisan telescope-lens:issues:backfill — group the exceptions Telescope already holds',
+        ]));
         $this->components->bulletList([
             'php artisan telescope-lens:sync-entries   — backfill existing entries into the vector store',
             'php artisan telescope-lens:status         — health check (DB, vector store, embedding, LLM)',
@@ -217,5 +252,20 @@ class InstallCommand extends Command
             'php artisan telescope-lens:configure      — reconfigure AI providers',
         ]);
         $this->newLine();
+    }
+
+    /** Is any of these keys already set (non-empty) in the application's .env? */
+    protected function envHasAny(array $keys): bool
+    {
+        $envPath = base_path('.env');
+        $content = is_file($envPath) ? (string) file_get_contents($envPath) : '';
+
+        foreach ($keys as $key) {
+            if (preg_match('/^' . preg_quote($key, '/') . '=\s*\S+/m', $content)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

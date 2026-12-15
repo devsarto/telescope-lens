@@ -43,6 +43,13 @@ yarn-debug.log*
 yarn-error.log*
 
 # Session/agent local state
-docs
 AGENTS.md
-.github/
+docs/MANUAL_REVIEW_GUIDE.md
+.github/*
+!.github/workflows/
+.claude/
+.opencode/
+.code-review-graph/
+
+# Workbench demo app (composer serve)
+/workbench/database/*.sqlite*

@@ -20,7 +20,7 @@ class GeminiProvider implements LLMProvider
         $response = $this->http->post(
             "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
             [
-                'headers' => ['Content-Type' => 'application/json', 'x-goog-api-key' => $key],
+                'headers' => ['Content-Type' => 'application/json', 'x-goog-api-key' => (string) $key],
                 'json'    => [
                     'contents' => [[
                         'parts' => [[

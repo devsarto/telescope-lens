@@ -19,7 +19,7 @@ class AnthropicProvider implements LLMProvider
 
         $response = $this->http->post('https://api.anthropic.com/v1/messages', [
             'headers' => [
-                'x-api-key'         => $key,
+                'x-api-key'         => (string) $key,
                 'anthropic-version' => '2023-06-01',
                 'Content-Type'      => 'application/json',
             ],

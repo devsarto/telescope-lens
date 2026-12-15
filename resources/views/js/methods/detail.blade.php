@@ -344,6 +344,6 @@
         inlineMd(s) {
             const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             return esc(s)
-                .replace(/`([^`]+)`/g, '<code style="background:#f3f4f6;padding:0 .25rem;border-radius:.2rem;font-family:ui-monospace,monospace;font-size:.85rem">$1</code>')
+                .replace(/`([^`]+)`/g, '<code class="ts-md-code">$1</code>')
                 .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         },

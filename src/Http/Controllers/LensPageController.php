@@ -5,6 +5,8 @@ namespace DevSarto\TelescopeLens\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
+use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
+use DevSarto\TelescopeLens\TelescopeLens;
 
 class LensPageController extends Controller
 {
@@ -15,14 +17,14 @@ class LensPageController extends Controller
 
         // Determine if vector/AI search is configured so the SPA can render
         // the AI pill in a disabled state with a tooltip when not available.
-        $embeddingProvider = config('telescope-lens.embedding.provider', 'auto');
-        $vectorStore       = config('telescope-lens.vector_store', 'qdrant');
-        $aiAvailable       = $embeddingProvider !== 'none' && $embeddingProvider !== '';
+        $aiAvailable = EmbeddingAvailability::configured();
 
         return view('telescope-lens::lens-page', [
             'telescope_path'  => '/' . ltrim($telescopePath, '/'),
             'lens_prefix'     => '/' . ltrim($lensPrefix, '/'),
             'ai_available'    => $aiAvailable,
+            'issues_enabled'  => (bool) config('telescope-lens.issues.enabled', true),
+            'lens_version'    => TelescopeLens::VERSION,
         ]);
     }
 }

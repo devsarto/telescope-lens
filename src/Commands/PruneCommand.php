@@ -77,7 +77,7 @@ class PruneCommand extends Command
 
         $this->newLine();
 
-        $this->components->table(
+        $this->table(
             ['Action', 'Count'],
             [['<fg=red>Vectors deleted</>', $deleted]]
         );

@@ -67,7 +67,7 @@ Type these directly in your AI CLI — the agent picks the right tool and fills 
 
 ## Available tools
 
-The MCP server exposes 8 tools. Tool descriptions are written for the LLM, so it knows when to call which one.
+The MCP server exposes 11 tools. Tool descriptions are written for the LLM, so it knows when to call which one.
 
 | Tool                       | What it does                                                                |
 | -------------------------- | --------------------------------------------------------------------------- |
@@ -79,6 +79,27 @@ The MCP server exposes 8 tools. Tool descriptions are written for the LLM, so it
 | `get_sequence`             | Same batch ordered with `delta_ms`, **N+1 detection**, slow flags, totals.  |
 | `get_slow_queries`         | Slowest queries with `min_ms` threshold + time range.                       |
 | `find_similar_batches`     | Semantic similarity over batches — finds recurring patterns.                |
+| `list_issues`              | Issues (grouped exceptions) with counts, users affected, status, location.  |
+| `get_issue`                | One issue: stack trace, code at the throw site, trend, recent occurrences.  |
+| `update_issue_status`      | Mark an issue `resolved`, `ignored` or `unresolved`.                        |
+
+### Working with issues
+
+Issues are the place to start when the question is "what is broken?". They are grouped
+by root cause and kept after Telescope prunes its entries, so they cover a longer period
+than `get_recent_exceptions`.
+
+```
+@telescope-lens list the open issues, most frequent first
+@telescope-lens show issue 42, then get the sequence for its latest occurrence
+@telescope-lens the fix for issue 42 is deployed — mark it resolved
+```
+
+`get_issue` returns a `batch_id` for each recent occurrence still held by Telescope; pass
+it to `get_batch` or `get_sequence` to see the queries, logs and jobs of that request.
+
+A resolved issue reopens by itself, and alerts as a regression, if the exception happens
+again — so an assistant marking an issue resolved too early is self-correcting.
 
 ---
 
@@ -179,6 +200,7 @@ If your client isn't covered by `mcp-install`, drop this into its config:
 | `mcp.max_results`                  | 100     | Hard cap on `limit` per tool call                  |
 | `mcp.max_response_chars`           | 50000   | Total response cap — keeps your AI context safe    |
 | `rate_limit.search`                | 100/min | Rate limit for the underlying search endpoint      |
+| `mcp.allow_writes`                 | true    | `false` refuses `update_issue_status`              |
 
 All filters are whitelist-validated and parameter-bound — you cannot smuggle SQL through prompt-injected arguments.
 
@@ -186,7 +208,7 @@ All filters are whitelist-validated and parameter-bound — you cannot smuggle S
 
 ## What it can't do (intentional)
 
-- Modify or delete entries — read-only.
+- Modify or delete Telescope entries. The only write is an issue's status (`update_issue_status`), and `TELESCOPE_LENS_MCP_ALLOW_WRITES=false` turns that off.
 - Run arbitrary SQL — only the typed filter set above.
 - Talk to your LLM — that's your CLI's job. The MCP only retrieves and formats.
 

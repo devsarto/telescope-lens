@@ -1,20 +1,28 @@
 {
     "name": "devsarto/telescope-lens",
-    "description": "AI-powered search, tracing, batch inspection, and MCP tools for Laravel Telescope",
+    "description": "Error tracking, mail / Slack alerts, AI root-cause analysis, search and MCP tools on top of Laravel Telescope",
     "type": "library",
     "license": "MIT",
-    "authors": [{
-        "name": "Shehab Eltawel"
-    }],
+    "authors": [
+        {
+            "name": "Devsarto",
+            "homepage": "https://www.devsarto.com"
+        }
+    ],
     "keywords": [
         "laravel",
         "telescope",
+        "error-tracking",
+        "exception-tracking",
+        "monitoring",
+        "alerts",
+        "slack",
         "ai",
         "semantic-search",
         "mcp",
+        "debugging",
         "qdrant",
-        "pgvector",
-        "debugging"
+        "pgvector"
     ],
     "homepage": "https://github.com/devsarto/telescope-lens",
     "support": {
@@ -23,19 +31,21 @@
     },
     "require": {
         "php": "^8.2",
-        "illuminate/support": "^9.0|^10.0|^11.0|^12.0|^13.0",
-        "illuminate/database": "^9.0|^10.0|^11.0|^12.0|^13.0",
-        "illuminate/console": "^9.0|^10.0|^11.0|^12.0|^13.0",
-        "illuminate/routing": "^9.0|^10.0|^11.0|^12.0|^13.0",
-        "laravel/telescope": "^4.0|^5.0|^6.0",
-        "guzzlehttp/guzzle": "^7.0",
-        "ext-json": "*"
+        "ext-json": "*",
+        "illuminate/console": "^11.0|^12.0|^13.0",
+        "illuminate/database": "^11.0|^12.0|^13.0",
+        "illuminate/http": "^11.0|^12.0|^13.0",
+        "illuminate/mail": "^11.0|^12.0|^13.0",
+        "illuminate/routing": "^11.0|^12.0|^13.0",
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "laravel/telescope": "^5.0",
+        "guzzlehttp/guzzle": "^7.0|^8.0"
     },
     "require-dev": {
-        "pestphp/pest": "^2.0|^3.0",
-        "pestphp/pest-plugin-laravel": "^2.0|^3.0",
-        "orchestra/testbench": "^7.0|^8.0|^9.0|^10.0",
-        "mockery/mockery": "^1.6"
+        "mockery/mockery": "^1.6",
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
+        "pestphp/pest": "^3.0|^4.0",
+        "pestphp/pest-plugin-laravel": "^3.0|^4.0"
     },
     "autoload": {
         "psr-4": {
@@ -46,6 +56,18 @@
         "psr-4": {
             "DevSarto\\TelescopeLens\\Tests\\": "tests/"
         }
+    },
+    "scripts": {
+        "test": "pest --no-coverage",
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php vendor/bin/testbench workbench:build --ansi",
+            "@php vendor/bin/testbench serve --ansi"
+        ]
+    },
+    "scripts-descriptions": {
+        "test": "Run the test suite.",
+        "serve": "Run the workbench demo app at http://127.0.0.1:8000/telescope-lens"
     },
     "extra": {
         "laravel": {
@@ -59,5 +81,6 @@
             "pestphp/pest-plugin": true
         }
     },
+    "minimum-stability": "stable",
     "prefer-stable": true
 }

@@ -7,10 +7,12 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\VectorPoint;
 use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
 use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -18,13 +20,22 @@ use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
  * Queued job that composes a batch-level search text, embeds it, and upserts to the vector store.
  *
  * Keyed on batch_id. Standalone entries (batch_id IS NULL) receive a synthetic batch_id equal
- * to the entry's own uuid. The job is idempotent: if the composed search_text hash has not
- * changed since the last run it skips the embedding call.
+ * to the entry's own uuid.
  *
- * Dispatched by TelescopeListener after Telescope stores a batch of entries. Using a queue
- * (default: 'default') keeps embedding latency (50-400ms) off the request lifecycle.
+ * Two things are written, and they are tracked separately:
  *
- * Set QUEUE_CONNECTION=sync in .env to run synchronously (useful for local testing).
+ *   • `telescope_entries.search_text` — always, even with no embedding provider, on the
+ *     batch's primary entry (request / job / command / exception). Keyword search reads
+ *     it, so it must not wait for (or be undone by) the embedding call.
+ *   • the vector — only when an embedding provider is configured and healthy. Success is
+ *     recorded in `telescope_vectors` (content_hash + embedded_at), and that checkpoint,
+ *     not search_text, decides whether the batch still needs embedding. A failed embed
+ *     therefore stays "not embedded" and is retried by the queue and by
+ *     `telescope-lens:sync-entries`.
+ *
+ * Dispatched by TelescopeListener after Telescope stores a batch of entries, on the
+ * application's default queue connection unless TELESCOPE_LENS_QUEUE_CONNECTION names
+ * another. With the `sync` driver it runs on the request's own process.
  */
 class IndexBatchJob implements ShouldQueue
 {
@@ -39,9 +50,11 @@ class IndexBatchJob implements ShouldQueue
     public function __construct(
         public readonly string $telescopeBatchId,
         public readonly bool   $isSynthetic = false,
+        /** Embed even if the checkpoint says it is up to date (after the vector store was reset). */
+        public readonly bool   $force = false,
     ) {
         $this->onConnection(config('telescope-lens.queue.connection'))
-             ->onQueue(config('telescope-lens.queue.name', 'default'));
+             ->onQueue(config('telescope-lens.queue.name'));
     }
 
     public function handle(Embedder $embedder, VectorStore $vectorStore): void
@@ -72,43 +85,85 @@ class IndexBatchJob implements ShouldQueue
                 $searchText = substr($searchText, 0, 2000);
             }
 
-            // Idempotency: skip if search_text is unchanged since the last embed.
-            // Reads from telescope_entries (present for all backends, unlike telescope_vectors which is pgvector-only).
-            $hash = md5($searchText);
-            $existingSearchText = $this->telescopeQuery()
-                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->telescopeBatchId)
-                ->value('search_text');
+            $hash   = md5($searchText);
+            $scope  = fn () => $this->telescopeQuery()
+                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->telescopeBatchId);
 
-            if ($existingSearchText !== null && md5($existingSearchText) === $hash) {
+            // 1. Keyword search text — written whenever it changed, with or without embeddings.
+            //    One copy, on the batch's primary entry: the text describes the whole batch, and
+            //    a copy on each of a few hundred rows multiplied the size of every request.
+            $primary            = $sorted->first();
+            $existingSearchText = $scope()->whereNotNull('search_text')->value('search_text');
+            $textUnchanged      = $existingSearchText !== null && md5($existingSearchText) === $hash;
+
+            if (! $textUnchanged) {
+                $this->telescopeQuery()->where('uuid', $primary->uuid)->update(['search_text' => $searchText]);
+
+                // Copies left on sibling rows by an earlier version would keep matching a stale text.
+                if ($existingSearchText !== null && ! $this->isSynthetic) {
+                    $scope()->where('uuid', '!=', $primary->uuid)->whereNotNull('search_text')->update(['search_text' => null]);
+                }
+            }
+
+            // 2. Embedding — skipped entirely when no provider is configured.
+            if (! EmbeddingAvailability::configured()) {
                 return;
             }
 
-            $primary = $sorted->first();
+            // Already embedded with this exact text? The checkpoint row is the source of truth;
+            // installs without the checkpoint table fall back to "text unchanged".
+            if (! $this->force) {
+                $checkpoint = $this->checkpointHash();
 
-            // Update search_text on all entries in the batch (used by the SQL fallback search path).
-            $this->telescopeQuery()
-                ->where($this->isSynthetic ? 'uuid' : 'batch_id', $this->telescopeBatchId)
-                ->update(['search_text' => $searchText]);
+                if ($checkpoint === false ? $textUnchanged : $checkpoint === $hash) {
+                    return;
+                }
+            }
 
-            // Embed and upsert to vector store.
-            $vector = $embedder->embed($searchText);
+            // Provider recently failed several times in a row: don't add its timeout to this
+            // request. The batch stays un-checkpointed, so sync-entries picks it up later.
+            if (EmbeddingAvailability::suspended()) {
+                return;
+            }
+
+            // The family hash that groups this batch with similar ones is the exception's.
+            $familyHash = $entries->firstWhere('type', 'exception')?->family_hash
+                ?? $primary?->family_hash
+                ?? null;
 
             $createdAt = is_object($primary?->created_at)
                 ? $primary->created_at->toDateTimeString()
                 : (string) ($primary?->created_at ?? now()->toDateTimeString());
 
-            $vectorStore->upsertBatch([new VectorPoint(
-                uuid:    $this->telescopeBatchId,
-                vector:  $vector,
-                payload: [
-                    'type'        => $primary?->type,
-                    'batch_id'    => $this->isSynthetic ? null : $this->telescopeBatchId,
-                    'family_hash' => $primary?->family_hash ?? null,
-                    'created_at'  => $createdAt,
-                    // content retained for pgvector hybrid-search column; QdrantService strips it via qdrantPayload()
-                    'content'     => $searchText,
-                ],
-            )]);
+            try {
+                $vector = $embedder->embed($searchText);
+
+                $vectorStore->upsertBatch([new VectorPoint(
+                    uuid:    $this->telescopeBatchId,
+                    vector:  $vector,
+                    payload: [
+                        'type'         => $primary?->type,
+                        'batch_id'     => $this->isSynthetic ? null : $this->telescopeBatchId,
+                        'family_hash'  => $familyHash,
+                        'created_at'   => $createdAt,
+                        'content_hash' => $hash,
+                        // content retained for pgvector hybrid-search column; QdrantService strips it via qdrantPayload()
+                        'content'      => $searchText,
+                    ],
+                )]);
+            } catch (\Throwable $e) {
+                if (EmbeddingAvailability::recordFailure()) {
+                    Log::warning('telescope-lens: embedding keeps failing — paused; keyword search still works', [
+                        'pause_seconds' => (int) config('telescope-lens.embedding.failure_cooldown', 300),
+                        'exception'     => $e->getMessage(),
+                    ]);
+                }
+
+                throw $e;
+            }
+
+            EmbeddingAvailability::recordSuccess();
+            $this->writeCheckpoint($hash, $primary?->type, $familyHash, $createdAt);
 
         } catch (\Throwable $e) {
             Log::warning('telescope-lens: IndexBatchJob failed', [
@@ -116,8 +171,66 @@ class IndexBatchJob implements ShouldQueue
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),
             ]);
-            // Re-throw so the queue worker retries up to $this->tries times.
-            throw $e;
+
+            // Retry by releasing the job, never by throwing: a thrown exception is reported,
+            // Telescope records it, and the error tracker would open an issue (and alert)
+            // about its own search index. The batch stays un-checkpointed either way, so
+            // `telescope-lens:sync-entries` picks it up later.
+            if ($this->job !== null && $this->job->getConnectionName() !== 'sync' && $this->attempts() < $this->tries) {
+                $this->release($this->backoff);
+            }
+        }
+    }
+
+    /** Connection that holds the `telescope_vectors` checkpoint table. */
+    private function checkpointConnection(): string
+    {
+        return config('telescope-lens.pgvector.connection') ?: $this->getTelescopeConnection();
+    }
+
+    /**
+     * Hash of the text this batch was last embedded with: a string, null when it has never
+     * been embedded, or false when the checkpoint table is not available.
+     */
+    private function checkpointHash(): string|null|false
+    {
+        try {
+            $row = DB::connection($this->checkpointConnection())
+                ->table('telescope_vectors')
+                ->where('uuid', $this->telescopeBatchId)
+                ->first(['content_hash', 'embedded_at']);
+
+            return $row && $row->embedded_at ? (string) $row->content_hash : null;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Record a successful embed. The pgvector store writes this row itself (it is the
+     * vector row); for every other store the table is a checkpoint only.
+     */
+    private function writeCheckpoint(string $hash, ?string $type, ?string $familyHash, string $createdAt): void
+    {
+        if (config('telescope-lens.vector_store.driver') === 'pgvector') {
+            return;
+        }
+
+        try {
+            DB::connection($this->checkpointConnection())->table('telescope_vectors')->updateOrInsert(
+                ['uuid' => $this->telescopeBatchId],
+                [
+                    'type'         => (string) ($type ?? 'unknown'),
+                    'content_hash' => $hash,
+                    'batch_id'     => $this->isSynthetic ? null : $this->telescopeBatchId,
+                    'family_hash'  => $familyHash,
+                    'created_at'   => $createdAt,
+                    'embedded_at'  => now()->toDateTimeString(),
+                ],
+            );
+        } catch (\Throwable $e) {
+            // Checkpoint table missing (migration not run): indexing still worked.
+            Log::debug('telescope-lens: could not write the embedding checkpoint', ['exception' => $e->getMessage()]);
         }
     }
 }

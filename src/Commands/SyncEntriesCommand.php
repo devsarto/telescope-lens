@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
+use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -86,6 +87,17 @@ class SyncEntriesCommand extends Command
             }
 
             $this->newLine();
+        }
+
+        if (! $dryRun) {
+            if ($reason = EmbeddingAvailability::unavailableReason()) {
+                $this->components->warn($reason);
+                $this->line('  Only the keyword search text will be written; no vectors will be created.');
+                $this->newLine();
+            }
+
+            // An explicit sync is a request to try again now, not after the failure pause.
+            EmbeddingAvailability::resume();
         }
 
         // ── Collect distinct batch_ids to process ───────────────────────────
@@ -185,7 +197,7 @@ class SyncEntriesCommand extends Command
 
         $this->line("  Found <fg=white;options=bold>{$total}</> batch(es) to index.");
         if (! $sync && ! $dryRun) {
-            $this->line('  Jobs dispatched to queue: <fg=cyan>' . config('telescope-lens.queue.name', 'default') . '</>');
+            $this->line('  Jobs dispatched to queue: <fg=cyan>' . (config('telescope-lens.queue.name') ?: 'default') . '</>');
             $this->line('  Use <fg=cyan>--sync</> to run without a queue worker.');
         }
         $this->newLine();
@@ -222,7 +234,7 @@ class SyncEntriesCommand extends Command
                 'batch_id'     => null,
                 'synthetic_id' => $e->uuid,
             ])),
-            function ($item) use ($dryRun, $sync, &$dispatched, &$failed) {
+            function ($item) use ($dryRun, $sync, $fresh, &$dispatched, &$failed) {
                 try {
                     $isSynthetic = isset($item->synthetic_id);
                     $id = $isSynthetic ? $item->synthetic_id : $item->batch_id;
@@ -232,10 +244,11 @@ class SyncEntriesCommand extends Command
                         return;
                     }
 
+                    // --fresh / --reindex: embed again even though the text is unchanged.
                     if ($sync) {
-                        IndexBatchJob::dispatchSync($id, $isSynthetic);
+                        IndexBatchJob::dispatchSync($id, $isSynthetic, $fresh);
                     } else {
-                        IndexBatchJob::dispatch($id, $isSynthetic);
+                        IndexBatchJob::dispatch($id, $isSynthetic, $fresh);
                     }
                     $dispatched++;
                 } catch (\Throwable $e) {
