@@ -1,0 +1,40 @@
+# Local demo application for developing this package:
+#
+#   composer serve        → http://127.0.0.1:8000/telescope-lens
+#
+# The routes in workbench/routes/web.php produce requests, queries and
+# exceptions so the dashboard, issue grouping and alerts have data to show.
+
+providers:
+  - Laravel\Telescope\TelescopeServiceProvider
+  - DevSarto\TelescopeLens\TelescopeLensServiceProvider
+
+migrations:
+  - vendor/laravel/telescope/database/migrations
+
+env:
+  - APP_NAME="Lens Workbench"
+  - APP_ENV=local
+  - APP_DEBUG=true
+  - APP_KEY=base64:2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10=
+  - DB_CONNECTION=sqlite
+  - TELESCOPE_ENABLED=true
+  - QUEUE_CONNECTION=sync
+  - CACHE_STORE=file
+  - SESSION_DRIVER=file
+  - MAIL_MAILER=log
+  - TELESCOPE_AI_EMBEDDING_PROVIDER=none
+  - TELESCOPE_AI_LLM_DRIVER=none
+
+workbench:
+  start: /telescope-lens
+  install: true
+  discovers:
+    web: true
+    api: false
+    commands: false
+    components: false
+    views: false
+  build:
+    - create-sqlite-db
+    - migrate:refresh

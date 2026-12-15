@@ -1,0 +1,20 @@
+name: Release check
+
+# A tag must match the version the package reports about itself (About command,
+# MCP handshake, dashboard header).
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches TelescopeLens::VERSION
+        run: |
+          declared=$(grep -oP "const VERSION = '\K[^']+" src/TelescopeLens.php)
+          tag="${GITHUB_REF_NAME#v}"
+          echo "tag=$tag declared=$declared"
+          test "$tag" = "$declared" || { echo "::error::Tag v$tag does not match TelescopeLens::VERSION ($declared)"; exit 1; }

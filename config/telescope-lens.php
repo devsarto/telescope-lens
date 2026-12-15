@@ -43,6 +43,10 @@ return [
         // Common values: 384 (bge-small, MiniLM), 512 (voyage-3-lite), 768 (nomic-embed-text),
         //                1024 (bge-m3, mistral-embed, jina-v3, cohere-v3), 1536 (text-embedding-3-small)
         'dimensions'  => (int) env('TELESCOPE_AI_EMBED_DIM', 384),
+        // Circuit breaker: after this many consecutive failures, stop calling the provider
+        // for `failure_cooldown` seconds so a provider outage does not slow every request.
+        'failure_threshold' => (int) env('TELESCOPE_AI_EMBED_FAILURE_THRESHOLD', 3),
+        'failure_cooldown'  => (int) env('TELESCOPE_AI_EMBED_FAILURE_COOLDOWN', 300),   // 0 disables the breaker
         'hf_api_key'  => env('HF_TOKEN', env('HF_API_KEY')), // HF_TOKEN is the canonical HuggingFace env var
         'ollama_url'   => env('OLLAMA_URL', 'http://localhost:11434'),
         'ollama_model' => env('OLLAMA_EMBED_MODEL', 'nomic-embed-text'),
@@ -109,18 +113,18 @@ return [
     |--------------------------------------------------------------------------
     | Queue settings for IndexBatchJob
     |--------------------------------------------------------------------------
-    | The embedding job defaults to 'sync' so it runs immediately after each
-    | Telescope entry is stored — no queue worker required. This is the right
-    | default for development; Qdrant stays up-to-date with no extra setup.
+    | Indexing (search text, and embeddings when a provider is configured) runs
+    | once per stored Telescope batch, on your application's default queue
+    | connection. With the `sync` driver that means inside the request, after
+    | the response has been sent.
     |
-    | For staging / production where embedding latency matters, set:
-    |   TELESCOPE_LENS_QUEUE_CONNECTION=database  (or redis, sqs, …)
-    |   TELESCOPE_LENS_QUEUE=telescope            (optional dedicated queue)
-    | and run:  php artisan queue:work --queue=telescope
+    |   TELESCOPE_LENS_QUEUE_CONNECTION=redis     (another connection)
+    |   TELESCOPE_LENS_QUEUE=telescope            (a dedicated queue)
+    |   TELESCOPE_LENS_QUEUE_CONNECTION=sync      (always inline, no worker needed)
     */
     'queue' => [
-        'connection' => env('TELESCOPE_LENS_QUEUE_CONNECTION', 'sync'),
-        'name'       => env('TELESCOPE_LENS_QUEUE', 'default'),
+        'connection' => env('TELESCOPE_LENS_QUEUE_CONNECTION'),   // null = the app's default connection
+        'name'       => env('TELESCOPE_LENS_QUEUE'),              // null = that connection's default queue
     ],
 
     'query_processing' => [
@@ -153,6 +157,9 @@ return [
     | Mirrors the pattern used by Laravel Telescope and Horizon.
     */
     'authorization' => [
+        // A second gate for changing issues (resolve, assign, merge, delete). Empty = everyone
+        // who can view can change. Define it yourself: Gate::define('manageTelescopeLens', …).
+        'manage_gate' => env('TELESCOPE_LENS_MANAGE_GATE'),
         'gate'           => env('TELESCOPE_AI_GATE', 'viewTelescopeLens'),
         'allowed_emails' => [],
     ],
@@ -176,7 +183,260 @@ return [
     'mcp' => [
         'max_results'        => (int) env('TELESCOPE_AI_MCP_MAX_RESULTS', 100),
         'max_response_chars' => (int) env('TELESCOPE_AI_MCP_MAX_RESPONSE_CHARS', 50000),
-        'stderr_banner'      => (bool) env('TELESCOPE_AI_MCP_STDERR_BANNER', true),
+        'stderr_banner'      => filter_var(env('TELESCOPE_AI_MCP_STDERR_BANNER', true), FILTER_VALIDATE_BOOLEAN),
+        // Lets AI assistants resolve / ignore / reopen issues through the MCP server.
+        // Off by default: reading is safe, changing your triage state is a decision.
+        'allow_writes'       => filter_var(env('TELESCOPE_LENS_MCP_ALLOW_WRITES', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Mode — where issues are kept
+    |--------------------------------------------------------------------------
+    |   standalone  Issues live in this application's own database (default).
+    |   agent       This application only reports. Events go over HTTPS to a
+    |               monitor server, after the response has been sent. Nothing
+    |               about issues is written to this application's database.
+    |   monitor     This installation receives events from agents, groups them,
+    |               sends the alerts and serves the dashboard. It notices when
+    |               an agent stops reporting.
+    |
+    | Use agent + monitor when the tracker must survive what happens to the
+    | application: its database down, its server gone. See docs/MONITOR_SERVER.md.
+    */
+    'mode' => env('TELESCOPE_LENS_MODE', 'standalone'),
+
+    // Agent: the name this application reports under. Must match a key of
+    // `monitor.apps` on the monitor.
+    'app_name' => env('TELESCOPE_LENS_APP_NAME', env('APP_NAME', 'Laravel')),
+
+    'agent' => [
+        // The monitor's dashboard URL, e.g. https://monitor.example.com/telescope-lens
+        'url'        => env('TELESCOPE_LENS_MONITOR_URL'),
+        'token'      => env('TELESCOPE_LENS_MONITOR_TOKEN'),
+        'timeout'    => (int) env('TELESCOPE_LENS_MONITOR_TIMEOUT', 2),
+        'verify_tls' => filter_var(env('TELESCOPE_LENS_MONITOR_VERIFY_TLS', true), FILTER_VALIDATE_BOOLEAN),
+        // Send a heartbeat every minute from the scheduler.
+        'heartbeat'  => filter_var(env('TELESCOPE_LENS_HEARTBEAT', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'monitor' => [
+        // Applications allowed to report here, each with its own token (16+ characters):
+        //   'shop' => ['token' => env('LENS_TOKEN_SHOP'), 'health_url' => 'https://shop.example.com/up'],
+        // or in one variable: TELESCOPE_LENS_MONITOR_APPS="shop:token-one,billing:token-two"
+        'apps' => env('TELESCOPE_LENS_MONITOR_APPS', []),
+
+        // Events accepted per application per minute.
+        'rate_limit'     => (int) env('TELESCOPE_LENS_MONITOR_RATE_LIMIT', 600),
+        'max_payload_kb' => 512,
+
+        // No heartbeat for this long = the application is reported as silent.
+        'silent_after_minutes' => (int) env('TELESCOPE_LENS_SILENT_AFTER', 5),
+        // Timeout of a health URL check, in seconds.
+        'check_timeout'  => 5,
+        // Run `telescope-lens:monitor:check` every minute from the scheduler.
+        'schedule'       => filter_var(env('TELESCOPE_LENS_SCHEDULE_MONITOR', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Spool and fatal errors
+    |--------------------------------------------------------------------------
+    | An event that cannot be recorded (database down) or sent (monitor down)
+    | is kept as a small file and delivered later, by the scheduler and by the
+    | next request that succeeds. Fatal errors, exhausted memory and time-limit
+    | kills are written there directly by a shutdown handler.
+    */
+    'spool' => [
+        'enabled'       => filter_var(env('TELESCOPE_LENS_SPOOL', true), FILTER_VALIDATE_BOOLEAN),
+        'path'          => env('TELESCOPE_LENS_SPOOL_PATH'),   // default: storage/telescope-lens/spool
+        'max_files'     => 5000,
+        'max_age_hours' => 72,
+        // Run `telescope-lens:spool:flush` every minute from the scheduler.
+        'schedule'      => filter_var(env('TELESCOPE_LENS_SCHEDULE_SPOOL', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'fatal' => [
+        'capture'     => filter_var(env('TELESCOPE_LENS_CAPTURE_FATAL', true), FILTER_VALIDATE_BOOLEAN),
+        // Memory held back for the shutdown handler, so it can still work after the limit is hit.
+        'reserved_kb' => 256,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Issues — grouped exceptions that outlive `telescope:prune`
+    |--------------------------------------------------------------------------
+    | Every exception Telescope records is grouped into an issue by exception
+    | class plus the application code that threw it. Issues keep their count,
+    | first/last seen, affected users, status and a snapshot of the latest
+    | occurrence in their own tables, so they survive Telescope pruning.
+    */
+    'issues' => [
+        'enabled' => filter_var(env('TELESCOPE_LENS_ISSUES', true), FILTER_VALIDATE_BOOLEAN),
+
+        // Exception classes (or parent classes / interfaces) that never become issues.
+        'ignore_exceptions' => [
+            // \Illuminate\Validation\ValidationException::class,
+            // \Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class,
+        ],
+
+        // Events that never become issues, on top of the classes above.
+        'ignore' => [
+            // Part of the message (case-insensitive), or a regular expression: '/^Deadlock found/'.
+            'messages'    => [],
+            // Request paths, with * as a wildcard: 'health', 'webhooks/*'.
+            'paths'       => [],
+            // Part of the User-Agent header: 'UptimeRobot', 'bot'.
+            'user_agents' => [],
+        ],
+
+        // Capture exceptions straight from the application's exception handler, not only
+        // the ones Telescope stores. This is what gives an issue function names for every
+        // frame, the chain of previous exceptions and handled / unhandled — and what keeps
+        // issues coming when Telescope is not recording.
+        'capture' => filter_var(env('TELESCOPE_LENS_CAPTURE', true), FILTER_VALIDATE_BOOLEAN),
+
+        // Log lines at these levels, written without an exception, become issues too,
+        // grouped by their wording. Empty array = off.
+        'log_levels' => array_values(array_filter(array_map('trim', explode(',', (string) env('TELESCOPE_LENS_LOG_LEVELS', 'error,critical,alert,emergency'))))),
+
+        // The trail shown with an issue: queries (without their values), log lines, outgoing
+        // HTTP calls, queued jobs. Kept in memory and written only when an issue is recorded.
+        'breadcrumbs' => [
+            'enabled' => filter_var(env('TELESCOPE_LENS_BREADCRUMBS', true), FILTER_VALIDATE_BOOLEAN),
+            'max'     => 30,
+        ],
+
+        // Count visitors who are not signed in as affected users. Their IP address is
+        // stored only as a keyed hash.
+        'count_guests' => filter_var(env('TELESCOPE_LENS_COUNT_GUESTS', true), FILTER_VALIDATE_BOOLEAN),
+
+        // Recent occurrences kept per issue (each links back to its Telescope batch).
+        'max_events_per_issue' => 50,
+
+        // During an exception storm: how many occurrences of one issue are recorded in full
+        // per minute. Beyond that they are only counted. 0 = always record in full.
+        'detail_per_minute' => (int) env('TELESCOPE_LENS_ISSUE_DETAIL_PER_MINUTE', 60),
+
+        // Stack frames stored in the issue snapshot.
+        'trace_frames' => 30,
+
+        // Used by `telescope-lens:issues:prune`.
+        'retention' => [
+            'resolved_days' => 90,   // delete resolved / ignored issues not seen for this long
+            'stats_days'    => 30,   // keep hourly trend data this long
+            // Run `telescope-lens:issues:prune` daily from the application's scheduler.
+            'schedule'      => filter_var(env('TELESCOPE_LENS_SCHEDULE_PRUNE', true), FILTER_VALIDATE_BOOLEAN),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Release
+    |--------------------------------------------------------------------------
+    | Recorded on each issue (first seen in / last seen in). Set it from your
+    | deploy script, e.g. TELESCOPE_LENS_RELEASE=$(git rev-parse --short HEAD).
+    | When empty, the short git commit is read from `.git` if it exists.
+    */
+    'release' => env('TELESCOPE_LENS_RELEASE'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Source links
+    |--------------------------------------------------------------------------
+    | With the repository's web address set, stack frames in your own code link
+    | to the file and line on GitHub, GitLab or Bitbucket — at the release's
+    | commit when the release is a commit hash, otherwise at `repository_ref`.
+    */
+    'source' => [
+        'repository_url' => env('TELESCOPE_LENS_REPOSITORY_URL'),   // https://github.com/acme/shop
+        'repository_ref' => env('TELESCOPE_LENS_REPOSITORY_REF', 'main'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Alerts — mail, Slack and webhook
+    |--------------------------------------------------------------------------
+    | Nothing is sent until at least one destination below is configured.
+    |
+    |   new        — the first time an issue is seen (once per issue)
+    |   regression — an issue you resolved has happened again
+    |   spike      — an open issue crossed `spike.threshold` occurrences in the
+    |                current hour (at most once per `throttle_minutes`)
+    |
+    | Delivery runs in a queued job. With the `sync` queue driver it runs inline
+    | after the response is sent — use a real queue in production.
+    | Verify your setup with: php artisan telescope-lens:alerts:test
+    */
+    'alerts' => [
+        'enabled' => filter_var(env('TELESCOPE_LENS_ALERTS', true), FILTER_VALIDATE_BOOLEAN),
+
+        'on' => [
+            'new'        => true,
+            'regression' => true,
+            'spike'      => true,
+        ],
+
+        'mail' => [
+            // Comma-separated list: TELESCOPE_LENS_ALERT_MAIL_TO="dev@acme.com,oncall@acme.com"
+            'to'     => array_values(array_filter(array_map('trim', explode(',', (string) env('TELESCOPE_LENS_ALERT_MAIL_TO', ''))))),
+            'mailer' => env('TELESCOPE_LENS_ALERT_MAILER'),   // null = default mailer
+        ],
+
+        'slack' => [
+            // Slack "Incoming Webhook" URL: https://hooks.slack.com/services/…
+            'webhook_url' => env('TELESCOPE_LENS_ALERT_SLACK_WEBHOOK'),
+        ],
+
+        'webhook' => [
+            // Receives the alert as JSON. When a secret is set, the body is signed:
+            //   X-Telescope-Lens-Signature: sha256=<hmac of the raw body>
+            'url'    => env('TELESCOPE_LENS_ALERT_WEBHOOK_URL'),
+            'secret' => env('TELESCOPE_LENS_ALERT_WEBHOOK_SECRET'),
+        ],
+
+        'spike' => [
+            'threshold' => (int) env('TELESCOPE_LENS_ALERT_SPIKE_THRESHOLD', 50),   // per hour; 0 disables
+        ],
+
+        'throttle_minutes' => (int) env('TELESCOPE_LENS_ALERT_THROTTLE', 30),
+        'max_per_hour'     => (int) env('TELESCOPE_LENS_ALERT_MAX_PER_HOUR', 30),   // across all issues; 0 = no cap
+        'timeout'          => 5,                                                     // seconds, Slack / webhook
+
+        'queue' => [
+            'connection' => env('TELESCOPE_LENS_ALERT_QUEUE_CONNECTION'),   // null = the app's default queue
+            'name'       => env('TELESCOPE_LENS_ALERT_QUEUE'),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Privacy — what may leave your infrastructure
+    |--------------------------------------------------------------------------
+    | "AI explain" (per batch) and "AI root cause" (per issue) send a digest of
+    | the telemetry — SQL, exception messages, URIs and, for issues, a few lines
+    | of source around each application frame — to the configured LLM provider.
+    |
+    |   llm_analysis — false turns both features off. Search-intent parsing
+    |                  (which only sends the text typed into the search box)
+    |                  keeps working.
+    |   redact       — mask e-mail addresses, tokens, keys and long secrets
+    |                  before anything is sent to the LLM.
+    |   redact_alerts — the same masking for alert text.
+    |   send_source  — include source snippets in issue analysis.
+    */
+    'privacy' => [
+        'llm_analysis'    => filter_var(env('TELESCOPE_LENS_LLM_ANALYSIS', true), FILTER_VALIDATE_BOOLEAN),
+        'redact'          => filter_var(env('TELESCOPE_LENS_REDACT', true), FILTER_VALIDATE_BOOLEAN),
+        // Mask the same things in alert text (mail, Slack, webhooks). Exception messages
+        // often carry SQL with bound values.
+        'redact_alerts'   => filter_var(env('TELESCOPE_LENS_REDACT_ALERTS', true), FILTER_VALIDATE_BOOLEAN),
+        // Mask them in what is stored about an issue as well (message, breadcrumbs, context).
+        // Unset = decided by mode: on for an agent, whose events leave the server.
+        'redact_stored'   => env('TELESCOPE_LENS_REDACT_STORED'),
+        'send_source'     => filter_var(env('TELESCOPE_LENS_SEND_SOURCE', true), FILTER_VALIDATE_BOOLEAN),
+        // Extra PCRE patterns to mask, e.g. '/acct_[A-Za-z0-9]+/'.
+        'redact_patterns' => [],
     ],
 
 ];

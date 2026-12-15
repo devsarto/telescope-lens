@@ -1,0 +1,36 @@
+<?php
+
+namespace DevSarto\TelescopeLens\Jobs;
+
+use DevSarto\TelescopeLens\Services\Alerts\AlertSender;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+
+/**
+ * Delivers a notice that is not about a single issue (alert limit reached, an
+ * application that stopped reporting, …) to every configured channel.
+ *
+ * Like SendIssueAlertJob it never throws: a failing channel is logged.
+ */
+class SendAlertNoticeJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable;
+
+    /** @param array{event: string, headline: string, text: string} $notice */
+    public function __construct(public readonly array $notice)
+    {
+        $this->onConnection(config('telescope-lens.alerts.queue.connection'))
+             ->onQueue(config('telescope-lens.alerts.queue.name'));
+    }
+
+    public function handle(AlertSender $sender): void
+    {
+        try {
+            $sender->notice($this->notice);
+        } catch (\Throwable $e) {
+            logger()->warning('telescope-lens: alert notice job failed', ['exception' => $e->getMessage()]);
+        }
+    }
+}

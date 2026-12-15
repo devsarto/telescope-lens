@@ -11,6 +11,9 @@ class TestCase extends OrchestraTestCase
 {
     protected function setUp(): void
     {
+        // Hooks are static on Telescope and would pile up, one per booted test application.
+        \Laravel\Telescope\Telescope::$afterStoringHooks = [];
+
         parent::setUp();
         $this->setUpDatabase();
     }
@@ -23,28 +26,70 @@ class TestCase extends OrchestraTestCase
     protected function defineEnvironment($app): void
     {
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', [
-            'driver'   => 'sqlite',
-            'database' => ':memory:',
-            'prefix'   => '',
-        ]);
+        $app['config']->set('database.connections.testing', $this->testingConnection());
         $app['config']->set('telescope.storage.database.connection', 'testing');
+        // Pinned here rather than left to env(): `testbench serve` writes a .env into the
+        // shared skeleton app, and the suite must not change behaviour while it is running.
+        $app['config']->set('cache.default', 'array');
+        $app['config']->set('queue.default', 'sync');
+        $app['config']->set('mail.default', 'array');
+        $app['config']->set('session.driver', 'array');
+        $app['config']->set('telescope-lens.embedding.provider', 'none');
         $app['config']->set('telescope-lens.qdrant.enabled', false);
         $app['config']->set('telescope-lens.llm.driver', 'none');
         $app['config']->set('telescope-lens.route.prefix', 'telescope-lens');
         $app['config']->set('telescope-lens.route.middleware', []);
     }
 
+    /**
+     * SQLite in memory by default. CI (and anyone locally) runs the same suite on a real
+     * server by setting LENS_TEST_DB=pgsql|mysql plus LENS_TEST_DB_HOST / _PORT /
+     * _DATABASE / _USERNAME / _PASSWORD — SQLite forgives things those two do not.
+     */
+    protected function testingConnection(): array
+    {
+        $driver = strtolower((string) (getenv('LENS_TEST_DB') ?: 'sqlite'));
+
+        if ($driver === 'sqlite') {
+            return ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''];
+        }
+
+        $defaults = $driver === 'pgsql'
+            ? ['port' => '5432', 'username' => 'postgres', 'charset' => 'utf8']
+            : ['port' => '3306', 'username' => 'root', 'charset' => 'utf8mb4'];
+
+        return [
+            'driver'    => $driver,
+            'host'      => getenv('LENS_TEST_DB_HOST') ?: '127.0.0.1',
+            'port'      => getenv('LENS_TEST_DB_PORT') ?: $defaults['port'],
+            'database'  => getenv('LENS_TEST_DB_DATABASE') ?: 'lens_test',
+            'username'  => getenv('LENS_TEST_DB_USERNAME') ?: $defaults['username'],
+            'password'  => getenv('LENS_TEST_DB_PASSWORD') ?: '',
+            'charset'   => $defaults['charset'],
+            'prefix'    => '',
+        ] + ($driver === 'mysql' ? ['collation' => 'utf8mb4_unicode_ci', 'strict' => true, 'engine' => null] : ['search_path' => 'public', 'sslmode' => 'prefer']);
+    }
+
     protected function setUpDatabase(): void
     {
+        // A real server keeps tables between tests; in-memory SQLite does not.
+        Schema::connection('testing')->dropIfExists('telescope_vectors');
         Schema::connection('testing')->dropIfExists('telescope_entries_tags');
         Schema::connection('testing')->dropIfExists('telescope_entries');
         Schema::connection('testing')->dropIfExists('telescope_monitoring');
 
-        Schema::connection('testing')->create('telescope_entries', function (Blueprint $table) {
+        // Telescope declares these as `uuid`. The fixtures use readable ids ("batch-001"),
+        // which a native uuid column (PostgreSQL) refuses, so the test schema keeps them as
+        // strings there. Native uuid typing is covered by the end-to-end run on the real
+        // Telescope migration, not by this suite.
+        $uuid = fn (Blueprint $table, string $column) => Schema::connection('testing')->getConnection()->getDriverName() === 'sqlite'
+            ? $table->uuid($column)
+            : $table->string($column, 36);
+
+        Schema::connection('testing')->create('telescope_entries', function (Blueprint $table) use ($uuid) {
             $table->bigIncrements('sequence');
-            $table->uuid('uuid');
-            $table->uuid('batch_id');
+            $uuid($table, 'uuid');
+            $uuid($table, 'batch_id');
             $table->string('family_hash')->nullable();
             $table->boolean('should_display_on_index')->default(true);
             $table->string('type', 20);
@@ -59,9 +104,9 @@ class TestCase extends OrchestraTestCase
             $table->index(['type', 'should_display_on_index']);
         });
 
-        Schema::connection('testing')->create('telescope_entries_tags', function (Blueprint $table) {
+        Schema::connection('testing')->create('telescope_entries_tags', function (Blueprint $table) use ($uuid) {
             $table->bigIncrements('id');
-            $table->uuid('entry_uuid');
+            $uuid($table, 'entry_uuid');
             $table->string('tag');
 
             $table->index(['entry_uuid', 'tag']);
@@ -77,5 +122,13 @@ class TestCase extends OrchestraTestCase
             $table->bigIncrements('id');
             $table->string('tag');
         });
+
+        // Issue tables come from the package's own migration, so the tests exercise the real schema.
+        $issues   = require __DIR__ . '/../database/migrations/2024_01_01_000003_create_telescope_lens_issues_tables.php';
+        $extended = require __DIR__ . '/../database/migrations/2024_01_01_000004_extend_telescope_lens_issues.php';
+        $extended->down();
+        $issues->down();
+        $issues->up();
+        $extended->up();
     }
 }

@@ -11,6 +11,9 @@ use DevSarto\TelescopeLens\Dtos\BatchContext;
 use DevSarto\TelescopeLens\Services\BatchViewService;
 use DevSarto\TelescopeLens\Services\EntryQueryService;
 use DevSarto\TelescopeLens\Services\FilterBuilder;
+use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
+use DevSarto\TelescopeLens\Services\Issues\IssueRepository;
+use DevSarto\TelescopeLens\TelescopeLens;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -145,6 +148,45 @@ class McpServerCommand extends Command
                     'format'    => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
                 ],
                 'required' => ['batch_id'],
+            ],
+        ],
+        [
+            'name'        => 'list_issues',
+            'description' => 'List issues: exceptions grouped by root cause, with occurrence and affected-user counts and a status (unresolved, resolved, ignored). Start here to see what is broken in the application right now. Unlike get_recent_exceptions, issues are kept after Telescope prunes its entries.',
+            'inputSchema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'status' => ['type' => 'string',  'description' => 'unresolved (default), resolved, ignored or all'],
+                    'search' => ['type' => 'string',  'description' => 'Match exception class, message, route / job, or file'],
+                    'sort'   => ['type' => 'string',  'description' => 'last_seen (default), first_seen, occurrences or users'],
+                    'limit'  => ['type' => 'integer', 'description' => 'Max results (default 20)'],
+                    'format' => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
+                ],
+            ],
+        ],
+        [
+            'name'        => 'get_issue',
+            'description' => 'Get one issue by id: message, where it is thrown, stack trace with application frames marked, the code around the throw site, counts, releases, hourly trend and recent occurrences. Each occurrence has a batch_id you can pass to get_batch or get_sequence to see the full request.',
+            'inputSchema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'id'     => ['type' => 'integer', 'description' => 'Issue id, from list_issues'],
+                    'format' => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
+                ],
+                'required' => ['id'],
+            ],
+        ],
+        [
+            'name'        => 'update_issue_status',
+            'description' => 'Mark an issue resolved (after the fix is in place), ignored (expected noise — stops alerts), or unresolved. A resolved issue reopens by itself and alerts as a regression if the exception happens again.',
+            'inputSchema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'id'     => ['type' => 'integer', 'description' => 'Issue id, from list_issues'],
+                    'status' => ['type' => 'string',  'description' => 'resolved, ignored or unresolved'],
+                    'format' => ['type' => 'string',  'description' => 'Response format: "text" (default) or "json"'],
+                ],
+                'required' => ['id', 'status'],
             ],
         ],
     ];
@@ -333,7 +375,7 @@ class McpServerCommand extends Command
             'capabilities' => ['tools' => ['listChanged' => false]],
             'serverInfo' => [
                 'name' => 'telescope-lens',
-                'version' => '0.1.0',
+                'version' => TelescopeLens::VERSION,
             ],
         ];
     }
@@ -371,6 +413,9 @@ class McpServerCommand extends Command
             'get_sequence'             => $this->toolGetSequence($input),
             'get_slow_queries'         => $this->toolGetSlowQueries($input),
             'find_similar_batches'     => $this->toolFindSimilarBatches($input),
+            'list_issues'              => $this->toolListIssues($input),
+            'get_issue'                => $this->toolGetIssue($input),
+            'update_issue_status'      => $this->toolUpdateIssueStatus($input),
             default => throw new RuntimeException("Unknown tool: {$name}", -32601),
         };
 
@@ -648,7 +693,7 @@ class McpServerCommand extends Command
         // Build search text from the batch's primary entry
         $root    = $rootEntries[0];
         $content = is_array($root['content'] ?? null) ? $root['content'] : (json_decode($root['content'] ?? '{}', true) ?? []);
-        $searchText = $root['search_text'] ?? '';
+        $searchText = $this->batchViewService->batchSearchText($batchId);
 
         if ($searchText === '') {
             // Fall back to the entry's type+uri as a proxy search
@@ -691,6 +736,168 @@ class McpServerCommand extends Command
     // ────────────────────────────────────────────────────────────────────────
     // Helpers
     // ────────────────────────────────────────────────────────────────────────
+
+    // ── Issues ──────────────────────────────────────────────────────────────
+
+    private function issues(): IssueRepository
+    {
+        if (! config('telescope-lens.issues.enabled', true)) {
+            throw new RuntimeException('Issue tracking is disabled in this application (telescope-lens.issues.enabled).');
+        }
+
+        return app(IssueRepository::class);
+    }
+
+    private function resolveIssueId(array $input, string $tool): int
+    {
+        $id = $input['id'] ?? null;
+
+        if (! is_int($id) && ! (is_string($id) && ctype_digit($id))) {
+            throw new InvalidArgumentException("id (a positive integer) is required for {$tool}.");
+        }
+
+        return (int) $id;
+    }
+
+    private function toolListIssues(array $input): string
+    {
+        $status = strtolower((string) ($input['status'] ?? IssueRecorder::STATUS_UNRESOLVED));
+        if (! in_array($status, [...IssueRecorder::STATUSES, 'all'], true)) {
+            throw new InvalidArgumentException('status must be unresolved, resolved, ignored or all.');
+        }
+
+        $result = $this->issues()->list([
+            'status'   => $status,
+            'q'        => (string) ($input['search'] ?? ''),
+            'sort'     => (string) ($input['sort'] ?? 'last_seen'),
+            'per_page' => $this->resolveLimit($input['limit'] ?? 20, 20),
+        ]);
+
+        $counts = $result['counts'];
+        $lines  = [sprintf(
+            'Issues — %d unresolved, %d resolved, %d ignored. Showing %d of %d (%s).',
+            $counts['unresolved'] ?? 0, $counts['resolved'] ?? 0, $counts['ignored'] ?? 0,
+            count($result['issues']), $result['total'], $status
+        )];
+
+        if ($result['issues'] === []) {
+            $lines[] = $status === 'unresolved' ? 'No open issues.' : 'No issues match.';
+        }
+
+        foreach ($result['issues'] as $issue) {
+            $flag    = $issue['is_regression'] ? ' REGRESSION' : ($issue['is_new'] ? ' NEW' : '');
+            $lines[] = '';
+            $lines[] = sprintf('#%d [%s%s] %s: %s', $issue['id'], $issue['status'], $flag, $issue['exception_class'], mb_substr((string) $issue['message'], 0, 200));
+            $lines[] = sprintf(
+                '   %s%s — %d events, %d users, last seen %s, first seen %s',
+                $issue['culprit'] ? $issue['culprit'] . ' · ' : '',
+                $issue['file'] ? $issue['file'] . ':' . $issue['line'] : 'unknown location',
+                $issue['occurrences'], $issue['users_affected'], $issue['last_seen_at'], $issue['first_seen_at']
+            );
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function toolGetIssue(array $input): string
+    {
+        $id    = $this->resolveIssueId($input, 'get_issue');
+        $issue = $this->issues()->find($id);
+
+        if ($issue === null) {
+            return "Issue #{$id} not found.";
+        }
+
+        $sample = $issue['sample'] ?? [];
+        $lines  = [
+            sprintf('Issue #%d [%s] — %s', $issue['id'], $issue['status'], $issue['exception_class']),
+            'Message: ' . $issue['message'],
+            'Environment: ' . $issue['environment'],
+            sprintf('Occurrences: %d · Users affected: %d · Regressions: %d', $issue['occurrences'], $issue['users_affected'], $issue['regressions'] ?? 0),
+            sprintf('First seen: %s%s', $issue['first_seen_at'], $issue['first_release'] ? " (release {$issue['first_release']})" : ''),
+            sprintf('Last seen:  %s%s', $issue['last_seen_at'], $issue['last_release'] ? " (release {$issue['last_release']})" : ''),
+        ];
+
+        if ($issue['culprit']) {
+            $lines[] = 'While: ' . $issue['culprit'];
+        }
+        $throw = $sample['frames'][0] ?? null;
+        if ($issue['file']) {
+            $inVendor = $throw && empty($throw['in_app']) && ($throw['file'] ?? null) !== $issue['file'];
+            $lines[]  = ($inVendor ? 'In application code: ' : 'Thrown at: ') . $issue['file'] . ':' . $issue['line'];
+            if ($inVendor) {
+                $lines[] = 'Thrown at: ' . $throw['file'] . ':' . ($throw['line'] ?? '?');
+            }
+        }
+        if (! empty($sample['request']['action'])) {
+            $lines[] = 'Action: ' . $sample['request']['action'];
+        }
+
+        $lines[] = 'Last 24h by hour (oldest → now): ' . implode(' ', $issue['hourly'] ?? []);
+
+        if (! empty($sample['line_preview'])) {
+            $lines[] = '';
+            $lines[] = 'Code:';
+            foreach ($sample['line_preview'] as $n => $code) {
+                $lines[] = sprintf('%s %5d | %s', (int) $n === (int) ($throw['line'] ?? $issue['line']) ? '>' : ' ', $n, $code);
+            }
+        }
+
+        if (! empty($sample['frames'])) {
+            $lines[] = '';
+            $lines[] = sprintf('Stack trace (%d of %d frames; * = application code):', count($sample['frames']), $sample['frames_total'] ?? count($sample['frames']));
+            foreach ($sample['frames'] as $frame) {
+                $lines[] = sprintf(
+                    ' %s %s:%s%s',
+                    ! empty($frame['in_app']) ? '*' : ' ',
+                    $frame['file'] ?? '?', $frame['line'] ?? '?',
+                    ! empty($frame['symbol']) ? '  ' . $frame['symbol'] : ''
+                );
+            }
+        }
+
+        if (! empty($issue['events'])) {
+            $lines[] = '';
+            $lines[] = 'Recent occurrences:';
+            foreach (array_slice($issue['events'], 0, 10) as $event) {
+                $lines[] = sprintf(
+                    ' - %s%s%s%s',
+                    $event['occurred_at'],
+                    $event['culprit'] ? ' · ' . $event['culprit'] : '',
+                    $event['user_id'] ? ' · user ' . $event['user_id'] : '',
+                    $event['in_telescope'] && $event['batch_id'] ? ' · batch_id ' . $event['batch_id'] : ' · (pruned from Telescope)'
+                );
+            }
+        }
+
+        if (! empty($issue['ai_analysis'])) {
+            $lines[] = '';
+            $lines[] = 'Stored AI analysis (' . $issue['ai_analysed_at'] . '):';
+            $lines[] = $issue['ai_analysis'];
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function toolUpdateIssueStatus(array $input): string
+    {
+        if (! config('telescope-lens.mcp.allow_writes', false)) {
+            throw new RuntimeException('Changing issues over MCP is disabled (telescope-lens.mcp.allow_writes).');
+        }
+
+        $id     = $this->resolveIssueId($input, 'update_issue_status');
+        $status = strtolower((string) ($input['status'] ?? ''));
+
+        if (! in_array($status, IssueRecorder::STATUSES, true)) {
+            throw new InvalidArgumentException('status must be resolved, ignored or unresolved.');
+        }
+
+        $issue = $this->issues()->setStatus($id, $status, 'mcp');
+
+        return $issue === null
+            ? "Issue #{$id} not found."
+            : "Issue #{$id} ({$issue['exception_class']}) is now {$issue['status']}.";
+    }
 
     private function resolveLimit(mixed $value, int $default): int
     {

@@ -67,3 +67,20 @@ it('passes ai_available as false when embedding provider is none', function () {
     // When disabled the JS constant is false
     $response->assertSee('false', false);
 });
+
+it('renders the issues view and its switch', function () {
+    $response = $this->get('/telescope-lens');
+
+    $response->assertStatus(200);
+    $response->assertSee('ISSUES_ENABLED  = true', false);
+    $response->assertSee('ts-view-switch', false);
+    $response->assertSee('Recent occurrences', false);
+    $response->assertSee('X-CSRF-TOKEN', false);
+    $response->assertSee('v' . DevSarto\TelescopeLens\TelescopeLens::VERSION, false);
+});
+
+it('tells the page when issue tracking is disabled', function () {
+    config()->set('telescope-lens.issues.enabled', false);
+
+    $this->get('/telescope-lens')->assertSee('ISSUES_ENABLED  = false', false);
+});

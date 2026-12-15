@@ -52,6 +52,19 @@ class BatchViewService
     }
 
     /**
+     * The search text IndexBatchJob composed for a batch. It is stored once, on the batch's
+     * primary entry, so it has to be looked up rather than read off an arbitrary row.
+     */
+    public function batchSearchText(string $batchId): string
+    {
+        return trim((string) $this->telescopeQuery()
+            ->where('batch_id', $batchId)
+            ->whereNotNull('search_text')
+            ->orderBy('sequence')
+            ->value('search_text'));
+    }
+
+    /**
      * Return one representative entry per batch, ordered by most recent activity.
      *
      * @return array{0: array, 1: bool}  [formatted entries, hasMore]

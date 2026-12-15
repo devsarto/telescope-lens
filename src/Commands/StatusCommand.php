@@ -72,6 +72,47 @@ class StatusCommand extends Command
             );
         }
 
+        // ── Issues & alerts ────────────────────────────────────────────────
+        $this->newLine();
+        $this->line('<options=bold>Issues & Alerts</>');
+
+        if (! config('telescope-lens.issues.enabled', true)) {
+            $this->components->twoColumnDetail('Issue tracking', '<fg=yellow>disabled</>');
+        } else {
+            try {
+                $counts = app(\DevSarto\TelescopeLens\Services\Issues\IssueRepository::class)->counts();
+                $this->components->twoColumnDetail('Issues', sprintf(
+                    '%s unresolved · %s resolved · %s ignored',
+                    $counts['unresolved'] > 0 ? '<fg=red>' . number_format($counts['unresolved']) . '</>' : '<fg=green>0</>',
+                    number_format($counts['resolved']),
+                    number_format($counts['ignored'])
+                ));
+            } catch (\Throwable) {
+                $this->components->twoColumnDetail('Issues', '<fg=yellow>tables not found — run php artisan migrate</>');
+            }
+        }
+
+        $dispatcher = app(\DevSarto\TelescopeLens\Services\Alerts\AlertDispatcher::class);
+        $channels   = $dispatcher->channels();
+        $this->components->twoColumnDetail('Dashboard', \DevSarto\TelescopeLens\TelescopeLens::dashboardEnabled()
+            ? '<fg=green>/' . trim((string) config('telescope-lens.route.prefix', 'telescope-lens'), '/') . '</>'
+            : '<fg=yellow>routes are off in this environment — alert links will not open (TELESCOPE_AI_ROUTE_PRODUCTION=true)</>');
+
+        $this->components->twoColumnDetail('Alert channels', match (true) {
+            ! config('telescope-lens.alerts.enabled', true) => '<fg=yellow>alerts disabled</>',
+            $channels === []                                 => '<fg=yellow>none configured</> — set TELESCOPE_LENS_ALERT_MAIL_TO or TELESCOPE_LENS_ALERT_SLACK_WEBHOOK',
+            default                                          => '<fg=green>' . implode(', ', $channels) . '</>  (try: telescope-lens:alerts:test)',
+        });
+        $this->components->twoColumnDetail(
+            'Release',
+            app(\DevSarto\TelescopeLens\Services\ReleaseResolver::class)->current() ?: '<fg=gray>unknown — set TELESCOPE_LENS_RELEASE</>'
+        );
+
+        $indexQueue = (string) (config('telescope-lens.queue.connection') ?: config('queue.default', 'sync'));
+        $this->components->twoColumnDetail('Indexing queue', $indexQueue === 'sync'
+            ? '<fg=yellow>sync</> — indexing runs inside each request; use a real queue in production'
+            : '<fg=green>' . $indexQueue . '</>');
+
         // ── Entry counts ───────────────────────────────────────────────────
         $this->newLine();
         $this->line('<options=bold>Telescope Entries</>');
@@ -91,7 +132,7 @@ class StatusCommand extends Command
             }
             $rows[] = ['<options=bold>Total</>', '<options=bold>' . number_format($grandTotal) . '</>'];
 
-            $this->components->table(['Type', 'Count'], $rows);
+            $this->table(['Type', 'Count'], $rows);
 
             // Vector sync status — use telescope_vectors.embedded_at, not search_text
             // (search_text is written at entry creation time; embedded_at is written by IndexBatchJob).

@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Services;
 
+use DevSarto\TelescopeLens\Support\Like;
 use DevSarto\TelescopeLens\Enums\EntryType;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -165,18 +166,16 @@ class EntryQueryService
 
         $keywords = $this->extractSearchKeywords($query);
 
-        if (count($keywords) > 1) {
-            foreach ($keywords as $kw) {
-                $builder->where(function ($q) use ($kw) {
-                    $q->where('content', 'LIKE', "%{$kw}%")
-                      ->orWhere('search_text', 'LIKE', "%{$kw}%");
-                });
-            }
-        } else {
-            $term = $keywords[0] ?? $query;
+        // Every keyword has to appear, in the entry's own content or in its batch's search text.
+        foreach (count($keywords) > 1 ? $keywords : [$keywords[0] ?? $query] as $term) {
             $builder->where(function ($q) use ($term) {
-                $q->where('content', 'LIKE', "%{$term}%")
-                  ->orWhere('search_text', 'LIKE', "%{$term}%");
+                Like::contains($q, 'content', $term);
+                Like::contains($q, 'search_text', $term, 'or');
+
+                // Content is stored as JSON, where `App\Models\User` is written with doubled backslashes.
+                if (($escaped = Like::jsonEscaped($term)) !== $term) {
+                    Like::contains($q, 'content', $escaped, 'or');
+                }
             });
         }
 
@@ -225,7 +224,7 @@ class EntryQueryService
         $query = $this->telescopeQuery('telescope_entries_tags');
 
         if ($search !== '') {
-            $query->where('tag', 'LIKE', "%{$search}%");
+            Like::contains($query, 'tag', $search);
         }
 
         return $query->select('tag')
