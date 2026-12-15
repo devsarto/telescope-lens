@@ -86,6 +86,7 @@
         // ─── URL state sync ────────────────────────────────
         _pushUrl() {
             const params = new URLSearchParams();
+            if (this.view === 'performance') params.set('view', 'performance');
             if (this.view === 'issues') {
                 params.set('view', 'issues');
                 if (this.issueStatus !== 'unresolved') params.set('issue_status', this.issueStatus);
@@ -103,7 +104,7 @@
 
         _restoreFromUrl() {
             const params = new URLSearchParams(window.location.search);
-            this.view = (params.get('view') === 'issues' && this.issuesEnabled) ? 'issues' : 'explore';
+            this.view = (['issues', 'performance'].includes(params.get('view')) && this.issuesEnabled) ? params.get('view') : 'explore';
             if (['unresolved', 'resolved', 'ignored', 'all'].includes(params.get('issue_status'))) this.issueStatus = params.get('issue_status');
             // An alert links to ?view=issues&issue=<id>; open it whatever its status is.
             if (/^\d+$/.test(params.get('issue') || '')) {

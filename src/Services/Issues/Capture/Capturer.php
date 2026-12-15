@@ -150,6 +150,24 @@ class Capturer
         return $sent;
     }
 
+    /** An event built elsewhere (performance issues): filtered, scrubbed and sent like any other. */
+    public function captureEvent(array $event): bool
+    {
+        if (! $this->enabled()) {
+            return false;
+        }
+
+        try {
+            $event = $this->prepare($event);
+
+            return $event !== null && $this->send($event);
+        } catch (Throwable $e) {
+            $this->warn('failed to capture an event', $e);
+
+            return false;
+        }
+    }
+
     /** Filter, then scrub. Null when the application said to ignore the event. */
     public function prepare(array $event): ?array
     {

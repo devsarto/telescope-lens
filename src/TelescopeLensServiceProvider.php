@@ -105,6 +105,7 @@ class TelescopeLensServiceProvider extends ServiceProvider
         $this->app->singleton(EventTransport::class, fn ($app) => $app->make(
             TelescopeLens::mode() === 'agent' ? HttpTransport::class : LocalTransport::class
         ));
+        $this->app->singleton(\DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder::class);
         $this->app->singleton(\DevSarto\TelescopeLens\Services\Monitor\AppRegistry::class);
         $this->app->singleton(\DevSarto\TelescopeLens\Services\Monitor\AppMonitor::class);
     }
@@ -159,6 +160,8 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 \DevSarto\TelescopeLens\Commands\IssuesPruneCommand::class,
                 \DevSarto\TelescopeLens\Commands\AlertsTestCommand::class,
                 \DevSarto\TelescopeLens\Commands\ReleaseCommand::class,
+                \DevSarto\TelescopeLens\Commands\AlertsDigestCommand::class,
+                \DevSarto\TelescopeLens\Commands\AlertsEvaluateCommand::class,
                 \DevSarto\TelescopeLens\Commands\SpoolFlushCommand::class,
                 \DevSarto\TelescopeLens\Commands\HeartbeatCommand::class,
                 \DevSarto\TelescopeLens\Commands\MonitorCheckCommand::class,
@@ -286,6 +289,17 @@ class TelescopeLensServiceProvider extends ServiceProvider
 
             if ($mode !== 'agent' && config('telescope-lens.issues.enabled', true) && config('telescope-lens.issues.retention.schedule', true)) {
                 $schedule->command('telescope-lens:issues:prune')->dailyAt('03:17')->withoutOverlapping();
+            }
+
+            if ($mode !== 'agent' && config('telescope-lens.issues.enabled', true) && config('telescope-lens.alerts.evaluate_schedule', true)) {
+                $schedule->command('telescope-lens:alerts:evaluate')->everyFiveMinutes()->withoutOverlapping();
+            }
+
+            $digest = (string) config('telescope-lens.alerts.digest.schedule', '');
+            if ($mode !== 'agent' && in_array($digest, ['daily', 'weekly'], true)) {
+                $at    = (string) config('telescope-lens.alerts.digest.at', '09:00');
+                $event = $schedule->command('telescope-lens:alerts:digest', ['--period' => $digest]);
+                $digest === 'weekly' ? $event->weeklyOn(1, $at) : $event->dailyAt($at);
             }
 
             if (config('telescope-lens.spool.enabled', true) && config('telescope-lens.spool.schedule', true)) {

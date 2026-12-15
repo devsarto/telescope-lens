@@ -126,9 +126,15 @@ class TestCase extends OrchestraTestCase
         // Issue tables come from the package's own migration, so the tests exercise the real schema.
         $issues   = require __DIR__ . '/../database/migrations/2024_01_01_000003_create_telescope_lens_issues_tables.php';
         $extended = require __DIR__ . '/../database/migrations/2024_01_01_000004_extend_telescope_lens_issues.php';
+        $alertLog = require __DIR__ . '/../database/migrations/2024_01_01_000005_create_telescope_lens_alert_log_table.php';
+        $perf     = require __DIR__ . '/../database/migrations/2024_01_01_000006_create_telescope_lens_performance_tables.php';
+        $perf->down();
+        $alertLog->down();
         $extended->down();
         $issues->down();
         $issues->up();
         $extended->up();
+        $alertLog->up();
+        $perf->up();
     }
 }

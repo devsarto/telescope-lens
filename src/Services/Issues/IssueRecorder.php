@@ -322,7 +322,7 @@ class IssueRecorder
         $woke = ! $isNew && ! $backfill && $this->wakeIfSnoozeEnded($issue, (int) $issue->occurrences + 1, $usersAfter, $occurredAt);
 
         if ($alert && ! $backfill) {
-            $this->raiseAlerts($issue, $isNew, $regressed || $woke, $occurredAt);
+            $this->raiseAlerts($issue, $isNew, $regressed || $woke, $occurredAt, $tags);
         }
 
         return true;
@@ -448,27 +448,9 @@ class IssueRecorder
         $query->upsert($rows, ['issue_id', 'tag_key', 'tag_value'], ['times' => DB::raw($times . ' + 1')]);
     }
 
-    private function raiseAlerts(object $issue, bool $isNew, bool $regressed, string $occurredAt): void
+    private function raiseAlerts(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = []): void
     {
-        if ($isNew) {
-            $this->alerts->raise((int) $issue->id, AlertDispatcher::REASON_NEW);
-            return;
-        }
-
-        if ($regressed) {
-            $this->alerts->raise((int) $issue->id, AlertDispatcher::REASON_REGRESSION);
-            return;
-        }
-
-        if ($issue->status !== self::STATUS_UNRESOLVED) {
-            return; // ignored issues keep counting but stay silent
-        }
-
-        $threshold = (int) config('telescope-lens.alerts.spike.threshold', 50);
-        if ($threshold > 0 && $this->alerts->wants(AlertDispatcher::REASON_SPIKE)
-            && $this->occurrencesInLastHour((int) $issue->id, $occurredAt) >= $threshold) {
-            $this->alerts->raise((int) $issue->id, AlertDispatcher::REASON_SPIKE);
-        }
+        $this->alerts->evaluate($issue, $isNew, $regressed, $occurredAt, $tags);
     }
 
     /**

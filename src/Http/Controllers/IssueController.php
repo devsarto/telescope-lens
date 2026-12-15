@@ -59,6 +59,7 @@ class IssueController extends Controller
         return $issue === null
             ? response()->json(['error' => 'Issue not found'], 404)
             : response()->json($issue + [
+                'trackers' => app(\DevSarto\TelescopeLens\Services\Integrations\TicketCreator::class)->available(),
                 'activity' => $this->workflow->activity($id),
                 'merged'   => $this->workflow->mergedFingerprints($id),
             ]);
@@ -68,6 +69,17 @@ class IssueController extends Controller
     public function releases(\DevSarto\TelescopeLens\Services\Issues\ReleaseTracker $releases): JsonResponse
     {
         return response()->json(['releases' => $releases->list()]);
+    }
+
+    /** Per-route performance over the last N hours, and the scheduled tasks. */
+    public function performance(Request $request, \DevSarto\TelescopeLens\Services\Performance\PerformanceReport $report, \DevSarto\TelescopeLens\Services\Performance\CronMonitor $cron): JsonResponse
+    {
+        return response()->json([
+            'enabled' => \DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder::enabled(),
+            'hours'   => $hours = max(1, min((int) $request->query('hours', 24), 720)),
+            'routes'  => $report->routes($hours, (string) $request->query('sort', 'p95'), $request->query('environment') ?: null, $request->query('app')),
+            'cron'    => $cron->all(),
+        ]);
     }
 
     /** Monitor mode: the applications reporting here and whether they are alive. */
@@ -135,6 +147,23 @@ class IssueController extends Controller
         return $merged === 0
             ? response()->json(['error' => 'Nothing was merged. Issues must exist and share an environment and application.'], 422)
             : response()->json(['merged' => $merged] + (array) $this->issues->find($id));
+    }
+
+    /** Body: {"target": "github" | "jira"}. Opens a ticket and links it to the issue. */
+    public function ticket(Request $request, int $id, \DevSarto\TelescopeLens\Services\Integrations\TicketCreator $tickets): JsonResponse
+    {
+        $target = (string) $request->input('target', '');
+        if (! in_array($target, $tickets->available(), true)) {
+            return response()->json(['error' => 'target must be one of the configured trackers: ' . (implode(', ', $tickets->available()) ?: 'none is configured')], 422);
+        }
+
+        try {
+            $url = $tickets->create($id, $target, $this->actor($request));
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], $e->getMessage() === 'Issue not found.' ? 404 : 502);
+        }
+
+        return response()->json(['url' => $url], 201);
     }
 
     /** Body: {"fingerprint": "…"}. */

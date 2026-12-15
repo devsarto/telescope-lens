@@ -33,6 +33,14 @@ class CaptureRegistrar
 
     public function register(): void
     {
+        if (\DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder::enabled()) {
+            $this->performance();
+        }
+
+        if (\DevSarto\TelescopeLens\Services\Performance\CronMonitor::enabled() && $this->app->runningInConsole()) {
+            $this->cron();
+        }
+
         if (! config('telescope-lens.issues.enabled', true) || ! config('telescope-lens.issues.capture', true)) {
             return;
         }
@@ -227,6 +235,59 @@ class CaptureRegistrar
                 'connection' => $event->connectionName,
             ]);
         }));
+    }
+
+    private function cron(): void
+    {
+        $events  = $this->app['events'];
+        $monitor = fn () => $this->app->make(\DevSarto\TelescopeLens\Services\Performance\CronMonitor::class);
+
+        $events->listen(\Illuminate\Console\Events\ScheduledTaskStarting::class, fn ($e) => $this->quietly(fn () => $monitor()->starting($e->task)));
+        $events->listen(\Illuminate\Console\Events\ScheduledTaskFinished::class, fn ($e) => $this->quietly(fn () => $monitor()->finished($e->task, (float) $e->runtime)));
+        $events->listen(\Illuminate\Console\Events\ScheduledTaskFailed::class, fn ($e) => $this->quietly(
+            fn () => $monitor()->failed($e->task, get_class($e->exception) . ': ' . $e->exception->getMessage())
+        ));
+        $events->listen(\Illuminate\Console\Events\ScheduledTaskSkipped::class, fn ($e) => $this->quietly(fn () => $monitor()->skipped($e->task)));
+    }
+
+    private function performance(): void
+    {
+        $events   = $this->app['events'];
+        $recorder = fn () => $this->app->make(\DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder::class);
+
+        $events->listen(QueryExecuted::class, fn ($event) => $this->quietly(
+            fn () => $recorder()->query($event->sql, (float) $event->time, $event->connectionName)
+        ));
+
+        $events->listen(RequestHandled::class, fn ($event) => $this->quietly(function () use ($event, $recorder) {
+            $route = $event->request->route();
+            $start = $event->request->server('REQUEST_TIME_FLOAT') ?: (defined('LARAVEL_START') ? LARAVEL_START : null);
+
+            // The dashboard and Telescope itself are not the application.
+            $own = array_filter([trim((string) config('telescope-lens.route.prefix', 'telescope-lens'), '/'), trim((string) config('telescope.path', 'telescope'), '/')]);
+            foreach ($own as $prefix) {
+                if ($event->request->is($prefix, $prefix . '/*')) {
+                    $recorder()->reset();
+
+                    return;
+                }
+            }
+
+            $recorder()->responded(
+                $event->response->getStatusCode(),
+                $event->request->method(),
+                $route ? '/' . ltrim((string) $route->uri(), '/') : null,
+                $start ? (float) $start : null,
+            );
+        }));
+
+        // A worker's jobs are not requests: each starts clean, so memory stays flat. A job on the
+        // sync queue runs inside whoever dispatched it (often a web request) and is part of its time.
+        $events->listen(JobProcessing::class, fn ($event) => $event->connectionName === 'sync' ? null
+            : $this->quietly(fn () => $recorder()->reset()));
+
+        // Before the issue flush, which clears the breadcrumbs these issues carry.
+        $this->app->booted(fn () => $this->app->terminating(fn () => $this->quietly(fn () => $recorder()->flush())));
     }
 
     /** Query strings carry tokens and personal data; the path says enough. */

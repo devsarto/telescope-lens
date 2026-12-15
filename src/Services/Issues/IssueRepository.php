@@ -346,6 +346,13 @@ class IssueRepository
             }
         }
 
+        try {
+            app(\DevSarto\TelescopeLens\Services\Performance\PerformanceReport::class)
+                ->prune(max(1, (int) config('telescope-lens.performance.retention_days', 14)));
+        } catch (\Throwable) {
+            // Not migrated yet.
+        }
+
         // Ids kept for retry safety only need to outlive the spool.
         $this->telescopeQuery('telescope_lens_seen_events')
             ->where('seen_at', '<', now()->subDays(8)->toDateTimeString())->delete();
@@ -369,6 +376,7 @@ class IssueRepository
         foreach ([
             'telescope_lens_issue_events', 'telescope_lens_issue_users', 'telescope_lens_issue_stats',
             'telescope_lens_issue_tags', 'telescope_lens_issue_activity', 'telescope_lens_merged_fingerprints',
+            'telescope_lens_alert_log',
         ] as $table) {
             $this->telescopeQuery($table)->whereIn('issue_id', $ids)->delete();
         }

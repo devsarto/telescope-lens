@@ -36,22 +36,174 @@ class AlertDispatcher
             && (bool) config("telescope-lens.alerts.on.{$reason}", true);
     }
 
-    /** @return list<string> Channels that have a destination configured. */
+    /** @return list<string> Names of the channels that have a destination configured. */
     public function channels(): array
     {
-        $channels = [];
+        return app(AlertChannels::class)->names();
+    }
 
-        if (array_filter((array) config('telescope-lens.alerts.mail.to', []))) {
-            $channels[] = 'mail';
+    /**
+     * An occurrence was recorded: decide which alerts it triggers. Never throws.
+     *
+     * @param  object  $issue  The issue row as it was before this occurrence.
+     * @param  array   $tags   Tags of the occurrence, for rules that filter on them.
+     */
+    public function evaluate(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = []): void
+    {
+        try {
+            $rules = app(AlertRules::class);
+
+            if (! $rules->configured()) {
+                $this->evaluateDefaults($issue, $isNew, $regressed, $occurredAt);
+
+                return;
+            }
+
+            if (! config('telescope-lens.alerts.enabled', true)) {
+                return;
+            }
+
+            $id     = (int) $issue->id;
+            $status = $isNew || $regressed ? 'unresolved' : (string) $issue->status;
+            $fresh  = null;
+            $row    = function () use ($id, &$fresh) {
+                return $fresh ??= $this->telescopeQuery('telescope_lens_issues')->where('id', $id)->first();
+            };
+
+            foreach ($rules->all() as $rule) {
+                $fires = match ($rule['when']) {
+                    'new'        => $isNew,
+                    'regression' => $regressed,
+                    // Ignored and resolved issues keep counting but stay silent.
+                    'spike'      => $status === 'unresolved'
+                        && app(\DevSarto\TelescopeLens\Services\Issues\IssueRecorder::class)->occurrencesInLastHour($id, $occurredAt) >= $rule['threshold'],
+                    'users'      => $status === 'unresolved' && (int) ($row()?->users_affected ?? 0) >= $rule['threshold'],
+                    default      => false,   // unresolved_for and app_silent come from the scheduler
+                };
+
+                if ($fires && ($current = $row()) !== null && $rules->matches($rule, $current, $tags)) {
+                    $this->fire($id, $rule['when'], $rule);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('telescope-lens: could not evaluate alert rules', ['issue_id' => $issue->id ?? null, 'exception' => $e->getMessage(), 'telescope_lens' => true]);
         }
-        if (config('telescope-lens.alerts.slack.webhook_url')) {
-            $channels[] = 'slack';
-        }
-        if (config('telescope-lens.alerts.webhook.url')) {
-            $channels[] = 'webhook';
+    }
+
+    /**
+     * Rules evaluated on a schedule: issues left unresolved too long (escalation).
+     *
+     * @return int  Alerts queued.
+     */
+    public function evaluateScheduled(): int
+    {
+        if (! config('telescope-lens.alerts.enabled', true)) {
+            return 0;
         }
 
-        return $channels;
+        $rules = app(AlertRules::class);
+        $sent  = 0;
+
+        foreach ($rules->when('unresolved_for') as $rule) {
+            $cutoff = now()->subHours($rule['hours'])->toDateTimeString();
+
+            $issues = $this->telescopeQuery('telescope_lens_issues')
+                ->where('status', 'unresolved')
+                ->where(fn ($q) => $q->where(fn ($q) => $q->whereNull('regressed_at')->where('first_seen_at', '<=', $cutoff))
+                    ->orWhere('regressed_at', '<=', $cutoff))
+                ->orderBy('id')->limit(500)->get();
+
+            foreach ($issues as $issue) {
+                if ($rules->matches($rule, $issue)) {
+                    // Once per open spell: a later reopening starts a new one.
+                    $sent += $this->fire((int) $issue->id, 'unresolved_for', $rule, (string) ($issue->regressed_at ?? $issue->first_seen_at)) ? 1 : 0;
+                }
+            }
+        }
+
+        return $sent;
+    }
+
+    /** One rule fired for one issue: claim its cooldown, then queue the alert. */
+    private function fire(int $issueId, string $reason, array $rule, ?string $spellStart = null): bool
+    {
+        if (! $this->claimRule($issueId, $rule, $spellStart)) {
+            return false;
+        }
+
+        try {
+            event(new IssueAlertRaised($issueId, $reason));
+        } catch (\Throwable $e) {
+            Log::warning('telescope-lens: an IssueAlertRaised listener failed', ['issue_id' => $issueId, 'exception' => $e->getMessage(), 'telescope_lens' => true]);
+        }
+
+        $channels = $rule['channels'] ?? null;
+        $targets  = $channels === null ? $this->channels() : array_values(array_intersect($this->channels(), $channels));
+
+        if ($targets === [] || ! $this->withinGlobalCap()) {
+            return false;
+        }
+
+        SendIssueAlertJob::dispatch($issueId, $reason, $channels, 1, $rule['name']);
+
+        return true;
+    }
+
+    private function claimRule(int $issueId, array $rule, ?string $spellStart): bool
+    {
+        $now = now()->toDateTimeString();
+        $key = ['issue_id' => $issueId, 'rule' => $rule['name']];
+
+        if ($this->telescopeQuery('telescope_lens_alert_log')->insertOrIgnore($key + ['last_sent_at' => $now]) === 1) {
+            return true;
+        }
+
+        $cutoff = match ($rule['when']) {
+            'new', 'users'   => null,                 // once per issue
+            'unresolved_for' => $spellStart,          // once per open spell
+            default          => now()->subMinutes($rule['throttle_minutes'])->toDateTimeString(),
+        };
+
+        if ($cutoff === null) {
+            return false;
+        }
+
+        // Conditional update: of two requests racing here, one wins.
+        return $this->telescopeQuery('telescope_lens_alert_log')->where($key)
+            ->where('last_sent_at', $rule['when'] === 'unresolved_for' ? '<' : '<=', $cutoff)
+            ->update(['last_sent_at' => $now]) === 1;
+    }
+
+    /** Without rules: new issues, regressions and spikes, to every channel. */
+    private function evaluateDefaults(object $issue, bool $isNew, bool $regressed, string $occurredAt): void
+    {
+        // Slow requests and N+1 queries are worth seeing, not worth waking anyone for by default.
+        // A rule with 'type' => 'performance' sends them.
+        if (($issue->type ?? null) === 'performance') {
+            return;
+        }
+
+        if ($isNew) {
+            $this->raise((int) $issue->id, self::REASON_NEW);
+
+            return;
+        }
+
+        if ($regressed) {
+            $this->raise((int) $issue->id, self::REASON_REGRESSION);
+
+            return;
+        }
+
+        if ($issue->status !== 'unresolved') {
+            return; // ignored issues keep counting but stay silent
+        }
+
+        $threshold = (int) config('telescope-lens.alerts.spike.threshold', 50);
+        if ($threshold > 0 && $this->wants(self::REASON_SPIKE)
+            && app(\DevSarto\TelescopeLens\Services\Issues\IssueRecorder::class)->occurrencesInLastHour((int) $issue->id, $occurredAt) >= $threshold) {
+            $this->raise((int) $issue->id, self::REASON_SPIKE);
+        }
     }
 
     /** Returns true when an alert job was queued. Never throws. */

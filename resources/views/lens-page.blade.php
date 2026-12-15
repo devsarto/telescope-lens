@@ -49,6 +49,7 @@
         </div>
 
         @include('telescope-lens::partials.issues-view')
+        @include('telescope-lens::partials.performance-view')
 
         </div>
     </div>
@@ -64,6 +65,7 @@ document.addEventListener('alpine:init', () => {
         @include('telescope-lens::js.methods.core')
         @include('telescope-lens::js.methods.search')
         @include('telescope-lens::js.methods.issues')
+        @include('telescope-lens::js.methods.performance')
         @include('telescope-lens::js.methods.detail')
         @include('telescope-lens::js.methods.helpers')
         @include('telescope-lens::js.methods.entry-view')

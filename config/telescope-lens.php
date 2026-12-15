@@ -390,13 +390,43 @@ return [
 
         'webhook' => [
             // Receives the alert as JSON. When a secret is set, the body is signed:
-            //   X-Telescope-Lens-Signature: sha256=<hmac of the raw body>
+            //   X-Telescope-Lens-Signature: t=<unix time>,v1=<hex hmac-sha256 of "<t>.<raw body>">
+            // Verify with AlertSender::verifySignature($body, $header, $secret).
             'url'    => env('TELESCOPE_LENS_ALERT_WEBHOOK_URL'),
             'secret' => env('TELESCOPE_LENS_ALERT_WEBHOOK_SECRET'),
         ],
 
         'spike' => [
             'threshold' => (int) env('TELESCOPE_LENS_ALERT_SPIKE_THRESHOLD', 50),   // per hour; 0 disables
+        ],
+
+        // More destinations, by name, of any type: mail, slack, webhook, teams, discord, pagerduty.
+        // The settings above are channels too, named "mail", "slack" and "webhook".
+        //   'oncall'  => ['type' => 'pagerduty', 'routing_key' => env('PAGERDUTY_ROUTING_KEY')],
+        //   'backend' => ['type' => 'slack', 'webhook_url' => env('SLACK_BACKEND_WEBHOOK')],
+        //   'teams'   => ['type' => 'teams', 'webhook_url' => env('TEAMS_WEBHOOK')],
+        //   'discord' => ['type' => 'discord', 'webhook_url' => env('DISCORD_WEBHOOK')],
+        //   'leads'   => ['type' => 'mail', 'to' => 'cto@acme.com,lead@acme.com'],
+        'channels' => [],
+
+        // Empty = new issues, regressions and spikes go to every channel (the `on` switches
+        // above apply). With rules, each says when it fires, for which issues, and where to:
+        //   ['name' => 'prod-new', 'when' => 'new', 'environment' => 'production', 'channels' => ['backend']],
+        //   ['name' => 'payments', 'when' => 'new', 'class' => 'App\Exceptions\Payment*', 'channels' => ['oncall']],
+        //   ['name' => 'busy',     'when' => 'spike', 'threshold' => 200, 'throttle_minutes' => 60],
+        //   ['name' => 'wide',     'when' => 'users', 'threshold' => 25, 'channels' => ['oncall']],
+        //   ['name' => 'escalate', 'when' => 'unresolved_for', 'hours' => 4, 'level' => 'fatal', 'channels' => ['oncall']],
+        //   ['name' => 'dead-app', 'when' => 'app_silent', 'channels' => ['oncall']],
+        // Filters: environment, app, level, type, class / culprit (* wildcards), handled, tag (['tenant' => 'acme']).
+        'rules' => [],
+
+        // `telescope-lens:alerts:evaluate` every five minutes: "unresolved_for" rules and snoozes that end on a date.
+        'evaluate_schedule' => filter_var(env('TELESCOPE_LENS_SCHEDULE_ALERTS', true), FILTER_VALIDATE_BOOLEAN),
+
+        'digest' => [
+            'schedule' => env('TELESCOPE_LENS_DIGEST'),          // null, "daily" or "weekly" (Mondays)
+            'at'       => env('TELESCOPE_LENS_DIGEST_AT', '09:00'),
+            'channels' => null,                                   // null = all
         ],
 
         'throttle_minutes' => (int) env('TELESCOPE_LENS_ALERT_THROTTLE', 30),
@@ -406,6 +436,61 @@ return [
         'queue' => [
             'connection' => env('TELESCOPE_LENS_ALERT_QUEUE_CONNECTION'),   // null = the app's default queue
             'name'       => env('TELESCOPE_LENS_ALERT_QUEUE'),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Performance
+    |--------------------------------------------------------------------------
+    | Off by default: when on, each sampled web request adds one UPDATE to an
+    | hourly per-route rollup (count, errors, p50 / p95 / p99). Slow requests,
+    | slow queries and N+1 queries become issues (type "performance") whatever
+    | the sample rate. Agents keep the issues and skip the rollups.
+    */
+    'performance' => [
+        'enabled'              => filter_var(env('TELESCOPE_LENS_PERFORMANCE', false), FILTER_VALIDATE_BOOLEAN),
+        'sample_rate'          => (float) env('TELESCOPE_LENS_PERFORMANCE_SAMPLE', 1.0),   // 0.1 = one request in ten
+        'issues'               => filter_var(env('TELESCOPE_LENS_PERFORMANCE_ISSUES', true), FILTER_VALIDATE_BOOLEAN),
+        'slow_request_ms'      => (int) env('TELESCOPE_LENS_SLOW_REQUEST_MS', 3000),        // 0 = off
+        'slow_query_ms'        => (int) env('TELESCOPE_LENS_SLOW_QUERY_MS', 1000),          // 0 = off
+        'n_plus_one_threshold' => (int) env('TELESCOPE_LENS_N_PLUS_ONE', 10),               // same query this often in one request; 0 = off
+        'retention_days'       => 14,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Scheduled tasks
+    |--------------------------------------------------------------------------
+    | Every task in your schedule is watched: last run, duration, failures, and
+    | runs that were due and never started (checked every five minutes by
+    | `telescope-lens:alerts:evaluate`). Alert rules with 'when' => 'cron' decide
+    | where the notices go; without one they go to every channel.
+    */
+    'cron' => [
+        'enabled'       => filter_var(env('TELESCOPE_LENS_CRON', true), FILTER_VALIDATE_BOOLEAN),
+        'grace_minutes' => (int) env('TELESCOPE_LENS_CRON_GRACE', 5),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Trackers — "Create GitHub issue" / "Create Jira ticket" on an issue
+    |--------------------------------------------------------------------------
+    */
+    'integrations' => [
+        'github' => [
+            'token'      => env('TELESCOPE_LENS_GITHUB_TOKEN'),        // fine-grained token with Issues: write
+            'repository' => env('TELESCOPE_LENS_GITHUB_REPOSITORY'),   // acme/shop
+            'labels'     => ['bug'],
+            'api_url'    => env('TELESCOPE_LENS_GITHUB_API', 'https://api.github.com'),
+        ],
+        'jira' => [
+            'url'        => env('TELESCOPE_LENS_JIRA_URL'),            // https://acme.atlassian.net
+            'email'      => env('TELESCOPE_LENS_JIRA_EMAIL'),
+            'token'      => env('TELESCOPE_LENS_JIRA_TOKEN'),          // API token
+            'project'    => env('TELESCOPE_LENS_JIRA_PROJECT'),        // project key, e.g. OPS
+            'issue_type' => env('TELESCOPE_LENS_JIRA_ISSUE_TYPE', 'Bug'),
+            'labels'     => [],
         ],
     ],
 

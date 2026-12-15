@@ -259,6 +259,81 @@
         .ts-dark .ts-issue-events { border-color: var(--ts-border); }
         .ts-dark .ts-issue-event { border-top-color: var(--ts-border); }
 
+        /* ─── Filters, bulk actions ───────────────────────────── */
+        .ts-issue-filters { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; padding: 0 1rem 0.6rem; }
+        .ts-issue-filters .ts-filter-input { width: auto; min-width: 8rem; }
+        .ts-issue-chip { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 999px; background: #e0e7ff; color: #3730a3; font-family: ui-monospace, monospace; }
+        .ts-issue-chip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 0.9rem; line-height: 1; }
+        .ts-issue-count-head { display: inline-flex; align-items: center; }
+        .ts-issue-row-wrap { display: flex; align-items: stretch; }
+        .ts-issue-row-wrap > .ts-issue-row { flex: 1; min-width: 0; }
+        .ts-issue-check { display: flex; align-items: center; padding: 0 0.15rem 0 0.6rem; cursor: pointer; }
+        .ts-results-header .ts-issue-check { padding-left: 0; padding-right: 0.4rem; }
+        .ts-issue-bulk { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; padding: 0.45rem 0.8rem; background: #eef2ff; border-bottom: 1px solid #c7d2fe; font-size: 0.8rem; position: sticky; top: 0; z-index: 2; }
+        .ts-issue-bulk > span { font-weight: 600; margin-right: 0.3rem; }
+        .ts-btn-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+        .ts-btn-danger:hover { background: #b91c1c; }
+        .ts-issue-badge.warn { background: #fef3c7; color: #92400e; }
+        .ts-issue-assignee { color: #4f46e5; }
+
+        /* ─── Detail: ownership, snooze ───────────────────────── */
+        .ts-issue-owner { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+        .ts-issue-owner-field { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; color: #6b7280; }
+        .ts-issue-owner-field .ts-filter-input { width: 14rem; }
+        .ts-issue-owner-gap { flex: 1; }
+        .ts-issue-snooze { border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 0.6rem 0.75rem; display: grid; gap: 0.45rem; background: #f8f9fb; }
+        .ts-issue-snooze-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; font-size: 0.8rem; }
+        .ts-issue-snooze-row > span { min-width: 3.5rem; color: #6b7280; }
+        .ts-issue-num { width: 8rem; }
+
+        /* ─── Detail: chain, tags, breadcrumbs, context ───────── */
+        .ts-issue-chain { border-left: 3px solid #fca5a5; padding: 0.3rem 0 0.3rem 0.7rem; margin-bottom: 0.45rem; font-size: 0.82rem; display: grid; gap: 0.15rem; }
+        .ts-issue-tags { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.75rem; }
+        .ts-issue-tag-key { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: #6b7280; margin-bottom: 0.25rem; }
+        .ts-issue-tag-row { position: relative; display: flex; justify-content: space-between; gap: 0.5rem; width: 100%; border: 0; background: none; padding: 0.2rem 0.35rem; font-size: 0.78rem; cursor: pointer; border-radius: 0.3rem; text-align: left; color: inherit; }
+        .ts-issue-tag-row:hover { background: rgba(99, 102, 241, 0.08); }
+        .ts-issue-tag-bar { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(99, 102, 241, 0.14); border-radius: 0.3rem; }
+        .ts-issue-tag-value, .ts-issue-tag-share { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ts-issue-tag-share { color: #6b7280; flex-shrink: 0; }
+        .ts-issue-crumbs { border: 1px solid #e5e7eb; border-radius: 0.5rem; max-height: 22rem; overflow: auto; }
+        .ts-issue-crumb { display: grid; grid-template-columns: 3.6rem 1fr auto auto; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.6rem; font-size: 0.76rem; border-top: 1px solid #f1f2f4; }
+        .ts-issue-crumb:first-child { border-top: 0; }
+        .ts-issue-crumb:last-child { background: #fef2f2; }
+        .ts-issue-crumb-type { font-size: 0.66rem; font-weight: 600; text-transform: uppercase; color: #6b7280; }
+        .ts-issue-crumb-type.query { color: #b45309; }
+        .ts-issue-crumb-type.http  { color: #0369a1; }
+        .ts-issue-crumb-type.log   { color: #4b5563; }
+        .ts-issue-crumb-type.job   { color: #0f766e; }
+        .ts-issue-crumb-type.app   { color: #4f46e5; }
+        .ts-issue-crumb-msg { font-family: ui-monospace, monospace; word-break: break-word; }
+        .ts-issue-crumb-meta, .ts-issue-crumb-time { color: #6b7280; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .ts-issue-context { font-size: 0.75rem; background: #f8f9fb; border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 0.6rem 0.75rem; overflow: auto; max-height: 16rem; margin: 0; }
+        .ts-stack-location a { color: inherit; text-decoration: none; }
+        .ts-stack-location a:hover { text-decoration: underline; }
+
+        /* ─── Detail: activity, merge ─────────────────────────── */
+        .ts-issue-comment-box { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.6rem; }
+        .ts-issue-comment-box .ts-filter-input { flex: 1; resize: vertical; font: inherit; font-size: 0.82rem; }
+        .ts-issue-activity { padding: 0.4rem 0; border-top: 1px solid #f1f2f4; font-size: 0.8rem; }
+        .ts-issue-activity-head { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: baseline; }
+        .ts-issue-activity.comment .ts-issue-activity-body { margin-top: 0.3rem; padding: 0.45rem 0.6rem; background: #f8f9fb; border: 1px solid #e5e7eb; border-radius: 0.45rem; white-space: pre-wrap; }
+        .ts-issue-merged { display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; font-size: 0.8rem; padding: 0.3rem 0; border-top: 1px solid #f1f2f4; }
+
+        .ts-dark .ts-issue-chip { background: rgba(129, 140, 248, 0.18); color: #c7d2fe; }
+        .ts-dark .ts-issue-bulk { background: rgba(99, 102, 241, 0.14); border-color: var(--ts-border); }
+        .ts-dark .ts-issue-badge.warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+        .ts-dark .ts-issue-assignee { color: #a5b4fc; }
+        .ts-dark .ts-issue-snooze, .ts-dark .ts-issue-context, .ts-dark .ts-issue-activity.comment .ts-issue-activity-body { background: var(--ts-bg); border-color: var(--ts-border); }
+        .ts-dark .ts-issue-crumbs { border-color: var(--ts-border); }
+        .ts-dark .ts-issue-crumb, .ts-dark .ts-issue-activity, .ts-dark .ts-issue-merged { border-top-color: var(--ts-border); }
+        .ts-dark .ts-issue-crumb:last-child { background: rgba(239, 68, 68, 0.12); }
+        .ts-dark .ts-issue-crumb-type.query { color: #fbbf24; }
+        .ts-dark .ts-issue-crumb-type.http  { color: #7dd3fc; }
+        .ts-dark .ts-issue-crumb-type.log   { color: #cbd5e1; }
+        .ts-dark .ts-issue-crumb-type.job   { color: #5eead4; }
+        .ts-dark .ts-issue-crumb-type.app   { color: #a5b4fc; }
+        .ts-dark .ts-issue-chain { border-left-color: #f87171; }
+
         /* ─── Layout fixes ────────────────────────────────────── */
         .ts-issue-detail .ts-kv-key { padding-right: 1.25rem; width: 1%; }
         .ts-issues-toolbar .ts-search-wrap { min-width: 12rem; }
@@ -274,3 +349,31 @@
             .ts-app-header-inner { flex-wrap: wrap; }
             .ts-toolbar { flex-wrap: wrap; }
         }
+
+        /* ─── Performance view ─────────────────────────────── */
+        .ts-perf-title { display: flex; flex-direction: column; gap: 2px; margin-right: auto; }
+        .ts-perf-sub { font-size: 12px; color: var(--ts-text-muted, #64748b); font-weight: 400; }
+        .ts-perf-body { padding: 16px 20px 40px; overflow: auto; flex: 1; min-height: 0; }
+        .ts-perf-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--ts-text, #0f172a); background: none; padding: 0; }
+        .ts-perf-empty { color: var(--ts-text-muted, #64748b); font-size: 13px; padding: 12px 0; }
+        .ts-perf-h { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin: 28px 0 8px; color: var(--ts-text, #0f172a); }
+        .ts-perf-table-wrap { border: 1px solid var(--ts-border, #e2e8f0); border-radius: 8px; overflow-x: auto; background: var(--ts-bg, #fff); }
+        .ts-perf-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ts-text, #0f172a); }
+        .ts-perf-table th, .ts-perf-table td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--ts-border, #e2e8f0); white-space: nowrap; }
+        .ts-perf-table tbody tr:last-child td { border-bottom: 0; }
+        .ts-perf-table th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ts-text-muted, #64748b); background: var(--ts-bg-2, #f8fafc); }
+        .ts-perf-table .left { text-align: left; }
+        .ts-perf-sort { all: unset; cursor: pointer; }
+        .ts-perf-sort.active { color: var(--ts-accent, #6366f1); }
+        .ts-perf-sort.active::after { content: ' ↓'; }
+        .ts-perf-method { display: inline-block; min-width: 44px; font-size: 11px; font-weight: 600; color: var(--ts-text-muted, #64748b); }
+        .ts-perf-route { all: unset; cursor: pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--ts-text, #0f172a); }
+        .ts-perf-route:hover { color: var(--ts-accent, #6366f1); text-decoration: underline; }
+        .ts-perf-bad { color: #b91c1c; font-weight: 600; }
+        .ts-perf-barcell { width: 18%; min-width: 100px; }
+        .ts-perf-bar { display: block; height: 6px; border-radius: 0 4px 4px 0; background: var(--ts-accent, #6366f1); }
+        .ts-perf-err { max-width: 360px; overflow: hidden; text-overflow: ellipsis; color: var(--ts-text-muted, #64748b); }
+        .ts-perf-foot { font-size: 12px; color: var(--ts-text-muted, #64748b); padding: 8px 12px; margin: 0; border-top: 1px solid var(--ts-border, #e2e8f0); white-space: normal; }
+        .ts-issue-badge.ok { background: #dcfce7; color: #166534; }
+        .ts-dark .ts-perf-bad { color: #fca5a5; }
+        .ts-dark .ts-issue-badge.ok { background: rgba(34, 197, 94, .15); color: #86efac; }

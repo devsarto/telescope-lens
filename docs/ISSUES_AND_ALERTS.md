@@ -264,13 +264,121 @@ A `POST` with a JSON body:
 }
 ```
 
-`event` is `issue.new`, `issue.regression` or `issue.spike`. When a secret is set, the
-raw body is signed. Verify it before trusting the request:
+`event` is `issue.new`, `issue.regression`, `issue.spike`, `issue.users` or
+`issue.unresolved_for`; alerts sent by a rule also carry `"rule": "<name>"`. When a secret
+is set, the request carries
+
+```
+X-Telescope-Lens-Signature: t=1765791000,v1=<hex HMAC-SHA256 of "1765791000.<raw body>">
+```
+
+The timestamp is part of what is signed, so a captured request cannot be replayed later.
+Verify it before trusting the request — the package ships the check:
 
 ```php
-$expected = 'sha256=' . hash_hmac('sha256', $request->getContent(), config('services.lens.secret'));
+use DevSarto\TelescopeLens\Services\Alerts\AlertSender;
 
-abort_unless(hash_equals($expected, (string) $request->header('X-Telescope-Lens-Signature')), 401);
+abort_unless(AlertSender::verifySignature(
+    $request->getContent(),
+    $request->header('X-Telescope-Lens-Signature'),
+    config('services.lens.secret'),
+    tolerance: 300,            // seconds; 0 skips the age check
+), 401);
+```
+
+Without the package on the receiving side: split the header on `,`, recompute
+`hash_hmac('sha256', $t . '.' . $body, $secret)`, compare with `hash_equals`, and refuse
+timestamps more than a few minutes old.
+
+### More channels: Teams, Discord, PagerDuty, more Slack rooms
+
+Name as many destinations as you need under `alerts.channels`. The three settings above
+are channels too, named `mail`, `slack` and `webhook`.
+
+```php
+'channels' => [
+    'oncall'   => ['type' => 'pagerduty', 'routing_key' => env('PAGERDUTY_ROUTING_KEY')],
+    'backend'  => ['type' => 'slack',     'webhook_url' => env('SLACK_BACKEND_WEBHOOK')],
+    'teams'    => ['type' => 'teams',     'webhook_url' => env('TEAMS_WEBHOOK')],
+    'discord'  => ['type' => 'discord',   'webhook_url' => env('DISCORD_WEBHOOK')],
+    'leads'    => ['type' => 'mail',      'to' => 'cto@acme.com,lead@acme.com'],
+    'billing'  => ['type' => 'webhook',   'url' => env('BILLING_HOOK'), 'secret' => env('BILLING_HOOK_SECRET')],
+],
+```
+
+| Type | Sends |
+|---|---|
+| `teams` | An Adaptive Card to a Teams Workflows / incoming webhook URL |
+| `discord` | One embed; `@everyone` in an exception message does not ping anyone |
+| `pagerduty` | Events API v2 `trigger`. One incident per issue (`dedup_key`), so repeats update it. `severity` defaults to `critical` for fatal issues, `error` otherwise; set `'severity' => 'warning'` on the channel to override |
+
+A channel whose destination is empty is left out, so an unset env variable switches it off.
+`php artisan telescope-lens:alerts:test --channel=oncall` sends a sample to one channel.
+
+### Rules: who hears about what
+
+Without rules, new issues, regressions and spikes go to every channel. With
+`alerts.rules`, each rule says when it fires, for which issues, and where it goes:
+
+```php
+'rules' => [
+    ['name' => 'prod-new',  'when' => 'new', 'environment' => 'production', 'channels' => ['backend']],
+    ['name' => 'payments',  'when' => 'new', 'class' => 'App\\Exceptions\\Payment*', 'channels' => ['oncall']],
+    ['name' => 'acme',      'when' => 'new', 'tag' => ['tenant' => 'acme'], 'channels' => ['leads']],
+    ['name' => 'busy',      'when' => 'spike', 'threshold' => 200, 'throttle_minutes' => 60],
+    ['name' => 'wide',      'when' => 'users', 'threshold' => 25, 'channels' => ['oncall']],
+    ['name' => 'escalate',  'when' => 'unresolved_for', 'hours' => 4, 'level' => 'fatal', 'channels' => ['oncall']],
+    ['name' => 'dead-app',  'when' => 'app_silent', 'channels' => ['oncall']],
+],
+```
+
+| `when` | Fires | How often |
+|---|---|---|
+| `new` | The first occurrence of an issue | Once per issue |
+| `regression` | A resolved issue happened again (or a snooze ended) | Every time, or at most once per `throttle_minutes` |
+| `spike` | `threshold` occurrences in the last hour (default `spike.threshold`) | Once per `throttle_minutes` (default 30) |
+| `users` | `threshold` affected users | Once per issue |
+| `unresolved_for` | Still unresolved `hours` after it opened or came back — escalation | Once per open spell |
+| `app_silent` | Monitor mode: an application stopped sending heartbeats, failed its health check, or recovered | Each change |
+| `cron` | A scheduled task failed, did not start when due, or recovered | Each change |
+
+Filters, all optional and combined with AND: `environment`, `app`, `level`, `type`
+(`exception`, `log`, `fatal`), `class` and `culprit` (with `*` wildcards), `handled`
+(`true` / `false`), `tag` (`['tenant' => 'acme']`; a list of values matches any).
+`channels` omitted means every channel. Each rule keeps its own cooldown per issue, so
+"page on-call once" and "post to Slack every 30 minutes" do not interfere. `max_per_hour`
+still caps the total.
+
+`unresolved_for` and snoozes that end on a date are checked by
+`telescope-lens:alerts:evaluate`, which the package adds to your scheduler every five
+minutes (`TELESCOPE_LENS_SCHEDULE_ALERTS=false` to stop that).
+
+### Digest
+
+```dotenv
+TELESCOPE_LENS_DIGEST=daily          # or weekly (Mondays)
+TELESCOPE_LENS_DIGEST_AT=09:00
+```
+
+One message: occurrences, new issues, regressions, resolved, and the five loudest open
+issues of the period. `alerts.digest.channels` limits where it goes. Preview it with
+`php artisan telescope-lens:alerts:digest --dry-run`.
+
+### Tickets in GitHub or Jira
+
+With credentials set, each issue gets a **Create GitHub issue** / **Create Jira ticket**
+button (`POST /issues/{id}/ticket`, `{"target": "github"}`). The ticket gets the message,
+where it happens, counts and releases, and a link back; the issue keeps a link to the
+ticket and a line in its history. Text is masked like alert text.
+
+```dotenv
+TELESCOPE_LENS_GITHUB_TOKEN=github_pat_…        # fine-grained, Issues: read and write
+TELESCOPE_LENS_GITHUB_REPOSITORY=acme/shop
+
+TELESCOPE_LENS_JIRA_URL=https://acme.atlassian.net
+TELESCOPE_LENS_JIRA_EMAIL=bot@acme.com
+TELESCOPE_LENS_JIRA_TOKEN=…                     # API token
+TELESCOPE_LENS_JIRA_PROJECT=OPS
 ```
 
 ### Your own channel
@@ -294,6 +402,65 @@ The listener runs inside the request that recorded the exception — queue anyth
 Each channel is tried independently; one failing does not stop the others. On a real
 queue a failed channel is retried up to three times. A delivery failure is logged
 (`telescope-lens: slack alert failed …`) and never throws into your application.
+
+---
+
+## Performance
+
+Off by default, because it adds work to every request:
+
+```dotenv
+TELESCOPE_LENS_PERFORMANCE=true
+TELESCOPE_LENS_PERFORMANCE_SAMPLE=1.0     # 0.1 = time one request in ten
+```
+
+When it is on, each sampled request adds one row update to an hourly rollup per route
+(`telescope_lens_perf`): requests, 5xx responses, total and slowest time, queries, and a
+histogram of response times. The **Performance** tab reads it back as requests per minute,
+error rate, p50 / p95 / p99, slowest and queries per request, for the last hour, day or
+week. Percentiles are estimated from the histogram (buckets at 25, 50, 100, 200, 300, 500,
+750 ms, 1, 1.5, 2, 3, 5, 8, 13, 20 s), so they are accurate to within a bucket. Requests
+no route matched (random 404s) and the dashboard's own requests are not counted. Rows are
+kept 14 days (`performance.retention_days`), pruned with the issues.
+
+Whatever the sample rate, every request is also checked for three problems, each of
+which becomes an issue of type `performance` (level `warning`):
+
+| Issue | When | Grouped by |
+|---|---|---|
+| Slow request | The request took `TELESCOPE_LENS_SLOW_REQUEST_MS` (default 3000) or more | Route |
+| Slow query | One query took `TELESCOPE_LENS_SLOW_QUERY_MS` (default 1000) or more | The query, without its values |
+| N+1 query | The same `SELECT` ran `TELESCOPE_LENS_N_PLUS_ONE` (default 10) times or more in one request | Route and query |
+
+Slow queries and N+1 issues point at the line in your code that ran the query. A slow
+request carries the five most expensive queries. Set a threshold to `0` to switch that check off.
+
+Performance issues do **not** alert by default. To be told:
+
+```php
+['name' => 'perf', 'when' => 'new', 'type' => 'performance', 'channels' => ['backend']],
+```
+
+In agent mode the issues are sent to the monitor like any other; the per-route rollup is
+kept only in standalone and monitor installs.
+
+## Scheduled tasks
+
+On by default (`TELESCOPE_LENS_CRON=false` to stop it). Every task in your schedule is
+tracked in `telescope_lens_cron`: last start, last finish, duration, exit code, error,
+number of runs and failures in a row. The **Performance** tab lists them.
+
+| State | Meaning |
+|---|---|
+| OK | The last run finished well |
+| Failing | The last run threw or exited with a non-zero code |
+| Did not run | It was due more than `TELESCOPE_LENS_CRON_GRACE` minutes ago (default 5) and has not started — usually `schedule:run` is not running on that server |
+
+Each change of state sends one notice: failed, did not run, running normally again.
+Route them with a `cron` rule (`['name' => 'ops', 'when' => 'cron', 'channels' => ['oncall']]`);
+without one they go to every channel. Missed runs are checked by
+`telescope-lens:alerts:evaluate` every five minutes — which needs the scheduler itself, so
+a server whose scheduler is completely dead is caught by monitor mode's heartbeat instead.
 
 ---
 
@@ -330,6 +497,8 @@ The answer is a model's reading of a stack trace. Check it against the code.
 | `telescope-lens:issues:backfill [--hours=N]` | Group exceptions Telescope already holds. No alerts. Safe to re-run |
 | `telescope-lens:issues:prune [--resolved-days=N] [--stats-days=N]` | Delete old resolved / ignored issues and old trend rows |
 | `telescope-lens:alerts:test [--channel=slack]` | Send a sample alert to each configured channel |
+| `telescope-lens:alerts:evaluate` | Escalation rules, date snoozes and missed scheduled tasks (scheduled every 5 minutes) |
+| `telescope-lens:alerts:digest [--period=weekly] [--dry-run]` | Send (or print) the digest |
 | `telescope-lens:status` | Issue counts, alert channels, release, queue and provider health |
 
 `issues:backfill` fills in history on a first install and catches up after a gap at the

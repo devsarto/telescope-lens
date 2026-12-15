@@ -4,6 +4,57 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
+## [1.1.0] — 2026-12-15
+
+Run `php artisan migrate` (three new tables: `telescope_lens_alert_log`,
+`telescope_lens_perf`, `telescope_lens_cron`). Without new configuration, alerts behave
+exactly as in 1.0.0 and performance timing stays off.
+
+### Added — alerting
+
+- **Named channels** (`alerts.channels`) of any type, including three new ones:
+  **Microsoft Teams** (Adaptive Card), **Discord** (embed, mentions disabled) and
+  **PagerDuty** (Events API v2, one incident per issue). Several Slack rooms or mail lists
+  are now possible.
+- **Alert rules** (`alerts.rules`): triggers `new`, `regression`, `spike`, `users`,
+  `unresolved_for` (escalation) and `app_silent`; filters on environment, app, level, type,
+  class, culprit, handled and tags; per-rule channels and cooldowns.
+- **Digest**: `TELESCOPE_LENS_DIGEST=daily|weekly`, `telescope-lens:alerts:digest`.
+- **Create GitHub issue / Jira ticket** from an issue; the link is kept on the issue.
+- `telescope-lens:alerts:evaluate`, scheduled every five minutes: escalation rules and
+  snoozes that end on a date (these used to end only on the next occurrence).
+
+### Added — performance and scheduled tasks
+
+- **Performance** (`TELESCOPE_LENS_PERFORMANCE=true`, off by default; sample rate
+  `TELESCOPE_LENS_PERFORMANCE_SAMPLE`): an hourly rollup per route, and a Performance tab
+  with requests per minute, error rate, p50 / p95 / p99, slowest and queries per request.
+  `GET /performance`.
+- **Performance issues**: slow requests, slow queries and N+1 queries are recorded as
+  issues of type `performance`, pointing at the line that ran the query. They alert only
+  through a rule with `'type' => 'performance'`.
+- **Scheduled tasks**: each task's last run, duration, failures and runs that never
+  started, shown on the Performance tab; notices on failure, missed run and recovery
+  (rule trigger `cron`).
+
+### Added — dashboard
+
+- Filters for environment, application, level and assignee; tag filter by clicking a tag.
+- Checkboxes and a bulk bar: resolve, ignore, reopen or delete several issues.
+- The list refreshes every 30 seconds while the tab is visible.
+- In an issue: assignee (with "Assign to me"), comments and full history, snooze (for a
+  time, N more occurrences or N users), resolve in next release, merge and split off
+  duplicates, delete, tag distribution, breadcrumbs, the cause chain, attached context,
+  and stack frames linked to the repository when `TELESCOPE_LENS_REPOSITORY_URL` is set.
+
+### Fixed
+
+- The webhook docs described the old `sha256=` signature. The header has been
+  `t=<unix>,v1=<hmac of "t.body">` since 1.0.0; the docs now say so and show
+  `AlertSender::verifySignature()`.
+
+---
+
 ## [1.0.0] — 2026-12-15
 
 Telescope Lens becomes an error tracker: exceptions are grouped into issues that outlive

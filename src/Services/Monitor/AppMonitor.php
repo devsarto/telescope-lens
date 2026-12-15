@@ -42,7 +42,7 @@ class AppMonitor
 
         if ($heartbeat && $row && $row->state === 'silent') {
             $update += ['state' => 'up', 'state_changed_at' => $now];
-            $this->notify('app.recovered', "{$app} is reporting again", "{$app} ({$environment}) sent a heartbeat after being silent since {$row->state_changed_at}.");
+            $this->notify($app, 'app.recovered', "{$app} is reporting again", "{$app} ({$environment}) sent a heartbeat after being silent since {$row->state_changed_at}.");
         }
 
         $table()->update($update);
@@ -88,17 +88,17 @@ class AppMonitor
                 // Two failures in a row before calling it down: one slow answer is not an outage.
                 if (! $ok && $row->last_check_ok !== null && ! $row->last_check_ok && $state !== 'down') {
                     $state = 'down';
-                    $this->notify('app.down', "{$row->app} is not answering", "{$label} failed its health check at {$healthUrl}: {$error}.");
+                    $this->notify($row->app, 'app.down', "{$row->app} is not answering", "{$label} failed its health check at {$healthUrl}: {$error}.");
                 } elseif ($ok && $state === 'down') {
                     $state = 'up';
-                    $this->notify('app.recovered', "{$row->app} is answering again", "{$label} passed its health check ({$checkMs} ms) after being down since {$row->state_changed_at}.");
+                    $this->notify($row->app, 'app.recovered', "{$row->app} is answering again", "{$label} passed its health check ({$checkMs} ms) after being down since {$row->state_changed_at}.");
                 }
             }
 
             if ($state === 'up' && $row->last_heartbeat_at !== null
                 && $row->last_heartbeat_at < now()->subMinutes($silentAfter)->toDateTimeString()) {
                 $state = 'silent';
-                $this->notify('app.silent', "{$row->app} stopped reporting", "{$label} has sent no heartbeat since {$row->last_heartbeat_at}. The application, its scheduler or its server may be down.");
+                $this->notify($row->app, 'app.silent', "{$row->app} stopped reporting", "{$label} has sent no heartbeat since {$row->last_heartbeat_at}. The application, its scheduler or its server may be down.");
             }
 
             if ($state !== $row->state) {
@@ -138,10 +138,14 @@ class AppMonitor
         }
     }
 
-    private function notify(string $event, string $headline, string $text): void
+    private function notify(string $app, string $event, string $headline, string $text): void
     {
         try {
-            SendAlertNoticeJob::dispatch(['event' => $event, 'headline' => $headline, 'text' => $text]);
+            $channels = app(\DevSarto\TelescopeLens\Services\Alerts\AlertRules::class)->noticeChannels('app_silent', $app);
+            if ($channels === []) {
+                return;   // rules exist and none of them wants to hear about this application
+            }
+            SendAlertNoticeJob::dispatch(['event' => $event, 'headline' => $headline, 'text' => $text, 'key' => $app], $channels);
         } catch (\Throwable) {
             // The state is recorded either way; the dashboard shows it.
         }

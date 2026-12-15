@@ -23,6 +23,7 @@
                     <span class="ts-view-count" :class="{ zero: !issueCounts.unresolved }" x-text="compactNumber(issueCounts.unresolved || 0)"
                         :title="`${issueCounts.unresolved || 0} unresolved`"></span>
                 </button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'performance' }" @click="setView('performance')">Performance</button>
             </nav>
 
             <div class="ts-header-actions">
