@@ -94,7 +94,6 @@ class Embedder implements EmbedderContract
     {
         if ($this->isLocalAvailable()) {
             try {
-                Log::info('TelescopeLens: Using local Python embeddings');
                 return $this->embedWithLocal($text);
             } catch (\Throwable $e) {
                 Log::warning('TelescopeLens: Local embeddings failed, trying HF API', ['error' => $e->getMessage()]);
@@ -102,7 +101,6 @@ class Embedder implements EmbedderContract
         }
         
         if ($this->apiKey) {
-            Log::info('TelescopeLens: Using HF API embeddings');
             // Initialize HTTP client for HF API without mutating $this->provider
             if ($this->http === null) {
                 $this->http = $this->makeHttpClient('hf_api');
@@ -164,11 +162,6 @@ class Embedder implements EmbedderContract
         }
         
         try {
-            Log::info('TelescopeLens: Requesting HF embedding', [
-                'model' => $this->model,
-                'text_length' => strlen($text)
-            ]);
-            
             // Use the correct HF router endpoint format
             $endpoint = "https://router.huggingface.co/hf-inference/models/{$this->model}/pipeline/feature-extraction";
             

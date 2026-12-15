@@ -37,6 +37,7 @@
         timelineIssues:      [],
         timelineOrder:       'asc',
         expandedTimelineRows:[],
+        pendingJumpUuid:     null,
         perfPanelOpen:       false,
         aiExplain:           null,
         aiExplainLoading:    false,
@@ -50,6 +51,7 @@
 
         // ─── Resize state ──────────────────────────────────
         isResizing:       false,
+        resizeRef:        'detailPanel',
         startX:           0,
         startWidth:       0,
 
@@ -59,6 +61,7 @@
             this._restoreFromUrl();
             this.loadTypes();
             this.search();
+            if (this.view === 'issues') this.loadIssues(); else this.loadIssueCounts();
             this.$nextTick(() => this.$refs.searchInput && this.$refs.searchInput.focus());
 
             document.addEventListener('mousemove', (e) => this.onResize(e));
@@ -73,12 +76,24 @@
                 // / — focus search
                 if (e.key === '/' && !isInput && !e.metaKey && !e.ctrlKey) {
                     e.preventDefault();
-                    this.$refs.searchInput && this.$refs.searchInput.focus();
+                    const input = this.view === 'issues' ? this.$refs.issueSearchInput : this.$refs.searchInput;
+                    input && input.focus();
                 }
                 // Escape — close detail / blur search
                 if (e.key === 'Escape') {
                     if (isInput) { e.target.blur(); return; }
+                    if (this.view === 'issues') { this.closeIssue(); return; }
                     this.selectedEntry = null;
+                }
+                // j / k in the Issues view — next / previous issue
+                if (this.view === 'issues') {
+                    if ((e.key === 'j' || e.key === 'k') && !isInput && !e.metaKey && !e.ctrlKey) {
+                        e.preventDefault();
+                        const idx  = this.issues.findIndex(i => i.id === this.selectedIssue?.id);
+                        const next = this.issues[idx + (e.key === 'j' ? 1 : -1)];
+                        if (next) this.selectIssue(next.id);
+                    }
+                    return;
                 }
                 // j — next entry
                 if (e.key === 'j' && !isInput) {
@@ -100,6 +115,7 @@
             window.addEventListener('popstate', () => {
                 this._restoreFromUrl();
                 this.search();
+                if (this.view === 'issues') this.loadIssues();
             });
         },
 
@@ -110,11 +126,12 @@
         },
 
         // ─── Resize methods ────────────────────────────────
-        startResize(e) {
+        startResize(e, ref = 'detailPanel') {
             e.preventDefault();
             this.isResizing = true;
+            this.resizeRef  = ref;
             this.startX = e.clientX;
-            const panel = this.$refs.detailPanel;
+            const panel = this.$refs[ref];
             this.startWidth = panel ? panel.offsetWidth : Math.round(window.innerWidth * 0.4);
             document.body.style.userSelect = 'none';
             document.body.style.cursor = 'col-resize';
@@ -124,7 +141,7 @@
             if (!this.isResizing) return;
             e.preventDefault();
             const delta = e.clientX - this.startX;
-            const panel = this.$refs.detailPanel;
+            const panel = this.$refs[this.resizeRef];
             if (!panel) return;
             
             const newWidth = Math.max(300, Math.min(this.startWidth - delta, window.innerWidth - 200));

@@ -2,33 +2,33 @@
 
 namespace DevSarto\TelescopeLens\Contracts;
 
+use DevSarto\TelescopeLens\Dtos\VectorPoint;
+
 interface VectorStore
 {
     /**
      * Upsert a batch of vector points.
      *
-     * @param array<int, array{uuid: string, vector: float[], payload: array{type: string, content: string, created_at: string, batch_id?: string|null, family_hash?: string|null, should_display_on_index?: bool, tags?: string[]}}>  $points
+     * @param VectorPoint[] $points
      */
     public function upsertBatch(array $points): bool;
 
     /**
-     * Search by vector similarity. Returns matched UUIDs (or batch_ids in batch-granularity mode).
+     * Search by vector similarity. Returns matched UUIDs/batch IDs.
      *
-     * @param float[]              $vector
-     * @param array<string,mixed>  $filters   must-match conditions
-     * @param array<string,mixed>  $exclude   must-not conditions
-     * @param int                  $limit
+     * @param float[]             $vector
+     * @param array<string,mixed> $filters  must-match conditions
+     * @param array<string,mixed> $exclude  must-not conditions
      * @return string[]
      */
     public function search(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array;
 
     /**
-     * Search only entries marked as displayable on the index (should_display_on_index=true).
+     * Search restricted to should_display_on_index=true entries.
      *
-     * @param float[]              $vector
-     * @param array<string,mixed>  $filters
-     * @param array<string,mixed>  $exclude
-     * @param int                  $limit
+     * @param float[]             $vector
+     * @param array<string,mixed> $filters
+     * @param array<string,mixed> $exclude
      * @return string[]
      */
     public function searchIndexableEntries(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array;
@@ -42,4 +42,11 @@ interface VectorStore
      * Delete all entries created before the given ISO-8601 / date string.
      */
     public function pruneBefore(string $before): int;
+
+    /**
+     * Drop and recreate the vector store using the current configured dimensions.
+     * All existing vectors are permanently deleted. Use when switching embedding
+     * models or providers that produce a different vector dimension.
+     */
+    public function reset(): bool;
 }

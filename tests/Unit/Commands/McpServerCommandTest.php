@@ -201,3 +201,90 @@ it('find_similar_batches uses stored search_text and correct vector search argum
     expect($result['content'][0]['text'])->toContain($targetBatch)
         ->not->toContain('[1] Batch: ' . $sourceBatch);
 });
+
+// ── Issue tools ─────────────────────────────────────────────────────────────
+
+function callMcpTool(string $name, array $arguments = []): string
+{
+    $command = app(McpServerCommand::class);
+    $method  = new ReflectionMethod($command, 'handleToolCall');
+
+    return $method->invoke($command, ['name' => $name, 'arguments' => $arguments])['content'][0]['text'];
+}
+
+it('lists the issue tools and reports the package version', function () {
+    $command = app(McpServerCommand::class);
+
+    $names = array_column((new ReflectionMethod($command, 'handleToolsList'))->invoke($command)['tools'], 'name');
+    expect($names)->toContain('list_issues')->toContain('get_issue')->toContain('update_issue_status');
+
+    $info = (new ReflectionMethod($command, 'handleInitialize'))->invoke($command, []);
+    expect($info['serverInfo']['version'])->toBe(DevSarto\TelescopeLens\TelescopeLens::VERSION);
+});
+
+it('list_issues shows open issues with counts and location', function () {
+    lensIssue(['message' => 'Card was declined', 'occurrences' => 12]);
+    lensIssue(['status' => 'resolved', 'exception_class' => 'App\\Exceptions\\OldBug']);
+
+    $text = callMcpTool('list_issues');
+
+    expect($text)->toContain('1 unresolved, 1 resolved')
+        ->toContain('App\\Exceptions\\PaymentFailed: Card was declined')
+        ->toContain('POST /checkout')
+        ->toContain('12 events')
+        ->not->toContain('OldBug');
+
+    expect(callMcpTool('list_issues', ['status' => 'resolved']))->toContain('OldBug');
+    expect(fn () => callMcpTool('list_issues', ['status' => 'nope']))->toThrow(InvalidArgumentException::class);
+});
+
+it('get_issue returns the stack, code and occurrences of an issue', function () {
+    $issue = lensIssue(['sample' => json_encode([
+        'frames'       => [['file' => 'app/Services/PaymentService.php', 'line' => 145, 'in_app' => true, 'symbol' => 'App\\Services\\PaymentService@charge']],
+        'frames_total' => 31,
+        'line_preview' => [144 => '$gateway->charge($order);', 145 => 'throw new PaymentFailed();'],
+        'request'      => ['action' => 'CheckoutController@store'],
+    ])]);
+    DB::connection('testing')->table('telescope_lens_issue_events')->insert([
+        'issue_id' => $issue->id, 'entry_uuid' => 'uuid-1', 'batch_id' => 'batch-1', 'user_key' => '7',
+        'culprit' => 'POST /checkout', 'message' => 'Card was declined', 'occurred_at' => now()->toDateTimeString(),
+    ]);
+
+    $text = callMcpTool('get_issue', ['id' => $issue->id]);
+
+    expect($text)->toContain("Issue #{$issue->id} [unresolved]")
+        ->toContain('Thrown at: app/Services/PaymentService.php:145')
+        ->toContain('>   145 | throw new PaymentFailed();')
+        ->toContain('* app/Services/PaymentService.php:145  App\\Services\\PaymentService@charge')
+        ->toContain('Action: CheckoutController@store')
+        ->toContain('user 7');
+
+    expect(callMcpTool('get_issue', ['id' => 99999]))->toContain('not found');
+    expect(fn () => callMcpTool('get_issue', []))->toThrow(InvalidArgumentException::class);
+});
+
+it('update_issue_status resolves an issue and records that it came from MCP', function () {
+    config()->set('telescope-lens.mcp.allow_writes', true);
+    $issue = lensIssue();
+
+    expect(callMcpTool('update_issue_status', ['id' => $issue->id, 'status' => 'resolved']))->toContain('is now resolved');
+
+    $row = lensIssues()->where('id', $issue->id)->first();
+    expect($row->status)->toBe('resolved');
+    expect($row->resolved_by)->toBe('mcp');
+
+    expect(fn () => callMcpTool('update_issue_status', ['id' => $issue->id, 'status' => 'deleted']))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+it('update_issue_status is refused unless MCP writes are switched on', function () {
+    // Off is the default: an assistant may read issues, not change their state.
+    $issue = lensIssue();
+
+    expect(fn () => callMcpTool('update_issue_status', ['id' => $issue->id, 'status' => 'resolved']))
+        ->toThrow(RuntimeException::class, 'allow_writes');
+    expect(lensIssues()->where('id', $issue->id)->value('status'))->toBe('unresolved');
+
+    // Reading still works.
+    expect(callMcpTool('list_issues'))->toContain('1 unresolved');
+});

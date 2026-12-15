@@ -4,23 +4,137 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
-## [Unreleased]
+## [2.1.0] — 2026-12-15
 
-### Added
+Telescope Lens becomes an error tracker: exceptions are grouped into issues that outlive
+Telescope's pruning, and it can tell you about them by mail, Slack or webhook.
 
-- `EmbedderContract` interface (`DevSarto\TelescopeLens\Contracts\EmbedderContract`) — type-hint against this for easier mocking and future provider swaps.
-- `LLMProvider` interface (`DevSarto\TelescopeLens\Contracts\LLMProvider`) — `chat(string $system, string $user, int $maxTokens): string`. Bound to `LLMAdapter` in the container.
-- `FilterBuilder` service (`DevSarto\TelescopeLens\Services\FilterBuilder`) — all filter-building, time-range, Qdrant filter-conversion logic extracted from `EntryQueryService`.
-- `BatchViewService` service (`DevSarto\TelescopeLens\Services\BatchViewService`) — batch index view, cursor pagination, batch-tree, sequence/timeline logic extracted from `EntryQueryService`.
-- `SourceMapResolver` service (`DevSarto\TelescopeLens\Services\SourceMapResolver`) — PHP tokenizer I/O logic extracted from `EntryFormatterService`. Caches tokenized file maps per instance.
-- `src/Services/LLM/` — seven dedicated provider classes (`OpenAIProvider`, `AnthropicProvider`, `OpenRouterProvider`, `OllamaProvider`, `HuggingFaceProvider`, `GroqProvider`, `GeminiProvider`) each implementing `LLMProvider`. `LLMAdapter` is now a thin dispatcher that delegates to them.
+Upgrading from 2.0: run `php artisan migrate` (four new tables). Nothing else is required;
+alerts stay silent until a channel is configured.
+
+### Added — issues
+
+- **Issues.** Every exception Telescope records is grouped by exception class and the
+  application code that threw it (class and method of the top three application frames;
+  line numbers and messages are not part of the fingerprint). Each issue keeps its
+  occurrence count, users affected, first / last seen, release, an hourly trend, the last
+  50 occurrences and a snapshot of the latest one (stack, code at the throw site, request).
+  Stored in `telescope_lens_issues`, `_issue_events`, `_issue_users` and `_issue_stats`,
+  so issues survive `telescope:prune`.
+- **Lifecycle.** `unresolved`, `resolved`, `ignored`. A resolved issue that happens again
+  reopens and is counted as a regression.
+- **Issues view** in the dashboard: list with per-issue sparkline, search, status tabs and
+  sorting; detail with 24-hour / 14-day chart, stack trace, code, recent occurrences that
+  open the full batch in Explore; resolve / ignore / reopen; deep links
+  (`?view=issues&issue=42`); `j` / `k` / `Esc` shortcuts.
+- **AI root cause** per issue (`POST /issues/{id}/analyse`), cached on the issue.
+- An issue points at the first frame in application code (`app/Services/…:44`), not at the
+  framework file that threw; the real throw site is kept and shown next to it.
+- `TelescopeLens::fingerprintUsing()` to override grouping; `issues.ignore_exceptions`
+  to keep exception classes out.
+- Release tracking: `TELESCOPE_LENS_RELEASE`, or the short commit from `.git`.
+- API: `GET /issues`, `GET /issues/{id}`, `POST /issues/{id}/status`,
+  `POST /issues/{id}/analyse`.
+- Commands: `telescope-lens:issues`, `telescope-lens:issues:backfill`,
+  `telescope-lens:issues:prune`.
+- MCP tools: `list_issues`, `get_issue`, `update_issue_status` (the last can be turned off
+  with `TELESCOPE_LENS_MCP_ALLOW_WRITES=false`).
+
+### Added — alerts
+
+- **Mail, Slack (incoming webhook) and generic webhook alerts** for new issues,
+  regressions and spikes. Per-issue throttling (`alerts.throttle_minutes`), a global
+  hourly cap (`alerts.max_per_hour`), HMAC-signed webhook bodies
+  (`X-Telescope-Lens-Signature`), delivery in a queued job with per-channel retry.
+- `IssueAlertRaised` event for custom channels.
+- `telescope-lens:alerts:test` sends a sample alert to each configured channel.
+
+### Added — privacy and safety
+
+- **Redaction** of e-mail addresses, bearer / basic credentials, API keys, JWTs, card
+  numbers, long hex secrets and `password=`-style values in everything sent to an LLM
+  (`privacy.redact`, `privacy.redact_patterns`).
+- `privacy.llm_analysis` turns AI explain and AI root cause off; `privacy.send_source`
+  keeps source code out of issue analysis.
+- Embedding circuit breaker: after `embedding.failure_threshold` consecutive failures,
+  embedding pauses for `embedding.failure_cooldown` seconds.
+
+### Fixed
+
+- **`php artisan migrate` failed on a fresh database, and on `migrate:fresh`.** Telescope
+  publishes its migration stamped with the install date, so the package's 2024-dated
+  migration ran first and tried to alter a `telescope_entries` table that did not exist
+  yet. The migration now skips when the table is missing, and the column is added as soon
+  as the migration run finishes.
+- **The package could not be installed next to Guzzle 8** (allowed by Laravel 13).
+  `guzzlehttp/guzzle` is now `^7.0|^8.0`.
+- **The `afterStoring` hook never ran in applications with Telescope's ModelWatcher
+  enabled** (the default). Telescope stops calling hooks at the first one that returns a
+  falsy value, and ModelWatcher's returns nothing. The package's hook is now registered
+  first and returns `true`. With ModelWatcher enabled, new entries were indexed only by
+  `sync-entries`.
+- Request / job content was JSON-encoded twice in the hook (Telescope has already encoded
+  non-exception entries by then), so the dashboard's own requests were not excluded from
+  indexing.
+- `sync-entries --fresh` / `--reindex` re-dispatched every batch, but each job skipped
+  itself because its search text was unchanged — after `--reindex` the vector store stayed
+  empty. The job now takes a `force` flag.
+- A failed embedding was never retried: the search text was written before the embedding
+  call and its presence was treated as "done". Embedding success is now recorded in
+  `telescope_vectors` (which nothing wrote to for the Qdrant driver) and that checkpoint
+  decides.
+- With the default configuration (Hugging Face, no token) every recorded batch attempted
+  an embedding and logged a failure. With no usable provider, only the keyword search text
+  is written.
+- The exception `family_hash` passed from the hook was always null (it is a method on
+  Telescope's exception entry, not a property), and vectors stored the request's family
+  hash instead of the exception's.
+- `SourceMapResolver` gave every class and function an end line of `PHP_INT_MAX`, so a
+  stack frame could be attributed to the wrong method.
+- `telescope-lens:status` and `telescope-lens:prune` crashed on `components->table()`.
+- The page no longer scrolls sideways below 1140px (inherited `min-width` from Telescope's
+  stylesheet).
 
 ### Changed
 
-- `Embedder` now implements `EmbedderContract`. HTTP client initialisation is lazy (deferred to first `embed()` call). Fixed state-mutation bug in `embedWithAutoDetection()` where `$this->provider` was incorrectly overwritten to `hf_api`.
-- `EntryQueryService` constructor now requires `FilterBuilder` and `BatchViewService` (auto-resolved by Laravel DI). All existing public methods are retained as thin delegates — no controller or MCP command changes needed.
-- `EntryFormatterService` constructor now requires `SourceMapResolver` (auto-resolved; has a `new SourceMapResolver()` default for manual construction in tests).
-- `IndexBatchJob` now resolves the Telescope DB connection via `getTelescopeConnection()` (from `UsesTelescopeDatabase` trait) — no more fully-qualified `DB::connection()` call.
+- **Supported versions are now Laravel 11, 12 and 13 with Telescope 5.** Earlier releases
+  declared Laravel 9 and 10 and Telescope 4 and 6 without testing them.
+- `telescope-lens:install --quick` is a no-AI install: it sets the embedding and LLM
+  providers to `none` unless they are already configured, instead of pointing at an Ollama
+  server that may not be running. It selects `pgvector` only on PostgreSQL.
+- `IndexBatchJob` writes the keyword search text whether or not an embedding provider is
+  configured.
+- `BatchAnalysisService` takes a `Redactor`; the pgvector connection defaults to
+  Telescope's connection.
+- The package version has one source (`TelescopeLens::VERSION`) used by the dashboard,
+  `php artisan about` and the MCP handshake (which reported `0.1.0`).
+- Added `LICENSE` (MIT), a GitHub Actions test workflow, and a `workbench/` demo
+  application (`composer serve`).
+
+### Internal (carried over from the unreleased refactor)
+
+
+- `EmbedderContract` interface (`DevSarto\TelescopeLens\Contracts\EmbedderContract`) — type-hint against this for easier mocking and future provider swaps.
+- `LLMProvider` interface (`DevSarto\TelescopeLens\Contracts\LLMProvider`) — `chat(string $system, string $user, int $maxTokens): string`. Bound to `LLMAdapter` in the container.
+- `FilterBuilder` service (`DevSarto\TelescopeLens\Services\FilterBuilder`) — all filter-building, time-range, and Qdrant filter-conversion logic in one place.
+- `BatchViewService` service (`DevSarto\TelescopeLens\Services\BatchViewService`) — batch index, cursor pagination, batch-tree, and sequence/timeline queries.
+- `SourceMapResolver` service (`DevSarto\TelescopeLens\Services\SourceMapResolver`) — PHP tokenizer logic extracted from `EntryFormatterService`; caches per instance.
+- `src/Services/LLM/` — seven provider classes (`OpenAIProvider`, `AnthropicProvider`, `OpenRouterProvider`, `OllamaProvider`, `HuggingFaceProvider`, `GroqProvider`, `GeminiProvider`) each implementing `LLMProvider`. `LLMAdapter` dispatches to them.
+- `src/Enums/EntryType.php` — backed string enum replacing all `HIDDEN_ENTRY_TYPES` duplication; provides `isHidden()`, `isPrimary()`, `hiddenValues()`, `primaryValues()`.
+- `src/Dtos/SearchIntent.php` — readonly DTO for LLM query intent (`cleanedQuery`, `filters`, `timeHint`, `exclude`); `fromArray()` named constructor.
+- `src/Dtos/VectorPoint.php` — readonly DTO for vector upsert unit (`uuid`, `vector`, `payload`); `toArray()` for serialization.
+- `src/Dtos/BatchContext.php` — readonly DTO encapsulating the dispatch/execution batch duality for async jobs.
+
+- `Embedder` now implements `EmbedderContract`. HTTP client initialisation is lazy (deferred to first `embed()` call). Fixed state-mutation bug in `embedWithAutoDetection()`.
+- `EntryQueryService` constructor injects `FilterBuilder` and `BatchViewService` directly; no intermediate delegate layer.
+- `SearchController` and `McpServerCommand` inject `FilterBuilder` and `BatchViewService` directly via constructor.
+- `QueryProcessorService::process()` now returns `SearchIntent` instead of a raw `array`.
+- `VectorStore` contract and all implementations (`QdrantService`, `PgvectorService`) accept `VectorPoint[]` in `upsertBatch`.
+- `IndexBatchJob` uses `new VectorPoint(...)` construction and reads `md5()` of `search_text` for idempotency.
+- `IndexBatchJob` strips payload to non-PII fields: `uuid`, `type`, `batch_id`, `family_hash`, `created_at`, `should_display_on_index`.
+- `LLMAdapter` uses the `ALLOWED_FILTER_KEYS` whitelist to reject LLM-injected keys before they reach `buildFilters()`.
+- `EntryFormatterService` constructor requires `SourceMapResolver` (container-resolved).
+- `UsesTelescopeDatabase::telescopeQuery()` now accepts an optional `$table` parameter (default: `telescope_entries`).
 
 ---
 
@@ -31,9 +145,9 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 - **Routes removed:** `/family` and `/batch` endpoints have been removed. Use `/batch-tree` and `/sequence` instead.
 - **Vector point ID semantics changed:** vectors are now indexed at batch granularity using `batch_id` as the point ID (previously entry UUID). If you have an existing `telescope_vectors` table or Qdrant collection from `1.x`, you must drop and recreate it and rerun `sync-entries`.
 - **pgvector index changed from IVFFlat → HNSW.** Migration 2 handles the upgrade path automatically.
-- **Default vector store changed from `qdrant` → `pgvector`.**
+- The interactive installer now prefers `pgvector` on PostgreSQL. (The config default remains `qdrant`.)
 - **PHP minimum raised from `^8.1` → `^8.2`.**
-- `BatchExpander` class removed. Batch sibling expansion is now handled inline in `EntryQueryService`.
+- `BatchExpander` is internal; batch sibling expansion for listings is handled in `EntryQueryService`.
 
 ---
 

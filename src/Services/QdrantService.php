@@ -6,7 +6,9 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\RequestOptions;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Dtos\VectorPoint;
 
+/** Qdrant HTTP client implementing the VectorStore contract. */
 class QdrantService implements VectorStore
 {
     protected Client $client;
@@ -14,11 +16,7 @@ class QdrantService implements VectorStore
     protected string $host;
     protected int $port;
 
-    /**
-     * @param string $host
-     * @param int $port
-     * @param string|null $apiKey Optional API key for hosted Qdrant (e.g. Qdrant Cloud)
-     */
+    /** @param string|null $apiKey API key for Qdrant Cloud; omit for self-hosted. */
     public function __construct(string $host = 'localhost', int $port = 6333, ?string $apiKey = null)
     {
         $this->host = $host;
@@ -34,12 +32,7 @@ class QdrantService implements VectorStore
         ]);
     }
 
-    /**
-     * Create the Qdrant collection for Telescope entries.
-     *
-     * @return bool
-     * @throws GuzzleException
-     */
+    /** Creates the collection and payload field indexes. 409 (already exists) is treated as success. */
     public function createCollection(): bool
     {
         $body = [
@@ -59,8 +52,6 @@ class QdrantService implements VectorStore
             }
         }
 
-        // Create payload field indexes so Qdrant can efficiently filter on these fields.
-        // The payload_schema key in createCollection is silently ignored by the Qdrant API.
         $payloadIndexes = [
             'uuid'                    => 'keyword',
             'type'                    => 'keyword',
@@ -85,15 +76,6 @@ class QdrantService implements VectorStore
         return $created;
     }
 
-    /**
-     * Upsert a single entry.
-     *
-     * @param string $uuid
-     * @param array $vector
-     * @param array{type: string, created_at: string} $payload
-     * @return bool
-     * @throws GuzzleException
-     */
     public function upsertEntry(string $uuid, array $vector, array $payload): bool
     {
         $this->validatePayload($payload);
@@ -107,23 +89,17 @@ class QdrantService implements VectorStore
         return $this->requestWithRetry('PUT', "/collections/{$this->collection}/points", [RequestOptions::JSON => $body]);
     }
     
-    /**
-     * Upsert a batch of entries.
-     *
-     * @param array<int, array{uuid: string, vector: array, payload: array{type: string, created_at: string}}>
-     * @return bool
-     * @throws GuzzleException
-     */
+    /** @param VectorPoint[] $points */
     public function upsertBatch(array $points): bool
     {
         $body = ['points' => []];
         
         foreach ($points as $point) {
-            $this->validatePayload($point['payload']);
+            $this->validatePayload($point->payload);
             $body['points'][] = [
-                'id' => $point['uuid'],
-                'vector' => $point['vector'],
-                'payload' => $this->qdrantPayload($point['uuid'], $point['payload'])
+                'id'      => $point->uuid,
+                'vector'  => $point->vector,
+                'payload' => $this->qdrantPayload($point->uuid, $point->payload),
             ];
         }
 
@@ -134,15 +110,7 @@ class QdrantService implements VectorStore
         );
     }
 
-    /**
-     * Search for entries by vector and filters.
-     *
-     * @param array $vector
-     * @param array<string, string> $filters
-     * @param array<string, string> $exclude  must_not conditions
-     * @return array<int, string> UUIDs
-     * @throws GuzzleException
-     */
+    /** ANN search; returns matched UUIDs/batch IDs ranked by cosine similarity. */
     public function search(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array
     {
         $body = [
@@ -174,14 +142,7 @@ class QdrantService implements VectorStore
         return array_map(fn($hit) => $hit['id'] ?? null, $result['result'] ?? []);
     }
 
-    /**
-     * Search only entries marked as displayable on the index (should_display_on_index=true).
-     *
-     * @param array $vector
-     * @param array $filters Additional Qdrant must-filters
-     * @param array $exclude must_not conditions
-     * @return array<int, string> UUIDs
-     */
+    /** Search restricted to entries with should_display_on_index=true. */
     public function searchIndexableEntries(array $vector, array $filters = [], array $exclude = [], int $limit = 20): array
     {
         $filters['should_display_on_index'] = true;
@@ -195,10 +156,9 @@ class QdrantService implements VectorStore
      */
     public function pruneKeepRecent(int $keep): int
     {
-        // 1. Get all point IDs sorted by created_at descending
         $result = $this->requestWithRetry('POST', "/collections/{$this->collection}/points/scroll", [
             RequestOptions::JSON => [
-                'limit' => 10000, // adjust as needed
+                'limit' => 10000,
                 'with_payload' => ['created_at'],
                 'order_by' => [['key' => 'created_at', 'direction' => 'desc']],
             ]
@@ -220,14 +180,12 @@ class QdrantService implements VectorStore
      */
     public function pruneBefore(string $before): int
     {
-        // Qdrant expects RFC3339/ISO8601 timestamps
         $filter = [
             'must' => [[
                 'key' => 'created_at',
                 'range' => ['lt' => $before],
             ]],
         ];
-        // 1. Find all matching point IDs
         $result = $this->requestWithRetry('POST', "/collections/{$this->collection}/points/scroll", [
             RequestOptions::JSON => [
                 'limit' => 10000,
@@ -245,16 +203,21 @@ class QdrantService implements VectorStore
     }
 
     /**
-     * Make a request with retry logic. Logs errors on each retry.
-     *
-     * @param string $method
-     * @param string $uri
-     * @param array $options
-     * @param bool $returnJson
-     * @param int $retries
-     * @return mixed
-     * @throws GuzzleException
+     * Drop and recreate the Qdrant collection using the current configured dimensions.
+     * All existing vectors are permanently deleted. Use when switching embedding models/providers.
      */
+    public function reset(): bool
+    {
+        try {
+            $this->requestWithRetry('DELETE', "/collections/{$this->collection}");
+        } catch (\Throwable) {
+            // 404 means the collection doesn't exist yet — that's fine
+        }
+
+        return $this->createCollection();
+    }
+
+    /** HTTP request with exponential-like retry. Returns decoded JSON when $returnJson, true on plain success. */
     protected function requestWithRetry(string $method, string $uri, array $options = [], bool $returnJson = false, int $retries = 3)
     {
         $attempts = 0;
@@ -277,10 +240,6 @@ class QdrantService implements VectorStore
         return false;
     }
 
-    /**
-     * @param array{type: string, created_at: string} $payload
-     * @return void
-     */
     protected function validatePayload(array $payload): void
     {
         if (!isset($payload['type'], $payload['created_at'])) {

@@ -1,6 +1,7 @@
 <?php
 
 use DevSarto\TelescopeLens\Contracts\VectorStore;
+use DevSarto\TelescopeLens\Dtos\SearchIntent;
 use DevSarto\TelescopeLens\Services\Embedder;
 use DevSarto\TelescopeLens\Services\QueryProcessorService;
 use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
@@ -19,12 +20,8 @@ it('hydrates semantic vector hits stored as batch ids', function () {
     TelescopeEntryFactory::new()->type('query')->batchId($batchId)->shouldNotDisplayOnIndex()->create();
 
     $processor = Mockery::mock(QueryProcessorService::class);
-    $processor->shouldReceive('process')->once()->andReturn([
-        'cleaned_query' => 'orders request',
-        'filters' => [],
-        'exclude' => [],
-        'time_hint' => null,
-    ]);
+    $processor->shouldReceive('process')->once()
+        ->andReturn(new SearchIntent('orders request', [], null, []));
     app()->instance(QueryProcessorService::class, $processor);
 
     $embedder = Mockery::mock(Embedder::class);
@@ -48,12 +45,8 @@ it('hydrates semantic vector hits stored as batch ids', function () {
 
 it('passes LLM exclude entry types to vector search as type exclusions', function () {
     $processor = Mockery::mock(QueryProcessorService::class);
-    $processor->shouldReceive('process')->once()->andReturn([
-        'cleaned_query' => 'failed jobs',
-        'filters' => [],
-        'exclude' => ['request'],
-        'time_hint' => null,
-    ]);
+    $processor->shouldReceive('process')->once()
+        ->andReturn(new SearchIntent('failed jobs', [], null, ['request']));
     app()->instance(QueryProcessorService::class, $processor);
 
     $embedder = Mockery::mock(Embedder::class);
@@ -86,12 +79,8 @@ it('drops excluded types at SQL hydration so batch siblings cannot smuggle them 
         ->create();
 
     $processor = Mockery::mock(QueryProcessorService::class);
-    $processor->shouldReceive('process')->once()->andReturn([
-        'cleaned_query' => 'failed sync',
-        'filters' => [],
-        'exclude' => ['request'],
-        'time_hint' => null,
-    ]);
+    $processor->shouldReceive('process')->once()
+        ->andReturn(new SearchIntent('failed sync', [], null, ['request']));
     app()->instance(QueryProcessorService::class, $processor);
 
     $embedder = Mockery::mock(Embedder::class);
@@ -123,12 +112,8 @@ it('returns hidden types from semantic search when explicitly filtered (eg type=
         ->create();
 
     $processor = Mockery::mock(QueryProcessorService::class);
-    $processor->shouldReceive('process')->once()->andReturn([
-        'cleaned_query' => 'orders sql',
-        'filters' => ['type' => 'query'],
-        'exclude' => [],
-        'time_hint' => null,
-    ]);
+    $processor->shouldReceive('process')->once()
+        ->andReturn(new SearchIntent('orders sql', ['type' => 'query'], null, []));
     app()->instance(QueryProcessorService::class, $processor);
 
     $embedder = Mockery::mock(Embedder::class);
@@ -152,12 +137,8 @@ it('returns 429 when the search rate limit is exceeded', function () {
     config()->set('telescope-lens.rate_limit.search', 1);
 
     $processor = Mockery::mock(QueryProcessorService::class);
-    $processor->shouldReceive('process')->andReturn([
-        'cleaned_query' => 'x',
-        'filters' => [],
-        'exclude' => [],
-        'time_hint' => null,
-    ]);
+    $processor->shouldReceive('process')
+        ->andReturn(new SearchIntent('x', [], null, []));
     app()->instance(QueryProcessorService::class, $processor);
 
     $embedder = Mockery::mock(Embedder::class);

@@ -22,9 +22,10 @@ trait GeneratesSearchText
 {
     protected function generateSearchText(object $entry): string
     {
-        $content = is_string($entry->content)
-            ? (json_decode($entry->content, true) ?? [])
-            : ($entry->content ?? []);
+        $decoded = is_string($entry->content)
+            ? json_decode($entry->content, true)
+            : $entry->content;
+        $content = is_array($decoded) ? $decoded : [];
 
         $type = $entry->type ?? 'unknown';
 
@@ -51,6 +52,16 @@ trait GeneratesSearchText
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
+
+    /**
+     * Safely extract a substring from a content field.
+     * Returns '' when the value is absent or not a string (e.g. Telescope
+     * records an array instead of a scalar for some entry types).
+     */
+    private function safeSubstr(mixed $value, int $length): string
+    {
+        return is_string($value) ? substr($value, 0, $length) : '';
+    }
 
     /**
      * Expand a PascalCase/CamelCase identifier into space-separated words alongside
@@ -118,7 +129,7 @@ trait GeneratesSearchText
 
     private function searchTextForQuery(array $content): string
     {
-        $sql        = isset($content['sql']) ? substr($content['sql'], 0, 300) : '';
+        $sql        = $this->safeSubstr($content['sql'] ?? null, 300);
         $connection = $content['connection'] ?? '';
         $time       = isset($content['time']) ? $content['time'] . 'ms' : '';
         $slow       = !empty($content['slow']) ? 'slow query' : '';
@@ -132,7 +143,7 @@ trait GeneratesSearchText
     {
         $class   = $content['class'] ?? 'Exception';
         $expanded = $this->expandCamelCase(class_basename($class));
-        $message = isset($content['message']) ? substr($content['message'], 0, 300) : '';
+        $message = $this->safeSubstr($content['message'] ?? null, 300);
         $file    = $content['file'] ?? '';
         $line    = isset($content['line']) ? 'line:' . $content['line'] : '';
 
@@ -154,7 +165,7 @@ trait GeneratesSearchText
         $status     = $content['status'] ?? '';
         $queue      = $content['queue'] ?? '';
         $connection = $content['connection'] ?? '';
-        $exception  = isset($content['exception']) ? 'exception=' . substr($content['exception'], 0, 150) : '';
+        $exception  = isset($content['exception']) ? 'exception=' . $this->safeSubstr($content['exception'], 150) : '';
         $tries      = isset($content['tries']) ? 'tries=' . $content['tries'] : '';
 
         return implode(' ', array_filter([$shortName, $name, $status, $queue, $connection, $tries, $exception]));
@@ -163,7 +174,7 @@ trait GeneratesSearchText
     private function searchTextForLog(array $content): string
     {
         $level   = isset($content['level']) ? 'level=' . $content['level'] : '';
-        $message = isset($content['message']) ? substr($content['message'], 0, 300) : '';
+        $message = $this->safeSubstr($content['message'] ?? null, 300);
         $context = '';
         if (isset($content['context']) && is_array($content['context'])) {
             $encoded = json_encode($content['context']);
@@ -176,7 +187,7 @@ trait GeneratesSearchText
     private function searchTextForCache(array $content): string
     {
         $type   = $content['type'] ?? '';
-        $key    = isset($content['key']) ? substr($content['key'], 0, 200) : '';
+        $key    = $this->safeSubstr($content['key'] ?? null, 200);
         $hit    = isset($content['type']) && in_array($content['type'], ['hit', 'miss']) ? $content['type'] : '';
 
         return implode(' ', array_filter([$type, $hit, $key]));
@@ -218,7 +229,7 @@ trait GeneratesSearchText
         $shortNotification = $this->expandCamelCase(class_basename($notification));
         $channel           = $content['channel'] ?? '';
         $notifiable        = $content['notifiable'] ?? '';
-        $subject           = isset($content['subject']) ? substr($content['subject'], 0, 200) : '';
+        $subject           = $this->safeSubstr($content['subject'] ?? null, 200);
         $queued            = !empty($content['queued']) ? 'queued' : '';
 
         return implode(' ', array_filter([$shortNotification, $channel, $queued, $notifiable, $subject, $notification]));
@@ -240,7 +251,7 @@ trait GeneratesSearchText
     {
         $mailable      = $content['mailable'] ?? '';
         $shortMailable = class_basename($mailable);
-        $subject       = isset($content['subject']) ? substr($content['subject'], 0, 200) : '';
+        $subject       = $this->safeSubstr($content['subject'] ?? null, 200);
         $queued        = !empty($content['queued']) ? 'queued' : '';
 
         $to = collect($content['to'] ?? [])
@@ -262,7 +273,7 @@ trait GeneratesSearchText
 
     private function searchTextForRedis(array $content): string
     {
-        $command = isset($content['command']) ? substr($content['command'], 0, 200) : '';
+        $command = $this->safeSubstr($content['command'] ?? null, 200);
         $type    = $content['type'] ?? '';
         $time    = isset($content['time']) ? $content['time'] . 'ms' : '';
 

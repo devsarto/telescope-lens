@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
+use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -27,19 +28,27 @@ class SyncEntriesCommand extends Command
     protected $signature = 'telescope-lens:sync-entries
                             {--dry-run  : Preview batch_ids without dispatching jobs}
                             {--fresh    : Re-index all batches, including already-indexed ones; prunes orphan vectors}
+                            {--reindex  : DROP and recreate the vector store, then re-index everything (use when switching embedding models or providers)}
+                            {--force    : Skip the --reindex confirmation prompt (for scripted/CI use)}
                             {--sync     : Dispatch jobs synchronously (no queue required)}
                             {--limit=   : Only process the N most recent distinct batch_ids}
                             {--type=    : Only process batches whose primary entry type matches (comma-separated)}';
 
     protected $description = 'Backfill Telescope entries into the vector store (one job per batch).';
 
+    public function __construct(protected VectorStore $vectorStore)
+    {
+        parent::__construct();
+    }
+
     public function handle(): int
     {
-        $dryRun = $this->option('dry-run');
-        $fresh  = $this->option('fresh');
-        $sync   = $this->option('sync');
-        $limit  = $this->option('limit') ? (int) $this->option('limit') : null;
-        $types  = $this->option('type')
+        $dryRun  = $this->option('dry-run');
+        $reindex = $this->option('reindex');
+        $fresh   = $this->option('fresh') || $reindex; // --reindex implies --fresh
+        $sync    = $this->option('sync');
+        $limit   = $this->option('limit') ? (int) $this->option('limit') : null;
+        $types   = $this->option('type')
             ? array_map('trim', explode(',', $this->option('type')))
             : null;
 
@@ -51,6 +60,44 @@ class SyncEntriesCommand extends Command
         if ($dryRun) {
             $this->components->warn('Dry-run mode — no jobs will be dispatched.');
             $this->newLine();
+        }
+
+        // ── --reindex: drop and recreate the vector store ───────────────────
+        if ($reindex && ! $dryRun) {
+            $this->components->warn('⚠  --reindex: ALL existing vectors will be permanently deleted and re-indexed.');
+            if (! $this->option('force') && ! $this->confirm('Are you sure you want to drop and recreate the vector store?', false)) {
+                $this->components->info('Aborted.');
+                return Command::SUCCESS;
+            }
+
+            $ok = false;
+            $this->components->task('Resetting vector store', function () use (&$ok) {
+                try {
+                    $ok = $this->vectorStore->reset();
+                } catch (\Throwable $e) {
+                    Log::error('telescope-lens: vector store reset failed', ['exception' => $e->getMessage()]);
+                    $ok = false;
+                }
+                return $ok;
+            });
+
+            if (! $ok) {
+                $this->components->error('Vector store reset failed. Check your connection and logs.');
+                return Command::FAILURE;
+            }
+
+            $this->newLine();
+        }
+
+        if (! $dryRun) {
+            if ($reason = EmbeddingAvailability::unavailableReason()) {
+                $this->components->warn($reason);
+                $this->line('  Only the keyword search text will be written; no vectors will be created.');
+                $this->newLine();
+            }
+
+            // An explicit sync is a request to try again now, not after the failure pause.
+            EmbeddingAvailability::resume();
         }
 
         // ── Collect distinct batch_ids to process ───────────────────────────
@@ -150,7 +197,7 @@ class SyncEntriesCommand extends Command
 
         $this->line("  Found <fg=white;options=bold>{$total}</> batch(es) to index.");
         if (! $sync && ! $dryRun) {
-            $this->line('  Jobs dispatched to queue: <fg=cyan>' . config('telescope-lens.queue.name', 'default') . '</>');
+            $this->line('  Jobs dispatched to queue: <fg=cyan>' . (config('telescope-lens.queue.name') ?: 'default') . '</>');
             $this->line('  Use <fg=cyan>--sync</> to run without a queue worker.');
         }
         $this->newLine();
@@ -187,7 +234,7 @@ class SyncEntriesCommand extends Command
                 'batch_id'     => null,
                 'synthetic_id' => $e->uuid,
             ])),
-            function ($item) use ($dryRun, $sync, &$dispatched, &$failed) {
+            function ($item) use ($dryRun, $sync, $fresh, &$dispatched, &$failed) {
                 try {
                     $isSynthetic = isset($item->synthetic_id);
                     $id = $isSynthetic ? $item->synthetic_id : $item->batch_id;
@@ -197,10 +244,11 @@ class SyncEntriesCommand extends Command
                         return;
                     }
 
+                    // --fresh / --reindex: embed again even though the text is unchanged.
                     if ($sync) {
-                        IndexBatchJob::dispatchSync($id, $isSynthetic);
+                        IndexBatchJob::dispatchSync($id, $isSynthetic, $fresh);
                     } else {
-                        IndexBatchJob::dispatch($id, $isSynthetic);
+                        IndexBatchJob::dispatch($id, $isSynthetic, $fresh);
                     }
                     $dispatched++;
                 } catch (\Throwable $e) {

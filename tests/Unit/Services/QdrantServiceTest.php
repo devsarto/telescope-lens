@@ -153,20 +153,20 @@ it('upsertBatch strips content and user data from Qdrant payload', function () {
     $property->setAccessible(true);
     $property->setValue($service, $client);
 
-    $service->upsertBatch([[
-        'uuid' => 'batch-pii-001',
-        'vector' => [0.1, 0.2],
-        'payload' => [
-            'type' => 'request',
-            'content' => 'GET /secret?token=abc',
-            'search_text' => 'GET /secret?token=abc',
+    $service->upsertBatch([new \DevSarto\TelescopeLens\Dtos\VectorPoint(
+        uuid:    'batch-pii-001',
+        vector:  [0.1, 0.2],
+        payload: [
+            'type'         => 'request',
+            'content'      => 'GET /secret?token=abc',
+            'search_text'  => 'GET /secret?token=abc',
             'content_hash' => 'abcdef',
-            'created_at' => '2026-01-01 00:00:00',
-            'batch_id' => 'batch-pii-001',
-            'user_id' => 1,
-            'status' => '500',
+            'created_at'   => '2026-01-01 00:00:00',
+            'batch_id'     => 'batch-pii-001',
+            'user_id'      => 1,
+            'status'       => '500',
         ],
-    ]]);
+    )]);
 
     $payload = $requestBody['points'][0]['payload'];
     expect($payload)->toHaveKeys(['uuid', 'type', 'batch_id', 'created_at', 'should_display_on_index'])

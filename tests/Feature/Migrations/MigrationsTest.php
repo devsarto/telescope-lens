@@ -57,3 +57,26 @@ it('pgvector migration is a no-op on non-pgsql driver even when driver=pgvector'
     expect(Schema::connection('fresh')->hasTable('telescope_vectors'))->toBeTrue();
     expect(Schema::connection('fresh')->hasColumn('telescope_vectors', 'vector'))->toBeFalse();
 });
+
+it('does not fail when its first migration runs before Telescope has created its table', function () {
+    // Telescope publishes its migration stamped with the install date, so on a fresh
+    // database the package's 2024-dated migrations run first.
+    Schema::connection('fresh')->drop('telescope_entries');
+
+    $migration = require __DIR__ . '/../../../database/migrations/2024_01_01_000001_add_search_text_to_telescope_entries.php';
+    $migration->up();
+
+    expect(Schema::connection('fresh')->hasTable('telescope_entries'))->toBeFalse();
+});
+
+it('adds the search_text column once the migration run has finished', function () {
+    // beforeEach created the table the way Telescope does: no search_text column.
+    $schema = Schema::connection('fresh');
+    expect($schema->hasColumn('telescope_entries', 'search_text'))->toBeFalse();
+
+    event(new Illuminate\Database\Events\MigrationsEnded('down'));
+    expect($schema->hasColumn('telescope_entries', 'search_text'))->toBeFalse();   // not on rollback
+
+    event(new Illuminate\Database\Events\MigrationsEnded('up'));
+    expect($schema->hasColumn('telescope_entries', 'search_text'))->toBeTrue();
+});

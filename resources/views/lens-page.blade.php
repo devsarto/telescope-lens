@@ -14,6 +14,7 @@
 
     <style>
         @include('telescope-lens::partials.head-styles')
+        @include('telescope-lens::partials.issues-styles')
     </style>
 </head>
 <body>
@@ -27,6 +28,9 @@
     {{-- ─── Body ───────────────────────────────────────────── --}}
     <div class="ts-page-body">
         <div class="ts-main">
+
+        {{-- ─── Explore view: search and inspect Telescope batches ─────────── --}}
+        <div class="ts-view" x-show="view === 'explore'">
 
             @include('telescope-lens::partials.toolbar')
             @include('telescope-lens::partials.filter-panel')
@@ -43,6 +47,10 @@
 
             </div>
         </div>
+
+        @include('telescope-lens::partials.issues-view')
+
+        </div>
     </div>
 </div>
 
@@ -55,6 +63,7 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('telescopeLensPage', () => ({
         @include('telescope-lens::js.methods.core')
         @include('telescope-lens::js.methods.search')
+        @include('telescope-lens::js.methods.issues')
         @include('telescope-lens::js.methods.detail')
         @include('telescope-lens::js.methods.helpers')
         @include('telescope-lens::js.methods.entry-view')
