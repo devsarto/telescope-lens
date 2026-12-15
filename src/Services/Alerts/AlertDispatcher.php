@@ -110,7 +110,13 @@ class AlertDispatcher
             $query->where(fn ($q) => $q->whereNull('last_alerted_at')->orWhere('last_alerted_at', '<=', $cutoff));
         }
 
-        return $query->update(['last_alerted_at' => now()->toDateTimeString()]) === 1;
+        $claimed = $query->update(['last_alerted_at' => now()->toDateTimeString()]) === 1;
+
+        // MySQL reports changed rows, not matched rows: an alert in the same second as the
+        // previous one writes an identical timestamp and counts as 0. A regression has no
+        // cooldown to win (the recorder's conditional status flip already made it once-only),
+        // so it must not depend on the row count.
+        return $claimed || $reason === self::REASON_REGRESSION;
     }
 
     private function withinGlobalCap(): bool

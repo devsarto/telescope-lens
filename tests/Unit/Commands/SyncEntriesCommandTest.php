@@ -24,7 +24,7 @@ it('sync-entries dispatches IndexBatchJob for each distinct batch_id', function 
     Bus::fake();
 
     // Create the telescope_vectors table so the resume checkpoint query succeeds.
-    DB::statement('CREATE TABLE IF NOT EXISTS telescope_vectors (uuid TEXT PRIMARY KEY, embedded_at TEXT NULL)');
+    DB::statement('CREATE TABLE IF NOT EXISTS telescope_vectors (uuid VARCHAR(36) PRIMARY KEY, embedded_at TEXT NULL)');
 
     TelescopeEntryFactory::new()->type('request')->batchId('batch-aaa')->create();
     TelescopeEntryFactory::new()->type('query')->batchId('batch-aaa')->create();
@@ -43,7 +43,7 @@ it('sync-entries dispatches IndexBatchJob for each distinct batch_id', function 
 it('sync-entries --reindex calls VectorStore::reset then re-indexes all entries', function () {
     Bus::fake();
 
-    DB::statement('CREATE TABLE IF NOT EXISTS telescope_vectors (uuid TEXT PRIMARY KEY, embedded_at TEXT NULL)');
+    DB::statement('CREATE TABLE IF NOT EXISTS telescope_vectors (uuid VARCHAR(36) PRIMARY KEY, embedded_at TEXT NULL)');
     // Seed an already-indexed vector so we can confirm --reindex re-queues it anyway
     DB::table('telescope_vectors')->insert(['uuid' => 'batch-zzz', 'embedded_at' => now()->toDateTimeString()]);
 
