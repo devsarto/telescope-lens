@@ -19,7 +19,7 @@ class SendAlertNoticeJob implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable;
 
     /** @param array{event: string, headline: string, text: string} $notice */
-    public function __construct(public readonly array $notice)
+    public function __construct(public readonly array $notice, public readonly ?array $channels = null)
     {
         $this->onConnection(config('telescope-lens.alerts.queue.connection'))
              ->onQueue(config('telescope-lens.alerts.queue.name'));
@@ -28,7 +28,7 @@ class SendAlertNoticeJob implements ShouldQueue
     public function handle(AlertSender $sender): void
     {
         try {
-            $sender->notice($this->notice);
+            $sender->notice($this->notice, $this->channels);
         } catch (\Throwable $e) {
             logger()->warning('telescope-lens: alert notice job failed', ['exception' => $e->getMessage()]);
         }

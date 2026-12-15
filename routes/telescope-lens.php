@@ -20,6 +20,7 @@ Route::get('/tags',           [SearchController::class, 'tags']);
 // Issues — grouped exceptions with a lifecycle. The POST routes change state and
 // need the CSRF token when the `web` middleware group is used (the SPA sends it).
 Route::get('/releases',              [IssueController::class, 'releases']);
+Route::get('/performance',           [IssueController::class, 'performance']);
 Route::get('/apps',                  [IssueController::class, 'apps']);
 Route::get('/issues',                [IssueController::class, 'index']);
 Route::get('/issues/{id}',           [IssueController::class, 'show'])->whereNumber('id');
@@ -35,4 +36,5 @@ Route::middleware(\DevSarto\TelescopeLens\Http\Middleware\AuthorizeIssueChanges:
     Route::post('/issues/{id}/snooze',   [IssueController::class, 'snooze'])->whereNumber('id');
     Route::post('/issues/{id}/merge',    [IssueController::class, 'merge'])->whereNumber('id');
     Route::post('/issues/{id}/unmerge',  [IssueController::class, 'unmerge'])->whereNumber('id');
+    Route::post('/issues/{id}/ticket',   [IssueController::class, 'ticket'])->whereNumber('id');
 });

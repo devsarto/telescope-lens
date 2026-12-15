@@ -28,13 +28,55 @@
                 <button class="ts-btn ts-btn-muted" @click="loadIssues()">Refresh</button>
             </div>
 
+            <div class="ts-issue-filters">
+                <select class="ts-filter-input" x-show="issueFacets.environments.length > 1" :value="issueFilters.environment"
+                    @change="setIssueFilter('environment', $event.target.value)" aria-label="Environment">
+                    <option value="">All environments</option>
+                    <template x-for="env in issueFacets.environments" :key="env"><option :value="env" x-text="env" :selected="issueFilters.environment === env"></option></template>
+                </select>
+                <select class="ts-filter-input" x-show="issueFacets.apps.length > 0" :value="issueFilters.app"
+                    @change="setIssueFilter('app', $event.target.value)" aria-label="Application">
+                    <option value="">All applications</option>
+                    <template x-for="app in issueFacets.apps" :key="app"><option :value="app" x-text="app" :selected="issueFilters.app === app"></option></template>
+                </select>
+                <select class="ts-filter-input" :value="issueFilters.level" @change="setIssueFilter('level', $event.target.value)" aria-label="Level">
+                    <option value="">Any level</option>
+                    <template x-for="level in ['fatal','critical','error','warning']" :key="level"><option :value="level" x-text="level" :selected="issueFilters.level === level"></option></template>
+                </select>
+                <select class="ts-filter-input" :value="issueFilters.assignee" @change="setIssueFilter('assignee', $event.target.value)" aria-label="Assignee">
+                    <option value="">Anyone</option>
+                    <option value="none" :selected="issueFilters.assignee === 'none'">Unassigned</option>
+                    <template x-for="who in issueFacets.assignees" :key="who"><option :value="who" x-text="who" :selected="issueFilters.assignee === who"></option></template>
+                </select>
+                <span class="ts-issue-chip" x-show="issueFilters.tag">
+                    <span x-text="issueFilters.tag"></span>
+                    <button type="button" @click="setIssueFilter('tag', '')" aria-label="Remove tag filter">×</button>
+                </span>
+                <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" x-show="issueFiltersActive()" @click="clearIssueFilters()">Clear filters</button>
+            </div>
+
             <div class="ts-panels" @mouseup="endResize()" @mouseleave="endResize()" @mousemove="onResize($event)">
 
                 {{-- ─── Issue list ─────────────────────────────── --}}
                 <section class="ts-results-panel">
                     <div class="ts-results-header">
-                        <span x-text="issuesLoading ? 'Loading…' : `${issuesTotal} issue${issuesTotal === 1 ? '' : 's'}`"></span>
+                        <span class="ts-issue-count-head">
+                            <label class="ts-issue-check" x-show="issues.length > 0" title="Select all shown">
+                                <input type="checkbox" :checked="issues.length > 0 && selectedIssueIds.length === issues.length"
+                                    :indeterminate="selectedIssueIds.length > 0 && selectedIssueIds.length < issues.length" @change="toggleAllIssues()">
+                            </label>
+                            <span x-text="issuesLoading ? 'Loading…' : `${issuesTotal} issue${issuesTotal === 1 ? '' : 's'}`"></span>
+                        </span>
                         <span class="ts-issue-legend">occurrences per hour, last 24h</span>
+                    </div>
+
+                    <div class="ts-issue-bulk" x-show="selectedIssueIds.length > 0" x-cloak>
+                        <span x-text="`${selectedIssueIds.length} selected`"></span>
+                        <button type="button" class="ts-btn ts-btn-primary ts-btn-sm" :disabled="bulkBusy" @click="bulkIssues('resolved')">Resolve</button>
+                        <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="bulkBusy" @click="bulkIssues('ignored')">Ignore</button>
+                        <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="bulkBusy" @click="bulkIssues('unresolved')">Reopen</button>
+                        <button type="button" class="ts-btn ts-btn-danger ts-btn-sm" :disabled="bulkBusy" @click="bulkIssues('delete')">Delete</button>
+                        <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="selectedIssueIds = []">Cancel</button>
                     </div>
 
                     <template x-if="issuesLoading && issues.length === 0">
@@ -54,6 +96,10 @@
                     </template>
 
                     <template x-for="issue in issues" :key="issue.id">
+                      <div class="ts-issue-row-wrap">
+                        <label class="ts-issue-check" :title="`Select #${issue.id}`">
+                            <input type="checkbox" :checked="selectedIssueIds.includes(issue.id)" @change="toggleIssueSelected(issue.id)">
+                        </label>
                         <button class="ts-entry-row ts-issue-row"
                             :class="{ selected: selectedIssue && selectedIssue.id === issue.id }"
                             @click="selectIssue(issue.id)">
@@ -69,6 +115,7 @@
                                     <span x-show="issue.culprit" x-text="issue.culprit"></span>
                                     <span x-show="issue.culprit && issue.file" aria-hidden="true">·</span>
                                     <span x-show="issue.file" class="ts-issue-mono" x-text="issueLocation(issue)"></span>
+                                    <span x-show="issue.assignee" class="ts-issue-assignee" x-text="issue.assignee ? `→ ${issue.assignee}` : ''"></span>
                                 </div>
                             </div>
 
@@ -85,6 +132,7 @@
                                 <div class="ts-acc-time" x-text="relativeTime(issue.last_seen_at)" :title="fullTime(issue.last_seen_at)"></div>
                             </div>
                         </button>
+                      </div>
                     </template>
 
                     <template x-if="issuesHasMore && !issuesLoading && !issuesLoadingMore">
@@ -132,6 +180,14 @@
                                     <template x-if="selectedIssue.status === 'unresolved'">
                                         <button class="ts-btn ts-btn-primary" :disabled="issueBusy" @click="changeIssueStatus('resolved')">Resolve</button>
                                     </template>
+                                    <template x-if="selectedIssue.status === 'unresolved' && selectedIssue.last_release">
+                                        <button class="ts-btn ts-btn-muted" :disabled="issueBusy" @click="changeIssueStatus('resolved', true)"
+                                            :title="`Occurrences from ${selectedIssue.last_release} are expected; only a later release reopens it`">Resolve in next release</button>
+                                    </template>
+                                    <template x-if="selectedIssue.status === 'unresolved'">
+                                        <button class="ts-btn ts-btn-muted" :disabled="issueBusy" @click="issueSnoozeOpen = !issueSnoozeOpen"
+                                            title="Ignore it until a time, a number of occurrences or of affected users">Snooze…</button>
+                                    </template>
                                     <template x-if="selectedIssue.status === 'unresolved'">
                                         <button class="ts-btn ts-btn-muted" :disabled="issueBusy" @click="changeIssueStatus('ignored')"
                                             title="Keep counting, but stop alerting and hide from the open list">Ignore</button>
@@ -139,8 +195,49 @@
                                     <template x-if="selectedIssue.status !== 'unresolved'">
                                         <button class="ts-btn ts-btn-muted" :disabled="issueBusy" @click="changeIssueStatus('unresolved')">Reopen</button>
                                     </template>
+                                    <button class="ts-btn ts-btn-muted" :disabled="issueBusy" @click="deleteIssue()" title="Delete this issue and its history">Delete</button>
                                 </div>
                             </div>
+
+                            <div class="ts-issue-snooze" x-show="issueSnoozeOpen" x-cloak>
+                                <div class="ts-issue-snooze-row">
+                                    <span>For</span>
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="snoozeFor(1)">1 hour</button>
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="snoozeFor(24)">24 hours</button>
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="snoozeFor(24 * 7)">1 week</button>
+                                </div>
+                                <div class="ts-issue-snooze-row">
+                                    <span>Or until</span>
+                                    <input type="datetime-local" class="ts-filter-input" x-model="issueSnooze.until" aria-label="Until">
+                                    <input type="number" min="1" class="ts-filter-input ts-issue-num" x-model="issueSnooze.occurrences" placeholder="N more times" aria-label="More occurrences">
+                                    <input type="number" min="1" class="ts-filter-input ts-issue-num" x-model="issueSnooze.users" placeholder="N users" aria-label="Affected users">
+                                    <button type="button" class="ts-btn ts-btn-primary ts-btn-sm" :disabled="!issueSnooze.until && !issueSnooze.occurrences && !issueSnooze.users" @click="snoozeIssue()">Snooze</button>
+                                </div>
+                                <div class="ts-issue-tile-sub">Whichever comes first wakes it up as unresolved, with an alert.</div>
+                            </div>
+
+                            <div class="ts-issue-note danger" x-show="issueNotice" x-text="issueNotice"></div>
+
+                            {{-- Ownership and links --}}
+                            <div class="ts-issue-owner">
+                                <label class="ts-issue-owner-field">
+                                    <span>Assignee</span>
+                                    <input class="ts-filter-input" :value="selectedIssue.assignee || ''" list="ts-assignees" placeholder="Nobody"
+                                        @change="assignIssue($event.target.value)" @keyup.enter="$event.target.blur()">
+                                    <datalist id="ts-assignees"><template x-for="who in issueFacets.assignees" :key="who"><option :value="who"></option></template></datalist>
+                                </label>
+                                <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" x-show="LENS_USER && selectedIssue.assignee !== LENS_USER" @click="assignToMe()">Assign to me</button>
+                                <span class="ts-issue-owner-gap"></span>
+                                <template x-if="selectedIssue.external_url">
+                                    <a class="ts-btn ts-btn-muted ts-btn-sm" :href="selectedIssue.external_url" target="_blank" rel="noopener">Open ticket ↗</a>
+                                </template>
+                                <template x-for="target in (selectedIssue.trackers || [])" :key="target">
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="issueBusy" @click="createTicket(target)"
+                                        x-text="target === 'jira' ? 'Create Jira ticket' : 'Create GitHub issue'"></button>
+                                </template>
+                            </div>
+
+                            <div class="ts-issue-note" x-show="selectedIssue.snoozed" x-cloak x-text="snoozeText(selectedIssue.snoozed)"></div>
 
                             {{-- Numbers --}}
                             <div class="ts-issue-tiles">
@@ -168,7 +265,9 @@
                                 Resolved <span x-text="relativeTime(selectedIssue.resolved_at)"></span>
                                 <span x-show="selectedIssue.resolved_by" x-text="`by ${selectedIssue.resolved_by}`"></span><span
                                     x-show="selectedIssue.resolved_in_release" x-text="` (release ${selectedIssue.resolved_in_release})`"></span>.
-                                It reopens automatically, with an alert, if it happens again.
+                                <span x-text="selectedIssue.resolve_in_next_release
+                                    ? 'Occurrences from that release are expected; a later release that still has it reopens it, with an alert.'
+                                    : 'It reopens automatically, with an alert, if it happens again.'"></span>
                             </div>
                             <div class="ts-issue-note danger" x-show="selectedIssue.is_regression">
                                 Came back <span x-text="relativeTime(selectedIssue.regressed_at)"></span> after being resolved
@@ -214,7 +313,7 @@
                                     <tr x-show="selectedIssue.sample?.request?.status"><td class="ts-kv-key">Response</td><td class="ts-kv-val" x-text="selectedIssue.sample?.request?.status"></td></tr>
                                     <tr x-show="selectedIssue.file"><td class="ts-kv-key" x-text="issueThrownInVendor() ? 'In your code' : 'Thrown at'"></td><td class="ts-kv-val ts-issue-mono" x-text="issueLocation(selectedIssue)"></td></tr>
                                     <tr x-show="issueThrownInVendor()"><td class="ts-kv-key">Thrown at</td><td class="ts-kv-val ts-issue-mono" x-text="issueThrowSite()"></td></tr>
-                                    <tr x-show="selectedIssue.sample?.user_id"><td class="ts-kv-key">User</td><td class="ts-kv-val" x-text="`id ${selectedIssue.sample?.user_id}`"></td></tr>
+                                    <tr x-show="selectedIssue.sample?.user_id"><td class="ts-kv-key">User</td><td class="ts-kv-val" x-text="String(selectedIssue.sample?.user_id).startsWith('guest:') ? 'A guest (identified by a hash of their IP address)' : `id ${selectedIssue.sample?.user_id}`"></td></tr>
                                     <tr x-show="selectedIssue.sample?.hostname"><td class="ts-kv-key">Host</td><td class="ts-kv-val" x-text="selectedIssue.sample?.hostname"></td></tr>
                                     <tr><td class="ts-kv-key">When</td><td class="ts-kv-val" x-text="fullTime(selectedIssue.last_seen_at)"></td></tr>
                                 </table>
@@ -231,6 +330,58 @@
                                         </div>
                                     </template>
                                 </div>
+                            </section>
+
+                            {{-- What caused it --}}
+                            <section class="ts-issue-section" x-show="(selectedIssue.sample?.chain || []).length > 0">
+                                <h3 class="ts-detail-section-title">Caused by</h3>
+                                <template x-for="(link, i) in (selectedIssue.sample?.chain || [])" :key="i">
+                                    <div class="ts-issue-chain">
+                                        <div class="ts-issue-mono" x-text="link.class"></div>
+                                        <div x-text="link.message || '(no message)'"></div>
+                                        <div class="ts-issue-tile-sub ts-issue-mono" x-show="link.file" x-text="link.file + (link.line ? ':' + link.line : '')"></div>
+                                    </div>
+                                </template>
+                            </section>
+
+                            {{-- Tags --}}
+                            <section class="ts-issue-section" x-show="Object.keys(selectedIssue.tags || {}).length > 0">
+                                <h3 class="ts-detail-section-title">Tags <span class="ts-issue-tile-sub">click a value to filter the list</span></h3>
+                                <div class="ts-issue-tags">
+                                    <template x-for="key in Object.keys(selectedIssue.tags || {})" :key="key">
+                                        <div class="ts-issue-tag">
+                                            <div class="ts-issue-tag-key" x-text="key"></div>
+                                            <template x-for="v in selectedIssue.tags[key]" :key="v.value">
+                                                <button type="button" class="ts-issue-tag-row" @click="filterByTag(key, v.value)" :title="`${v.times.toLocaleString()} occurrences`">
+                                                    <span class="ts-issue-tag-bar" :style="`width:${v.share}%`"></span>
+                                                    <span class="ts-issue-tag-value" x-text="v.value"></span>
+                                                    <span class="ts-issue-tag-share" x-text="`${v.share}%`"></span>
+                                                </button>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </section>
+
+                            {{-- Breadcrumbs --}}
+                            <section class="ts-issue-section" x-show="(selectedIssue.sample?.breadcrumbs || []).length > 0">
+                                <h3 class="ts-detail-section-title">What happened before <span class="ts-issue-tile-sub">latest occurrence</span></h3>
+                                <div class="ts-issue-crumbs">
+                                    <template x-for="(crumb, i) in (selectedIssue.sample?.breadcrumbs || [])" :key="i">
+                                        <div class="ts-issue-crumb">
+                                            <span class="ts-issue-crumb-type" :class="crumb.type" x-text="crumb.type"></span>
+                                            <span class="ts-issue-crumb-msg" x-text="crumb.message"></span>
+                                            <span class="ts-issue-crumb-meta" x-text="[crumb.data?.status, crumb.data?.ms != null ? crumb.data.ms + 'ms' : null, crumb.data?.level].filter(v => v != null).join(' · ')"></span>
+                                            <span class="ts-issue-crumb-time" x-text="breadcrumbTime(crumb, i, selectedIssue.sample.breadcrumbs)"></span>
+                                        </div>
+                                    </template>
+                                </div>
+                            </section>
+
+                            {{-- Context the application attached --}}
+                            <section class="ts-issue-section" x-show="selectedIssue.sample?.context">
+                                <h3 class="ts-detail-section-title">Context</h3>
+                                <pre class="ts-issue-context" x-text="JSON.stringify(selectedIssue.sample?.context, null, 2)"></pre>
                             </section>
 
                             {{-- Stack trace --}}
@@ -255,7 +406,12 @@
                                                     </div>
                                                 </template>
                                                 <div class="ts-stack-location">
-                                                    <span x-text="frame.file"></span><span x-show="frame.line" x-text="':' + frame.line" class="ts-stack-line-badge"></span>
+                                                    <template x-if="frameUrl(frame)">
+                                                        <a :href="frameUrl(frame)" target="_blank" rel="noopener" title="Open in the repository"><span x-text="frame.file"></span><span x-show="frame.line" x-text="':' + frame.line" class="ts-stack-line-badge"></span> ↗</a>
+                                                    </template>
+                                                    <template x-if="!frameUrl(frame)">
+                                                        <span><span x-text="frame.file"></span><span x-show="frame.line" x-text="':' + frame.line" class="ts-stack-line-badge"></span></span>
+                                                    </template>
                                                 </div>
                                             </div>
                                         </div>
@@ -292,7 +448,7 @@
                                             <div style="min-width:0">
                                                 <div class="ts-issue-event-top">
                                                     <span x-text="fullTime(event.occurred_at)"></span>
-                                                    <span x-show="event.user_id" x-text="`user ${event.user_id}`"></span>
+                                                    <span x-show="event.user_id" x-text="String(event.user_id).startsWith('guest:') ? 'guest' : `user ${event.user_id}`"></span>
                                                     <span x-show="event.release" class="ts-issue-mono" x-text="event.release"></span>
                                                 </div>
                                                 <div class="ts-issue-event-msg" x-text="event.culprit || event.message"></div>
@@ -307,6 +463,43 @@
                                         </div>
                                     </template>
                                 </div>
+                            </section>
+
+                            {{-- Activity and comments --}}
+                            <section class="ts-issue-section">
+                                <h3 class="ts-detail-section-title">Activity</h3>
+                                <div class="ts-issue-comment-box">
+                                    <textarea class="ts-filter-input" rows="2" x-model="issueComment" placeholder="Add a comment — what you found, who is on it…"
+                                        @keydown.meta.enter="commentOnIssue()" @keydown.ctrl.enter="commentOnIssue()"></textarea>
+                                    <button type="button" class="ts-btn ts-btn-primary ts-btn-sm" :disabled="issueBusy || !issueComment.trim()" @click="commentOnIssue()">Comment</button>
+                                </div>
+                                <template x-for="a in (selectedIssue.activity || [])" :key="a.id">
+                                    <div class="ts-issue-activity" :class="{ comment: a.action === 'comment' }">
+                                        <div class="ts-issue-activity-head">
+                                            <strong x-text="a.actor || 'Telescope Lens'"></strong>
+                                            <span x-text="activityText(a)"></span>
+                                            <span class="ts-issue-tile-sub" x-text="relativeTime(a.at)" :title="fullTime(a.at)"></span>
+                                        </div>
+                                        <div class="ts-issue-activity-body" x-show="a.body" x-text="a.body"></div>
+                                        <a class="ts-issue-tile-sub" x-show="a.action === 'linked' && a.data?.url" :href="a.data?.url" target="_blank" rel="noopener" x-text="a.data?.url"></a>
+                                    </div>
+                                </template>
+                                <div class="ts-issue-tile-sub" x-show="!(selectedIssue.activity || []).length">Nothing yet.</div>
+                            </section>
+
+                            {{-- Merge --}}
+                            <section class="ts-issue-section">
+                                <h3 class="ts-detail-section-title">Merge duplicates</h3>
+                                <div class="ts-issue-comment-box">
+                                    <input class="ts-filter-input" x-model="issueMergeIds" placeholder="Issue numbers to fold into this one, e.g. 12, 31" @keyup.enter="mergeIntoIssue()">
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="issueBusy || !issueMergeIds.trim()" @click="mergeIntoIssue()">Merge</button>
+                                </div>
+                                <template x-for="m in (selectedIssue.merged || [])" :key="m.fingerprint">
+                                    <div class="ts-issue-merged">
+                                        <span x-text="m.title || m.fingerprint"></span>
+                                        <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="unmergeIssue(m.fingerprint)" title="Future occurrences open their own issue again">Split off</button>
+                                    </div>
+                                </template>
                             </section>
 
                         </div>

@@ -1,0 +1,261 @@
+<?php
+
+use DevSarto\TelescopeLens\Jobs\SendAlertNoticeJob;
+use DevSarto\TelescopeLens\Services\Performance\CronMonitor;
+use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
+use DevSarto\TelescopeLens\Services\Performance\PerformanceReport;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Phase 7: performance rollups, performance issues, scheduled tasks.
+ */
+
+beforeEach(fn () => Bus::fake());
+
+function perfRequest(int $ms, int $status = 200, ?string $route = '/orders/{order}', array $queries = []): void
+{
+    $recorder = app(PerformanceRecorder::class);
+    foreach ($queries as [$sql, $time]) {
+        $recorder->query($sql, $time);
+    }
+    $recorder->responded($status, 'GET', $route, microtime(true) - $ms / 1000);
+    $recorder->flush();
+}
+
+it('rolls requests up per route with percentiles and error rate', function () {
+    config()->set('telescope-lens.performance.slow_request_ms', 0);
+
+    foreach (range(1, 90) as $i) {
+        perfRequest(40);
+    }
+    foreach (range(1, 9) as $i) {
+        perfRequest(450, 200);
+    }
+    perfRequest(2500, 500);
+    perfRequest(30, 200, '/health');
+
+    $routes = collect(app(PerformanceReport::class)->routes(24))->keyBy('route');
+    $orders = $routes['/orders/{order}'];
+
+    expect($orders['count'])->toBe(100);
+    expect($orders['error_rate'])->toBe(1.0);
+    expect($orders['p50'])->toBeLessThanOrEqual(50);
+    expect($orders['p95'])->toBeGreaterThan(300)->toBeLessThanOrEqual(500);
+    expect($orders['p99'])->toBeGreaterThan(400);
+    expect($orders['max_ms'])->toBeGreaterThanOrEqual(2500);
+    expect($routes['/health']['count'])->toBe(1);
+    expect(array_key_first($routes->all()))->toBe('/orders/{order}');      // sorted by p95
+});
+
+it('skips requests no route matched, and counts sampled ones for the rest', function () {
+    config()->set('telescope-lens.performance.slow_request_ms', 0);
+    perfRequest(20, 404, null);
+    expect(DB::connection('testing')->table('telescope_lens_perf')->count())->toBe(0);
+
+    config()->set('telescope-lens.performance.sample_rate', 0.5);
+    mt_srand(7);
+    foreach (range(1, 200) as $i) {
+        perfRequest(20);
+    }
+    $count = (int) DB::connection('testing')->table('telescope_lens_perf')->sum('count');
+    expect($count)->toBeGreaterThan(140)->toBeLessThan(260);              // ~200, each sample counted twice
+});
+
+it('records slow requests, slow queries and N+1 queries as issues', function () {
+    config()->set('telescope-lens.performance.slow_request_ms', 1000);
+    config()->set('telescope-lens.performance.slow_query_ms', 500);
+    config()->set('telescope-lens.performance.n_plus_one_threshold', 5);
+
+    $queries = array_merge(
+        array_fill(0, 7, ['select * from "authors" where "id" = ? limit 1', 2.0]),
+        [['select * from "posts" where "id" in (?, ?, ?)', 1.0], ['select * from "posts" where "id" in (?, ?)', 1.0]],
+        [['select count(*) from "orders" where "status" = ?', 800.0]],
+    );
+
+    perfRequest(1400, 200, '/posts', $queries);
+    perfRequest(1600, 200, '/posts', $queries);       // the same problems again: same issues
+
+    $issues = lensIssues()->orderBy('exception_class')->get()->keyBy('exception_class');
+    expect($issues->keys()->all())->toBe(['perf.n_plus_one', 'perf.slow_query', 'perf.slow_request']);
+    expect($issues->pluck('occurrences')->map(fn ($n) => (int) $n)->all())->toBe([2, 2, 2]);
+    expect($issues['perf.n_plus_one']->message)->toContain('ran 7 times in GET /posts');
+    expect($issues['perf.n_plus_one']->type)->toBe('performance');
+    expect($issues['perf.n_plus_one']->level)->toBe('warning');
+    expect($issues['perf.n_plus_one']->file)->toStartWith('tests/');      // where the query came from
+
+    $sample = json_decode($issues['perf.slow_request']->sample, true);
+    expect($sample['context']['queries'])->toBe(10);
+    expect($sample['context']['top_queries'][0]['sql'])->toContain('count(*)');
+});
+
+it('leaves fast, lean requests alone', function () {
+    perfRequest(100, 200, '/fast', [['select 1', 1.0], ['select 2', 1.0]]);
+
+    expect(lensIssues()->count())->toBe(0);
+});
+
+it('serves the numbers to the dashboard', function () {
+    config()->set('telescope-lens.performance.enabled', true);
+    config()->set('telescope-lens.performance.slow_request_ms', 0);
+    perfRequest(120);
+
+    $this->getJson('/telescope-lens/performance?hours=6')->assertOk()
+        ->assertJsonPath('enabled', true)->assertJsonPath('hours', 6)
+        ->assertJsonPath('routes.0.route', '/orders/{order}')->assertJsonPath('routes.0.count', 1);
+});
+
+it('estimates percentiles from the histogram without going past the slowest request', function () {
+    $report = app(PerformanceReport::class);
+    $h      = array_fill(0, 16, 0);
+    $h[2]   = 100;                                  // all between 50 and 100 ms
+
+    expect($report->percentile($h, 0.5, 80))->toBeLessThanOrEqual(80);
+    expect($report->percentile($h, 0.99, 80))->toBe(80);
+    expect($report->percentile(array_fill(0, 16, 0), 0.5, 0))->toBe(0);
+});
+
+// ─── Scheduled tasks ────────────────────────────────────────────────────────
+
+function scheduled(string $command, string $expression = '* * * * *'): Illuminate\Console\Scheduling\Event
+{
+    $event = app(Schedule::class)->command($command);
+    $event->expression = $expression;
+
+    return $event;
+}
+
+it('tracks runs, failures and recovery of a scheduled task', function () {
+    $monitor = app(CronMonitor::class);
+    $task    = scheduled('reports:send');
+
+    $monitor->starting($task);
+    $monitor->finished($task, 1.25);
+
+    $task->exitCode = 1;
+    $monitor->finished($task, 0.5);
+    $monitor->finished($task, 0.5);              // still failing: one notice only
+
+    $task->exitCode = 0;
+    $monitor->finished($task, 0.4);
+
+    $row = collect($monitor->all())->firstWhere('label', 'artisan reports:send');
+    expect($row)->toMatchArray(['state' => 'ok', 'runs' => 4, 'failures_in_row' => 0, 'last_duration_ms' => 400, 'last_status' => 'ok']);
+
+    $events = collect(Bus::dispatched(SendAlertNoticeJob::class))->map(fn ($j) => $j->notice['event'])->all();
+    expect($events)->toBe(['cron.failed', 'cron.recovered']);
+});
+
+it('notices a scheduled task that did not run', function () {
+    $this->travelTo(now()->setTime(10, 0));
+    $monitor = app(CronMonitor::class);
+    $hourly  = scheduled('sync:prices', '0 * * * *');
+
+    expect($monitor->checkMissed([$hourly]))->toBe([]);         // first sight: nothing to hold against it
+
+    $this->travelTo(now()->setTime(11, 3));
+    expect($monitor->checkMissed([$hourly]))->toBe([]);         // due at 11:00, still within the grace
+
+    $this->travelTo(now()->setTime(11, 10));
+    expect($monitor->checkMissed([$hourly]))->toBe(['artisan sync:prices']);
+    expect($monitor->checkMissed([$hourly]))->toBe([]);         // said once
+
+    Bus::assertDispatched(SendAlertNoticeJob::class, fn ($j) => $j->notice['event'] === 'cron.missed'
+        && str_contains($j->notice['text'], 'schedule:run'));
+
+    $monitor->starting($hourly);
+    $monitor->finished($hourly, 2.0);
+    expect(collect($monitor->all())->first()['state'])->toBe('ok');
+});
+
+it('does not hold a run against a task that started on time', function () {
+    $this->travelTo(now()->setTime(9, 0));
+    $monitor = app(CronMonitor::class);
+    $task    = scheduled('cache:warm', '0 * * * *');
+    $monitor->checkMissed([$task]);
+
+    $this->travelTo(now()->setTime(10, 0, 30));
+    $monitor->starting($task);
+    $monitor->finished($task, 1.0);
+
+    $this->travelTo(now()->setTime(10, 30));
+    expect($monitor->checkMissed([$task]))->toBe([]);
+});
+
+it('routes scheduled-task notices by rule', function () {
+    config()->set('telescope-lens.alerts.rules', [['name' => 'ops', 'when' => 'cron', 'channels' => ['oncall']]]);
+    $task = scheduled('backup:run');
+    $task->exitCode = 2;
+
+    app(CronMonitor::class)->finished($task, 1.0);
+
+    Bus::assertDispatched(SendAlertNoticeJob::class, fn ($j) => $j->channels === ['oncall'] && $j->notice['event'] === 'cron.failed');
+});
+
+// ─── Through real HTTP and the event wiring ────────────────────────────────
+
+final class PerfProbeJob implements Illuminate\Contracts\Queue\ShouldQueue
+{
+    use Illuminate\Foundation\Bus\Dispatchable;
+
+    public function handle(): void
+    {
+        DB::connection('testing')->select('select 42 as answer');
+    }
+}
+
+it('times a real request through the wiring, including a job it runs on the sync queue', function () {
+    config()->set('telescope-lens.performance.enabled', true);
+    config()->set('telescope-lens.performance.n_plus_one_threshold', 5);
+    config()->set('queue.default', 'sync');
+    app(DevSarto\TelescopeLens\Services\Issues\Capture\CaptureRegistrar::class)->register();
+    Bus::swap(app(Illuminate\Bus\Dispatcher::class));     // real dispatching for this test
+
+    Illuminate\Support\Facades\Route::get('/probe/{id}', function () {
+        foreach (range(1, 6) as $i) {
+            DB::connection('testing')->select('select ? as n', [$i]);
+        }
+        PerfProbeJob::dispatch();                       // sync: runs here, used to wipe the timing
+
+        return 'ok';
+    });
+
+    $this->get('/probe/1')->assertOk();
+    app()->terminate();
+
+    $row = DB::connection('testing')->table('telescope_lens_perf')->where('route', '/probe/{id}')->first();
+    expect($row)->not->toBeNull();
+    expect((int) $row->count)->toBe(1);
+    expect((int) $row->queries)->toBe(7);
+    expect(lensIssues()->where('exception_class', 'perf.n_plus_one')->exists())->toBeTrue();
+});
+
+it('does not time the dashboard or Telescope', function () {
+    config()->set('telescope-lens.performance.enabled', true);
+    app(DevSarto\TelescopeLens\Services\Issues\Capture\CaptureRegistrar::class)->register();
+
+    $this->getJson('/telescope-lens/issues')->assertOk();
+    app()->terminate();
+
+    expect(DB::connection('testing')->table('telescope_lens_perf')->count())->toBe(0);
+});
+
+it('does not alert on performance issues unless a rule asks for them', function () {
+    config()->set('telescope-lens.alerts.slack.webhook_url', 'https://hooks.slack.test/x');
+    config()->set('telescope-lens.performance.slow_request_ms', 100);
+
+    perfRequest(500, 200, '/reports');
+    Bus::assertNotDispatched(DevSarto\TelescopeLens\Jobs\SendIssueAlertJob::class);
+
+    config()->set('telescope-lens.alerts.rules', [['name' => 'perf', 'when' => 'new', 'type' => 'performance']]);
+    perfRequest(500, 200, '/exports');
+    Bus::assertDispatched(DevSarto\TelescopeLens\Jobs\SendIssueAlertJob::class, fn ($j) => $j->rule === 'perf');
+});
+
+it('counts only repeated reads as N+1', function () {
+    config()->set('telescope-lens.performance.n_plus_one_threshold', 5);
+    perfRequest(50, 200, '/import', array_fill(0, 20, ['insert into "rows" ("v") values (?)', 0.5]));
+
+    expect(lensIssues()->count())->toBe(0);
+});

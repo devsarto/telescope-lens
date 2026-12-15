@@ -21,29 +21,31 @@ class AlertSender
 
     /**
      * @param  object             $issue     Row from telescope_lens_issues (or an object shaped like one).
-     * @param  list<string>|null  $channels  Restrict to these channels; null = all configured.
+     * @param  list<string>|null  $channels  Restrict to these channel names; null = all configured.
      * @return array<string, true|string>    Channel → true on success, error message on failure.
      */
-    public function send(object $issue, string $reason, ?array $channels = null): array
+    public function send(object $issue, string $reason, ?array $channels = null, array $extra = []): array
     {
-        $configured = app(AlertDispatcher::class)->channels();
-        $targets    = $channels === null ? $configured : array_values(array_intersect($configured, $channels));
-        $payload    = $this->payload($issue, $reason);
-        $results    = [];
+        $payload = $this->payload($issue, $reason) + $extra;
+        $results = [];
 
-        foreach ($targets as $channel) {
+        foreach ($this->targets($channels) as $name => $channel) {
             try {
-                match ($channel) {
-                    'mail'    => $this->sendMail($payload),
-                    'slack'   => $this->sendSlack($payload),
-                    'webhook' => $this->sendWebhook($payload),
+                match ($channel['type']) {
+                    'mail'      => $this->mailer($channel)->to($channel['to'])->send(new IssueAlertMail($payload)),
+                    'slack'     => $this->post($channel['webhook_url'], $this->slackMessage($payload)),
+                    'teams'     => $this->post($channel['webhook_url'], $this->teamsMessage($payload)),
+                    'discord'   => $this->post($channel['webhook_url'], $this->discordMessage($payload)),
+                    'pagerduty' => $this->post($this->pagerDutyUrl($channel), $this->pagerDutyEvent($payload, $channel)),
+                    'webhook'   => $this->sendWebhook($payload, $channel),
                 };
-                $results[$channel] = true;
+                $results[$name] = true;
             } catch (\Throwable $e) {
-                $results[$channel] = $e->getMessage();
-                Log::warning("telescope-lens: {$channel} alert failed", [
+                $results[$name] = $e->getMessage();
+                Log::warning("telescope-lens: {$name} alert failed", [
                     'issue_id'  => $issue->id ?? null,
                     'exception' => $e->getMessage(),
+                    'telescope_lens' => true,
                 ]);
             }
         }
@@ -52,31 +54,49 @@ class AlertSender
     }
 
     /**
-     * A plain notice that is not about one issue (for example "alert limit reached").
+     * A plain notice that is not about one issue (alert limit reached, an application went
+     * silent, the daily digest).
      *
      * @param  array{event: string, headline: string, text: string}  $notice
+     * @param  list<string>|null  $channels  Null = all configured.
      * @return array<string, true|string>
      */
-    public function notice(array $notice): array
+    public function notice(array $notice, ?array $channels = null): array
     {
         $app     = (string) config('app.name', 'Laravel');
         $env     = (string) app()->environment();
         $url     = url(trim((string) config('telescope-lens.route.prefix', 'telescope-lens'), '/')) . '?view=issues';
         $results = [];
+        $title   = "{$notice['headline']} — {$app} ({$env})";
 
-        foreach (app(AlertDispatcher::class)->channels() as $channel) {
+        foreach ($this->targets($channels) as $name => $channel) {
             try {
-                match ($channel) {
-                    'mail' => $this->mailer()->raw(
+                match ($channel['type']) {
+                    'mail' => $this->mailer($channel)->raw(
                         $notice['text'] . "\n\n" . $url,
-                        fn ($message) => $message
-                            ->to(array_values(array_filter((array) config('telescope-lens.alerts.mail.to', []))))
-                            ->subject("[{$app} · {$env}] {$notice['headline']}"),
+                        fn ($message) => $message->to($channel['to'])->subject("[{$app} · {$env}] {$notice['headline']}"),
                     ),
-                    'slack' => Http::timeout($this->timeout())->connectTimeout($this->timeout())->asJson()
-                        ->post((string) config('telescope-lens.alerts.slack.webhook_url'), [
-                            'text' => "*{$notice['headline']}* — {$app} ({$env})\n{$notice['text']}\n<{$url}|Open the issue list>",
-                        ])->throw(),
+                    'slack'   => $this->post($channel['webhook_url'], [
+                        'text' => '*' . $this->slackEscape($notice['headline']) . '* — ' . $this->slackEscape("{$app} ({$env})") . "\n" . $this->slackEscape($notice['text']) . "\n<{$url}|Open the issue list>",
+                    ]),
+                    'teams'   => $this->post($channel['webhook_url'], $this->adaptiveCard($title, $notice['text'], [], $url, 'Open the issue list')),
+                    'discord' => $this->post($channel['webhook_url'], [
+                        'content' => null,
+                        'embeds'  => [['title' => mb_substr($title, 0, 256), 'description' => mb_substr($notice['text'], 0, 4000), 'url' => $url]],
+                        'allowed_mentions' => ['parse' => []],
+                    ]),
+                    'pagerduty' => $this->post($this->pagerDutyUrl($channel), [
+                        'routing_key'  => $channel['routing_key'],
+                        'event_action' => 'trigger',
+                        'dedup_key'    => 'telescope-lens:' . $notice['event'] . ':' . ($notice['key'] ?? sha1($notice['text'])),
+                        'payload'      => [
+                            'summary'  => mb_substr($title . ': ' . $notice['text'], 0, 1024),
+                            'source'   => $app,
+                            'severity' => $channel['severity'] ?? 'error',
+                            'custom_details' => ['environment' => $env],
+                        ],
+                        'links' => [['href' => $url, 'text' => 'Open the issue list']],
+                    ]),
                     'webhook' => $this->sendWebhook([
                         'event'       => $notice['event'],
                         'headline'    => $notice['headline'],
@@ -85,16 +105,24 @@ class AlertSender
                         'environment' => $env,
                         'url'         => $url,
                         'sent_at'     => now()->toIso8601String(),
-                    ]),
+                    ], $channel),
                 };
-                $results[$channel] = true;
+                $results[$name] = true;
             } catch (\Throwable $e) {
-                $results[$channel] = $e->getMessage();
-                Log::warning("telescope-lens: {$channel} notice failed", ['exception' => $e->getMessage()]);
+                $results[$name] = $e->getMessage();
+                Log::warning("telescope-lens: {$name} notice failed", ['exception' => $e->getMessage(), 'telescope_lens' => true]);
             }
         }
 
         return $results;
+    }
+
+    /** @return array<string, array> */
+    private function targets(?array $channels): array
+    {
+        $all = app(AlertChannels::class)->all();
+
+        return $channels === null ? $all : array_intersect_key($all, array_flip($channels));
     }
 
     /** Channel-neutral description of the alert. Also the body of the generic webhook. */
@@ -114,6 +142,8 @@ class AlertSender
             AlertDispatcher::REASON_NEW        => 'New issue',
             AlertDispatcher::REASON_REGRESSION => 'Regression — a resolved issue is back',
             AlertDispatcher::REASON_SPIKE      => 'Spike — ' . number_format((int) $thisHour) . ' occurrences in the last hour',
+            'users'                            => number_format((int) ($issue->users_affected ?? 0)) . ' users affected',
+            'unresolved_for'                   => 'Still unresolved since ' . \Carbon\Carbon::parse((string) (($issue->regressed_at ?? null) ?: ($issue->first_seen_at ?? 'now')))->diffForHumans(),
             default                            => 'Test alert',
         };
 
@@ -121,7 +151,8 @@ class AlertSender
             'event'       => 'issue.' . $reason,
             'reason'      => $reason,
             'headline'    => $headline,
-            'app'         => (string) config('app.name', 'Laravel'),
+            // On a monitor the issue belongs to the application that reported it.
+            'app'         => (string) (($issue->app ?? '') ?: config('app.name', 'Laravel')),
             'environment' => (string) ($issue->environment ?? app()->environment()),
             'url'         => $this->issueUrl($id),
             'sent_at'     => now()->toIso8601String(),
@@ -142,6 +173,9 @@ class AlertSender
                 'first_release'         => $issue->first_release ?? null,
                 'last_release'          => $issue->last_release ?? null,
                 'regressions'           => (int) ($issue->regressions ?? 0),
+                'level'                 => $issue->level ?? 'error',
+                'app'                   => (string) ($issue->app ?? ''),
+                'assignee'              => $issue->assignee ?? null,
             ],
         ];
     }
@@ -153,35 +187,28 @@ class AlertSender
         return url($prefix) . '?view=issues&issue=' . $issueId;
     }
 
-    private function sendMail(array $payload): void
+    private function mailer(array $channel = []): \Illuminate\Contracts\Mail\Mailer
     {
-        $to = array_values(array_filter((array) config('telescope-lens.alerts.mail.to', [])));
-
-        $this->mailer()->to($to)->send(new IssueAlertMail($payload));
-    }
-
-    private function mailer(): \Illuminate\Contracts\Mail\Mailer
-    {
-        $mailer = config('telescope-lens.alerts.mail.mailer');
+        $mailer = $channel['mailer'] ?? config('telescope-lens.alerts.mail.mailer');
 
         return $mailer ? Mail::mailer($mailer) : Mail::mailer();
     }
 
-    private function sendSlack(array $payload): void
+    private function post(string $url, array $body): void
     {
         Http::timeout($this->timeout())
             ->connectTimeout($this->timeout())
             ->asJson()
-            ->post((string) config('telescope-lens.alerts.slack.webhook_url'), $this->slackMessage($payload))
+            ->post($url, $body)
             ->throw();
     }
 
-    private function sendWebhook(array $payload): void
+    private function sendWebhook(array $payload, array $channel): void
     {
         $body    = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         $headers = ['User-Agent' => 'telescope-lens'];
 
-        if ($secret = config('telescope-lens.alerts.webhook.secret')) {
+        if ($secret = ($channel['secret'] ?? null)) {
             // Stripe-style: the timestamp is part of what is signed, so a receiver can refuse
             // a captured request that is replayed later.
             $timestamp = now()->getTimestamp();
@@ -192,8 +219,118 @@ class AlertSender
             ->connectTimeout($this->timeout())
             ->withHeaders($headers)
             ->withBody((string) $body, 'application/json')
-            ->post((string) config('telescope-lens.alerts.webhook.url'))
+            ->post((string) $channel['url'])
             ->throw();
+    }
+
+    private function pagerDutyUrl(array $channel): string
+    {
+        return (string) ($channel['url'] ?? 'https://events.pagerduty.com/v2/enqueue');
+    }
+
+    /** PagerDuty Events API v2. One incident per issue: later alerts for it update the same one. */
+    public function pagerDutyEvent(array $payload, array $channel): array
+    {
+        $issue = $payload['issue'];
+
+        return [
+            'routing_key'  => $channel['routing_key'],
+            'event_action' => 'trigger',
+            'dedup_key'    => 'telescope-lens:' . ($payload['app'] ?? '') . ':' . $issue['id'],
+            'payload'      => [
+                'summary'   => mb_substr("{$payload['headline']}: {$issue['short_class']}: {$issue['message']}", 0, 1024),
+                'source'    => $payload['app'] . ' (' . $payload['environment'] . ')',
+                'severity'  => $channel['severity'] ?? (in_array($issue['level'] ?? 'error', ['fatal', 'critical', 'alert', 'emergency'], true) ? 'critical' : 'error'),
+                'component' => $issue['culprit'] ?? null,
+                'class'     => $issue['exception_class'],
+                'custom_details' => array_filter([
+                    'occurrences'    => $issue['occurrences'],
+                    'users_affected' => $issue['users_affected'],
+                    'where'          => $issue['file'] ? $issue['file'] . ($issue['line'] ? ':' . $issue['line'] : '') : null,
+                    'release'        => $issue['last_release'],
+                    'rule'           => $payload['rule'] ?? null,
+                ], fn ($v) => $v !== null),
+            ],
+            'links' => [['href' => $payload['url'], 'text' => 'Open issue']],
+        ];
+    }
+
+    /** Microsoft Teams (Workflows / incoming webhook): an Adaptive Card. */
+    public function teamsMessage(array $payload): array
+    {
+        $issue = $payload['issue'];
+
+        return $this->adaptiveCard(
+            "{$payload['headline']} · {$payload['app']} ({$payload['environment']})",
+            $issue['exception_class'] . "\n\n" . (trim((string) $issue['message']) !== '' ? mb_substr((string) $issue['message'], 0, 500) : '(no message)'),
+            $this->facts($issue),
+            $payload['url'],
+            'Open issue',
+        );
+    }
+
+    /** Discord webhook: one embed, mentions switched off (an exception message is not trusted text). */
+    public function discordMessage(array $payload): array
+    {
+        $issue = $payload['issue'];
+        $color = match ($payload['reason']) {
+            AlertDispatcher::REASON_REGRESSION => 0xE67E22,
+            AlertDispatcher::REASON_SPIKE      => 0xE74C3C,
+            default                            => 0x6366F1,
+        };
+
+        return [
+            'content' => null,
+            'embeds'  => [[
+                'title'       => mb_substr("{$payload['headline']} · {$payload['app']} ({$payload['environment']})", 0, 256),
+                'description' => mb_substr('**' . $issue['exception_class'] . "**\n" . ($issue['message'] ?: '(no message)'), 0, 4000),
+                'url'         => $payload['url'],
+                'color'       => $color,
+                'fields'      => array_map(fn ($f) => ['name' => $f['title'], 'value' => mb_substr($f['value'], 0, 1024), 'inline' => true], $this->facts($issue)),
+            ]],
+            'allowed_mentions' => ['parse' => []],
+        ];
+    }
+
+    /** @return list<array{title: string, value: string}> */
+    private function facts(array $issue): array
+    {
+        return array_values(array_filter([
+            ['title' => 'Occurrences', 'value' => number_format($issue['occurrences']) . ' · ' . number_format($issue['users_affected']) . ' user(s)'],
+            ! empty($issue['culprit']) ? ['title' => 'While', 'value' => (string) $issue['culprit']] : null,
+            ! empty($issue['file']) ? ['title' => 'Where', 'value' => $issue['file'] . ($issue['line'] ? ':' . $issue['line'] : '')] : null,
+            ! empty($issue['last_release']) ? ['title' => 'Release', 'value' => (string) $issue['last_release']] : null,
+        ]));
+    }
+
+    private function adaptiveCard(string $title, string $text, array $facts, string $url, string $action): array
+    {
+        $body = [
+            ['type' => 'TextBlock', 'text' => mb_substr($title, 0, 200), 'weight' => 'Bolder', 'size' => 'Medium', 'wrap' => true],
+            ['type' => 'TextBlock', 'text' => mb_substr($text, 0, 2000), 'wrap' => true],
+        ];
+        if ($facts !== []) {
+            $body[] = ['type' => 'FactSet', 'facts' => $facts];
+        }
+
+        return [
+            'type'        => 'message',
+            'attachments' => [[
+                'contentType' => 'application/vnd.microsoft.card.adaptive',
+                'content'     => [
+                    '$schema' => 'http://adaptivecards.io/schemas/adaptive-card.json',
+                    'type'    => 'AdaptiveCard',
+                    'version' => '1.4',
+                    'body'    => $body,
+                    'actions' => [['type' => 'Action.OpenUrl', 'title' => $action, 'url' => $url]],
+                ],
+            ]],
+        ];
+    }
+
+    private function slackEscape(string $s): string
+    {
+        return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $s);
     }
 
     /** `t=<unix time>,v1=<hex hmac-sha256 of "<t>.<body>">` */

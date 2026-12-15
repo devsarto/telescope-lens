@@ -2,6 +2,7 @@ const LENS_PREFIX     = '{{ $lens_prefix }}';
 const TELESCOPE_PATH  = '{{ $telescope_path }}';
 const AI_AVAILABLE    = {{ $ai_available ? 'true' : 'false' }};
 const ISSUES_ENABLED  = {{ $issues_enabled ? 'true' : 'false' }};
+const LENS_USER       = @json($lens_user ?? '');
 
 const TYPE_ROUTES = {
     request:        'requests',

@@ -22,22 +22,55 @@
         pendingIssueId:       null,
         _issuesRequest:       0,
         _issueRequest:        0,
+        issueFilters:         { environment: '', app: '', level: '', assignee: '', tag: '' },
+        issueFacets:          { environments: [], apps: [], assignees: [] },
+        selectedIssueIds:     [],
+        bulkBusy:             false,
+        issueComment:         '',
+        issueSnoozeOpen:      false,
+        issueSnooze:          { until: '', occurrences: '', users: '' },
+        issueMergeIds:        '',
+        issueNotice:          '',
+        _issuesPoll:          null,
 
         setView(view) {
-            if (view === 'issues' && !this.issuesEnabled) return;
+            if ((view === 'issues' || view === 'performance') && !this.issuesEnabled) return;
             this.view = view;
             if (view === 'issues' && this.issues.length === 0 && !this.issuesLoading) this.loadIssues();
+            if (view === 'performance') this.loadPerfView();
+            this.startIssuePolling();
             this._pushUrl();
+        },
+
+        /**
+         * Every 30 seconds while the tab is visible: refresh the list when nothing is being
+         * worked on in it (first page, no selection), otherwise just the counts.
+         */
+        startIssuePolling() {
+            if (this._issuesPoll || !this.issuesEnabled) return;
+            this._issuesPoll = setInterval(() => {
+                if (document.visibilityState !== 'visible') return;
+                const quiet = this.view === 'issues' && this.issuesPage === 1 && this.selectedIssueIds.length === 0
+                    && !this.issuesLoading && !this.issuesLoadingMore && !this.bulkBusy;
+                quiet ? this.loadIssues(true) : this.loadIssueCounts();
+            }, 30000);
         },
 
         _issueParams(page) {
             const params = new URLSearchParams({ status: this.issueStatus, sort: this.issueSort, page, per_page: 25 });
             if (this.issueQuery) params.set('q', this.issueQuery);
+            for (const [key, value] of Object.entries(this.issueFilters)) {
+                if (value) params.set(key, value);
+            }
             return params;
         },
 
-        loadIssues() {
-            this.issuesLoading = true;
+        /** @param {boolean} silent  Background refresh: keep the list on screen while it loads. */
+        loadIssues(silent = false) {
+            if (!silent) {
+                this.issuesLoading    = true;
+                this.selectedIssueIds = [];
+            }
             this.issuesError   = '';
             this.issuesPage    = 1;
 
@@ -59,6 +92,11 @@
                     this.issuesTotal   = d.total || 0;
                     this.issuesHasMore = !!d.has_more;
                     this.issueCounts   = d.counts || this.issueCounts;
+                    this.issueFacets   = {
+                        environments: d.environments || [],
+                        apps:         d.apps || [],
+                        assignees:    d.assignees || [],
+                    };
 
                     // Deep link from an alert: ?view=issues&issue=42
                     if (this.pendingIssueId) {
@@ -107,8 +145,54 @@
             this._pushUrl();
         },
 
+        setIssueFilter(key, value) {
+            this.issueFilters[key] = value;
+            this.loadIssues();
+        },
+
+        clearIssueFilters() {
+            for (const key of Object.keys(this.issueFilters)) this.issueFilters[key] = '';
+            this.loadIssues();
+        },
+
+        issueFiltersActive() {
+            return Object.values(this.issueFilters).some(Boolean);
+        },
+
+        // ─── Bulk actions ──────────────────────────────────
+        toggleIssueSelected(id) {
+            this.selectedIssueIds = this.selectedIssueIds.includes(id)
+                ? this.selectedIssueIds.filter(x => x !== id)
+                : [...this.selectedIssueIds, id];
+        },
+
+        toggleAllIssues() {
+            this.selectedIssueIds = this.selectedIssueIds.length === this.issues.length ? [] : this.issues.map(i => i.id);
+        },
+
+        bulkIssues(action) {
+            const ids = [...this.selectedIssueIds];
+            if (!ids.length || this.bulkBusy) return;
+            if (action === 'delete' && !confirm(`Delete ${ids.length} issue${ids.length === 1 ? '' : 's'} and their history? This cannot be undone.`)) return;
+            this.bulkBusy = true;
+
+            this._post('/issues/bulk', { ids, action })
+                .then(r => r.json().then(d => ({ ok: r.ok, d })))
+                .then(({ ok, d }) => {
+                    this.bulkBusy = false;
+                    if (!ok) { this.issuesError = d.error || 'The action failed.'; return; }
+                    if (this.selectedIssue && ids.includes(this.selectedIssue.id)) this.selectedIssue = null;
+                    this.loadIssues();
+                })
+                .catch(() => { this.bulkBusy = false; });
+        },
+
         selectIssue(id) {
             this.issueLoading      = true;
+            this.issueComment      = '';
+            this.issueSnoozeOpen   = false;
+            this.issueMergeIds     = '';
+            this.issueNotice       = '';
             this.issueStackOpen    = false;
             this.issueAnalysisNote = '';
             this.issueChart        = '24h';
@@ -131,28 +215,29 @@
             this._pushUrl();
         },
 
-        _post(path, body = {}) {
+        _post(path, body = {}, method = 'POST') {
             const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             return fetch(`${LENS_PREFIX}${path}`, {
-                method:      'POST',
+                method,
                 credentials: 'same-origin',
                 headers:     { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
                 body:        JSON.stringify(body),
             });
         },
 
-        changeIssueStatus(status) {
+        changeIssueStatus(status, inNextRelease = false) {
             if (!this.selectedIssue || this.issueBusy) return;
             const id = this.selectedIssue.id;
             this.issueBusy = true;
 
-            this._post(`/issues/${id}/status`, { status })
+            this._post(`/issues/${id}/status`, { status, in_next_release: inNextRelease })
                 .then(r => r.json().then(d => ({ ok: r.ok, d })))
                 .then(({ ok, d }) => {
                     this.issueBusy = false;
                     if (!ok) { this.issueAnalysisNote = d.error || d.message || 'Could not update the issue.'; return; }
 
                     this.selectedIssue = { ...this.selectedIssue, ...d };
+                    this._refreshActivity(id);
                     // The issue no longer belongs in a list filtered by another status.
                     if (this.issueStatus !== 'all' && d.status !== this.issueStatus) {
                         this.issues = this.issues.filter(i => i.id !== id);
@@ -163,6 +248,165 @@
                     this.loadIssueCounts();
                 })
                 .catch(() => { this.issueBusy = false; });
+        },
+
+        /**
+         * POST an action on the open issue; `apply` gets the response when it succeeds.
+         * Errors show in the panel rather than vanishing.
+         */
+        _issueAction(path, body, apply, method = 'POST') {
+            if (!this.selectedIssue || this.issueBusy) return Promise.resolve();
+            const id = this.selectedIssue.id;
+            this.issueBusy   = true;
+            this.issueNotice = '';
+
+            return this._post(`/issues/${id}${path}`, body, method)
+                .then(r => r.json().then(d => ({ ok: r.ok, d })))
+                .then(({ ok, d }) => {
+                    this.issueBusy = false;
+                    if (this.selectedIssue?.id !== id) return;
+                    if (!ok) { this.issueNotice = d.error || d.message || 'The action failed.'; return; }
+                    apply(d, id);
+                })
+                .catch(() => { this.issueBusy = false; this.issueNotice = 'The request failed.'; });
+        },
+
+        /** Detail responses replace the open issue and refresh its row in the list. */
+        _applyIssue(d, id) {
+            this.selectedIssue = { ...this.selectedIssue, ...d };
+            this.issues = this.issues.map(i => i.id === id ? { ...i, ...d, trend: i.trend } : i);
+        },
+
+        _refreshActivity(id) {
+            fetch(`${LENS_PREFIX}/issues/${id}`, { headers: { Accept: 'application/json' } })
+                .then(r => r.ok ? r.json() : null)
+                .then(d => { if (d && this.selectedIssue?.id === id) this.selectedIssue = { ...this.selectedIssue, activity: d.activity }; })
+                .catch(() => {});
+        },
+
+        assignIssue(assignee) {
+            this._issueAction('/assign', { assignee: (assignee || '').trim() || null }, (d, id) => this._applyIssue(d, id));
+        },
+
+        assignToMe() {
+            if (LENS_USER) this.assignIssue(LENS_USER);
+        },
+
+        commentOnIssue() {
+            const body = this.issueComment.trim();
+            if (!body) return;
+            this._issueAction('/comments', { body }, (d) => {
+                this.issueComment  = '';
+                this.selectedIssue = { ...this.selectedIssue, activity: [d, ...(this.selectedIssue.activity || [])] };
+            });
+        },
+
+        snoozeIssue(preset = null) {
+            const body = preset || {
+                until:       this.issueSnooze.until || null,
+                occurrences: Number(this.issueSnooze.occurrences) || null,
+                users:       Number(this.issueSnooze.users) || null,
+            };
+            this._issueAction('/snooze', body, (d, id) => {
+                this.issueSnoozeOpen = false;
+                this.issueSnooze     = { until: '', occurrences: '', users: '' };
+                this._applyIssue(d, id);
+                if (this.issueStatus === 'unresolved') this.issues = this.issues.filter(i => i.id !== id);
+                this.loadIssueCounts();
+            });
+        },
+
+        snoozeFor(hours) {
+            this.snoozeIssue({ until: new Date(Date.now() + hours * 3600000).toISOString() });
+        },
+
+        mergeIntoIssue() {
+            const ids = this.issueMergeIds.split(/[\s,#]+/).map(Number).filter(n => n > 0);
+            if (!ids.length) return;
+            this._issueAction('/merge', { ids }, (d, id) => {
+                this.issueMergeIds = '';
+                this._applyIssue(d, id);
+                this.issues = this.issues.filter(i => !ids.includes(i.id));
+                this.issueNotice = `Merged ${d.merged} issue${d.merged === 1 ? '' : 's'} into this one.`;
+                this._refreshActivity(id);
+            });
+        },
+
+        unmergeIssue(fingerprint) {
+            this._issueAction('/unmerge', { fingerprint }, (d, id) => this._applyIssue(d, id));
+        },
+
+        createTicket(target) {
+            this._issueAction('/ticket', { target }, (d, id) => {
+                this.selectedIssue = { ...this.selectedIssue, external_url: d.url };
+                this._refreshActivity(id);
+                window.open(d.url, '_blank', 'noopener');
+            });
+        },
+
+        deleteIssue() {
+            if (!this.selectedIssue || !confirm('Delete this issue and its history? It is created again if the error happens again.')) return;
+            this._issueAction('', {}, (d, id) => {
+                this.issues        = this.issues.filter(i => i.id !== id);
+                this.issuesTotal   = Math.max(0, this.issuesTotal - 1);
+                this.selectedIssue = null;
+                this.issueCounts   = d.counts || this.issueCounts;
+            }, 'DELETE');
+        },
+
+        filterByTag(key, value) {
+            this.issueFilters.tag = `${key}:${value}`;
+            this.loadIssues();
+        },
+
+        /** Link to the frame's source in the repository, when one is configured. */
+        frameUrl(frame) {
+            const repo = this.selectedIssue?.repository;
+            if (!repo || !frame.in_app || !frame.file || frame.file.startsWith('storage/')) return null;
+            return repo.template
+                .replace('{ref}', encodeURIComponent(repo.ref))
+                .replace('{file}', frame.file.split('/').map(encodeURIComponent).join('/'))
+                .replace('{line}', frame.line || 1);
+        },
+
+        activityText(a) {
+            const d = a.data || {};
+            switch (a.action) {
+                case 'comment':    return 'commented';
+                case 'assigned':   return `assigned it to ${d.assignee}`;
+                case 'unassigned': return 'removed the assignee';
+                case 'resolved':   return d.in_next_release ? 'resolved it in the next release' : 'resolved it';
+                case 'ignored':    return 'ignored it';
+                case 'reopened':   return 'reopened it';
+                case 'snoozed':    return 'snoozed it' + [
+                    d.until ? ` until ${this.fullTime(d.until)}` : '',
+                    d.more_occurrences ? ` for ${d.more_occurrences} more occurrences` : '',
+                    d.users ? ` until ${d.users} users are affected` : '',
+                ].filter(Boolean).join(', or');
+                case 'unsnoozed':  return `woke up: ${d.reason}`;
+                case 'regressed':  return `came back${d.release ? ' in ' + d.release : ''}`;
+                case 'merged':     return `merged in ${d.from} (${d.occurrences} occurrences)`;
+                case 'unmerged':   return `split off ${d.from}`;
+                case 'linked':     return `opened a ${d.target === 'jira' ? 'Jira ticket' : 'GitHub issue'}`;
+                default:           return a.action;
+            }
+        },
+
+        /** "Snoozed until Mon 09:00, or until it has happened 120 times." */
+        snoozeText(snoozed) {
+            if (!snoozed) return '';
+            const parts = [];
+            if (snoozed.until)       parts.push(`until ${this.fullTime(snoozed.until)}`);
+            if (snoozed.occurrences) parts.push(`until it has happened ${Number(snoozed.occurrences).toLocaleString()} times`);
+            if (snoozed.users)       parts.push(`until ${snoozed.users} users are affected`);
+            return `Snoozed ${parts.join(', or ')}. Whichever comes first reopens it, with an alert.`;
+        },
+
+        breadcrumbTime(crumb, index, crumbs) {
+            const last = crumbs[crumbs.length - 1]?.t;
+            if (!crumb.t || !last) return '';
+            const ms = last - crumb.t;
+            return ms < 1000 ? `-${ms}ms` : `-${(ms / 1000).toFixed(1)}s`;
         },
 
         analyseIssue(refresh = false) {
@@ -198,8 +442,12 @@
         // ─── Issue presentation helpers ────────────────────
         issueBadges(issue) {
             const badges = [];
+            if (issue.level === 'fatal')     badges.push({ label: 'Fatal', cls: 'danger' });
+            if (issue.type === 'log')        badges.push({ label: 'Log', cls: 'muted' });
+            if (issue.handled === false && issue.level !== 'fatal') badges.push({ label: 'Unhandled', cls: 'warn' });
+            if (issue.app)                   badges.push({ label: issue.app, cls: 'muted' });
             if (issue.status === 'resolved') badges.push({ label: 'Resolved', cls: 'ok' });
-            if (issue.status === 'ignored')  badges.push({ label: 'Ignored',  cls: 'muted' });
+            if (issue.status === 'ignored')  badges.push({ label: issue.snoozed ? 'Snoozed' : 'Ignored',  cls: 'muted' });
             if (issue.is_regression)         badges.push({ label: 'Regression', cls: 'danger' });
             else if (issue.is_new && issue.status === 'unresolved') badges.push({ label: 'New', cls: 'accent' });
             return badges;

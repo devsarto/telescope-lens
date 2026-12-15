@@ -62,6 +62,8 @@
             this.loadTypes();
             this.search();
             if (this.view === 'issues') this.loadIssues(); else this.loadIssueCounts();
+            if (this.view === 'performance') this.loadPerfView();
+            this.startIssuePolling();
             this.$nextTick(() => this.$refs.searchInput && this.$refs.searchInput.focus());
 
             document.addEventListener('mousemove', (e) => this.onResize(e));

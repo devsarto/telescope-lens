@@ -25,6 +25,8 @@ class LensPageController extends Controller
             'ai_available'    => $aiAvailable,
             'issues_enabled'  => (bool) config('telescope-lens.issues.enabled', true),
             'lens_version'    => TelescopeLens::VERSION,
+            // For "Assign to me": the same identity the activity history records.
+            'lens_user'       => (string) (request()->user()?->email ?? request()->user()?->name ?? ''),
         ]);
     }
 }

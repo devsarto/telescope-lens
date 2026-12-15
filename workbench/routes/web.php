@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schedule;
 
 /*
 |--------------------------------------------------------------------------
@@ -14,6 +15,10 @@ use Illuminate\Support\Facades\Route;
 |   /demo/checkout/{id}   throws from a service method (one issue, many hits)
 |   /demo/inventory       throws a different exception class
 |   /demo/report          a caught-and-reported exception plus an error log
+|   /demo/slow            a slow request with a slow query (TELESCOPE_LENS_PERFORMANCE=true)
+|   /demo/posts           the same query once per row: an N+1
+|
+| Two scheduled tasks, for the Performance view: `testbench schedule:run`.
 */
 
 final class DemoPaymentGateway
@@ -54,3 +59,24 @@ Route::get('/demo/report', function () {
 
     return ['reported' => true];
 });
+
+Route::get('/demo/slow', function () {
+    // A query that takes ~1.2 s on SQLite: a recursive count.
+    DB::select('with recursive n(x) as (select 1 union all select x + 1 from n where x < 5000000) select count(*) as c from n');
+    usleep(500_000);
+
+    return ['slow' => true];
+});
+
+Route::get('/demo/posts', function () {
+    $authors = [];
+    foreach (range(1, 15) as $id) {
+        // One lookup per post instead of one for all of them.
+        $authors[] = DB::selectOne('select ? as id, ? as name', [$id, "Author {$id}"]);
+    }
+
+    return ['posts' => count($authors)];
+});
+
+Schedule::call(fn () => null)->name('demo:healthy')->everyMinute();
+Schedule::call(fn () => throw new RuntimeException('Feed provider returned 503'))->name('demo:import-feed')->everyMinute();

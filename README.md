@@ -29,8 +29,16 @@ No SaaS, no agent, no extra service: it is a Composer package and four tables.
   kept after `telescope:prune`.
 - **Resolve, ignore, regressions** — resolve an issue and it reopens by itself, flagged
   as a regression, if it ever happens again.
-- **Alerts** — mail, Slack and signed webhooks for new issues, regressions and spikes,
-  with per-issue throttling and an hourly cap.
+- **Alerts** — mail, Slack, Microsoft Teams, Discord, PagerDuty and signed webhooks, for
+  new issues, regressions, spikes, affected users and issues left open too long. Rules
+  route each kind to the right people; a daily or weekly digest; per-issue throttling and
+  an hourly cap.
+- **Workflow** — assign, comment, snooze, merge duplicates, resolve in the next release,
+  bulk actions, and a "Create GitHub issue / Jira ticket" button.
+- **Performance** (off by default) — p50 / p95 / p99, error rate and queries per request
+  for every route; slow requests, slow queries and N+1 queries become issues.
+- **Scheduled tasks** — every task in your schedule watched: last run, duration,
+  failures, and runs that never started.
 - **AI root cause** — one click sends the stack and surrounding source (secrets masked)
   to your LLM provider and stores the diagnosis on the issue. Works with OpenAI,
   Anthropic, Gemini, Groq, OpenRouter, Hugging Face or a local Ollama.
@@ -209,6 +217,8 @@ flowchart LR
 | `telescope-lens:issues:backfill [--hours=N]` | Group exceptions Telescope already holds |
 | `telescope-lens:issues:prune` | Delete old resolved / ignored issues |
 | `telescope-lens:alerts:test [--channel=]` | Send a sample alert to each configured channel |
+| `telescope-lens:alerts:evaluate` | Escalations, date snoozes, missed scheduled tasks (scheduled every 5 min) |
+| `telescope-lens:alerts:digest [--period=weekly] [--dry-run]` | Send or preview the digest |
 | `telescope-lens:sync-entries [--fresh] [--reindex] [--limit=N] [--type=...]` | Backfill / re-embed |
 | `telescope-lens:prune [--keep=N] [--before="..."]` | Trim vectors |
 | `telescope-lens:mcp-server [--health-check]` | JSON-RPC stdio server for AI CLIs |
@@ -236,6 +246,8 @@ Default prefix: `/telescope-lens`
 | `GET` | `/issues/{id}` | One issue with trend, snapshot and recent occurrences |
 | `POST` | `/issues/{id}/status` | `{"status": "resolved" \| "ignored" \| "unresolved"}` |
 | `POST` | `/issues/{id}/analyse` | AI root cause (cached on the issue; `?refresh=1` to regenerate) |
+| `POST` | `/issues/{id}/ticket` | `{"target": "github" \| "jira"}` — create a ticket and link it |
+| `GET` | `/performance` | Per-route p50 / p95 / p99 and scheduled tasks — `hours`, `sort`, `environment` |
 
 ### Examples
 
