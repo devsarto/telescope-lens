@@ -33,15 +33,16 @@ class ConfigureCommand extends Command
             $this->newLine();
         }
 
-        if ($all || $onlyVectorStore) {
-            $this->sectionHeader('Vector Store', 1, $all ? 3 : 1);
-            $this->chooseVectorStore();
+        if ($all || $onlyEmbedding) {
+            $this->sectionHeader('Embedding Provider', 1, $all ? 3 : 1);
+            $this->chooseEmbeddingProvider();
             $this->newLine();
         }
 
-        if ($all || $onlyEmbedding) {
-            $this->sectionHeader('Embedding Provider', $all ? 2 : 1, $all ? 3 : 1);
-            $this->chooseEmbeddingProvider();
+        // A vector store only matters when entries are embedded.
+        if ($onlyVectorStore || ($all && $this->chosenEmbeddingProvider !== 'none')) {
+            $this->sectionHeader('Vector Store', $all ? 2 : 1, $all ? 3 : 1);
+            $this->chooseVectorStore();
             $this->newLine();
         }
 

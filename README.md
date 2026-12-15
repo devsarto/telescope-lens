@@ -57,7 +57,8 @@ No SaaS, no agent, no extra service: it is a Composer package and four tables.
 
 ```bash
 composer require devsarto/telescope-lens
-php artisan telescope-lens:install --quick     # publishes config, runs migrations
+php artisan telescope-lens:install            # a few questions; AI is off unless you turn it on
+php artisan telescope-lens:install --quick    # no questions: config, migrations, no AI
 ```
 
 Package page: [packagist.org/packages/devsarto/telescope-lens](https://packagist.org/packages/devsarto/telescope-lens).
@@ -98,13 +99,17 @@ package does not do.
 
 ### Add AI (optional)
 
+Nothing is chosen for you: the installer asks "Set up AI features now?" (default no),
+and every provider list starts on "None". Add AI whenever you like:
+
 ```bash
-php artisan telescope-lens:install        # interactive — picks vector store, embedding, LLM
+php artisan telescope-lens:configure      # embedding provider, vector store, LLM
 php artisan telescope-lens:sync-entries   # index existing entries for semantic search
 ```
 
-The installer wires `pgvector` (if your database is Postgres) or `qdrant`, and an
-Ollama / OpenAI / Anthropic / Gemini / Groq / OpenRouter / Hugging Face provider.
+Embeddings go to `pgvector` (Postgres) or `qdrant`; providers are Ollama, OpenAI,
+Anthropic, Gemini, Groq, Mistral, OpenRouter, Hugging Face and others. With no provider
+set, nothing is ever sent anywhere.
 
 > **Nothing leaves your network:** pick `pgvector` + `ollama`.
 

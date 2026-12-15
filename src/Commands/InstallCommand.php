@@ -15,7 +15,7 @@ class InstallCommand extends Command
 
     protected $signature = 'telescope-lens:install
                             {--force : Overwrite existing config/views}
-                            {--quick : Skip wizard and use all defaults (for CI/CD)}';
+                            {--quick : No questions: config, Telescope UI, migrations; no AI, no MCP (for CI/CD)}';
 
     protected $description = 'Install Telescope Lens — publish config, run migrations, configure AI providers, and wire MCP into your AI coding CLI.';
 
@@ -30,7 +30,7 @@ class InstallCommand extends Command
         $this->preflight();
 
         $quick     = $this->option('quick');
-        $totalSteps = 8;
+        $totalSteps = 5;
 
         // ── Step 1: Publish config ──────────────────────────────────────────
         $this->sectionHeader('Publish Config', 1, $totalSteps);
@@ -87,82 +87,55 @@ class InstallCommand extends Command
             });
         }
 
-        // ── Step 4: Vector store ────────────────────────────────────────────
+        // ── Step 4: AI features (optional) ──────────────────────────────────
+        // Issues, alerts and keyword search need no AI. Nothing here is chosen for you:
+        // AI is set up only when you say so, and can be added any time later.
         $this->newLine();
-        $this->sectionHeader('Vector Store', 4, $totalSteps);
-        if ($quick) {
-            // pgvector only makes sense on PostgreSQL; elsewhere leave the setting alone
-            // (nothing is embedded in a --quick install anyway).
-            $driver = null;
-            try {
-                $driver = DB::connection(config('telescope.storage.database.connection'))->getDriverName();
-            } catch (\Throwable) {
-            }
-
-            if ($driver === 'pgsql') {
-                $vectorStore                               = 'pgvector';
-                $this->envWrites['TELESCOPE_VECTOR_STORE'] = 'pgvector';
-                $this->components->twoColumnDetail('Vector store', '<fg=green>pgvector (PostgreSQL detected)</>');
-            } else {
-                $vectorStore = (string) config('telescope-lens.vector_store.driver', 'qdrant');
-                $this->components->twoColumnDetail('Vector store', '<fg=gray>not used without an embedding provider</>');
-            }
-        } else {
-            $vectorStore = $this->chooseVectorStore();
-        }
-
-        // ── Step 5: Embedding provider ──────────────────────────────────────
+        $this->sectionHeader('AI Features (optional)', 4, $totalSteps);
+        $this->line('  <fg=gray>Issues, alerts and keyword search work without any AI provider.</>');
+        $this->line('  <fg=gray>AI adds natural-language search and one-click root cause, through a provider you choose.</>');
         $this->newLine();
-        $this->sectionHeader('Embedding Provider', 5, $totalSteps);
-        if ($quick) {
-            // --quick is the no-AI install: issues, alerts and keyword search. It never
-            // points the app at a provider that may not be running, and it leaves a
-            // provider you already configured alone.
-            if ($this->envHasAny(['TELESCOPE_AI_EMBEDDING_PROVIDER', 'TELESCOPE_AI_PROVIDER'])) {
-                $this->components->twoColumnDetail('Embedding', '<fg=green>kept — ' . config('telescope-lens.embedding.provider') . '</>');
-            } else {
-                $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'none';
-                $this->components->twoColumnDetail('Embedding', '<fg=gray>none — keyword search (add AI later with telescope-lens:configure)</>');
-            }
-        } else {
+
+        $vectorStore = 'not used';
+        $configured  = $this->envHasAny(['TELESCOPE_AI_EMBEDDING_PROVIDER', 'TELESCOPE_AI_LLM_DRIVER', 'TELESCOPE_AI_PROVIDER']);
+
+        if ($configured) {
+            $this->components->twoColumnDetail('AI providers', '<fg=green>kept — embedding: ' . config('telescope-lens.embedding.provider')
+                . ', LLM: ' . config('telescope-lens.llm.driver') . '</>');
+            $this->line('  <fg=gray>Change them with php artisan telescope-lens:configure</>');
+            $vectorStore = $this->embeddingsOn() ? (string) config('telescope-lens.vector_store.driver') : 'not used';
+        } elseif (! $quick && confirm('Set up AI features now?', default: false, hint: 'You can do this later with php artisan telescope-lens:configure')) {
             $this->chooseEmbeddingProvider();
-        }
 
-        // ── Step 6: LLM ─────────────────────────────────────────────────────
-        $this->newLine();
-        $this->sectionHeader('LLM — Query Understanding', 6, $totalSteps);
-        if ($quick) {
-            if ($this->envHasAny(['TELESCOPE_AI_LLM_DRIVER', 'TELESCOPE_AI_PROVIDER'])) {
-                $this->components->twoColumnDetail('LLM', '<fg=green>kept — ' . config('telescope-lens.llm.driver') . '</>');
-            } else {
-                $this->envWrites['TELESCOPE_AI_LLM_DRIVER'] = 'none';
-                $this->components->twoColumnDetail('LLM', '<fg=gray>none — AI explain / root cause off (add later with telescope-lens:configure)</>');
+            if ($this->chosenEmbeddingProvider !== 'none') {
+                $this->newLine();
+                $vectorStore = $this->chooseVectorStore();
+                if ($vectorStore === 'qdrant') {
+                    $this->setupQdrant();
+                } else {
+                    $this->components->info('pgvector: the migration already created `telescope_vectors`. No extra service needed.');
+                }
             }
-        } else {
+
+            $this->newLine();
             $this->chooseLlmDriver();
-        }
-
-        // ── Step 7: Vector store-specific setup ─────────────────────────────
-        $this->newLine();
-        $this->sectionHeader('Vector Store Setup', 7, $totalSteps);
-        if ($vectorStore === 'qdrant' && ! $quick) {
-            $this->setupQdrant();
-        } elseif ($vectorStore === 'pgvector') {
-            $this->components->info('pgvector: the migration already created `telescope_vectors`. No extra service needed.');
         } else {
-            $this->components->info('Skipped in --quick mode. Run `telescope-lens:status` to verify connectivity.');
+            $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'none';
+            $this->envWrites['TELESCOPE_AI_LLM_DRIVER']         = 'none';
+            $this->components->twoColumnDetail('AI', '<fg=gray>off — add it later with php artisan telescope-lens:configure</>');
         }
 
-        // ── Step 8: AI coding CLI / MCP wiring ──────────────────────────────
+        // ── Step 5: AI coding CLI / MCP wiring ──────────────────────────────
         $this->newLine();
-        $this->sectionHeader('AI Coding CLI (MCP)', 8, $totalSteps);
+        $this->sectionHeader('AI Coding CLI (MCP)', 5, $totalSteps);
         $this->line('  <fg=gray>Expose Telescope Lens as a tool in Claude Desktop / Claude Code / Cursor / Continue / opencode.</>');
         $this->line('  <fg=gray>You can then run: <fg=cyan>@telescope-lens give me failed jobs for user 1</></>');
         $this->newLine();
 
         if ($quick) {
             $this->components->info('--quick: skipping MCP wiring. Run `php artisan telescope-lens:mcp-install` later.');
-        } elseif (confirm('Wire the MCP server into your AI coding CLI now?', default: true)) {
+        } elseif (confirm('Wire the MCP server into your AI coding CLI now?', default: false,
+            hint: 'Edits your AI CLI\'s own settings file. Later: php artisan telescope-lens:mcp-install')) {
             $this->call('telescope-lens:mcp-install');
         }
 
@@ -206,7 +179,7 @@ class InstallCommand extends Command
 
         if ($queueDriver === 'sync') {
             $this->newLine();
-            $this->components->warn('Queue driver is `sync`. Real-time vector indexing will run inline on every Telescope write — switch to redis/database for production.');
+            $this->components->warn('Queue driver is `sync`: alerts (and AI indexing, if you turn it on) run inside the request. Use redis or database in production.');
         }
 
         $this->newLine();
@@ -226,9 +199,12 @@ class InstallCommand extends Command
         $lensPath = ltrim(config('telescope-lens.route.prefix', 'telescope-lens'), '/');
 
         $this->components->twoColumnDetail('UI',           '<fg=blue>' . url($lensPath) . '</>');
-        $this->components->twoColumnDetail('Vector store', "<fg=green>{$vectorStore}</>");
-        $this->components->twoColumnDetail('MCP',          '<fg=green>started automatically by your AI CLI</>');
-        $this->components->twoColumnDetail('MCP health',   '<fg=gray>php artisan telescope-lens:mcp-server --health-check</>');
+        $this->components->twoColumnDetail('AI search',    $this->embeddingsOn()
+            ? '<fg=green>' . config('telescope-lens.embedding.provider') . " embeddings, {$vectorStore}</>"
+            : '<fg=gray>off — keyword search</>');
+        $this->components->twoColumnDetail('AI root cause', \DevSarto\TelescopeLens\Support\LlmAvailability::configured()
+            ? '<fg=green>' . config('telescope-lens.llm.driver') . '</>'
+            : '<fg=gray>off</>');
 
         $channels = app(\DevSarto\TelescopeLens\Services\Alerts\AlertDispatcher::class)->channels();
         $this->components->twoColumnDetail('Issues', '<fg=green>recording — every exception Telescope stores is grouped</>');
@@ -245,13 +221,21 @@ class InstallCommand extends Command
             'php artisan telescope-lens:alerts:test    — send a sample alert to each configured channel',
             'php artisan telescope-lens:issues:backfill — group the exceptions Telescope already holds',
         ]));
-        $this->components->bulletList([
-            'php artisan telescope-lens:sync-entries   — backfill existing entries into the vector store',
-            'php artisan telescope-lens:status         — health check (DB, vector store, embedding, LLM)',
-            'php artisan telescope-lens:mcp-install    — re-wire MCP into another AI CLI later',
-            'php artisan telescope-lens:configure      — reconfigure AI providers',
-        ]);
+        $this->components->bulletList(array_values(array_filter([
+            $this->embeddingsOn() ? 'php artisan telescope-lens:sync-entries   — backfill existing entries into the vector store' : null,
+            'php artisan telescope-lens:status         — health check (DB, alerts, AI providers)',
+            'php artisan telescope-lens:configure      — add or change AI providers',
+            'php artisan telescope-lens:mcp-install    — let Claude Code, Cursor and others read your errors',
+        ])));
         $this->newLine();
+    }
+
+    /** Will entries be embedded, given what is configured or about to be written? */
+    protected function embeddingsOn(): bool
+    {
+        $provider = (string) ($this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] ?? config('telescope-lens.embedding.provider', 'none'));
+
+        return ! in_array($provider, ['', 'none', 'off', 'disabled', 'null'], true);
     }
 
     /** Is any of these keys already set (non-empty) in the application's .env? */

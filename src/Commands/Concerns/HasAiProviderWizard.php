@@ -64,6 +64,7 @@ trait HasAiProviderWizard
         $provider = select(
             label: 'Embedding provider?',
             options: [
+                'none'        => 'None           — keyword search only (set up later)',
                 'openai'      => 'OpenAI         — text-embedding-3-small   (1536-dim, paid)',
                 'ollama'      => 'Ollama         — nomic-embed-text          (768-dim,  local, no key)',
                 'mistral'     => 'Mistral AI     — mistral-embed             (1024-dim, affordable)',
@@ -73,12 +74,18 @@ trait HasAiProviderWizard
                 'huggingface' => 'HuggingFace    — BAAI/bge-m3               (1024-dim, free API)',
                 'custom'      => 'Custom URL     — any /v1/embeddings endpoint',
             ],
-            default: 'openai',
+            default: 'none',
             hint: 'Voyage AI & Jina AI have generous free tiers. Ollama is fully local.',
         );
 
         $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = $provider;
         $this->chosenEmbeddingProvider = $provider;
+
+        if ($provider === 'none') {
+            $this->components->twoColumnDetail('Embedding provider', '<fg=gray>none — keyword search</>');
+
+            return;
+        }
 
         switch ($provider) {
             case 'openai':
@@ -192,8 +199,9 @@ trait HasAiProviderWizard
         $this->newLine();
 
         $driver = select(
-            label: 'LLM for query understanding?',
+            label: 'LLM for query understanding and root cause?',
             options: [
+                'none'        => 'None           — no natural-language search or AI root cause (set up later)',
                 'openai'      => 'OpenAI         — gpt-4o-mini              (cheap, great JSON)',
                 'anthropic'   => 'Anthropic      — claude-3-5-haiku         (fast, reliable)',
                 'groq'        => 'Groq           — llama-3.1-8b-instant     (ultra-fast, free tier)',
@@ -202,13 +210,13 @@ trait HasAiProviderWizard
                 'ollama'      => 'Ollama         — fully local, no API key',
                 'openrouter'  => 'OpenRouter     — route to any model',
                 'huggingface' => 'HuggingFace    — Mistral-7B-Instruct',
-                'none'        => 'None           — disable LLM (classic search only)',
             ],
-            default: 'openai',
+            default: 'none',
             hint: 'Pick "none" to skip natural-language parsing entirely.',
         );
 
         if ($driver === 'none') {
+            $this->envWrites['TELESCOPE_AI_LLM_DRIVER']       = 'none';
             $this->envWrites['TELESCOPE_AI_QUERY_PROCESSING'] = 'false';
             $this->components->twoColumnDetail('LLM', '<fg=yellow>disabled — classic search only</>');
             return;
