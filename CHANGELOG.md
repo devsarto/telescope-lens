@@ -4,6 +4,26 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
+## [1.1.1] — 2026-12-15
+
+### Changed
+
+- **The installer chooses no AI for you.** One question, "Set up AI features now?",
+  defaults to no; with no, the embedding provider and LLM are set to `none` and the vector
+  store questions are skipped. Every provider list now starts on, and pre-selects, "None".
+  Before, pressing Enter configured pgvector, OpenAI embeddings and OpenAI as the LLM.
+- **MCP wiring defaults to no** in the installer, because it edits your AI CLI's own
+  settings file. `php artisan telescope-lens:mcp-install` does it whenever you want.
+- **No provider unless you set one.** With nothing in `.env`, the embedding provider is
+  now `none` (was Hugging Face) and the LLM is `none` (was OpenAI). Apps that relied on
+  the old defaults keep them: Hugging Face is still used when `HF_TOKEN` is set, OpenAI
+  when `OPENAI_API_KEY` is set.
+- `telescope-lens:configure` asks for the embedding provider first and the vector store
+  only when there will be embeddings.
+- `telescope-lens:status` no longer checks Qdrant or vector sync when nothing is embedded.
+
+---
+
 ## [1.1.0] — 2026-12-15
 
 Run `php artisan migrate` (three new tables: `telescope_lens_alert_log`,

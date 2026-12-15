@@ -33,7 +33,9 @@ return [
     ],
 
     'embedding' => [
-        'provider'    => env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_AI_PROVIDER', 'huggingface')),
+        // Nothing set: Hugging Face when HF_TOKEN is there (the default before 1.1.1), otherwise none
+        // — keyword search, and no calls to a provider nobody set up.
+        'provider'    => env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_AI_PROVIDER', env('HF_TOKEN', env('HF_API_KEY')) ? 'huggingface' : 'none')),
         // TELESCOPE_AI_EMBED_MODEL (preferred) or the legacy TELESCOPE_AI_EMBEDDING_MODEL both work.
         // Embedding and LLM use different model families and API endpoints — they CAN share a provider
         // (and API key) but need separate model configs.
@@ -61,7 +63,8 @@ return [
     ],
 
     'llm' => [
-        'driver'    => env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_AI_PROVIDER', 'openai')),
+        // Nothing set: OpenAI when OPENAI_API_KEY is there (the default before 1.1.1), otherwise none.
+        'driver'    => env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_AI_PROVIDER', env('OPENAI_API_KEY', env('TELESCOPE_AI_API_KEY')) ? 'openai' : 'none')),
         // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface' | 'groq' | 'gemini' | 'mistral'
 
         'openai' => [

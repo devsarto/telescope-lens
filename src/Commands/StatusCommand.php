@@ -21,10 +21,11 @@ class StatusCommand extends Command
 
         // ── Config ─────────────────────────────────────────────────────────
         $this->line('<options=bold>Config</>');
-        $this->components->twoColumnDetail('Vector store', config('telescope-lens.vector_store.driver', 'qdrant'));
+        $embeddingsOn = \DevSarto\TelescopeLens\Support\EmbeddingAvailability::configured();
+        $this->components->twoColumnDetail('Vector store', $embeddingsOn ? config('telescope-lens.vector_store.driver', 'qdrant') : '<fg=gray>not used</>');
         $this->components->twoColumnDetail(
             'Embedding',
-            config('telescope-lens.embedding.provider', '—') . ' / ' . config('telescope-lens.embedding.model', '—')
+            $embeddingsOn ? config('telescope-lens.embedding.provider', '—') . ' / ' . config('telescope-lens.embedding.model', '—') : '<fg=gray>none — keyword search</>'
         );
         $llmDriver = config('telescope-lens.llm.driver', '—');
         $llmModel  = config("telescope-lens.llm.{$llmDriver}.model", '—');
@@ -40,7 +41,10 @@ class StatusCommand extends Command
         $this->line('<options=bold>Connections</>');
 
         $vectorDriver = config('telescope-lens.vector_store.driver', 'qdrant');
-        if ($vectorDriver === 'qdrant') {
+        $embedding    = (string) config('telescope-lens.embedding.provider', 'none');
+        if (in_array($embedding, ['', 'none', 'off', 'disabled', 'null'], true)) {
+            $this->components->twoColumnDetail('Vector store', '<fg=gray>not used — no embedding provider (keyword search)</>');
+        } elseif ($vectorDriver === 'qdrant') {
             $qdrantUrl = config('telescope-lens.qdrant.url', 'http://localhost:6333');
             $qdrantOk  = $this->checkHttp($qdrantUrl);
             $this->components->twoColumnDetail(
@@ -136,7 +140,9 @@ class StatusCommand extends Command
 
             // Vector sync status — use telescope_vectors.embedded_at, not search_text
             // (search_text is written at entry creation time; embedded_at is written by IndexBatchJob).
-            try {
+            if (! \DevSarto\TelescopeLens\Support\EmbeddingAvailability::configured()) {
+                $this->components->twoColumnDetail('Vectors', '<fg=gray>not used — keyword search</>');
+            } else try {
                 $conn       = $this->getTelescopeConnection();
                 $vectorCount = \Illuminate\Support\Facades\DB::connection($conn)
                     ->table('telescope_vectors')
