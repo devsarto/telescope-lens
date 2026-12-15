@@ -10,6 +10,8 @@ coding assistant can read all of it.
 
 No SaaS, no agent, no extra service: it is a Composer package and four tables.
 
+[![Packagist Version](https://img.shields.io/packagist/v/devsarto/telescope-lens)](https://packagist.org/packages/devsarto/telescope-lens)
+[![Downloads](https://img.shields.io/packagist/dt/devsarto/telescope-lens)](https://packagist.org/packages/devsarto/telescope-lens/stats)
 [![Tests](https://github.com/devsarto/telescope-lens/actions/workflows/tests.yml/badge.svg)](https://github.com/devsarto/telescope-lens/actions/workflows/tests.yml)
 ![Laravel](https://img.shields.io/badge/Laravel-11%20%7C%2012%20%7C%2013-red)
 ![PHP](https://img.shields.io/badge/PHP-%5E8.2-777BB4)
@@ -49,6 +51,8 @@ No SaaS, no agent, no extra service: it is a Composer package and four tables.
 composer require devsarto/telescope-lens
 php artisan telescope-lens:install --quick     # publishes config, runs migrations
 ```
+
+Package page: [packagist.org/packages/devsarto/telescope-lens](https://packagist.org/packages/devsarto/telescope-lens).
 
 Open `/telescope-lens`. Exceptions that Telescope records from now on show up under
 **Issues**. To group the ones it already holds:
@@ -303,7 +307,7 @@ Full reference: [`config/telescope-lens.php`](config/telescope-lens.php).
 | PHP | `^8.2` |
 | Laravel | `11 / 12 / 13` |
 | Laravel Telescope | `^5` |
-| Database | PostgreSQL, SQLite or MySQL / MariaDB (whatever Telescope uses). The test suite runs on SQLite and the full flow has been exercised on PostgreSQL 16; MySQL goes through the same query-builder code but is not covered by an automated run yet. |
+| Database | PostgreSQL, SQLite or MySQL / MariaDB (whatever Telescope uses). CI runs the test suite on SQLite, PostgreSQL and MySQL. |
 | Guzzle | `^7` or `^8` |
 | pgvector or Qdrant | Optional — for semantic search |
 | LLM provider | Optional — for natural-language query parsing |
