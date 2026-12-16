@@ -2,10 +2,10 @@
 
 namespace DevSarto\TelescopeLens\Services\Issues;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Contracts\LLMProvider;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\Support\LlmAvailability;
-use Illuminate\Support\Facades\Log;
 
 /**
  * AI root-cause analysis for one issue.
@@ -67,7 +67,7 @@ PROMPT;
                 900,
             ));
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: AI issue analysis failed', ['issue_id' => $issueId, 'error' => $e->getMessage()]);
+            LensLog::warning('AI issue analysis failed', ['issue_id' => $issueId, 'error' => $e->getMessage()]);
 
             return ['found' => true, 'available' => false, 'reason' => 'AI provider call failed.'];
         }

@@ -2,11 +2,11 @@
 
 namespace DevSarto\TelescopeLens\Services\Alerts;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Mail\IssueAlertMail;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -43,10 +43,9 @@ class AlertSender
                 $results[$name] = true;
             } catch (\Throwable $e) {
                 $results[$name] = $e->getMessage();
-                Log::warning("telescope-lens: {$name} alert failed", [
+                LensLog::warning("{$name} alert failed", [
                     'issue_id'  => $issue->id ?? null,
                     'exception' => $e->getMessage(),
-                    'telescope_lens' => true,
                 ]);
             }
         }
@@ -114,7 +113,7 @@ class AlertSender
                 $results[$name] = true;
             } catch (\Throwable $e) {
                 $results[$name] = $e->getMessage();
-                Log::warning("telescope-lens: {$name} notice failed", ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+                LensLog::warning("{$name} notice failed", ['exception' => $e->getMessage()]);
             }
         }
 

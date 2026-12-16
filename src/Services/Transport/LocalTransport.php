@@ -2,8 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Services\Transport;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
-use Illuminate\Support\Facades\Log;
 
 /** Records the event in this application's own database; spools it when the database is not there. */
 class LocalTransport implements EventTransport
@@ -37,7 +37,7 @@ class LocalTransport implements EventTransport
 
             return true;
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: spooled events could not be recorded yet', ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+            LensLog::warning('spooled events could not be recorded yet', ['exception' => $e->getMessage()]);
 
             return false;
         }

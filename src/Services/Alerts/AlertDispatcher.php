@@ -2,12 +2,12 @@
 
 namespace DevSarto\TelescopeLens\Services\Alerts;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Events\IssueAlertRaised;
 use DevSarto\TelescopeLens\Jobs\SendAlertNoticeJob;
 use DevSarto\TelescopeLens\Jobs\SendIssueAlertJob;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Decides whether an issue event deserves an alert and hands it to the queue.
@@ -98,7 +98,7 @@ class AlertDispatcher
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: could not evaluate alert rules', ['issue_id' => $issue->id ?? null, 'exception' => $e->getMessage(), 'telescope_lens' => true]);
+            LensLog::warning('could not evaluate alert rules', ['issue_id' => $issue->id ?? null, 'exception' => $e->getMessage()]);
         }
     }
 
@@ -146,7 +146,7 @@ class AlertDispatcher
         try {
             event(new IssueAlertRaised($issueId, $reason));
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: an IssueAlertRaised listener failed', ['issue_id' => $issueId, 'exception' => $e->getMessage(), 'telescope_lens' => true]);
+            LensLog::warning('an IssueAlertRaised listener failed', ['issue_id' => $issueId, 'exception' => $e->getMessage()]);
         }
 
         $channels = $rule['channels'] ?? null;
@@ -231,7 +231,7 @@ class AlertDispatcher
             try {
                 event(new IssueAlertRaised($issueId, $reason));
             } catch (\Throwable $e) {
-                Log::warning('telescope-lens: an IssueAlertRaised listener failed', [
+                LensLog::warning('an IssueAlertRaised listener failed', [
                     'issue_id'  => $issueId,
                     'exception' => $e->getMessage(),
                 ]);
@@ -245,7 +245,7 @@ class AlertDispatcher
 
             return true;
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: could not raise issue alert', [
+            LensLog::warning('could not raise issue alert', [
                 'issue_id'  => $issueId,
                 'reason'    => $reason,
                 'exception' => $e->getMessage(),
@@ -295,7 +295,7 @@ class AlertDispatcher
         $sent = (int) Cache::increment($key);
 
         if ($sent === $max + 1) {
-            Log::warning("telescope-lens: alert cap of {$max}/hour reached — further alerts this hour are suppressed.");
+            LensLog::warning("alert cap of {$max}/hour reached — further alerts this hour are suppressed.");
 
             // Say so once on the channels themselves: silence after a burst of alerts would
             // otherwise read as "it stopped", when new issues are still arriving.

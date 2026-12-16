@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Jobs;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Services\Alerts\AlertSender;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Bus\Queueable;
@@ -55,7 +56,7 @@ class SendIssueAlertJob implements ShouldQueue
                     ->delay(now()->addSeconds(30 * $this->attempt));
             }
         } catch (\Throwable $e) {
-            logger()->warning('telescope-lens: issue alert job failed', [
+            LensLog::warning('issue alert job failed', [
                 'issue_id'  => $this->issueId,
                 'exception' => $e->getMessage(),
             ]);

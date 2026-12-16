@@ -2,7 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Listeners;
 
-use Illuminate\Support\Facades\Log;
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
 
 /**
@@ -45,8 +45,8 @@ class TelescopeListener
             }
         } catch (\Throwable $e) {
             try {
-                Log::warning('telescope-lens: TelescopeListener failed silently', [
-                    'class' => $e::class, 'telescope_lens' => true,
+                LensLog::warning('TelescopeListener failed silently', [
+                    'class' => $e::class,
                 ]);
             } catch (\Throwable) {
                 // Logging failures must not interrupt Telescope.

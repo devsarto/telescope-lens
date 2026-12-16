@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Jobs;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Services\Alerts\AlertSender;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,7 +31,7 @@ class SendAlertNoticeJob implements ShouldQueue
         try {
             $sender->notice($this->notice, $this->channels);
         } catch (\Throwable $e) {
-            logger()->warning('telescope-lens: alert notice job failed', ['exception' => $e->getMessage()]);
+            LensLog::warning('alert notice job failed', ['exception' => $e->getMessage()]);
         }
     }
 }

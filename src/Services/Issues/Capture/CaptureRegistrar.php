@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Services\Issues\Capture;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Foundation\Application;
@@ -185,12 +186,8 @@ class CaptureRegistrar
 
         $events->listen(MessageLogged::class, fn ($event) => $this->quietly(function () use ($event, $logs, $trail) {
             // The package's own warnings, and exceptions (those arrive through the handler).
-            if (! empty($event->context['telescope_lens']) || ($event->context['exception'] ?? null) instanceof Throwable) {
-                return;
-            }
-
             $message = (string) $event->message;
-            if (str_starts_with($message, 'telescope-lens:')) {
+            if (LensLog::isOwn($message, (array) $event->context) || ($event->context['exception'] ?? null) instanceof Throwable) {
                 return;
             }
 

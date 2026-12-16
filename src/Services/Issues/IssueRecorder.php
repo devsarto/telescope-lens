@@ -2,12 +2,12 @@
 
 namespace DevSarto\TelescopeLens\Services\Issues;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Carbon\Carbon;
 use DevSarto\TelescopeLens\Services\Alerts\AlertDispatcher;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Capturer;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Groups events into persistent issues.
@@ -55,15 +55,14 @@ class IssueRecorder
                 try {
                     $recorded += $this->recordEvent($event, $alert, $backfill) ? 1 : 0;
                 } catch (\Throwable $e) {
-                    Log::warning('telescope-lens: failed to record issue', [
+                    LensLog::warning('failed to record issue', [
                         'exception' => $e->getMessage(),
                         'class'     => get_class($e),
-                        'telescope_lens' => true,
                     ]);
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: issue recorder failed', ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+            LensLog::warning('issue recorder failed', ['exception' => $e->getMessage()]);
         }
 
         return $recorded;
@@ -107,7 +106,7 @@ class IssueRecorder
         } catch (\Throwable $e) {
             if ($counted) {
                 // The occurrence is in; only a detail row failed. Retrying would count it twice.
-                Log::warning('telescope-lens: issue counted, detail not stored', ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+                LensLog::warning('issue counted, detail not stored', ['exception' => $e->getMessage()]);
 
                 return true;
             }

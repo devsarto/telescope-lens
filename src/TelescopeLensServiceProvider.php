@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -208,8 +209,7 @@ class TelescopeLensServiceProvider extends ServiceProvider
 
             return true;
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning(
-                'telescope-lens: could not add telescope_entries.search_text — ' . $e->getMessage()
+            LensLog::warning('could not add telescope_entries.search_text — ' . $e->getMessage()
             );
 
             return false;
@@ -260,8 +260,8 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 $listener->handle($entries);
             } catch (\Throwable $e) {
                 try {
-                    \Illuminate\Support\Facades\Log::warning('telescope-lens: afterStoring hook failed', [
-                        'exception' => $e::class, 'telescope_lens' => true,
+                    LensLog::warning('afterStoring hook failed', [
+                        'exception' => $e::class,
                     ]);
                 } catch (\Throwable) {
                     // A broken logger must not interrupt the remaining Telescope hooks.

@@ -115,6 +115,14 @@ it('turns error-level log lines into issues grouped by their wording', function 
     expect($issues[1]->message)->toBe('Stock sync timed out');
 });
 
+it('never files the package\'s own error-level log lines as issues', function () {
+    \DevSarto\TelescopeLens\Support\LensLog::error('HF embedding failed', ['status' => 503]);
+    Log::error('looks like ours but is not marked', ['telescope_lens' => true]);
+    app(Capturer::class)->flush();
+
+    expect(lensIssues()->count())->toBe(0);
+});
+
 it('attaches context, tags and the trail of what happened before', function () {
     TelescopeLens::context(['order_id' => 991]);
     TelescopeLens::breadcrumb('Checkout started', ['cart' => 3]);

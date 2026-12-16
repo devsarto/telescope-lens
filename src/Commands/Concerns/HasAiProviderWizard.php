@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Commands\Concerns;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use GuzzleHttp\Client;
 
 use function Laravel\Prompts\confirm;
@@ -382,7 +383,7 @@ trait HasAiProviderWizard
                 );
                 $this->components->twoColumnDetail('Collection', '<fg=green>ready</>');
             } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('telescope-lens: Qdrant createCollection failed', ['error' => $e->getMessage()]);
+                LensLog::warning('Qdrant createCollection failed', ['error' => $e->getMessage()]);
                 $this->components->warn('Could not create Qdrant collection. See log for details.');
             }
         }
@@ -488,7 +489,7 @@ trait HasAiProviderWizard
 
             return true;
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('telescope-lens: ensureVectorCheckpointTable failed', ['error' => $e->getMessage()]);
+            LensLog::error('ensureVectorCheckpointTable failed', ['error' => $e->getMessage()]);
             return false;
         }
     }

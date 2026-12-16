@@ -2,10 +2,10 @@
 
 namespace DevSarto\TelescopeLens\Http\Controllers;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\EmbedderContract;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\BatchContext;
@@ -101,7 +101,7 @@ class SearchController extends Controller
                 'filters_applied' => $intent->filters,
             ]);
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: semantic search pipeline failed, falling back to SQL', [
+            LensLog::warning('semantic search pipeline failed, falling back to SQL', [
                 'query'     => $rawQuery,
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),
@@ -324,7 +324,7 @@ class SearchController extends Controller
                 'has_more' => false,
             ]);
         } catch (\Throwable $e) {
-            Log::debug('telescope-lens searchSimilar failed', ['error' => $e->getMessage()]);
+            LensLog::debug('searchSimilar failed', ['error' => $e->getMessage()]);
             return response()->json(['entries' => [], 'has_more' => false]);
         }
     }

@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Http\Controllers;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
 use DevSarto\TelescopeLens\Services\Monitor\AppMonitor;
 use DevSarto\TelescopeLens\Services\Monitor\AppRegistry;
@@ -9,7 +10,6 @@ use DevSarto\TelescopeLens\Services\Monitor\EventNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
@@ -64,7 +64,7 @@ class IngestController extends Controller
                 $recorder->recordEvent($event, alert: $alerts, dedupe: true);
                 $accepted++;
             } catch (\Throwable $e) {
-                Log::warning('telescope-lens: ingest could not record an event', ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+                LensLog::warning('ingest could not record an event', ['exception' => $e->getMessage()]);
 
                 // Nothing was counted, so the agent may send the whole batch again.
                 return response()->json(['error' => 'Storage is not available.'], 503);

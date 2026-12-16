@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Jobs;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Services\Integrations\TicketCreator;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -45,13 +46,12 @@ class CreateTicketJob implements ShouldQueue
                 static::dispatch($this->issueId, $this->target, $this->action, $this->attempt + 1, $this->regression ?? null)
                     ->delay(now()->addMinutes(2 * $this->attempt));
             }
-            logger()->warning('telescope-lens: automatic ticket failed', [
+            LensLog::warning('automatic ticket failed', [
                 'issue_id'  => $this->issueId,
                 'target'    => $this->target,
                 'action'    => $this->action,
                 'exception' => $e->getMessage(),
                 'attempt'   => $this->attempt,
-                'telescope_lens' => true,
             ]);
         }
     }

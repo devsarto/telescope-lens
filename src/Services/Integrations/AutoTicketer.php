@@ -2,10 +2,10 @@
 
 namespace DevSarto\TelescopeLens\Services\Integrations;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Jobs\CreateTicketJob;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Opens a Jira bug (or GitHub issue) by itself when a serious enough issue appears,
@@ -114,7 +114,7 @@ class AutoTicketer
                 break;   // one ticket per issue, in the first tracker that wants it
             }
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: could not consider an automatic ticket', ['issue_id' => $issue->id ?? null, 'exception' => $e->getMessage(), 'telescope_lens' => true]);
+            LensLog::warning('could not consider an automatic ticket', ['issue_id' => $issue->id ?? null, 'exception' => $e->getMessage()]);
         }
     }
 
@@ -145,7 +145,7 @@ class AutoTicketer
         $n = (int) Cache::increment($key);
 
         if ($n === $max + 1) {
-            Log::warning("telescope-lens: {$max} automatic {$target} tickets this hour; new issues past that get none (use the button on the issue)", ['telescope_lens' => true]);
+            LensLog::warning("{$max} automatic {$target} tickets this hour; new issues past that get none (use the button on the issue)");
         }
 
         return $n <= $max;

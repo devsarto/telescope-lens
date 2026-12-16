@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Services\Transport;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Jobs\DeliverEventJob;
 use DevSarto\TelescopeLens\Services\Issues\Capture\EventFilter;
 use DevSarto\TelescopeLens\TelescopeLens;
@@ -67,7 +68,7 @@ final class DeferredTransport implements EventTransport
         }
 
         try {
-            logger()->warning('telescope-lens: event delivery and spooling failed', ['telescope_lens' => true]);
+            LensLog::warning('event delivery and spooling failed');
         } catch (\Throwable) {
         }
 
@@ -116,7 +117,7 @@ final class DeferredTransport implements EventTransport
             if (! config('telescope-lens.spool.enabled', true) || ! $pending->write($summary)) {
                 // A full remote spool must never hold up unrelated local issues.
                 try {
-                    logger()->warning('telescope-lens: monitor summary dropped', ['telescope_lens' => true]);
+                    LensLog::warning('monitor summary dropped');
                 } catch (\Throwable) {
                 }
                 break;

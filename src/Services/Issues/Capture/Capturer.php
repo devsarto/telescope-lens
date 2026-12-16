@@ -2,8 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Services\Issues\Capture;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Services\Transport\EventTransport;
-use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -194,7 +194,7 @@ class Capturer
     {
         try {
             // `telescope_lens` marks the line as ours, so it is never captured as an issue itself.
-            Log::warning('telescope-lens: ' . $what, ['exception' => $e->getMessage(), 'class' => get_class($e), 'telescope_lens' => true]);
+            LensLog::warning($what, ['exception' => $e->getMessage(), 'class' => get_class($e)]);
         } catch (Throwable) {
             // Logging is broken too; there is nowhere left to say so.
         }
