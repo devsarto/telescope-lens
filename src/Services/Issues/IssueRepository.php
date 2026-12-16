@@ -3,6 +3,7 @@
 namespace DevSarto\TelescopeLens\Services\Issues;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 use Carbon\Carbon;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
@@ -449,11 +450,17 @@ class IssueRepository
             return 0;
         }
 
-        foreach ([
+        $tables = [
             'telescope_lens_issue_events', 'telescope_lens_issue_users', 'telescope_lens_issue_stats',
             'telescope_lens_issue_tags', 'telescope_lens_issue_activity', 'telescope_lens_merged_fingerprints',
             'telescope_lens_alert_log',
-        ] as $table) {
+        ];
+        // Added in 1.2: an application that has not migrated yet can still delete and prune.
+        if (Schema::connection($this->getTelescopeConnection())->hasTable('telescope_lens_ticket_deliveries')) {
+            $tables[] = 'telescope_lens_ticket_deliveries';
+        }
+
+        foreach ($tables as $table) {
             $this->telescopeQuery($table)->whereIn('issue_id', $ids)->delete();
         }
 

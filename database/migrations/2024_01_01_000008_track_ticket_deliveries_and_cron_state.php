@@ -17,7 +17,8 @@ return new class extends Migration
         if (! $schema->hasTable('telescope_lens_ticket_deliveries')) {
             $schema->create('telescope_lens_ticket_deliveries', function (Blueprint $table) {
                 $table->bigIncrements('id');
-                $table->foreignId('issue_id')->constrained('telescope_lens_issues')->cascadeOnDelete();
+                // No foreign key, like the other issue tables: IssueRepository::delete() removes these rows.
+                $table->unsignedBigInteger('issue_id');
                 $table->string('target', 12);
                 $table->string('operation', 48);
                 $table->dateTime('started_at');

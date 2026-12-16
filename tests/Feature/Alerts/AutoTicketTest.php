@@ -363,3 +363,16 @@ it('requires explicit confirmation before releasing an abandoned reservation', f
     expect($tickets->createIfMissing($issue->id, 'jira'))->toBe('https://acme.atlassian.test/browse/OPS-1');
     Http::assertSentCount(1);
 });
+
+it('removes an issue\'s ticket delivery records when the issue is deleted', function () {
+    $issue = lensIssue();
+    $other = lensIssue();
+    $deliveries = DB::connection('testing')->table('telescope_lens_ticket_deliveries');
+    foreach ([$issue, $other] as $row) {
+        $deliveries->insert(['issue_id' => $row->id, 'target' => 'jira', 'operation' => 'create', 'started_at' => now(), 'result' => 'https://x.test/browse/OPS-1']);
+    }
+
+    app(DevSarto\TelescopeLens\Services\Issues\IssueRepository::class)->delete([$issue->id]);
+
+    expect($deliveries->pluck('issue_id')->map(fn ($id) => (int) $id)->all())->toBe([(int) $other->id]);
+});
