@@ -223,6 +223,19 @@ it('accepts a replayed event once', function () {
     expect($recorder->recordEvent(['id' => 'x', 'class' => 'A', 'fingerprint' => 'not-a-hash']))->toBeFalse();
 });
 
+it('does not keep an event id marked when the event recorded nothing', function () {
+    $event    = app(EventBuilder::class)->fromThrowable(captureThrow());
+    $recorder = app(IssueRecorder::class);
+    $recorder->recordEvent(['occurred_at' => now()->subHours(2)->toDateTimeString()] + $event);
+    $recorder->recordEvent(['occurred_at' => now()->toDateTimeString()] + $event);
+
+    // History inside the span the issue already covers: nothing is counted, so the id must stay free.
+    $old = ['id' => 'replayed-1', 'occurred_at' => now()->subHour()->toDateTimeString()] + $event;
+    expect($recorder->recordEvent($old, backfill: true, dedupe: true))->toBeFalse();
+
+    expect(DB::connection('testing')->table('telescope_lens_seen_events')->where('event_id', 'replayed-1')->exists())->toBeFalse();
+});
+
 it('keeps the same error from two applications apart', function () {
     $event    = app(EventBuilder::class)->fromThrowable(captureThrow());
     $recorder = app(IssueRecorder::class);
