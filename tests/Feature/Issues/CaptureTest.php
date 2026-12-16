@@ -115,6 +115,14 @@ it('turns error-level log lines into issues grouped by their wording', function 
     expect($issues[1]->message)->toBe('Stock sync timed out');
 });
 
+it('never files the package\'s own error-level log lines as issues', function () {
+    \DevSarto\TelescopeLens\Support\LensLog::error('HF embedding failed', ['status' => 503]);
+    Log::error('looks like ours but is not marked', ['telescope_lens' => true]);
+    app(Capturer::class)->flush();
+
+    expect(lensIssues()->count())->toBe(0);
+});
+
 it('attaches context, tags and the trail of what happened before', function () {
     TelescopeLens::context(['order_id' => 991]);
     TelescopeLens::breadcrumb('Checkout started', ['cart' => 3]);
@@ -213,6 +221,19 @@ it('accepts a replayed event once', function () {
     expect((int) lensIssues()->value('occurrences'))->toBe(1);
 
     expect($recorder->recordEvent(['id' => 'x', 'class' => 'A', 'fingerprint' => 'not-a-hash']))->toBeFalse();
+});
+
+it('does not keep an event id marked when the event recorded nothing', function () {
+    $event    = app(EventBuilder::class)->fromThrowable(captureThrow());
+    $recorder = app(IssueRecorder::class);
+    $recorder->recordEvent(['occurred_at' => now()->subHours(2)->toDateTimeString()] + $event);
+    $recorder->recordEvent(['occurred_at' => now()->toDateTimeString()] + $event);
+
+    // History inside the span the issue already covers: nothing is counted, so the id must stay free.
+    $old = ['id' => 'replayed-1', 'occurred_at' => now()->subHour()->toDateTimeString()] + $event;
+    expect($recorder->recordEvent($old, backfill: true, dedupe: true))->toBeFalse();
+
+    expect(DB::connection('testing')->table('telescope_lens_seen_events')->where('event_id', 'replayed-1')->exists())->toBeFalse();
 });
 
 it('keeps the same error from two applications apart', function () {

@@ -2,11 +2,11 @@
 
 namespace DevSarto\TelescopeLens\Services\Alerts;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Mail\IssueAlertMail;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -24,7 +24,7 @@ class AlertSender
      * @param  list<string>|null  $channels  Restrict to these channel names; null = all configured.
      * @return array<string, true|string>    Channel → true on success, error message on failure.
      */
-    public function send(object $issue, string $reason, ?array $channels = null, array $extra = []): array
+    public function send(object $issue, string $reason, ?array $channels = null, array $extra = [], ?int $regression = null): array
     {
         $payload = $this->payload($issue, $reason) + $extra;
         $results = [];
@@ -38,14 +38,14 @@ class AlertSender
                     'discord'   => $this->post($channel['webhook_url'], $this->discordMessage($payload)),
                     'pagerduty' => $this->post($this->pagerDutyUrl($channel), $this->pagerDutyEvent($payload, $channel)),
                     'webhook'   => $this->sendWebhook($payload, $channel),
+                    'jira', 'github' => $this->ticket($issue, $channel['type'], $regression),
                 };
                 $results[$name] = true;
             } catch (\Throwable $e) {
                 $results[$name] = $e->getMessage();
-                Log::warning("telescope-lens: {$name} alert failed", [
+                LensLog::warning("{$name} alert failed", [
                     'issue_id'  => $issue->id ?? null,
                     'exception' => $e->getMessage(),
-                    'telescope_lens' => true,
                 ]);
             }
         }
@@ -70,6 +70,9 @@ class AlertSender
         $title   = "{$notice['headline']} — {$app} ({$env})";
 
         foreach ($this->targets($channels) as $name => $channel) {
+            if (in_array($channel['type'], AlertChannels::TICKET_TYPES, true)) {
+                continue;   // a notice is not about one issue: nothing to open a ticket for
+            }
             try {
                 match ($channel['type']) {
                     'mail' => $this->mailer($channel)->raw(
@@ -110,7 +113,7 @@ class AlertSender
                 $results[$name] = true;
             } catch (\Throwable $e) {
                 $results[$name] = $e->getMessage();
-                Log::warning("telescope-lens: {$name} notice failed", ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+                LensLog::warning("{$name} notice failed", ['exception' => $e->getMessage()]);
             }
         }
 
@@ -122,7 +125,26 @@ class AlertSender
     {
         $all = app(AlertChannels::class)->all();
 
-        return $channels === null ? $all : array_intersect_key($all, array_flip($channels));
+        // "Every channel" means every place that is told; opening tickets has to be asked for by name.
+        return $channels === null
+            ? array_filter($all, fn ($c) => ! in_array($c['type'], AlertChannels::TICKET_TYPES, true))
+            : array_intersect_key($all, array_flip($channels));
+    }
+
+    /**
+     * A rule sent this issue to a tracker: open its ticket, or, when it came back and
+     * already has one, comment on it. Any other alert on an issue that has a ticket is a no-op.
+     */
+    private function ticket(object $issue, string $target, ?int $regression): void
+    {
+        $tickets = app(\DevSarto\TelescopeLens\Services\Integrations\TicketCreator::class);
+        $linked  = (string) ($issue->external_url ?? '');
+
+        if ($linked === '') {
+            $tickets->createIfMissing((int) $issue->id, $target, 'rule');
+        } elseif ($regression !== null && $tickets::targetOf($linked) === $target) {
+            $tickets->commentRegression((int) $issue->id, $target, $regression);
+        }
     }
 
     /** Channel-neutral description of the alert. Also the body of the generic webhook. */

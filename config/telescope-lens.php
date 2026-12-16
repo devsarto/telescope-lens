@@ -2,6 +2,12 @@
 
 return [
 
+    // Leave unset to honour an existing Telescope configuration.
+    'storage_connection' => env('TELESCOPE_DB_CONNECTION'),
+    'async_events' => env('TELESCOPE_LENS_ASYNC_EVENTS', false),
+    'forward_events' => env('TELESCOPE_LENS_FORWARD_EVENTS', false),
+    'event_queue' => env('TELESCOPE_LENS_EVENT_QUEUE'),
+
     /*
     |--------------------------------------------------------------------------
     | Vector Store Driver
@@ -486,6 +492,8 @@ return [
             'repository' => env('TELESCOPE_LENS_GITHUB_REPOSITORY'),   // acme/shop
             'labels'     => ['bug'],
             'api_url'    => env('TELESCOPE_LENS_GITHUB_API', 'https://api.github.com'),
+            'auto'       => env('TELESCOPE_LENS_GITHUB_AUTO', 'off'),       // off | high | medium | all
+            'assignee'   => env('TELESCOPE_LENS_GITHUB_ASSIGNEE'),          // GitHub username
         ],
         'jira' => [
             'url'        => env('TELESCOPE_LENS_JIRA_URL'),            // https://acme.atlassian.net
@@ -494,7 +502,22 @@ return [
             'project'    => env('TELESCOPE_LENS_JIRA_PROJECT'),        // project key, e.g. OPS
             'issue_type' => env('TELESCOPE_LENS_JIRA_ISSUE_TYPE', 'Bug'),
             'labels'     => [],
+
+            // Open a bug by itself for issues this serious (comment on it when one comes back):
+            //   high   — crashes, critical / alert / emergency logs, unhandled exceptions
+            //   medium — the above plus every other error (handled exceptions, error logs)
+            //   all    — also warnings: slow requests, slow queries, N+1
+            //   off    — only from the "Create ticket" button (default)
+            'auto'       => env('TELESCOPE_LENS_JIRA_AUTO', 'off'),
+            // Jira account ID to assign automatic and manual tickets to. Empty: the project default.
+            'assignee'   => env('TELESCOPE_LENS_JIRA_ASSIGNEE'),
+            // When the issue is assigned in the dashboard to an e-mail Jira knows, give it to that person.
+            'assign_from_dashboard' => env('TELESCOPE_LENS_JIRA_ASSIGN_FROM_DASHBOARD', true),
         ],
+
+        // Where automatic tickets may come from ('*' for anywhere), and how many an hour at most.
+        'auto_environments' => env('TELESCOPE_LENS_TICKET_AUTO_ENVIRONMENTS', 'production'),
+        'auto_max_per_hour' => (int) env('TELESCOPE_LENS_TICKET_AUTO_MAX_PER_HOUR', 10),
     ],
 
     /*
@@ -520,7 +543,7 @@ return [
         // often carry SQL with bound values.
         'redact_alerts'   => filter_var(env('TELESCOPE_LENS_REDACT_ALERTS', true), FILTER_VALIDATE_BOOLEAN),
         // Mask them in what is stored about an issue as well (message, breadcrumbs, context).
-        // Unset = decided by mode: on for an agent, whose events leave the server.
+        // Defaults to on in production and in agent mode.
         'redact_stored'   => env('TELESCOPE_LENS_REDACT_STORED'),
         'send_source'     => filter_var(env('TELESCOPE_LENS_SEND_SOURCE', true), FILTER_VALIDATE_BOOLEAN),
         // Extra PCRE patterns to mask, e.g. '/acct_[A-Za-z0-9]+/'.

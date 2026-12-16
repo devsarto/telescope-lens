@@ -2,8 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Services;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\LLMProvider;
 use DevSarto\TelescopeLens\Dtos\SearchIntent;
 
@@ -30,7 +30,7 @@ class QueryProcessorService
             $raw = Cache::remember($cacheKey, $ttl, fn (): array => $this->llm->parseIntent($query));
             return SearchIntent::fromArray($raw);
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: QueryProcessorService failed, using passthrough fallback', [
+            LensLog::warning('QueryProcessorService failed, using passthrough fallback', [
                 'query'     => $query,
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),

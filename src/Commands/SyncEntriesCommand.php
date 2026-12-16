@@ -2,9 +2,9 @@
 
 namespace DevSarto\TelescopeLens\Commands;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
 use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
@@ -75,7 +75,7 @@ class SyncEntriesCommand extends Command
                 try {
                     $ok = $this->vectorStore->reset();
                 } catch (\Throwable $e) {
-                    Log::error('telescope-lens: vector store reset failed', ['exception' => $e->getMessage()]);
+                    LensLog::error('vector store reset failed', ['exception' => $e->getMessage()]);
                     $ok = false;
                 }
                 return $ok;
@@ -253,7 +253,7 @@ class SyncEntriesCommand extends Command
                     $dispatched++;
                 } catch (\Throwable $e) {
                     $failed++;
-                    Log::warning('telescope-lens: SyncEntriesCommand job dispatch failed', [
+                    LensLog::warning('SyncEntriesCommand job dispatch failed', [
                         'exception' => $e->getMessage(),
                     ]);
                 }

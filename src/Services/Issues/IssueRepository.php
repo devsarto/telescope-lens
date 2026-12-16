@@ -2,6 +2,9 @@
 
 namespace DevSarto\TelescopeLens\Services\Issues;
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
 use Carbon\Carbon;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
 use DevSarto\TelescopeLens\Support\Like;
@@ -58,6 +61,80 @@ class IssueRepository
             'environments' => $this->environments(),
             'apps'         => $this->issues()->where('app', '!=', '')->distinct()->orderBy('app')->pluck('app')->all(),
             'assignees'    => $this->issues()->whereNotNull('assignee')->distinct()->orderBy('assignee')->pluck('assignee')->all(),
+            'facets'       => $this->facets($filters, $status),
+        ];
+    }
+
+    /**
+     * How many issues each filter value would show, given the other filters: the counts
+     * next to every option in the filter menus.
+     *
+     * @return array<string, array<string, int>>
+     */
+    public function facets(array $filters, string $status): array
+    {
+        $out = [];
+
+        foreach (['level', 'type', 'environment', 'app', 'assignee'] as $facet) {
+            $query = $this->filtered(array_merge($filters, [$facet => '']));
+            if (in_array($status, IssueRecorder::STATUSES, true)) {
+                $query->where('status', $status);
+            }
+
+            $column = $facet === 'assignee' ? DB::raw("coalesce(assignee, '') as value") : DB::raw("{$facet} as value");
+            $rows   = $query->select($column, DB::raw('count(*) as n'))->groupBy($facet === 'assignee' ? 'assignee' : $facet)->get();
+
+            $out[$facet] = [];
+            foreach ($rows as $row) {
+                $key = (string) $row->value;
+                if ($facet === 'assignee' && $key === '') {
+                    $key = 'none';
+                }
+                if ($facet === 'app' && $key === '') {
+                    continue;
+                }
+                $out[$facet][$key] = ($out[$facet][$key] ?? 0) + (int) $row->n;
+            }
+            arsort($out[$facet]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * What to show before an issue is picked: the last 24 hours at a glance.
+     *
+     * @return array{events_24h: int, new_24h: int, regressed_24h: int, unresolved: int, by_level: array<string, int>, loudest: list<array>}
+     */
+    public function overview(array $filters = []): array
+    {
+        $since   = now()->subDay()->toDateTimeString();
+        $open    = fn () => $this->filtered($filters)->where('status', IssueRecorder::STATUS_UNRESOLVED);
+        $ids     = $this->filtered($filters)->select('id');
+        $buckets = $this->telescopeQuery('telescope_lens_issue_stats')
+            ->where('bucket', '>=', now()->startOfHour()->subHours(23)->toDateTimeString())
+            ->whereIn('issue_id', $ids);
+
+        $loudest = (clone $buckets)->select('issue_id', DB::raw('sum(count) as n'))->groupBy('issue_id')
+            ->orderByDesc('n')->limit(5)->get();
+        $rows = $this->issues()->whereIn('id', $loudest->pluck('issue_id')->all())->get(['id', 'exception_class', 'message', 'level', 'status', 'culprit', 'environment'])->keyBy('id');
+
+        return [
+            'events_24h'    => (int) (clone $buckets)->sum('count'),
+            'new_24h'       => $this->filtered($filters)->where('first_seen_at', '>=', $since)->count(),
+            'regressed_24h' => $this->filtered($filters)->where('regressed_at', '>=', $since)->count(),
+            'unresolved'    => $open()->count(),
+            'by_level'      => $open()->select('level', DB::raw('count(*) as n'))->groupBy('level')->pluck('n', 'level')->map(fn ($n) => (int) $n)->all(),
+            'loudest'       => $loudest->map(fn ($r) => isset($rows[$r->issue_id]) ? [
+                'id'          => (int) $r->issue_id,
+                'short_class' => class_basename(str_replace('\\', '/', (string) $rows[$r->issue_id]->exception_class)),
+                'message'     => mb_substr((string) $rows[$r->issue_id]->message, 0, 140),
+                'level'       => $rows[$r->issue_id]->level,
+                'status'      => $rows[$r->issue_id]->status,
+                'culprit'     => $rows[$r->issue_id]->culprit,
+                'environment' => $rows[$r->issue_id]->environment,
+                'events_24h'  => (int) $r->n,
+            ] : null)->filter()->values()->all(),
         ];
     }
 
@@ -373,11 +450,17 @@ class IssueRepository
             return 0;
         }
 
-        foreach ([
+        $tables = [
             'telescope_lens_issue_events', 'telescope_lens_issue_users', 'telescope_lens_issue_stats',
             'telescope_lens_issue_tags', 'telescope_lens_issue_activity', 'telescope_lens_merged_fingerprints',
             'telescope_lens_alert_log',
-        ] as $table) {
+        ];
+        // Added in 1.2: an application that has not migrated yet can still delete and prune.
+        if (Schema::connection($this->getTelescopeConnection())->hasTable('telescope_lens_ticket_deliveries')) {
+            $tables[] = 'telescope_lens_ticket_deliveries';
+        }
+
+        foreach ($tables as $table) {
             $this->telescopeQuery($table)->whereIn('issue_id', $ids)->delete();
         }
 

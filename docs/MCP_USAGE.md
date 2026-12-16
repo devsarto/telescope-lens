@@ -81,7 +81,7 @@ The MCP server exposes 11 tools. Tool descriptions are written for the LLM, so i
 | `find_similar_batches`     | Semantic similarity over batches — finds recurring patterns.                |
 | `list_issues`              | Issues (grouped exceptions) with counts, users affected, status, location.  |
 | `get_issue`                | One issue: stack trace, code at the throw site, trend, recent occurrences.  |
-| `update_issue_status`      | Mark an issue `resolved`, `ignored` or `unresolved`.                        |
+| `update_issue_status`      | Mark an issue `resolved`, `ignored` or `unresolved` (needs `ALLOW_WRITES`). |
 
 ### Working with issues
 
@@ -200,7 +200,7 @@ If your client isn't covered by `mcp-install`, drop this into its config:
 | `mcp.max_results`                  | 100     | Hard cap on `limit` per tool call                  |
 | `mcp.max_response_chars`           | 50000   | Total response cap — keeps your AI context safe    |
 | `rate_limit.search`                | 100/min | Rate limit for the underlying search endpoint      |
-| `mcp.allow_writes`                 | true    | `false` refuses `update_issue_status`              |
+| `mcp.allow_writes`                 | false   | `true` allows `update_issue_status`                |
 
 All filters are whitelist-validated and parameter-bound — you cannot smuggle SQL through prompt-injected arguments.
 
@@ -208,7 +208,7 @@ All filters are whitelist-validated and parameter-bound — you cannot smuggle S
 
 ## What it can't do (intentional)
 
-- Modify or delete Telescope entries. The only write is an issue's status (`update_issue_status`), and `TELESCOPE_LENS_MCP_ALLOW_WRITES=false` turns that off.
+- Modify or delete Telescope entries. The only write is an issue's status (`update_issue_status`), and it is refused unless `TELESCOPE_LENS_MCP_ALLOW_WRITES=true`.
 - Run arbitrary SQL — only the typed filter set above.
 - Talk to your LLM — that's your CLI's job. The MCP only retrieves and formats.
 

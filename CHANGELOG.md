@@ -4,6 +4,100 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
+## [1.2.0] — Unreleased
+
+Run `php artisan migrate` before restarting workers. Migration `000007` adds scheduled-task
+history. Migration `000008` tracks skipped and overlapping runs and records ticket deliveries.
+
+### Storage and delivery
+
+- Added dedicated Telescope storage setup, schema preparation and strict status checks.
+  Quick installation leaves the Telescope layout intact. Use --inject-ui to opt in.
+- Added encrypted issue jobs and optional forwarding with independent summary retries.
+- Issue masking defaults on in production and agent mode. Monitor delivery requires
+  verified HTTPS outside local and testing environments. Review [upgrade steps](docs/ISOLATED_STORAGE.md).
+
+### Fixed
+
+- Count failed scheduled commands once, wait for background completion, and omit
+  durations when overlapping runs cannot be identified. Respect deliberate skips
+  and detect overdue tasks even when their interval is shorter than the grace period.
+- Coordinate ticket creation across workers and reuse saved tracker results on retry.
+  A snooze ending no longer increases regression counts or sends regression comments.
+- Keep weekly chart totals consistent with the route table, cancel superseded requests
+  and support immutable Laravel dates.
+- `issues:backfill` now adds older history to issues that live capture opened first,
+  and a second run still adds nothing.
+- An agent's spool no longer stalls behind events captured for the local database
+  before a switch to agent mode: they move to `spool/held` and the rest are delivered.
+- The package's own error logs (embedding and Qdrant failures) are no longer recorded
+  as issues in your application.
+- `telescope-lens:status` shows tracker writes that need checking with `tickets:reconcile`.
+
+### Added
+
+- **Automatic Jira bugs.** `TELESCOPE_LENS_JIRA_AUTO=high|medium|all` opens a bug by itself
+  for new issues at that level or above (`high`: crashes, critical logs, unhandled
+  exceptions; `medium`: every error; `all`: performance warnings too). One bug per issue,
+  a comment on it when a resolved issue comes back, production only by default
+  (`TELESCOPE_LENS_TICKET_AUTO_ENVIRONMENTS`), at most 10 an hour
+  (`TELESCOPE_LENS_TICKET_AUTO_MAX_PER_HOUR`), opened from a queued job. Off by default.
+  The same for GitHub with `TELESCOPE_LENS_GITHUB_AUTO`.
+- **Tickets from alert rules.** A channel of type `jira` or `github` opens a ticket for
+  whatever a rule sends it (any rule filter: class, route, tag, users affected…). It acts
+  only when a rule names it; "every channel" alerts and notices never open tickets.
+- Automatic ticket jobs retry confirmed rejections twice on a real queue. If Jira rejects
+  the assignee, Lens tries again without the assignment. Use
+  `telescope-lens:tickets:reconcile` to review writes with uncertain outcomes.
+- **Ticket assignee.** `TELESCOPE_LENS_JIRA_ASSIGNEE` (account ID) or
+  `TELESCOPE_LENS_GITHUB_ASSIGNEE`; when the issue is assigned in the dashboard to an
+  e-mail Jira knows, the bug goes to that person. Applies to the button too.
+- **Performance charts.** Requests (5xx in red) and response time (p95, p50) over the
+  chosen period, with a hover tooltip; click a route to chart it alone.
+  New endpoint `GET /performance/series`.
+- **Scheduled-task run history.** The last 50 runs of each task, shown as a strip of bars
+  (duration, failures in red) on the Performance tab.
+- **Issues overview.** Before an issue is picked, the right panel sums up the last 24
+  hours: occurrences, new issues, issues that came back, open issues by level and the five
+  loudest. New endpoint `GET /issues/overview`.
+- `GET /issues` returns how many issues each filter choice would leave (`facets`).
+- **Levels** documented in `docs/ISSUES_AND_ALERTS.md`: what gives each level, and that
+  every level is recorded and alerted.
+- Demo app: `vendor/bin/testbench lens:demo-seed --fresh` fills every screen with two
+  weeks of made-up history. Not part of the package.
+
+### Changed
+
+- **Issues tab filters.** One row of filter menus (Level, Type, Environment, App,
+  Assignee, Sort), each choice with its count, replacing the native dropdowns. A Type
+  filter is new; the App filter appears only when there is more than one app. The
+  Refresh button is gone (the list refreshes by itself).
+- Crash issues from files outside the app show a short path; issues with no affected
+  users (jobs, commands, crashes) no longer say "0 users".
+
+### Documentation
+
+- **`docs/RESILIENCE_AND_MONITOR.md`**: what happens when the database, PHP or the server
+  fails, and how to set up a monitor server. The spool, crash capture, agent / monitor
+  mode and heartbeats shipped in 1.0.0 but were not documented anywhere.
+- `telescope-lens:heartbeat` warns when the monitor URL is not HTTPS (outside `local`).
+
+The README had fallen behind the code:
+
+- MCP writes are **off by default** (`TELESCOPE_LENS_MCP_ALLOW_WRITES=true` to allow
+  `update_issue_status`); the README and MCP guide said the opposite.
+- The README intro still described "mail and Slack alerts" and "four tables, no agent".
+- Missing commands (`release`, `spool:flush`, `heartbeat`, `monitor:check`) and API
+  endpoints (assign, comments, snooze, merge, bulk, delete, releases, apps, ingest).
+- The queue default is your application's queue, not `sync`; spikes count the last 60
+  minutes, not the current clock hour; recording does make a network call in agent mode.
+- The architecture diagram now shows capture, the spool and the monitor.
+- "What this is not" listed limits that are gone (database down, fatal errors, no
+  performance monitoring).
+- MariaDB is no longer listed as supported: it is not tested.
+
+---
+
 ## [1.1.1] — 2026-12-15
 
 ### Changed

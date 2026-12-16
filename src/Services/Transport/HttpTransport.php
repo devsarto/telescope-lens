@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Http;
  * timeout. When the monitor does not answer, a circuit breaker stops trying for
  * a minute and events go to the spool, to be delivered by the scheduler.
  */
-class HttpTransport implements EventTransport
+class HttpTransport implements EventTransport, RefusesEvents
 {
     private const BREAKER = 'telescope-lens:agent:monitor-down';
 
@@ -29,7 +29,20 @@ class HttpTransport implements EventTransport
 
     public function replay(array $events): bool
     {
+        // The flusher sets refused events aside; this guard holds even when a caller does not.
+        foreach ($events as $event) {
+            if ($this->refuses($event)) {
+                return false;
+            }
+        }
+
         return $events === [] || $this->post('ingest', ['events' => $events]);
+    }
+
+    /** A change to agent mode must never export payloads queued for this application's own database. */
+    public function refuses(array $event): bool
+    {
+        return ($event['_lens_local'] ?? false) || ($event['_lens_forward'] ?? false);
     }
 
     /** "This application is alive." Sent every minute by the scheduler. */
@@ -45,7 +58,9 @@ class HttpTransport implements EventTransport
 
     private function post(string $path, array $payload): bool
     {
-        if (! static::configured()) {
+        if (! static::configured() || (! app()->environment('local', 'testing')
+            && (! str_starts_with((string) config('telescope-lens.agent.url'), 'https://')
+                || ! config('telescope-lens.agent.verify_tls', true)))) {
             return false;
         }
 
@@ -56,6 +71,7 @@ class HttpTransport implements EventTransport
                 ->connectTimeout(min($timeout, 2))
                 ->withToken((string) config('telescope-lens.agent.token'))
                 ->withOptions(['verify' => (bool) config('telescope-lens.agent.verify_tls', true)])
+                ->withoutRedirecting()
                 ->acceptJson()
                 ->post(rtrim((string) config('telescope-lens.agent.url'), '/') . '/' . $path, $payload + [
                     'app'         => (string) config('telescope-lens.app_name'),
@@ -78,7 +94,7 @@ class HttpTransport implements EventTransport
         return (bool) $ok;
     }
 
-    private function circuitOpen(): bool
+    public function circuitOpen(): bool
     {
         try {
             return (bool) Cache::get(self::BREAKER, false);

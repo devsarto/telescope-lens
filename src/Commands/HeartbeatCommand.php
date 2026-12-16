@@ -10,12 +10,12 @@ class HeartbeatCommand extends Command
 {
     protected $signature = 'telescope-lens:heartbeat';
 
-    protected $description = 'Agent mode: tell the monitor server this application is alive';
+    protected $description = 'Tell the monitor server this application is alive';
 
     public function handle(HttpTransport $transport, ReleaseResolver $releases): int
     {
-        if (config('telescope-lens.mode') !== 'agent') {
-            $this->warn('Heartbeats are sent in agent mode only (TELESCOPE_LENS_MODE=agent).');
+        if (config('telescope-lens.mode') !== 'agent' && ! \DevSarto\TelescopeLens\Services\Transport\DeferredTransport::forwarding()) {
+            $this->warn('Heartbeats require agent mode or TELESCOPE_LENS_FORWARD_EVENTS=true.');
 
             return self::SUCCESS;
         }
@@ -23,6 +23,11 @@ class HeartbeatCommand extends Command
         if (! HttpTransport::configured()) {
             $this->error('Set TELESCOPE_LENS_MONITOR_URL and TELESCOPE_LENS_MONITOR_TOKEN.');
 
+            return self::FAILURE;
+        }
+
+        if (! str_starts_with((string) config('telescope-lens.agent.url'), 'https://') && ! app()->environment('local', 'testing')) {
+            $this->error('The monitor requires HTTPS.');
             return self::FAILURE;
         }
 

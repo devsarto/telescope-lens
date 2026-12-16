@@ -18,41 +18,55 @@
                     </template>
                 </div>
 
-                <select class="ts-filter-input ts-issue-sort" x-model="issueSort" @change="loadIssues()" aria-label="Sort issues">
-                    <option value="last_seen">Last seen</option>
-                    <option value="first_seen">First seen</option>
-                    <option value="occurrences">Most frequent</option>
-                    <option value="users">Most users</option>
-                </select>
-
-                <button class="ts-btn ts-btn-muted" @click="loadIssues()">Refresh</button>
             </div>
 
-            <div class="ts-issue-filters">
-                <select class="ts-filter-input" x-show="issueFacets.environments.length > 1" :value="issueFilters.environment"
-                    @change="setIssueFilter('environment', $event.target.value)" aria-label="Environment">
-                    <option value="">All environments</option>
-                    <template x-for="env in issueFacets.environments" :key="env"><option :value="env" x-text="env" :selected="issueFilters.environment === env"></option></template>
-                </select>
-                <select class="ts-filter-input" x-show="issueFacets.apps.length > 0" :value="issueFilters.app"
-                    @change="setIssueFilter('app', $event.target.value)" aria-label="Application">
-                    <option value="">All applications</option>
-                    <template x-for="app in issueFacets.apps" :key="app"><option :value="app" x-text="app" :selected="issueFilters.app === app"></option></template>
-                </select>
-                <select class="ts-filter-input" :value="issueFilters.level" @change="setIssueFilter('level', $event.target.value)" aria-label="Level">
-                    <option value="">Any level</option>
-                    <template x-for="level in ['fatal','critical','error','warning']" :key="level"><option :value="level" x-text="level" :selected="issueFilters.level === level"></option></template>
-                </select>
-                <select class="ts-filter-input" :value="issueFilters.assignee" @change="setIssueFilter('assignee', $event.target.value)" aria-label="Assignee">
-                    <option value="">Anyone</option>
-                    <option value="none" :selected="issueFilters.assignee === 'none'">Unassigned</option>
-                    <template x-for="who in issueFacets.assignees" :key="who"><option :value="who" x-text="who" :selected="issueFilters.assignee === who"></option></template>
-                </select>
-                <span class="ts-issue-chip" x-show="issueFilters.tag">
+            {{-- One row of filter menus: each shows how many issues every choice would leave. --}}
+            <div class="ts-fbar" @keydown.escape="openIssueMenu = ''">
+                <template x-for="def in issueFilterDefs()" :key="def.key">
+                    <div class="ts-fmenu" @click.outside="openIssueMenu === def.key && (openIssueMenu = '')">
+                        <button type="button" class="ts-fpill" :class="{ active: issueFilters[def.key] }"
+                            :aria-expanded="openIssueMenu === def.key" @click="openIssueMenu = openIssueMenu === def.key ? '' : def.key">
+                            <span class="ts-fpill-label" x-text="def.label"></span>
+                            <span class="ts-fpill-value" x-show="issueFilters[def.key]" x-text="def.name(issueFilters[def.key])"></span>
+                            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+                        </button>
+                        <div class="ts-fmenu-list" x-show="openIssueMenu === def.key" x-cloak role="menu">
+                            <button type="button" class="ts-fmenu-item" :class="{ on: !issueFilters[def.key] }" @click="setIssueFilter(def.key, ''); openIssueMenu = ''">
+                                <span x-text="def.any"></span>
+                            </button>
+                            <template x-for="opt in def.options" :key="opt.value">
+                                <button type="button" class="ts-fmenu-item" :class="{ on: issueFilters[def.key] === opt.value }"
+                                    @click="setIssueFilter(def.key, opt.value); openIssueMenu = ''">
+                                    <span class="ts-fmenu-dot" x-show="def.key === 'level'" :class="`lvl-${opt.value}`"></span>
+                                    <span x-text="def.name(opt.value)"></span>
+                                    <span class="ts-fmenu-count" x-text="compactNumber(opt.count)"></span>
+                                </button>
+                            </template>
+                            <div class="ts-fmenu-empty" x-show="def.options.length === 0">Nothing to filter by yet</div>
+                        </div>
+                    </div>
+                </template>
+
+                <span class="ts-issue-chip" x-show="issueFilters.tag" x-cloak>
                     <span x-text="issueFilters.tag"></span>
                     <button type="button" @click="setIssueFilter('tag', '')" aria-label="Remove tag filter">×</button>
                 </span>
-                <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" x-show="issueFiltersActive()" @click="clearIssueFilters()">Clear filters</button>
+                <button type="button" class="ts-fclear" x-show="issueFiltersActive()" x-cloak @click="clearIssueFilters()">Clear all</button>
+
+                <div class="ts-fmenu ts-fsort" @click.outside="openIssueMenu === 'sort' && (openIssueMenu = '')">
+                    <button type="button" class="ts-fpill" :aria-expanded="openIssueMenu === 'sort'" @click="openIssueMenu = openIssueMenu === 'sort' ? '' : 'sort'">
+                        <span class="ts-fpill-label">Sort</span>
+                        <span class="ts-fpill-value" x-text="issueSorts[issueSort]"></span>
+                        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+                    </button>
+                    <div class="ts-fmenu-list ts-fmenu-right" x-show="openIssueMenu === 'sort'" x-cloak role="menu">
+                        <template x-for="(label, key) in issueSorts" :key="key">
+                            <button type="button" class="ts-fmenu-item" :class="{ on: issueSort === key }" @click="issueSort = key; openIssueMenu = ''; loadIssues()">
+                                <span x-text="label"></span>
+                            </button>
+                        </template>
+                    </div>
+                </div>
             </div>
 
             <div class="ts-panels" @mouseup="endResize()" @mouseleave="endResize()" @mousemove="onResize($event)">
@@ -127,7 +141,7 @@
                                 </div>
                                 <div class="ts-issue-numbers">
                                     <span class="ts-issue-count" x-text="compactNumber(issue.occurrences)" :title="`${issue.occurrences} occurrences`"></span>
-                                    <span class="ts-issue-users" x-text="`${compactNumber(issue.users_affected)} user${issue.users_affected === 1 ? '' : 's'}`"></span>
+                                    <span class="ts-issue-users" x-show="issue.users_affected > 0" x-text="`${compactNumber(issue.users_affected)} user${issue.users_affected === 1 ? '' : 's'}`"></span>
                                 </div>
                                 <div class="ts-acc-time" x-text="relativeTime(issue.last_seen_at)" :title="fullTime(issue.last_seen_at)"></div>
                             </div>
@@ -148,11 +162,46 @@
                 {{-- ─── Issue detail ───────────────────────────── --}}
                 <aside class="ts-detail-panel" x-ref="issuePanel">
                     <template x-if="!selectedIssue && !issueLoading">
-                        <div class="ts-detail-empty">
-                            <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/>
-                            </svg>
-                            <span>Select an issue to inspect</span>
+                        <div class="ts-overview">
+                            <h3 class="ts-overview-title">Last 24 hours</h3>
+                            <div class="ts-overview-stats">
+                                <div class="ts-ostat"><span class="ts-ostat-n" x-text="compactNumber(issueOverview.events_24h || 0)"></span><span class="ts-ostat-l">occurrences</span></div>
+                                <div class="ts-ostat"><span class="ts-ostat-n" x-text="issueOverview.new_24h || 0"></span><span class="ts-ostat-l">new issues</span></div>
+                                <div class="ts-ostat" :class="{ warn: issueOverview.regressed_24h > 0 }"><span class="ts-ostat-n" x-text="issueOverview.regressed_24h || 0"></span><span class="ts-ostat-l">came back</span></div>
+                                <div class="ts-ostat"><span class="ts-ostat-n" x-text="issueOverview.unresolved || 0"></span><span class="ts-ostat-l">open now</span></div>
+                            </div>
+
+                            <div class="ts-overview-levels" x-show="Object.keys(issueOverview.by_level || {}).length">
+                                <span class="ts-ostat-l">Open issues by level</span>
+                                <div class="ts-levelbar">
+                                    <template x-for="lvl in overviewLevels()" :key="lvl.level">
+                                        <span class="ts-levelbar-seg" :class="`lvl-${lvl.level}`" :style="`flex-grow:${lvl.n}`" :title="`${lvl.n} ${lvl.level}`"></span>
+                                    </template>
+                                </div>
+                                <div class="ts-levelbar-legend">
+                                    <template x-for="lvl in overviewLevels()" :key="lvl.level">
+                                        <button type="button" class="ts-levelbar-key" @click="setIssueFilter('level', lvl.level)">
+                                            <span class="ts-fmenu-dot" :class="`lvl-${lvl.level}`"></span>
+                                            <span x-text="`${lvl.level} ${lvl.n}`"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <h3 class="ts-overview-title">Loudest</h3>
+                            <div class="ts-overview-empty" x-show="!(issueOverview.loudest || []).length">Nothing happened in the last 24 hours.</div>
+                            <template x-for="item in (issueOverview.loudest || [])" :key="item.id">
+                                <button type="button" class="ts-loud" @click="selectIssue(item.id)">
+                                    <span class="ts-fmenu-dot" :class="`lvl-${item.level}`"></span>
+                                    <span class="ts-loud-main">
+                                        <span class="ts-loud-class" x-text="item.short_class"></span>
+                                        <span class="ts-loud-msg" x-text="item.message"></span>
+                                        <span class="ts-loud-where" x-text="[item.culprit, item.environment].filter(Boolean).join(' · ')"></span>
+                                    </span>
+                                    <span class="ts-loud-n" x-text="compactNumber(item.events_24h)"></span>
+                                </button>
+                            </template>
+                            <p class="ts-overview-hint">Pick an issue on the left, or press <kbd>j</kbd> / <kbd>k</kbd>.</p>
                         </div>
                     </template>
 
@@ -247,7 +296,8 @@
                                 </div>
                                 <div class="ts-issue-tile">
                                     <div class="ts-issue-tile-label">Users affected</div>
-                                    <div class="ts-issue-tile-value" x-text="selectedIssue.users_affected.toLocaleString()"></div>
+                                    <div class="ts-issue-tile-value" x-text="selectedIssue.users_affected > 0 ? selectedIssue.users_affected.toLocaleString() : '—'"></div>
+                                    <div class="ts-issue-tile-sub" x-show="!(selectedIssue.users_affected > 0)">no signed-in user or visitor</div>
                                 </div>
                                 <div class="ts-issue-tile">
                                     <div class="ts-issue-tile-label">First seen</div>

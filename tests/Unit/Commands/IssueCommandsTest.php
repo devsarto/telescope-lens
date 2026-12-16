@@ -1,6 +1,7 @@
 <?php
 
 use DevSarto\TelescopeLens\Mail\IssueAlertMail;
+use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
 use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -67,6 +68,31 @@ it('backfills issues from exceptions Telescope already holds, once', function ()
     // Running it again must not double count.
     Artisan::call('telescope-lens:issues:backfill');
     expect((int) lensIssues()->first()->occurrences)->toBe(3);
+});
+
+it('adds older history to an issue that live capture recorded first, and only once', function () {
+    $entries = [];
+    foreach (['2026-01-01 10:00:00', '2026-01-02 10:00:00', '2026-01-03 10:00:00', '2026-01-04 10:00:00'] as $at) {
+        $entries[] = TelescopeEntryFactory::new()->type('exception')->createdAt($at)->content([
+            'class' => 'App\\Exceptions\\OrderFailed', 'message' => 'Order failed',
+            'file' => base_path('app/Orders.php'), 'line' => 10, 'trace' => [],
+        ])->create();
+    }
+
+    // The package was installed on day 4: live capture counted only the newest entry.
+    app(IssueRecorder::class)->record([$entries[3]], alert: false);
+    expect((int) lensIssues()->first()->occurrences)->toBe(1);
+
+    Artisan::call('telescope-lens:issues:backfill');
+
+    $issue = lensIssues()->first();
+    expect((int) $issue->occurrences)->toBe(4);
+    expect((string) $issue->first_seen_at)->toStartWith('2026-01-01 10:00:00');
+    expect((string) $issue->last_seen_at)->toStartWith('2026-01-04 10:00:00');
+
+    // A second pass finds everything already counted.
+    Artisan::call('telescope-lens:issues:backfill');
+    expect((int) lensIssues()->first()->occurrences)->toBe(4);
 });
 
 it('prunes old resolved issues and keeps unresolved ones', function () {

@@ -65,9 +65,9 @@ class EventFilter
     }
 
     /** Masks secrets and personal data in everything free-form, when scrubbing is on. */
-    public function scrub(array $event): array
+    public function scrub(array $event, bool $force = false): array
     {
-        if (! static::scrubbing()) {
+        if (! $force && ! static::scrubbing()) {
             return $event;
         }
 
@@ -93,15 +93,14 @@ class EventFilter
     }
 
     /**
-     * `privacy.redact_stored`: true / false, or null to decide by mode — on for an agent,
-     * whose events leave the server, off where they stay in the application's own database.
+     * `privacy.redact_stored`: true / false, or null to decide by mode — on for agents and production.
      */
     public static function scrubbing(): bool
     {
         $setting = config('telescope-lens.privacy.redact_stored');
 
         return $setting === null
-            ? config('telescope-lens.mode', 'standalone') === 'agent'
+            ? (config('telescope-lens.mode', 'standalone') === 'agent' || app()->environment('production'))
             : filter_var($setting, FILTER_VALIDATE_BOOLEAN);
     }
 

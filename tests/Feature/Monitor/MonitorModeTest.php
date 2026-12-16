@@ -37,6 +37,10 @@ beforeEach(function () {
 
 afterEach(function () {
     array_map('unlink', glob($this->spoolDir . '/{,.}*.{json,tmp}', GLOB_BRACE) ?: []);
+    foreach (['forward', 'held'] as $sub) {
+        array_map('unlink', glob($this->spoolDir . "/{$sub}/*.json") ?: []);
+        @rmdir($this->spoolDir . "/{$sub}");
+    }
     @rmdir($this->spoolDir);
 });
 
@@ -201,6 +205,19 @@ describe('monitor', function () {
         expect(DB::connection('testing')->table('telescope_lens_apps')->where('app', 'shop')->value('last_event_at'))->not->toBeNull();
     });
 
+    it('lets the originating app own immediate alerts without suppressing monitor storage', function () {
+        config(['telescope-lens.monitor.apps.shop.alerts' => false,
+            'telescope-lens.alerts.slack.webhook_url' => 'https://hooks.slack.test/x']);
+        $headers = ['Authorization' => 'Bearer '.LENS_TOKEN];
+        $this->postJson('/telescope-lens/ingest', ['events' => [lensEvent()]], $headers)->assertStatus(202);
+        expect(lensIssues()->count())->toBe(1);
+        Bus::assertNotDispatched(DevSarto\TelescopeLens\Jobs\SendIssueAlertJob::class);
+
+        config(['telescope-lens.monitor.apps.shop.alerts' => true]);
+        $this->postJson('/telescope-lens/ingest', ['events' => [['fingerprint' => sha1('other')] + lensEvent()]], $headers)->assertStatus(202);
+        Bus::assertDispatchedTimes(DevSarto\TelescopeLens\Jobs\SendIssueAlertJob::class, 1);
+    });
+
     it('refuses unknown tokens, oversized payloads and floods', function () {
         $this->postJson('/telescope-lens/ingest', ['events' => [lensEvent()]])->assertStatus(401);
         $this->postJson('/telescope-lens/ingest', ['events' => [lensEvent()]], ['Authorization' => 'Bearer nope'])->assertStatus(401);
@@ -259,4 +276,112 @@ describe('monitor', function () {
         expect($monitor->check()[0])->toMatchArray(['state' => 'up', 'changed' => true]);
         Bus::assertDispatched(SendAlertNoticeJob::class, fn ($job) => $job->notice['event'] === 'app.recovered');
     });
+});
+
+it('defers captured issues to the selected encrypted queue and deduplicates job delivery', function () {
+    config(['telescope-lens.async_events' => true, 'telescope-lens.queue.connection' => 'redis',
+        'telescope-lens.event_queue' => 'lens-critical', 'queue.connections.redis.driver' => 'redis']);
+    Http::preventStrayRequests();
+    expect(TelescopeLens::captureMessage('caught while busy'))->toBeTrue();
+    expect(lensIssues()->count())->toBe(0);
+    $job = Bus::dispatched(DevSarto\TelescopeLens\Jobs\DeliverEventJob::class)->sole();
+    expect($job)->toBeInstanceOf(Illuminate\Contracts\Queue\ShouldBeEncrypted::class)
+        ->and($job->connection)->toBe('redis')->and($job->queue)->toBe('lens-critical');
+    app()->call([$job, 'handle']);
+    app()->call([$job, 'handle']);
+    expect((int) lensIssues()->value('occurrences'))->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('spools without synchronous delivery when the configured queue fails', function () {
+    config(['telescope-lens.async_events' => true, 'telescope-lens.queue.connection' => 'offline',
+        'queue.connections.offline.driver' => 'redis']);
+    $dispatcher = Mockery::mock(Illuminate\Contracts\Bus\QueueingDispatcher::class);
+    $dispatcher->shouldReceive('dispatch')->once()->andThrow(new RuntimeException('queue unavailable'));
+    Bus::swap($dispatcher);
+    expect(app(EventTransport::class)->send(lensEvent()))->toBeTrue()
+        ->and(app(Spool::class)->count())->toBe(1)
+        ->and(lensIssues()->count())->toBe(0);
+    Bus::fake();
+    expect(app(SpoolFlusher::class)->flush()['delivered'])->toBe(1)
+        ->and(lensIssues()->count())->toBe(1);
+});
+
+it('keeps hybrid capture local and forwards only masked summaries outside the request', function () {
+    config(['telescope-lens.forward_events' => true, 'telescope-lens.agent.url' => 'https://monitor.test/lens',
+        'telescope-lens.agent.token' => LENS_TOKEN, 'telescope-lens.privacy.redact_stored' => false]);
+    Http::fake(['monitor.test/*' => Http::response(['accepted' => 1], 202)]);
+    $event = lensEvent('Failed for person@example.com');
+    $event['request'] = ['uri' => '/private'];
+    $event['context'] = ['internal' => 'confidential'];
+    expect(app(EventTransport::class)->send($event))->toBeTrue();
+    Http::assertNothingSent();
+    expect(lensIssues()->count())->toBe(0);
+    expect(app(SpoolFlusher::class)->flush()['delivered'])->toBe(1)
+        ->and(lensIssues()->value('message'))->toBe('Failed for person@example.com');
+    Http::assertSent(fn ($r) => $r['events'][0]['message'] === 'Failed for [email]'
+        && $r['events'][0]['id'] === $event['id']
+        && ! array_intersect(['request', 'context', 'line_preview', 'frames', 'breadcrumbs'], array_keys($r['events'][0])));
+});
+
+it('replays local issues across batches while the monitor is offline and retries only summaries', function () {
+    config(['telescope-lens.forward_events' => true, 'telescope-lens.agent.url' => 'https://monitor.test/lens',
+        'telescope-lens.agent.token' => LENS_TOKEN]);
+    Http::fake(['monitor.test/*' => Http::sequence()->pushStatus(503)->pushStatus(503)->pushStatus(202)]);
+    $transport = app(EventTransport::class);
+    $spool = app(Spool::class);
+    foreach (['first', 'second'] as $message) {
+        $event = lensEvent($message.' person@example.org');
+        $event['context'] = ['sensitive' => 'private'];
+        $transport->send($event);
+    }
+    expect(app(SpoolFlusher::class)->flush(10, 1))->toMatchArray(['delivered' => 2, 'remaining' => 0])
+        ->and($spool->forwarded()->count())->toBe(2)
+        ->and((int) lensIssues()->sum('occurrences'))->toBe(2);
+    Http::assertSentCount(1);
+    foreach ($spool->forwarded()->files() as $file) {
+        expect(file_get_contents($file))->not->toContain('private', 'person@example.org');
+    }
+    $transport->send(lensEvent('third'));
+    $this->artisan('telescope-lens:spool:flush')->assertFailed();
+    expect($spool->count())->toBe(0)->and($spool->forwarded()->count())->toBe(3);
+    $this->artisan('telescope-lens:spool:flush')->assertSuccessful();
+    expect($spool->forwarded()->count())->toBe(0)->and((int) lensIssues()->sum('occurrences'))->toBe(3);
+});
+
+it('refuses to replay local payloads to an agent destination after a mode switch', function () {
+    config(['telescope-lens.async_events' => true, 'telescope-lens.agent.url' => 'https://monitor.test/lens',
+        'telescope-lens.agent.token' => LENS_TOKEN]);
+    Http::fake();
+    app(EventTransport::class)->send(lensEvent());
+    config(['telescope-lens.mode' => 'agent']);
+    expect(app(SpoolFlusher::class)->flush())->toMatchArray(['remaining' => 0, 'set_aside' => 1]);
+    expect(app(Spool::class)->held()->count())->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('keeps delivering agent events spooled after a local one it may not send', function () {
+    config(['telescope-lens.agent.url' => 'https://monitor.test/lens', 'telescope-lens.agent.token' => LENS_TOKEN]);
+    Http::fake(['monitor.test/*' => Http::response(['accepted' => 1], 202)]);
+    $spool = app(Spool::class);
+    $spool->write(['_lens_local' => true] + lensEvent('captured while standalone'));
+    usleep(1000);   // file names sort by time: the local event is first in line
+    $spool->write(lensEvent('captured as an agent'));
+
+    config(['telescope-lens.mode' => 'agent']);
+    app()->forgetInstance(EventTransport::class);
+
+    expect(app(SpoolFlusher::class)->flush(10, 1))->toMatchArray(['delivered' => 1, 'remaining' => 0, 'set_aside' => 1]);
+    Http::assertSent(fn ($r) => $r['events'][0]['message'] === 'captured as an agent');
+    Http::assertSentCount(1);
+});
+
+it('enforces HTTPS and certificate verification outside local and test environments', function () {
+    Http::fake();
+    app()->instance('env', 'production');
+    config(['telescope-lens.agent.token' => LENS_TOKEN, 'telescope-lens.agent.url' => 'http://monitor.test/lens']);
+    expect(app(HttpTransport::class)->heartbeat([]))->toBeFalse();
+    config(['telescope-lens.agent.url' => 'https://monitor.test/lens', 'telescope-lens.agent.verify_tls' => false]);
+    expect(app(HttpTransport::class)->heartbeat([]))->toBeFalse();
+    Http::assertNothingSent();
 });

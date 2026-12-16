@@ -184,3 +184,22 @@ it('tracks releases, what they introduced and when they were deployed', function
     expect($releases['v2'])->toMatchArray(['new_issues' => 1, 'open_issues' => 2]);
     expect($releases['v2']['deployed_at'])->not->toBeNull();
 });
+
+it('counts what each filter choice would leave, and sums up the last day', function () {
+    lensIssue(['level' => 'fatal', 'type' => 'fatal', 'environment' => 'production', 'first_seen_at' => now()->toDateTimeString()]);
+    lensIssue(['level' => 'error', 'type' => 'exception', 'environment' => 'production', 'assignee' => 'maya@acme.test']);
+    lensIssue(['level' => 'error', 'type' => 'exception', 'environment' => 'staging']);
+    lensIssue(['level' => 'warning', 'type' => 'performance', 'environment' => 'production', 'status' => 'resolved']);
+
+    $facets = $this->getJson('/telescope-lens/issues?status=unresolved&level=error')->json('facets');
+    // The level counts ignore the level filter itself; the others respect it.
+    expect($facets['level'])->toBe(['error' => 2, 'fatal' => 1])
+        ->and($facets['environment'])->toEqualCanonicalizing(['production' => 1, 'staging' => 1])
+        ->and($facets['assignee'])->toEqualCanonicalizing(['none' => 1, 'maya@acme.test' => 1])
+        ->and($facets['type'])->toBe(['exception' => 2]);
+
+    $overview = $this->getJson('/telescope-lens/issues/overview?environment=production')->assertOk()->json();
+    expect($overview['unresolved'])->toBe(2)
+        ->and($overview['by_level'])->toEqualCanonicalizing(['fatal' => 1, 'error' => 1])
+        ->and($overview['new_24h'])->toBe(3);
+});

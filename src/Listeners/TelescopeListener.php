@@ -2,7 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Listeners;
 
-use Illuminate\Support\Facades\Log;
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
 
 /**
@@ -11,8 +11,8 @@ use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
  * MUST never throw — any exception would corrupt Telescope's afterStoring chain.
  *
  * Dispatches IndexBatchJob for each unique batch_id (or synthetic batch for
- * standalone entries). The job runs on the configured queue so embedding
- * latency (50-400ms) never adds to the request response time.
+ * standalone entries). Use an asynchronous queue to move embedding
+ * work out of the application process.
  */
 class TelescopeListener
 {
@@ -44,10 +44,13 @@ class TelescopeListener
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: TelescopeListener failed silently', [
-                'exception' => $e->getMessage(),
-                'class'     => get_class($e),
-            ]);
+            try {
+                LensLog::warning('TelescopeListener failed silently', [
+                    'class' => $e::class,
+                ]);
+            } catch (\Throwable) {
+                // Logging failures must not interrupt Telescope.
+            }
         }
     }
 

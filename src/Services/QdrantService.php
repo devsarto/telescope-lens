@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Services;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\RequestOptions;
@@ -66,7 +67,7 @@ class QdrantService implements VectorStore
                     RequestOptions::JSON => ['field_name' => $field, 'field_schema' => $schema],
                 ]);
             } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('QdrantService: failed to create payload index', [
+                LensLog::warning('Qdrant failed to create payload index', [
                     'field'     => $field,
                     'exception' => $e->getMessage(),
                 ]);
@@ -234,7 +235,7 @@ class QdrantService implements VectorStore
                 if ($attempts >= $retries) {
                     throw $e;
                 }
-                \Illuminate\Support\Facades\Log::warning("QdrantService request failed (attempt {$attempts}/{$retries}): " . $e->getMessage());
+                LensLog::warning("Qdrant request failed (attempt {$attempts}/{$retries}): " . $e->getMessage());
             }
         } while ($attempts < $retries);
         return false;

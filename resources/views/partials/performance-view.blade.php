@@ -11,7 +11,7 @@
                         <button type="button" class="ts-seg-btn" role="tab" :class="{ active: perfHours === h[0] }" @click="perfHours = h[0]; loadPerfView()" x-text="h[1]"></button>
                     </template>
                 </div>
-                <button class="ts-btn" type="button" @click="loadPerfView()">Refresh</button>
+                <button class="ts-btn" type="button" @click="loadPerfView()" :disabled="perfLoading" title="This tab does not refresh by itself">Refresh</button>
             </div>
 
             <div class="ts-perf-body">
@@ -23,6 +23,85 @@
 
                 <div class="ts-perf-empty" x-show="perf.enabled && !perfLoading && perf.routes.length === 0" x-cloak>
                     No requests timed in this period yet.
+                </div>
+
+                <div class="ts-chart-scope" x-show="perf.enabled && perfSeries.points.some(p => p.count > 0)" x-cloak>
+                    <span>Showing</span>
+                    <strong x-text="perfRoute ? `${perfRoute.method} ${perfRoute.route}` : 'all routes'"></strong>
+                    <button type="button" class="ts-fclear" x-show="perfRoute" @click="selectPerfRoute(null)">Show all routes</button>
+                    <span class="ts-perf-sub" x-show="!perfRoute">Click a route below to chart it alone.</span>
+                    <span class="ts-perf-sub" x-show="perfHours === 1">The charts show the last day: timings are kept per hour.</span>
+                </div>
+                <div class="ts-chart-grid2" x-show="perf.enabled && perfSeries.points.some(p => p.count > 0)" x-cloak>
+                    <section class="ts-chart-card">
+                        <header class="ts-chart-head">
+                            <div>
+                                <h3 class="ts-chart-title">Requests</h3>
+                                <div class="ts-chart-headline"><span x-text="compactNumber(perfTotals().count)"></span> requests · <span :class="{ 'ts-perf-bad': perfTotals().rate >= 1 }" x-text="`${perfTotals().rate.toFixed(2)}% errors`"></span></div>
+                            </div>
+                            <div class="ts-chart-legend"><span class="ts-key"><i class="ts-key-sq ok"></i>Answered</span><span class="ts-key"><i class="ts-key-sq err"></i>5xx errors</span></div>
+                        </header>
+                        <div class="ts-chart" @mouseleave="perfHover = { chart: '', i: -1 }">
+                            <span class="ts-chart-ylab top" x-text="compactNumber(perfTrafficMax())"></span>
+                            <svg class="ts-chart-svg" viewBox="0 0 1000 140" preserveAspectRatio="none" aria-hidden="true">
+                                <line class="ts-chart-grid" x1="0" x2="1000" y1="0.5" y2="0.5" vector-effect="non-scaling-stroke"/>
+                                <line class="ts-chart-grid" x1="0" x2="1000" y1="70" y2="70" vector-effect="non-scaling-stroke"/>
+                                <line class="ts-chart-base" x1="0" x2="1000" y1="139.5" y2="139.5" vector-effect="non-scaling-stroke"/>
+                                <path class="ts-chart-bar" :d="perfBarsPath('ok')"/>
+                                <path class="ts-chart-bar err" :d="perfBarsPath('err')"/>
+                                <line class="ts-chart-cross" x-show="perfHover.chart === 'traffic'" :x1="perfHoverX() * 10" :x2="perfHoverX() * 10" y1="0" y2="140" vector-effect="non-scaling-stroke"/>
+                            </svg>
+                            <div class="ts-chart-hits">
+                                <template x-for="(p, i) in perfSeries.points" :key="p.at">
+                                    <span @mouseenter="perfHover = { chart: 'traffic', i }"></span>
+                                </template>
+                            </div>
+                            <div class="ts-chart-tip" x-show="perfHover.chart === 'traffic' && perfHoverPoint()" x-cloak
+                                :style="{ left: perfHoverX() + '%' }" :class="{ flip: perfHoverX() > 70 }">
+                                <div class="ts-chart-tip-time" x-text="perfHoverPoint() && fullTime(perfHoverPoint().at)"></div>
+                                <div class="ts-chart-tip-row"><i class="ts-key-sq ok"></i>Requests <b x-text="perfHoverPoint() && perfHoverPoint().count.toLocaleString()"></b></div>
+                                <div class="ts-chart-tip-row"><i class="ts-key-sq err"></i>5xx errors <b x-text="perfHoverPoint() && `${perfHoverPoint().errors} (${perfHoverPoint().error_rate}%)`"></b></div>
+                            </div>
+                        </div>
+                        <div class="ts-chart-x">
+                            <template x-for="t in perfAxisTicks()" :key="t.i"><span :style="`left:${t.left}%`" x-text="t.label"></span></template>
+                        </div>
+                    </section>
+                    <section class="ts-chart-card">
+                        <header class="ts-chart-head">
+                            <div>
+                                <h3 class="ts-chart-title">Response time</h3>
+                                <div class="ts-chart-headline">slowest p95 <span x-text="perfMs(Math.max(0, ...perfSeries.points.map(p => p.p95)))"></span></div>
+                            </div>
+                            <div class="ts-chart-legend"><span class="ts-key"><i class="ts-key-line"></i>p95</span><span class="ts-key"><i class="ts-key-line dash"></i>p50</span></div>
+                        </header>
+                        <div class="ts-chart" @mouseleave="perfHover = { chart: '', i: -1 }">
+                            <span class="ts-chart-ylab top" x-text="perfMs(perfLatencyMax())"></span>
+                            <svg class="ts-chart-svg" viewBox="0 0 1000 140" preserveAspectRatio="none" aria-hidden="true">
+                                <line class="ts-chart-grid" x1="0" x2="1000" y1="0.5" y2="0.5" vector-effect="non-scaling-stroke"/>
+                                <line class="ts-chart-grid" x1="0" x2="1000" y1="70" y2="70" vector-effect="non-scaling-stroke"/>
+                                <line class="ts-chart-base" x1="0" x2="1000" y1="139.5" y2="139.5" vector-effect="non-scaling-stroke"/>
+                                <polyline class="ts-chart-line dash" :points="perfLinePoints('p50')" vector-effect="non-scaling-stroke"/>
+                                <polyline class="ts-chart-line" :points="perfLinePoints('p95')" vector-effect="non-scaling-stroke"/>
+                                <line class="ts-chart-cross" x-show="perfHover.chart === 'latency'" :x1="perfHoverX() * 10" :x2="perfHoverX() * 10" y1="0" y2="140" vector-effect="non-scaling-stroke"/>
+                            </svg>
+                            <div class="ts-chart-hits">
+                                <template x-for="(p, i) in perfSeries.points" :key="p.at">
+                                    <span @mouseenter="perfHover = { chart: 'latency', i }"></span>
+                                </template>
+                            </div>
+                            <div class="ts-chart-tip" x-show="perfHover.chart === 'latency' && perfHoverPoint()" x-cloak
+                                :style="{ left: perfHoverX() + '%' }" :class="{ flip: perfHoverX() > 70 }">
+                                <div class="ts-chart-tip-time" x-text="perfHoverPoint() && fullTime(perfHoverPoint().at)"></div>
+                                <div class="ts-chart-tip-row"><i class="ts-key-line"></i>p95 <b x-text="perfHoverPoint() && perfMs(perfHoverPoint().p95)"></b></div>
+                                <div class="ts-chart-tip-row"><i class="ts-key-line dash"></i>p50 <b x-text="perfHoverPoint() && perfMs(perfHoverPoint().p50)"></b></div>
+                                <div class="ts-chart-tip-row muted">p99 <b x-text="perfHoverPoint() && perfMs(perfHoverPoint().p99)"></b></div>
+                            </div>
+                        </div>
+                        <div class="ts-chart-x">
+                            <template x-for="t in perfAxisTicks()" :key="t.i"><span :style="`left:${t.left}%`" x-text="t.label"></span></template>
+                        </div>
+                    </section>
                 </div>
 
                 <div class="ts-perf-table-wrap" x-show="perf.routes.length > 0" x-cloak>
@@ -40,10 +119,11 @@
                         </thead>
                         <tbody>
                             <template x-for="r in perf.routes" :key="r.method + ' ' + r.route">
-                                <tr>
+                                <tr class="ts-perf-row" :class="{ selected: isPerfRoute(r) }" @click="selectPerfRoute(r)" :title="`Chart ${r.method} ${r.route}`">
                                     <td class="left">
                                         <span class="ts-perf-method" x-text="r.method"></span>
-                                        <button type="button" class="ts-perf-route" @click="issuesForRoute(r)" :title="`Issues on ${r.method} ${r.route}`" x-text="r.route"></button>
+                                        <span class="ts-perf-route" x-text="r.route"></span>
+                                        <button type="button" class="ts-perf-issues" @click.stop="issuesForRoute(r)" :title="`Issues on ${r.method} ${r.route}`">issues →</button>
                                     </td>
                                     <td x-text="compactNumber(r.count)"></td>
                                     <td x-text="r.rpm === 0 ? '<0.01' : (r.rpm < 1 ? r.rpm.toFixed(2) : r.rpm.toFixed(1))"></td>
@@ -76,7 +156,7 @@
                         <thead>
                             <tr>
                                 <th class="left">Task</th><th class="left">Schedule</th><th class="left">State</th>
-                                <th>Last run</th><th>Took</th><th>Runs</th><th class="left">Last error</th>
+                                <th class="left">Recent runs</th><th>Last run</th><th>Took</th><th>Runs</th><th class="left">Last error</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -88,6 +168,14 @@
                                         <span class="ts-issue-badge" :class="{ danger: t.state !== 'ok', ok: t.state === 'ok' }"
                                             x-text="{ ok: 'OK', failing: 'Failing', missed: 'Did not run' }[t.state] || t.state"></span>
                                         <span class="ts-perf-sub" x-show="t.state !== 'ok' && t.state_changed_at" x-text="`since ${relativeTime(t.state_changed_at)}`"></span>
+                                    </td>
+                                    <td class="left">
+                                        <div class="ts-runs" x-show="(t.runs_history || []).length" :aria-label="`Last ${(t.runs_history || []).length} runs`">
+                                            <template x-for="(run, i) in cronRunBars(t)" :key="i">
+                                                <span class="ts-run" :class="{ failed: run.status === 'failed' }" :style="`height:${run.h}%`" :title="cronRunTitle(run)"></span>
+                                            </template>
+                                        </div>
+                                        <span class="ts-perf-sub" x-show="!(t.runs_history || []).length">—</span>
                                     </td>
                                     <td :title="t.last_started_at ? fullTime(t.last_started_at) : ''"
                                         x-text="t.last_status === 'running' ? 'running now' : (t.last_started_at ? relativeTime(t.last_started_at) : 'never')"></td>

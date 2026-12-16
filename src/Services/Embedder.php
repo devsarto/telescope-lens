@@ -2,8 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Services;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 use GuzzleHttp\Client;
 use DevSarto\TelescopeLens\Contracts\EmbedderContract;
 
@@ -96,7 +96,7 @@ class Embedder implements EmbedderContract
             try {
                 return $this->embedWithLocal($text);
             } catch (\Throwable $e) {
-                Log::warning('TelescopeLens: Local embeddings failed, trying HF API', ['error' => $e->getMessage()]);
+                LensLog::warning('Local embeddings failed, trying HF API', ['error' => $e->getMessage()]);
             }
         }
         
@@ -197,7 +197,7 @@ class Embedder implements EmbedderContract
             }
             throw new \RuntimeException('HF API request failed: ' . $e->getMessage(), 0, $e);
         } catch (\Throwable $e) {
-            Log::error('TelescopeLens: HF embedding failed', [
+            LensLog::error('HF embedding failed', [
                 'error' => $e->getMessage(),
                 'model' => $this->model,
             ]);

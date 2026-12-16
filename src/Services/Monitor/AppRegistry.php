@@ -15,7 +15,7 @@ namespace DevSarto\TelescopeLens\Services\Monitor;
  */
 class AppRegistry
 {
-    /** @return array<string, array{token: string, health_url: ?string, url: ?string}> */
+    /** @return array<string, array{token: string, health_url: ?string, url: ?string, alerts: bool}> */
     public function all(): array
     {
         $apps = [];
@@ -41,6 +41,7 @@ class AppRegistry
 
             $apps[$name] = [
                 'token'      => $token,
+                'alerts'     => ! is_array($app) || ($app['alerts'] ?? true),
                 'health_url' => is_array($app) ? (($app['health_url'] ?? null) ?: null) : null,
                 'url'        => is_array($app) ? (($app['url'] ?? null) ?: null) : null,
             ];

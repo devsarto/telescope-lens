@@ -2,12 +2,14 @@
 
 namespace DevSarto\TelescopeLens\Commands;
 
+use DevSarto\TelescopeLens\Services\TelemetryStorage;
 use Illuminate\Console\Command;
+use Laravel\Telescope\Contracts\EntriesRepository;
 use Illuminate\Support\Facades\DB;
 use DevSarto\TelescopeLens\Commands\Concerns\HasAiProviderWizard;
 
 use function Laravel\Prompts\confirm;
-use function Laravel\Prompts\spin;
+use function Laravel\Prompts\select;
 
 class InstallCommand extends Command
 {
@@ -15,11 +17,14 @@ class InstallCommand extends Command
 
     protected $signature = 'telescope-lens:install
                             {--force : Overwrite existing config/views}
-                            {--quick : No questions: config, Telescope UI, migrations; no AI, no MCP (for CI/CD)}';
+                            {--storage= : existing, lens_sqlite or a named Laravel connection}
+                            {--prepare-only : Initialize a separate empty destination without switching the application}
+                            {--inject-ui : Publish the optional Telescope layout}
+                            {--quick : Non-interactive setup without UI changes, AI or MCP}';
 
     protected $description = 'Install Telescope Lens — publish config, run migrations, configure AI providers, and wire MCP into your AI coding CLI.';
 
-    public function handle(): int
+    public function handle(TelemetryStorage $storage): int
     {
         $started = microtime(true);
 
@@ -27,7 +32,57 @@ class InstallCommand extends Command
         $this->line('<fg=cyan;options=bold>🧠  Telescope Lens — Install Wizard</>');
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
 
+        if (! $this->laravel->bound(EntriesRepository::class) || config('telescope.driver') !== 'database') {
+            $this->error('Enable Telescope package discovery and its database driver before installing Lens.');
+            return self::FAILURE;
+        }
+
         $this->preflight();
+        $previous = $storage->current();
+        try {
+            $target = $this->chooseStorage($storage);
+            if ($this->option('prepare-only')) {
+                return $this->prepareDestination($storage, $target);
+            }
+            if ($target !== $previous) {
+                if ($storage->sharesPrimary($target)) {
+                    throw new \RuntimeException('The destination points at the application database.');
+                }
+                if ($this->laravel->configurationIsCached() || ! is_writable(base_path('.env')) || config('telescope-lens.storage_connection')) {
+                    throw new \RuntimeException('Set TELESCOPE_DB_CONNECTION in the deployment environment and rebuild configuration first.');
+                }
+                if ($storage->nativeTables($previous) !== []) {
+                    throw new \RuntimeException('Existing Telescope data detected. Use --prepare-only and follow the storage cutover guide.');
+                }
+            }
+            $storage->provision($target);
+            $tables = $storage->nativeTables($target);
+            if ($tables && count($tables) !== count(TelemetryStorage::CORE)) {
+                throw new \RuntimeException('Incomplete Telescope schema. Repair the native migration before continuing.');
+            }
+            // A failed migration must not leave published migrations pointing at the primary DB.
+            if ($target !== $previous) {
+                $this->envWrites['TELESCOPE_DB_CONNECTION'] = $target;
+                $this->writeEnv();
+                unset($this->envWrites['TELESCOPE_DB_CONNECTION']);
+                $env = \Dotenv\Dotenv::parse(file_get_contents(base_path('.env')));
+                if (($env['TELESCOPE_DB_CONNECTION'] ?? null) !== $target) {
+                    throw new \RuntimeException('Could not persist TELESCOPE_DB_CONNECTION. Check your deployment configuration.');
+                }
+            }
+            $this->line("  Telemetry connection: {$target}");
+            if ($storage->sharesPrimary($target)) {
+                $this->warn('Telemetry shares the application database.');
+            }
+        } catch (\Throwable $e) {
+            $this->error($e::class === \RuntimeException::class
+                ? $e->getMessage() : 'Cannot initialize telemetry storage. Check connectivity and permissions.');
+            return self::FAILURE;
+        } finally {
+            if ($this->option('prepare-only')) {
+                TelemetryStorage::configure($previous);
+            }
+        }
 
         $quick     = $this->option('quick');
         $totalSteps = 5;
@@ -48,14 +103,12 @@ class InstallCommand extends Command
         // ── Step 2: Telescope UI injection ─────────────────────────────────
         $this->newLine();
         $this->sectionHeader('Telescope UI Integration', 2, $totalSteps);
-        $injectUi = $quick || confirm('Inject AI search into the default Telescope UI?', default: true);
+        $injectUi = $this->option('inject-ui') || (! $quick && confirm('Inject AI search into the default Telescope UI?', default: false));
         if ($injectUi) {
             $this->components->task('Publishing Telescope layout override', function () {
-                // Always force: the layout is package-owned — users should always
-                // get the latest version. Running install again is the safe upgrade path.
                 $this->callSilently('vendor:publish', [
                     '--tag'   => 'telescope-lens-telescope-views',
-                    '--force' => true,
+                    '--force' => $this->option('force'),
                 ]);
             });
         }
@@ -65,26 +118,42 @@ class InstallCommand extends Command
         $this->sectionHeader('Database Migration', 3, $totalSteps);
         $runMigrations = $quick || confirm('Run database migrations?', default: true);
         if ($runMigrations) {
-            // Belt-and-braces: also publish so users who prefer copies in their own
-            // database/migrations folder get them. Provider already loadMigrationsFrom()s
-            // the package directory, so `migrate` runs even without publishing.
-            $this->components->task('Publishing migrations (optional copies)', function () {
-                $this->callSilently('vendor:publish', [
-                    '--tag'   => 'telescope-lens-migrations',
-                    '--force' => $this->option('force'),
-                ]);
-            });
-            $this->components->task('Running migrations', function () {
-                return $this->call('migrate', ['--force' => true]) === 0;
-            });
+            try {
+                $paths = [dirname(__DIR__, 2).'/database/migrations'];
+                if (! $tables) {
+                    $native = glob(database_path('migrations/*_create_telescope_entries_table.php')) ?: [];
+                    if (! $native && ! is_file(app_path('Providers/TelescopeServiceProvider.php'))) {
+                        if ($this->call('telescope:install') !== self::SUCCESS) {
+                            return self::FAILURE;
+                        }
+                    } elseif (! $native) {
+                        $this->call('vendor:publish', ['--tag' => 'telescope-migrations']);
+                    }
+                    $native = glob(database_path('migrations/*_create_telescope_entries_table.php')) ?: [];
+                    if (count($native) !== 1) {
+                        $this->error('Expected one native Telescope migration. Check telescope:install.');
+                        return self::FAILURE;
+                    }
+                    $paths[] = $native[0];
+                }
 
-            // Self-heal: if the user upgraded telescope-lens from a version where
-            // 000002 was a no-op on non-pgvector drivers, the migrations table
-            // already records that migration as run — so `migrate` skips our new
-            // logic and the checkpoint table never gets created. Detect + fix.
-            $this->components->task('Verifying telescope_vectors checkpoint table', function () {
-                return $this->ensureVectorCheckpointTable();
-            });
+                $this->migrateStorage($paths);
+                if (! $this->ensureVectorCheckpointTable()) {
+                    return self::FAILURE;
+                }
+                $problems = $storage->problems();
+                foreach ($problems as $problem) {
+                    $this->warn($problem);
+                }
+                if ($problems) {
+                    return self::FAILURE;
+                }
+            } catch (\Throwable $e) {
+                $this->error('Telemetry setup failed ('.get_class($e).'). Check migration history, database access and telescope-lens:status.');
+                return self::FAILURE;
+            }
+        } else {
+            $this->warn('Migrations skipped. Run telescope:install if needed, then migrate and check telescope-lens:status.');
         }
 
         // ── Step 4: AI features (optional) ──────────────────────────────────
@@ -150,6 +219,77 @@ class InstallCommand extends Command
         return Command::SUCCESS;
     }
 
+    private function chooseStorage(TelemetryStorage $storage): string
+    {
+        $selected = $this->option('storage');
+        $current = $storage->current();
+        if ($selected !== null) {
+            return $selected === 'existing' ? $current : $selected;
+        }
+        if ($this->option('prepare-only')) {
+            throw new \RuntimeException('Specify the destination with --storage.');
+        }
+        if (config('telescope-lens.storage_connection') || $current !== config('database.default')
+            || $storage->nativeTables($current)) {
+            return $current;
+        }
+        if ($this->option('quick') || ! $this->input->isInteractive()) {
+            if (! app()->environment('local', 'testing')) {
+                throw new \RuntimeException('Choose --storage=<connection> for production or explicitly select --storage=existing.');
+            }
+            return TelemetryStorage::SQLITE;
+        }
+
+        $options = [TelemetryStorage::SQLITE => 'Dedicated SQLite file (single host)'];
+        foreach (array_keys(config('database.connections')) as $name) {
+            if ($name !== $current && $name !== TelemetryStorage::SQLITE) {
+                $options[$name] = "Named connection: {$name}";
+            }
+        }
+        $options[$current] = "Share application connection: {$current}";
+
+        return select('Where should Telescope and Lens store telemetry?', $options,
+            hint: 'Use a dedicated PostgreSQL or MySQL connection for production.');
+    }
+
+    private function prepareDestination(TelemetryStorage $storage, string $target): int
+    {
+        if ($target === $storage->current() || $storage->sharesPrimary($target)) {
+            throw new \RuntimeException('Preparation requires a separate destination connection.');
+        }
+        $storage->provision($target);
+        if ($storage->nativeTables($target) || DB::connection($target)->getSchemaBuilder()->hasTable('telescope_lens_issues')) {
+            throw new \RuntimeException('Destination already contains telemetry. No changes made.');
+        }
+        $native = dirname((new \ReflectionClass(\Laravel\Telescope\Telescope::class))->getFileName(), 2).'/database/migrations';
+        $vectors = config('telescope-lens.pgvector.connection');
+        try {
+            config(['telescope-lens.pgvector.connection' => null]);
+            $this->migrateStorage([$native, dirname(__DIR__, 2).'/database/migrations'], $target);
+            if ($problems = $storage->problems()) {
+                throw new \RuntimeException(implode(' ', $problems));
+            }
+        } finally {
+            config(['telescope-lens.pgvector.connection' => $vectors]);
+        }
+        $this->info("Prepared {$target}. No data copied. The application's storage selection is unchanged.");
+
+        return self::SUCCESS;
+    }
+
+    private function migrateStorage(array $paths, ?string $destination = null): void
+    {
+        // Running the host's other pending migrations is outside this installer's scope.
+        $migrator = app('migrator');
+        $migrator->usingConnection($destination, function () use ($migrator, $paths) {
+            if (! $migrator->repositoryExists()) {
+                $migrator->getRepository()->createRepository();
+            }
+            $migrator->run($paths);
+        });
+        \DevSarto\TelescopeLens\TelescopeLensServiceProvider::ensureSearchTextColumn();
+    }
+
     /**
      * Pre-flight: surface the runtime environment up-front so the user knows
      * exactly what we're installing into before answering any prompts.
@@ -207,7 +347,7 @@ class InstallCommand extends Command
             : '<fg=gray>off</>');
 
         $channels = app(\DevSarto\TelescopeLens\Services\Alerts\AlertDispatcher::class)->channels();
-        $this->components->twoColumnDetail('Issues', '<fg=green>recording — every exception Telescope stores is grouped</>');
+        $this->components->twoColumnDetail('Issues', $this->laravel['config']->get('telescope-lens.issues.enabled') ? 'enabled' : 'disabled');
         $this->components->twoColumnDetail(
             'Alerts',
             $channels ? '<fg=green>' . implode(', ', $channels) . '</>' : '<fg=yellow>no channel yet</>'

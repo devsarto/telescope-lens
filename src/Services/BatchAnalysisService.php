@@ -2,10 +2,10 @@
 
 namespace DevSarto\TelescopeLens\Services;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Contracts\LLMProvider;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\Support\LlmAvailability;
-use Illuminate\Support\Facades\Log;
 
 /** Structured and AI-powered performance analysis for a Telescope batch sequence result. */
 class BatchAnalysisService
@@ -61,7 +61,7 @@ class BatchAnalysisService
             // The browser gets the digest as-is (it is the user's own data); the provider gets it redacted.
             $body = $this->llm->chat($system, json_encode($this->redactor->redactArray($digest), JSON_UNESCAPED_SLASHES), 600);
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: AI explain failed', ['error' => $e->getMessage()]);
+            LensLog::warning('AI explain failed', ['error' => $e->getMessage()]);
             return ['available' => false, 'reason' => 'AI provider call failed.', 'digest' => $digest];
         }
 

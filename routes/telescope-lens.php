@@ -21,8 +21,10 @@ Route::get('/tags',           [SearchController::class, 'tags']);
 // need the CSRF token when the `web` middleware group is used (the SPA sends it).
 Route::get('/releases',              [IssueController::class, 'releases']);
 Route::get('/performance',           [IssueController::class, 'performance']);
+Route::get('/performance/series',    [IssueController::class, 'performanceSeries']);
 Route::get('/apps',                  [IssueController::class, 'apps']);
 Route::get('/issues',                [IssueController::class, 'index']);
+Route::get('/issues/overview',     [IssueController::class, 'overview']);
 Route::get('/issues/{id}',           [IssueController::class, 'show'])->whereNumber('id');
 Route::post('/issues/{id}/analyse',  [IssueController::class, 'analyse'])->whereNumber('id');
 

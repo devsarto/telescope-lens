@@ -2,13 +2,13 @@
 
 namespace DevSarto\TelescopeLens\Jobs;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\VectorPoint;
 use DevSarto\TelescopeLens\Services\Embedder;
@@ -58,6 +58,11 @@ class IndexBatchJob implements ShouldQueue
     }
 
     public function handle(Embedder $embedder, VectorStore $vectorStore): void
+    {
+        \Laravel\Telescope\Telescope::withoutRecording(fn () => $this->index($embedder, $vectorStore));
+    }
+
+    private function index(Embedder $embedder, VectorStore $vectorStore): void
     {
         try {
             // Load all entries for this batch
@@ -153,7 +158,7 @@ class IndexBatchJob implements ShouldQueue
                 )]);
             } catch (\Throwable $e) {
                 if (EmbeddingAvailability::recordFailure()) {
-                    Log::warning('telescope-lens: embedding keeps failing — paused; keyword search still works', [
+                    LensLog::warning('embedding keeps failing — paused; keyword search still works', [
                         'pause_seconds' => (int) config('telescope-lens.embedding.failure_cooldown', 300),
                         'exception'     => $e->getMessage(),
                     ]);
@@ -166,7 +171,7 @@ class IndexBatchJob implements ShouldQueue
             $this->writeCheckpoint($hash, $primary?->type, $familyHash, $createdAt);
 
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: IndexBatchJob failed', [
+            LensLog::warning('IndexBatchJob failed', [
                 'batch_id'  => $this->telescopeBatchId,
                 'exception' => $e->getMessage(),
                 'class'     => get_class($e),
@@ -230,7 +235,7 @@ class IndexBatchJob implements ShouldQueue
             );
         } catch (\Throwable $e) {
             // Checkpoint table missing (migration not run): indexing still worked.
-            Log::debug('telescope-lens: could not write the embedding checkpoint', ['exception' => $e->getMessage()]);
+            LensLog::debug('could not write the embedding checkpoint', ['exception' => $e->getMessage()]);
         }
     }
 }

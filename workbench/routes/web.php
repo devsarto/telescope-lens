@@ -80,3 +80,19 @@ Route::get('/demo/posts', function () {
 
 Schedule::call(fn () => null)->name('demo:healthy')->everyMinute();
 Schedule::call(fn () => throw new RuntimeException('Feed provider returned 503'))->name('demo:import-feed')->everyMinute();
+
+// Crashes PHP's error handler never sees: kept by the shutdown capture.
+Route::get('/demo/oom', function () {
+    ini_set('memory_limit', '64M');
+    $hog = [];
+    while (true) {
+        $hog[] = str_repeat('x', 1024 * 1024);
+    }
+});
+
+Route::get('/demo/timeout', function () {
+    set_time_limit(1);
+    while (true) {
+        hash('sha256', random_bytes(64));
+    }
+});

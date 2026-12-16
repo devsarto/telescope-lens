@@ -150,6 +150,21 @@ TelescopeLens::fingerprintUsing(function (array $exception, string $default): ?s
 });
 ```
 
+### Levels
+
+Every issue has a level, taken from what happened. Nothing is dropped for being "only" an
+error or a warning: every level is recorded, counted and alerted the same way. The level
+decides how loud it looks, what the Level filter shows, and which issues may open a Jira
+bug by themselves.
+
+| Level | What gives it | Serious enough for automatic tickets at |
+|---|---|---|
+| `fatal` | PHP died: out of memory, time limit, fatal error | `high` |
+| `emergency`, `alert`, `critical` | `Log::critical()` and louder | `high` |
+| `error`, unhandled | An exception nobody caught (the user saw a 500, the job failed) | `high` |
+| `error`, handled | An exception you `report()`ed, and `Log::error()` lines | `medium` |
+| `warning` | Slow requests, slow queries, N+1 queries | `all` |
+
 ### Lifecycle
 
 | Status | Meaning |
@@ -198,7 +213,7 @@ row per hour for the trend chart.
 |---|---|---|
 | **New issue** | An exception with a fingerprint never seen before in this environment | Once per issue |
 | **Regression** | A resolved issue happened again | Every time it reopens |
-| **Spike** | An open issue reached `spike.threshold` occurrences in the current hour (default 50) | At most once per `throttle_minutes` (default 30) per issue |
+| **Spike** | An open issue reached `spike.threshold` occurrences within the last hour (default 50) | At most once per `throttle_minutes` (default 30) per issue |
 
 On top of that, `max_per_hour` (default 30) caps the total number of alerts across all
 issues, so a bad deploy that creates two hundred new issues does not send two hundred
@@ -381,6 +396,85 @@ TELESCOPE_LENS_JIRA_TOKEN=…                     # API token
 TELESCOPE_LENS_JIRA_PROJECT=OPS
 ```
 
+#### Opening Jira bugs by themselves
+
+```dotenv
+TELESCOPE_LENS_JIRA_AUTO=high                   # off (default) | high | medium | all — see Levels
+TELESCOPE_LENS_JIRA_ASSIGNEE=5b10ac8d82e05b22cc7d4ef5   # Jira account ID; empty: the project's default
+TELESCOPE_LENS_TICKET_AUTO_ENVIRONMENTS=production       # comma-separated, or * for any
+TELESCOPE_LENS_TICKET_AUTO_MAX_PER_HOUR=10
+```
+
+With `TELESCOPE_LENS_JIRA_AUTO` set, a **new** issue at or above that level opens a bug
+without anyone pressing the button. `high` means crashes, critical logs and unhandled
+exceptions; `medium` adds handled exceptions and error logs; `all` adds performance
+warnings.
+
+- **One bug per issue.** Later occurrences only count. When a resolved issue comes back,
+  the bug gets a comment ("came back after being resolved … now in v2.4.1") instead of a
+  second bug. A snoozed issue waking up is not a return and adds nothing.
+- Workers must share a cache with atomic locks and the same Telescope database. Migration
+  `000008` records ticket deliveries there. Automatic jobs and rules share one comment
+  per tracker and regression. Deleting an issue removes its delivery records.
+- **Production only** unless `TELESCOPE_LENS_TICKET_AUTO_ENVIRONMENTS` lists more.
+- **Who gets it:** if the issue is assigned in the dashboard to an e-mail address Jira
+  knows, that person (turn off with `TELESCOPE_LENS_JIRA_ASSIGN_FROM_DASHBOARD=false`);
+  otherwise `TELESCOPE_LENS_JIRA_ASSIGNEE`; otherwise whoever the project assigns by
+  default. The manual button uses the same rule. To find an account ID, open the person's
+  profile in Jira: it is the last part of the address.
+- **At most 10 an hour** (`TELESCOPE_LENS_TICKET_AUTO_MAX_PER_HOUR`, 0 for no limit), so
+  an incident with many new issues does not flood the board. Issues past the limit can
+  still be ticketed from the button.
+- Tickets are opened by a queued job on the alert queue. With a real queue (Redis,
+  database…) the request never waits for Jira; on the `sync` queue it does, so use a real
+  queue in production. Automatic jobs can retry twice, after 2 and 4 minutes.
+  A confirmed rejection such as HTTP 429 allows a new request. If Jira rejects an
+  assignee, Lens tries again without the assignment.
+
+#### Recovering an uncertain tracker write
+
+Lens records each attempt before sending it. If the tracker returns a ticket URL but
+linking the issue fails, a retry reuses the saved URL. A timeout, server error, malformed
+success response or interrupted worker can leave the outcome unknown. Replaying the job
+will not send that request again until someone verifies the outcome.
+
+Run `php artisan telescope-lens:tickets:reconcile` to list the first 100 pending
+deliveries. Check the tracker, verify the worker has stopped and wait at least a minute
+from the start of the attempt. Replace `42` with the **delivery ID** in the applicable command.
+
+- If the ticket exists, run `php artisan telescope-lens:tickets:reconcile 42 --url=https://example.atlassian.net/browse/OPS-123`.
+- If the regression comment exists, run `php artisan telescope-lens:tickets:reconcile 42 --commented`.
+- Only if the tracker confirms the write is absent, run `php artisan telescope-lens:tickets:reconcile 42 --missing`.
+  This clears the reservation so a later attempt can proceed. A queued retry may still be pending.
+
+These commands update local records only. If no retry remains after clearing a missing
+ticket, use the issue's Create ticket button.
+
+#### Tickets from an alert rule
+
+For finer control than one level setting, name a tracker as a channel and send issues to
+it with a rule. Everything a rule can filter on (level, type, exception class, route or job,
+handled, tag, environment, app, users affected, spikes) then decides what becomes a ticket:
+
+```php
+'channels' => [
+    'jira' => ['type' => 'jira'],          // uses the TELESCOPE_LENS_JIRA_* credentials
+],
+'rules' => [
+    // Payment errors that reach 20 affected users become a bug, whatever their level.
+    ['name' => 'payments-to-jira', 'when' => 'users', 'threshold' => 20,
+     'class' => 'App\\Exceptions\\Payment*', 'channels' => ['jira']],
+],
+```
+
+A ticket channel only acts when a rule names it: alerts sent to "every channel" and
+notices (scheduled tasks, silent apps, the digest) never open tickets. An issue that
+already has a ticket gets a comment when it comes back after being resolved, and nothing
+for other alerts.
+
+`TELESCOPE_LENS_GITHUB_AUTO` and `TELESCOPE_LENS_GITHUB_ASSIGNEE` (a GitHub username) do
+the same for GitHub Issues. If both are on, an issue gets one ticket, in Jira.
+
 ### Your own channel
 
 `IssueAlertRaised` is fired for every alert that passes the rules above, whether or not
@@ -418,7 +512,9 @@ When it is on, each sampled request adds one row update to an hourly rollup per 
 (`telescope_lens_perf`): requests, 5xx responses, total and slowest time, queries, and a
 histogram of response times. The **Performance** tab reads it back as requests per minute,
 error rate, p50 / p95 / p99, slowest and queries per request, for the last hour, day or
-week. Percentiles are estimated from the histogram (buckets at 25, 50, 100, 200, 300, 500,
+week, with two charts above the table: requests (5xx errors in red) and response time
+(p95 and p50) over time. Click a route to chart it alone. The charts use one point per hour
+(per three hours over a week), so the "1 hour" view still charts the last day. Percentiles are estimated from the histogram (buckets at 25, 50, 100, 200, 300, 500,
 750 ms, 1, 1.5, 2, 3, 5, 8, 13, 20 s), so they are accurate to within a bucket. Requests
 no route matched (random 404s) and the dashboard's own requests are not counted. Rows are
 kept 14 days (`performance.retention_days`), pruned with the issues.
@@ -448,7 +544,13 @@ kept only in standalone and monitor installs.
 
 On by default (`TELESCOPE_LENS_CRON=false` to stop it). Every task in your schedule is
 tracked in `telescope_lens_cron`: last start, last finish, duration, exit code, error,
-number of runs and failures in a row. The **Performance** tab lists them.
+number of runs and failures in a row. The **Performance** tab lists them, with the last 50
+runs of each as a strip of small bars: height is how long the run took, red is a failure.
+Hover a bar for its time, duration and error. The runs are kept in
+`telescope_lens_cron_runs` (migration `000007`). Migration `000008` tracks deliberate skips
+and background runs. Laravel reports the task name on completion without a unique run
+ID, so durations are unavailable for overlapping background executions. The next
+non-overlapping run has a duration again once all completions arrive.
 
 | State | Meaning |
 |---|---|
@@ -465,6 +567,11 @@ a server whose scheduler is completely dead is caught by monitor mode's heartbea
 ---
 
 ## AI root cause and privacy
+
+Stored issue masking defaults on for production and agents. Review
+TELESCOPE_LENS_REDACT_STORED separately from AI masking. Native Telescope records
+need their own capture filters. See [isolated storage](ISOLATED_STORAGE.md) for
+queue, spool and monitor privacy boundaries.
 
 The **AI root cause** button on an issue sends its exception, stack trace and a few
 lines of source around the application frames to the LLM provider you configured, and
@@ -511,13 +618,16 @@ not fill a gap in the middle of an issue's history.
 
 Worth knowing before you rely on it:
 
-- **It runs inside your application.** If the app cannot boot, or its database is down,
-  nothing is recorded and no alert is sent. Keep an external uptime check.
-- **It sees what Telescope records.** Exceptions that are caught and never reported,
-  fatal errors that kill the process before Telescope stores its entries, and
-  JavaScript errors in the browser are not captured.
+- **Standalone, it runs inside your application.** While the database is down errors are
+  kept on disk, but alerts wait until it is back, and if the app cannot boot at all
+  nothing is recorded. A [monitor server](RESILIENCE_AND_MONITOR.md) removes that
+  dependency and notices a silent app; without one, keep an external uptime check.
+- **It sees what your application reports.** Exceptions that are caught and never
+  reported, processes killed from outside (the OS out-of-memory killer, a segfault,
+  php-fpm's hard timeout), and JavaScript errors in the browser are not captured.
 - **Telescope has a cost in production.** It writes to your database on every recorded
   request. Keep its production filter narrow and prune daily.
-- **Counts are per environment and per database.** There is no cross-project view.
-- **No performance monitoring yet.** There are no p95 / throughput rollups; the
-  per-request performance panel in Explore works on individual batches.
+- **Counts are per environment and per database.** A monitor server labels each
+  application's issues and filters by it, but there are no combined dashboards.
+- **Performance is basic.** Per-route timings and slow / N+1 detection, from the server's
+  side only: no distributed tracing across services, no profiling, no browser timings.

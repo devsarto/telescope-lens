@@ -3,12 +3,13 @@
 > Error tracking, alerts and AI on top of Laravel Telescope — in your own database.
 
 Telescope already records every exception, query and job in your application. Telescope
-Lens turns that stream into something you can run a team on: exceptions grouped into
-**issues**, **mail and Slack alerts** when something new breaks, **AI root-cause
-analysis**, a faster dashboard with search and tracing, and an **MCP server** so your AI
-coding assistant can read all of it.
+Lens turns that into something you can run a team on: exceptions grouped into **issues**,
+**alerts** in Slack, Teams, Discord, PagerDuty, mail or a webhook when something breaks,
+**AI root-cause analysis**, route performance, a dashboard with search and tracing, and
+an **MCP server** so your AI coding assistant can read all of it.
 
-No SaaS, no agent, no extra service: it is a Composer package and four tables.
+No SaaS: it is a Composer package that keeps its data in your own database. Optionally,
+run it on a second server as well, so it keeps working when your application cannot.
 
 [![Packagist Version](https://img.shields.io/packagist/v/devsarto/telescope-lens)](https://packagist.org/packages/devsarto/telescope-lens)
 [![Downloads](https://img.shields.io/packagist/dt/devsarto/telescope-lens)](https://packagist.org/packages/devsarto/telescope-lens/stats)
@@ -34,26 +35,40 @@ No SaaS, no agent, no extra service: it is a Composer package and four tables.
   route each kind to the right people; a daily or weekly digest; per-issue throttling and
   an hourly cap.
 - **Workflow** — assign, comment, snooze, merge duplicates, resolve in the next release,
-  bulk actions, and a "Create GitHub issue / Jira ticket" button.
-- **Performance** (off by default) — p50 / p95 / p99, error rate and queries per request
-  for every route; slow requests, slow queries and N+1 queries become issues.
+  bulk actions, and a "Create GitHub issue / Jira ticket" button. Jira bugs can also open
+  by themselves for issues above a level you choose (crashes and unhandled exceptions,
+  every error, or everything), assigned to whoever you name.
+- **Performance** (off by default) — requests and response-time charts, and p50 / p95 /
+  p99, error rate and queries per request for every route; slow requests, slow queries
+  and N+1 queries become issues.
 - **Scheduled tasks** — every task in your schedule watched: last run, duration,
-  failures, and runs that never started.
+  failures, runs that never started, and a strip of the last 50 runs.
 - **AI root cause** — one click sends the stack and surrounding source (secrets masked)
   to your LLM provider and stores the diagnosis on the issue. Works with OpenAI,
   Anthropic, Gemini, Groq, OpenRouter, Hugging Face or a local Ollama.
 - **Explore** — batch tree, waterfall timeline, N+1 and slow-query detection, keyword
   or natural-language search over everything Telescope recorded.
-- **MCP server** — Claude Code, Cursor, Copilot and others can list issues, read stack
-  traces, follow a request's timeline and mark issues resolved.
+- **MCP server** — Claude Code, Cursor, Copilot, Codex and others can list issues, read
+  stack traces, follow a request's timeline and (once you allow it) mark issues resolved.
+- **Keeps working when things break** — errors are kept on disk while the database is
+  down; out-of-memory, time-limit and fatal errors are caught; an optional monitor server
+  receives errors from your apps and tells you when one goes silent.
+  See [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md).
 - **Works with no AI at all** — issues, alerts and keyword search need nothing but your
   database. Every AI feature is optional and fails soft.
 
 ![Issue detail, dark mode](docs/screenshots/issue-detail-dark.png)
 
+![Performance: requests and response time for one route](docs/screenshots/performance.png)
+
 ---
 
 ## Install
+
+Composer installs Laravel Telescope 5 if missing. Before the first production migration,
+configure a separate database using the [storage and worker guide](docs/ISOLATED_STORAGE.md).
+Existing installations keep their storage. Fresh local quick installs use a private
+SQLite file. The original Telescope dashboard stays intact unless you opt into --inject-ui.
 
 ```bash
 composer require devsarto/telescope-lens
@@ -85,13 +100,36 @@ php artisan telescope-lens:alerts:test
 |---|---|
 | New issue | First time an exception with this fingerprint is seen — once per issue |
 | Regression | An issue you resolved happened again |
-| Spike | An open issue passed 50 occurrences in the current hour (configurable) |
+| Spike | An open issue reached 50 occurrences within the last hour (configurable) |
+
+Rules route each kind of alert to different channels, add "users affected" and
+"still unresolved after N hours" alerts, and a daily or weekly digest — see
+[`docs/ISSUES_AND_ALERTS.md`](docs/ISSUES_AND_ALERTS.md#alerts).
+
+To have serious issues open a Jira bug by themselves (production only, one per issue,
+a comment when one comes back):
+
+```dotenv
+TELESCOPE_LENS_JIRA_URL=https://acme.atlassian.net
+TELESCOPE_LENS_JIRA_EMAIL=bot@acme.com
+TELESCOPE_LENS_JIRA_TOKEN=…
+TELESCOPE_LENS_JIRA_PROJECT=OPS
+TELESCOPE_LENS_JIRA_AUTO=high          # off | high | medium | all
+TELESCOPE_LENS_JIRA_ASSIGNEE=          # Jira account ID; empty: the project's default
+```
+
+`high` is crashes, critical logs and unhandled exceptions; `medium` adds every other
+error; `all` adds performance warnings. Every level is recorded and alerted either way.
+See [levels](docs/ISSUES_AND_ALERTS.md#levels) and
+[automatic tickets](docs/ISSUES_AND_ALERTS.md#opening-jira-bugs-by-themselves).
 
 ### Going to production
 
 The dashboard routes are off in `production` until you set
-`TELESCOPE_AI_ROUTE_PRODUCTION=true`, and access goes through a gate. Use a real queue
-for alerts and indexing, and schedule pruning.
+`TELESCOPE_AI_ROUTE_PRODUCTION=true`, and access goes through a gate. Run the scheduler
+(the package schedules its own pruning, spool delivery and checks) and a real queue for
+alerts. To keep tracking errors when the app or its database is down, add a monitor
+server: [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md).
 
 📖 **[`docs/ISSUES_AND_ALERTS.md`](docs/ISSUES_AND_ALERTS.md)** — production checklist,
 grouping rules, webhook payload and signature, custom channels, privacy, and what this
@@ -121,14 +159,17 @@ set, nothing is ever sent anywhere.
 php artisan telescope-lens:mcp-install
 ```
 
-Auto-detects Claude Desktop, Claude Code, Cursor, Continue (VS Code / JetBrains), opencode and Copilot. Backs up existing config, merges in the Telescope Lens server.
+Auto-detects Claude Desktop, Claude Code, Cursor, Continue (VS Code / JetBrains), opencode, Copilot and Codex. Backs up existing config, merges in the Telescope Lens server.
+
+The MCP server is read-only by default. To let your assistant resolve, ignore or reopen
+issues, set `TELESCOPE_LENS_MCP_ALLOW_WRITES=true`.
 
 Then in your AI CLI:
 
 ```
 @telescope-lens what is broken right now? list the open issues
 @telescope-lens show me issue 42 and the request that triggered it last
-@telescope-lens I fixed the null check in PaymentService — mark issue 42 resolved
+@telescope-lens I fixed the null check in PaymentService — mark issue 42 resolved   (needs ALLOW_WRITES=true)
 @telescope-lens give me the latest failed jobs for user id 1, except auth requests
 @telescope-lens slow queries last 6h hitting orders over 200ms
 @telescope-lens explain batch 9c8e2-... — what went wrong?
@@ -149,7 +190,7 @@ Then in your AI CLI:
 | `find_similar_batches` | Semantic similarity over batches — finds recurring patterns. |
 | `list_issues` | Open issues with counts, users affected and location. Filter by status / text. |
 | `get_issue` | One issue: stack trace, code at the throw site, trend, recent occurrences. |
-| `update_issue_status` | Resolve, ignore or reopen an issue. Disable with `TELESCOPE_LENS_MCP_ALLOW_WRITES=false`. |
+| `update_issue_status` | Resolve, ignore or reopen an issue. Off until `TELESCOPE_LENS_MCP_ALLOW_WRITES=true`. |
 
 ### Key filters (`search_telescope_entries`)
 
@@ -195,9 +236,15 @@ flowchart LR
     VS -. implements .- Qd[Qdrant]
     VS -. implements .- Pg[pgvector]
     EQ --> DB[(telescope_entries)]
-    Telescope[Telescope::afterStoring] --> Rec[IssueRecorder]
+    App[Exception handler<br/>shutdown handler] --> Cap[Capturer]
+    Telescope[Telescope::afterStoring] --> Cap
+    Cap --> T{{Transport}}
+    T -- standalone / monitor --> Rec[IssueRecorder]
+    T -- agent --> Mon[[Monitor server]]
+    T -. database or monitor down .-> Spool[(Spool on disk)]
+    Spool -. spool:flush .-> T
     Rec --> Issues[(telescope_lens_issues)]
-    Rec --> Alerts[AlertDispatcher] --> Ch[Mail / Slack / Webhook]
+    Rec --> Alerts[AlertDispatcher + rules] --> Ch[Mail / Slack / Teams / Discord / PagerDuty / Webhook]
     SPA --> IC[IssueController] --> Issues
     MCP --> Issues
     Telescope --> Listener
@@ -215,9 +262,9 @@ flowchart LR
 
 | Command | Purpose |
 |---|---|
-| `telescope-lens:install [--quick]` | Interactive (or non-interactive) install |
+| `telescope-lens:install [--quick] [--storage=…] [--prepare-only]` | Interactive (or non-interactive) install |
 | `telescope-lens:configure [--embedding\|--llm\|--vector-store]` | Reconfigure providers |
-| `telescope-lens:status` | Config, connectivity, issue counts, alert channels |
+| `telescope-lens:status [--strict]` | Config, connectivity, issue counts, alert channels |
 | `telescope-lens:issues [--status=] [--resolve=ID] [--json]` | List issues or change their status |
 | `telescope-lens:issues:backfill [--hours=N]` | Group exceptions Telescope already holds |
 | `telescope-lens:issues:prune` | Delete old resolved / ignored issues |
@@ -228,6 +275,11 @@ flowchart LR
 | `telescope-lens:prune [--keep=N] [--before="..."]` | Trim vectors |
 | `telescope-lens:mcp-server [--health-check]` | JSON-RPC stdio server for AI CLIs |
 | `telescope-lens:mcp-install [--client=...] [--print]` | Auto-wire the MCP into your CLIs |
+| `telescope-lens:tickets:reconcile [id]` | Review uncertain ticket deliveries after checking the tracker |
+| `telescope-lens:release [version]` | Mark a deploy, so issues can be read per release |
+| `telescope-lens:spool:flush [--limit=N]` | Deliver errors kept on disk (scheduled every minute) |
+| `telescope-lens:heartbeat` | Agent mode: tell the monitor this app is alive (scheduled every minute) |
+| `telescope-lens:monitor:check` | Monitor mode: mark apps silent / up, check health URLs (scheduled every minute) |
 
 ---
 
@@ -247,12 +299,26 @@ Default prefix: `/telescope-lens`
 | `GET` | `/batches/{batchId}/explain` | N+1, slow queries, memory peak, severity |
 | `GET` | `/types` | Entry-type counts |
 | `GET` | `/tags` | Tag counts |
-| `GET` | `/issues` | Issues — `status`, `q`, `sort`, `page`, `per_page` |
+| `GET` | `/issues` | Issues — `status`, `q`, `sort`, `level`, `type`, `environment`, `app`, `assignee`, `tag`, `page`; with counts per filter choice (`facets`) |
+| `GET` | `/issues/overview` | The last 24 hours: occurrences, new, regressed, open by level, loudest issues |
 | `GET` | `/issues/{id}` | One issue with trend, snapshot and recent occurrences |
 | `POST` | `/issues/{id}/status` | `{"status": "resolved" \| "ignored" \| "unresolved"}` |
+| `POST` | `/issues/{id}/assign` | `{"assignee": "jane@acme.com"}` (empty to unassign) |
+| `POST` | `/issues/{id}/comments` | `{"body": "…"}` |
+| `POST` | `/issues/{id}/snooze` | Until a time, N more occurrences or N users |
+| `POST` | `/issues/{id}/merge` / `/unmerge` | Fold duplicates into this issue, or split one off |
+| `POST` | `/issues/bulk` | Resolve, ignore, reopen or delete several issues |
+| `DELETE` | `/issues/{id}` | Delete an issue |
 | `POST` | `/issues/{id}/analyse` | AI root cause (cached on the issue; `?refresh=1` to regenerate) |
 | `POST` | `/issues/{id}/ticket` | `{"target": "github" \| "jira"}` — create a ticket and link it |
-| `GET` | `/performance` | Per-route p50 / p95 / p99 and scheduled tasks — `hours`, `sort`, `environment` |
+| `GET` | `/performance` | Per-route p50 / p95 / p99 and scheduled tasks (with their last runs) — `hours`, `sort`, `environment` |
+| `GET` | `/performance/series` | Requests, errors and p50 / p95 / p99 over time — `hours`, `method`, `route` |
+| `GET` | `/releases` | Releases with their new issues and regressions |
+| `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
+| `GET` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
+| `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) |
+
+Changes (`POST` / `DELETE` on issues) go through the `authorization.manage_gate` gate when one is set.
 
 ### Examples
 
@@ -277,10 +343,17 @@ TELESCOPE_LENS_ALERT_WEBHOOK_URL=                  # optional, signed JSON POST
 TELESCOPE_LENS_ALERT_WEBHOOK_SECRET=
 TELESCOPE_LENS_ALERT_SPIKE_THRESHOLD=50            # occurrences per hour; 0 disables
 TELESCOPE_LENS_RELEASE=                            # e.g. $(git rev-parse --short HEAD)
+TELESCOPE_LENS_JIRA_AUTO=off                       # high | medium | all: open Jira bugs by themselves
+TELESCOPE_LENS_JIRA_ASSIGNEE=                      # Jira account ID for those bugs
 
 # ── Production ───────────────────────────────────────────────────────────────
 TELESCOPE_AI_ROUTE_PRODUCTION=true                 # dashboard is off in production by default
-TELESCOPE_LENS_QUEUE_CONNECTION=redis              # search indexing; default is sync
+TELESCOPE_LENS_QUEUE_CONNECTION=redis              # alerts and indexing; default: your app's queue
+
+# ── Monitor server (optional) — see docs/RESILIENCE_AND_MONITOR.md ────────────
+TELESCOPE_LENS_MODE=standalone                     # or agent (in the app), monitor (on the second server)
+TELESCOPE_LENS_MONITOR_URL=                        # agent: https://monitor.example.com/telescope-lens
+TELESCOPE_LENS_MONITOR_TOKEN=
 
 # ── AI (optional) ────────────────────────────────────────────────────────────
 TELESCOPE_VECTOR_STORE=pgvector                    # or qdrant
@@ -305,8 +378,13 @@ Full reference: [`config/telescope-lens.php`](config/telescope-lens.php).
 
 - Recording an issue or raising an alert never throws into your application; failures
   are logged with a `telescope-lens:` prefix.
-- Recording issues makes no network call. Alerts are delivered by a queued job; each
-  channel is tried independently and retried up to three times on a real queue.
+- Database down, or monitor unreachable: the error is kept on disk and delivered later.
+  Out-of-memory, time-limit and fatal errors are caught by a shutdown handler.
+  Details: [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md).
+- Standalone mode keeps issues local by default. Optional forwarding queues masked summaries. In agent mode the error is
+  sent to the monitor after the response has gone out, with a 2-second limit and a circuit
+  breaker. Alerts are delivered by a queued job; each channel is tried independently and
+  retried up to three times on a real queue.
 - With no embedding provider configured, nothing is embedded: only the keyword search
   text is written. After three consecutive embedding failures, embedding pauses for five
   minutes instead of adding a timeout to every request.
@@ -324,7 +402,7 @@ Full reference: [`config/telescope-lens.php`](config/telescope-lens.php).
 | PHP | `^8.2` |
 | Laravel | `11 / 12 / 13` |
 | Laravel Telescope | `^5` |
-| Database | PostgreSQL, SQLite or MySQL / MariaDB (whatever Telescope uses). CI runs the test suite on SQLite, PostgreSQL and MySQL. |
+| Database | PostgreSQL, MySQL or SQLite (whatever Telescope uses). CI runs the test suite on all three. MariaDB should work but is not tested. |
 | Guzzle | `^7` or `^8` |
 | pgvector or Qdrant | Optional — for semantic search |
 | LLM provider | Optional — for natural-language query parsing |
@@ -338,14 +416,27 @@ composer test      # Pest, SQLite in memory, all HTTP faked
 composer serve     # demo app with Telescope at http://127.0.0.1:8000/telescope-lens
 ```
 
-The demo app (`workbench/`) has routes that throw on purpose — `/demo/checkout/1`,
-`/demo/inventory`, `/demo/report` — so the Issues view and alerts have something to show.
+The demo app (`workbench/`) has routes that misbehave on purpose — `/demo/checkout/1`,
+`/demo/inventory`, `/demo/report` (errors), `/demo/slow`, `/demo/posts` (slow and N+1),
+`/demo/oom`, `/demo/timeout` (fatal) — and two scheduled tasks.
+
+To see every screen full, fill the demo app with two weeks of made-up history: about 20
+issues of every type and level in two apps and two environments, four releases, every
+state (resolved, ignored, snoozed three ways, regressed, merged), assignees and comments,
+a week of timings for 15 routes, and six scheduled tasks with their runs:
+
+```bash
+vendor/bin/testbench lens:demo-seed --fresh
+```
+
+This command exists in the demo app only; it is not part of the package.
 
 ---
 
 ## Documentation
 
-- [`docs/ISSUES_AND_ALERTS.md`](docs/ISSUES_AND_ALERTS.md) — issues, alerts, production checklist, privacy, limits
+- [`docs/ISSUES_AND_ALERTS.md`](docs/ISSUES_AND_ALERTS.md) — issues, alerts, rules, performance, scheduled tasks, privacy, limits
+- [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md) — what happens when the database, PHP or the server fails; setting up a monitor server
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — flow diagrams, class diagram, failure semantics, security boundaries
 - [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — MCP tool reference, prompt examples, power patterns
 - [`docs/mcp/SETUP.md`](docs/mcp/SETUP.md) — manual MCP wiring per client

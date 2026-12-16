@@ -13,7 +13,7 @@ use Throwable;
 class TelescopeLens
 {
     /** Single source of truth for the package version (About command, MCP handshake, UI). */
-    public const VERSION = '1.1.1';
+    public const VERSION = '1.2.0';
 
     /** @var (Closure(array $content, string $default): ?string)|null */
     protected static ?Closure $fingerprintResolver = null;

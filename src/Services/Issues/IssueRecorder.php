@@ -2,12 +2,12 @@
 
 namespace DevSarto\TelescopeLens\Services\Issues;
 
+use DevSarto\TelescopeLens\Support\LensLog;
 use Carbon\Carbon;
 use DevSarto\TelescopeLens\Services\Alerts\AlertDispatcher;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Capturer;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Groups events into persistent issues.
@@ -40,30 +40,33 @@ class IssueRecorder
      *                                       normalised shape built by the service provider
      *                                       (uuid, type, content as JSON or array, batch_id, created_at).
      * @param  bool  $alert     False when replaying history (backfill): count, but stay silent.
-     * @param  bool  $backfill  True when replaying stored entries: skip ones already counted.
+     * @param  bool|BackfillRun  $backfill  Replaying stored entries: skip ones already counted. Pass
+     *                                       one BackfillRun for a whole pass over history; true
+     *                                       treats this call as a pass of its own.
      * @return int   Number of occurrences recorded.
      */
-    public function record(array $entries, bool $alert = true, bool $backfill = false): int
+    public function record(array $entries, bool $alert = true, bool|BackfillRun|null $backfill = false): int
     {
+        $backfill = self::backfillRun($backfill);
+
         if (! config('telescope-lens.issues.enabled', true)) {
             return 0;
         }
 
         $recorded = 0;
         try {
-            foreach (app(Capturer::class)->eventsFromBatch($entries, replay: $backfill) as $event) {
+            foreach (app(Capturer::class)->eventsFromBatch($entries, replay: $backfill !== null) as $event) {
                 try {
                     $recorded += $this->recordEvent($event, $alert, $backfill) ? 1 : 0;
                 } catch (\Throwable $e) {
-                    Log::warning('telescope-lens: failed to record issue', [
+                    LensLog::warning('failed to record issue', [
                         'exception' => $e->getMessage(),
                         'class'     => get_class($e),
-                        'telescope_lens' => true,
                     ]);
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('telescope-lens: issue recorder failed', ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+            LensLog::warning('issue recorder failed', ['exception' => $e->getMessage()]);
         }
 
         return $recorded;
@@ -72,15 +75,17 @@ class IssueRecorder
     /**
      * @param  array  $event     A normalised event.
      * @param  bool   $alert     False when replaying history: count, but stay silent.
-     * @param  bool   $backfill  True when replaying stored Telescope entries: skip ones already counted.
+     * @param  bool|BackfillRun  $backfill  Replaying stored Telescope entries: skip ones already counted.
      * @param  bool   $dedupe    True when the event came by a route that can deliver twice (the
      *                           spool, an agent's retry): an id seen before is accepted and not counted.
      * @return bool   True when the event is counted (or was already). False when there was nothing to record.
      *
      * @throws \Throwable  Only when nothing was counted, so the caller can safely retry later.
      */
-    public function recordEvent(array $event, bool $alert = true, bool $backfill = false, bool $dedupe = false): bool
+    public function recordEvent(array $event, bool $alert = true, bool|BackfillRun|null $backfill = false, bool $dedupe = false): bool
     {
+        $backfill = self::backfillRun($backfill);
+
         $class       = mb_substr((string) ($event['class'] ?? ''), 0, 255);
         $fingerprint = (string) ($event['fingerprint'] ?? '');
 
@@ -103,24 +108,41 @@ class IssueRecorder
         $counted = false;
 
         try {
-            return $this->store($event, $class, $fingerprint, $eventId, $alert, $backfill, $counted);
+            $stored = $this->store($event, $class, $fingerprint, $eventId, $alert, $backfill, $counted);
         } catch (\Throwable $e) {
             if ($counted) {
                 // The occurrence is in; only a detail row failed. Retrying would count it twice.
-                Log::warning('telescope-lens: issue counted, detail not stored', ['exception' => $e->getMessage(), 'telescope_lens' => true]);
+                LensLog::warning('issue counted, detail not stored', ['exception' => $e->getMessage()]);
 
                 return true;
             }
 
             if ($marked) {
-                try {
-                    $this->telescopeQuery('telescope_lens_seen_events')->where('event_id', $eventId)->delete();
-                } catch (\Throwable) {
-                    // The database is gone; the id stays marked and this one event is lost on retry.
-                }
+                $this->forgetSeen($eventId);
             }
 
             throw $e;
+        }
+
+        // Nothing was recorded: a later delivery of the same event must still be able to count it.
+        if (! $stored && $marked) {
+            $this->forgetSeen($eventId);
+        }
+
+        return $stored;
+    }
+
+    private static function backfillRun(bool|BackfillRun|null $backfill): ?BackfillRun
+    {
+        return $backfill === true ? new BackfillRun() : ($backfill ?: null);
+    }
+
+    private function forgetSeen(string $eventId): void
+    {
+        try {
+            $this->telescopeQuery('telescope_lens_seen_events')->where('event_id', $eventId)->delete();
+        } catch (\Throwable) {
+            // The database is gone; the id stays marked and this one event is lost on retry.
         }
     }
 
@@ -145,7 +167,7 @@ class IssueRecorder
             ->delete();
     }
 
-    private function store(array $event, string $class, string $fingerprint, string $eventId, bool $alert, bool $backfill, bool &$counted): bool
+    private function store(array $event, string $class, string $fingerprint, string $eventId, bool $alert, ?BackfillRun $backfill, bool &$counted): bool
     {
         $app         = mb_substr((string) ($event['app'] ?? ''), 0, 100);
         $environment = mb_substr((string) ($event['environment'] ?? '') ?: (string) app()->environment(), 0, 50);
@@ -225,7 +247,7 @@ class IssueRecorder
         $counted   = $isNew;
 
         if (! $isNew) {
-            if ($backfill && $this->alreadyCounted($issue, $uuid, $occurredAt)) {
+            if ($backfill?->alreadyCounted($issue, $occurredAt, fn () => $this->holdsEntry($issue, $uuid))) {
                 return false;
             }
 
@@ -322,7 +344,9 @@ class IssueRecorder
         $woke = ! $isNew && ! $backfill && $this->wakeIfSnoozeEnded($issue, (int) $issue->occurrences + 1, $usersAfter, $occurredAt);
 
         if ($alert && ! $backfill) {
-            $this->raiseAlerts($issue, $isNew, $regressed || $woke, $occurredAt, $tags);
+            $this->raiseAlerts($issue, $isNew, $regressed, $occurredAt, $tags, $woke);
+            // A snooze ending is not a regression: the ticket only hears about real returns.
+            app(\DevSarto\TelescopeLens\Services\Integrations\AutoTicketer::class)->consider($issue, $isNew, $regressed);
         }
 
         return true;
@@ -383,7 +407,6 @@ class IssueRecorder
                 'snooze_until'       => null,
                 'snooze_until_count' => null,
                 'snooze_until_users' => null,
-                'regressed_at'       => $occurredAt,
             ]) === 1;
 
         if ($woke) {
@@ -448,9 +471,9 @@ class IssueRecorder
         $query->upsert($rows, ['issue_id', 'tag_key', 'tag_value'], ['times' => DB::raw($times . ' + 1')]);
     }
 
-    private function raiseAlerts(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = []): void
+    private function raiseAlerts(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = [], bool $woke = false): void
     {
-        $this->alerts->evaluate($issue, $isNew, $regressed, $occurredAt, $tags);
+        $this->alerts->evaluate($issue, $isNew, $regressed, $occurredAt, $tags, $woke);
     }
 
     /**
@@ -514,13 +537,9 @@ class IssueRecorder
         }
     }
 
-    /** Backfill idempotency: anything at or before the issue's last occurrence was already counted. */
-    private function alreadyCounted(object $issue, string $uuid, string $occurredAt): bool
+    /** Does the issue already hold an occurrence of this Telescope entry? */
+    private function holdsEntry(object $issue, string $uuid): bool
     {
-        if ($occurredAt < $issue->last_seen_at) {
-            return true;
-        }
-
         return $uuid !== '' && $this->telescopeQuery('telescope_lens_issue_events')
             ->where('issue_id', $issue->id)
             ->where('entry_uuid', $uuid)
