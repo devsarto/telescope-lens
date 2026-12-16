@@ -26,6 +26,13 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
   A snooze ending no longer increases regression counts or sends regression comments.
 - Keep weekly chart totals consistent with the route table, cancel superseded requests
   and support immutable Laravel dates.
+- `issues:backfill` now adds older history to issues that live capture opened first,
+  and a second run still adds nothing.
+- An agent's spool no longer stalls behind events captured for the local database
+  before a switch to agent mode: they move to `spool/held` and the rest are delivered.
+- The package's own error logs (embedding and Qdrant failures) are no longer recorded
+  as issues in your application.
+- `telescope-lens:status` shows tracker writes that need checking with `tickets:reconcile`.
 
 ### Added
 
