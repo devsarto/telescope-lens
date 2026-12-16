@@ -377,3 +377,114 @@
         .ts-issue-badge.ok { background: #dcfce7; color: #166534; }
         .ts-dark .ts-perf-bad { color: #fca5a5; }
         .ts-dark .ts-issue-badge.ok { background: rgba(34, 197, 94, .15); color: #86efac; }
+
+        /* ─── Filter bar: one row of menus ─────────────────── */
+        .ts-fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 12px; background: var(--ts-bg-2, #f8fafc); border-bottom: 1px solid var(--ts-border, #e2e8f0); }
+        .ts-fmenu { position: relative; }
+        .ts-fsort { margin-left: auto; }
+        .ts-fpill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 13px; color: var(--ts-text, #0f172a);
+            background: var(--ts-bg, #fff); border: 1px solid var(--ts-border, #e2e8f0); border-radius: 999px; cursor: pointer; }
+        .ts-fpill:hover { border-color: var(--ts-border-2, #cbd5e1); }
+        .ts-fpill-label { color: var(--ts-text-muted, #64748b); }
+        .ts-fpill-value { font-weight: 600; }
+        .ts-fpill.active { border-color: var(--ts-accent, #6366f1); background: var(--ts-accent-bg, #eef2ff); }
+        .ts-fpill.active .ts-fpill-label { color: var(--ts-accent, #6366f1); }
+        .ts-fpill svg { color: var(--ts-text-muted, #64748b); }
+        .ts-fmenu-list { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; min-width: 210px; max-height: 320px; overflow: auto; padding: 4px;
+            background: var(--ts-bg, #fff); border: 1px solid var(--ts-border, #e2e8f0); border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 23, 42, .12); }
+        .ts-fmenu-right { left: auto; right: 0; }
+        .ts-fmenu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: none;
+            font-size: 13px; color: var(--ts-text, #0f172a); text-align: left; cursor: pointer; }
+        .ts-fmenu-item:hover { background: var(--ts-hover, #f1f5f9); }
+        .ts-fmenu-item.on { background: var(--ts-accent-bg, #eef2ff); color: var(--ts-accent, #4f46e5); font-weight: 600; }
+        .ts-fmenu-count { margin-left: auto; font-size: 12px; color: var(--ts-text-muted, #64748b); font-variant-numeric: tabular-nums; font-weight: 400; }
+        .ts-fmenu-empty { padding: 8px 10px; font-size: 12px; color: var(--ts-text-muted, #64748b); }
+        .ts-fmenu-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #94a3b8; }
+        .lvl-fatal, .lvl-emergency { background: #b91c1c !important; }
+        .lvl-alert, .lvl-critical { background: #ea580c !important; }
+        .lvl-error { background: #e11d48 !important; }
+        .lvl-warning { background: #d97706 !important; }
+        .ts-fclear { border: 0; background: none; color: var(--ts-accent, #6366f1); font-size: 13px; cursor: pointer; padding: 0 6px; }
+        .ts-fclear:hover { text-decoration: underline; }
+
+        /* ─── Overview, before an issue is picked ──────────── */
+        .ts-overview { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 14px; }
+        .ts-overview-title { margin: 6px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ts-text-muted, #64748b); }
+        .ts-overview-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+        .ts-ostat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--ts-border, #e2e8f0); border-radius: 10px; background: var(--ts-bg, #fff); }
+        .ts-ostat-n { font-size: 24px; font-weight: 600; color: var(--ts-text, #0f172a); font-variant-numeric: tabular-nums; }
+        .ts-ostat-l { font-size: 12px; color: var(--ts-text-muted, #64748b); }
+        .ts-ostat.warn .ts-ostat-n { color: #c2410c; }
+        .ts-overview-levels { display: flex; flex-direction: column; gap: 6px; }
+        .ts-levelbar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+        .ts-levelbar-seg { display: block; min-width: 6px; }
+        .ts-levelbar-legend { display: flex; flex-wrap: wrap; gap: 12px; }
+        .ts-levelbar-key { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font-size: 12px; color: var(--ts-text, #0f172a); cursor: pointer; }
+        .ts-levelbar-key:hover { text-decoration: underline; }
+        .ts-loud { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; cursor: pointer;
+            border: 1px solid var(--ts-border, #e2e8f0); border-radius: 10px; background: var(--ts-bg, #fff); }
+        .ts-loud:hover { border-color: var(--ts-accent, #6366f1); }
+        .ts-loud-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+        .ts-loud-class { font-weight: 600; font-size: 13px; color: var(--ts-text, #0f172a); }
+        .ts-loud-msg { font-size: 13px; color: var(--ts-text, #0f172a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ts-loud-where { font-size: 12px; color: var(--ts-text-muted, #64748b); }
+        .ts-loud-n { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ts-text, #0f172a); }
+        .ts-overview-empty, .ts-overview-hint { font-size: 13px; color: var(--ts-text-muted, #64748b); margin: 0; }
+        .ts-overview-hint kbd { font-family: ui-monospace, monospace; font-size: 11px; padding: 1px 5px; border: 1px solid var(--ts-border, #e2e8f0); border-radius: 4px; }
+        .ts-dark .ts-fmenu-list { box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+        .ts-dark .ts-ostat.warn .ts-ostat-n { color: #fdba74; }
+
+        /* ─── Performance charts ───────────────────────────── */
+        .ts-chart-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 13px; color: var(--ts-text, #0f172a); margin-bottom: 10px; }
+        .ts-chart-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+        @media (max-width: 1000px) { .ts-chart-grid2 { grid-template-columns: 1fr; } }
+        .ts-chart-card { border: 1px solid var(--ts-border, #e2e8f0); border-radius: 12px; background: var(--ts-bg, #fff); padding: 14px 16px 10px; min-width: 0; }
+        .ts-chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+        .ts-chart-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ts-text, #0f172a); }
+        .ts-chart-headline { font-size: 12px; color: var(--ts-text-muted, #64748b); margin-top: 2px; font-variant-numeric: tabular-nums; }
+        .ts-chart-legend { display: flex; gap: 12px; font-size: 12px; color: var(--ts-text-muted, #64748b); white-space: nowrap; }
+        .ts-key { display: inline-flex; align-items: center; gap: 5px; }
+        .ts-key-sq { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--ts-chart-1, #6366f1); }
+        .ts-key-sq.err { background: var(--ts-chart-err, #dc2626); }
+        .ts-key-line { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--ts-chart-1, #6366f1); }
+        .ts-key-line.dash { border-top-style: dashed; border-color: var(--ts-chart-2, #64748b); }
+        .ts-chart { position: relative; height: 140px; margin-left: 44px; }
+        .ts-chart-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+        .ts-chart-grid { stroke: var(--ts-border, #e2e8f0); stroke-width: 1; stroke-dasharray: 2 3; }
+        .ts-chart-base { stroke: var(--ts-border-2, #cbd5e1); stroke-width: 1; }
+        .ts-chart-bar { fill: var(--ts-chart-1, #6366f1); }
+        .ts-chart-bar.err { fill: var(--ts-chart-err, #dc2626); }
+        .ts-chart-line { fill: none; stroke: var(--ts-chart-1, #6366f1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+        .ts-chart-line.dash { stroke: var(--ts-chart-2, #64748b); stroke-dasharray: 5 4; stroke-width: 1.6; }
+        .ts-chart-cross { stroke: var(--ts-text-muted, #64748b); stroke-width: 1; stroke-dasharray: 3 3; }
+        .ts-chart-ylab { position: absolute; left: -44px; width: 40px; text-align: right; font-size: 11px; color: var(--ts-text-muted, #64748b); font-variant-numeric: tabular-nums; }
+        .ts-chart-ylab.top { top: -6px; }
+        .ts-chart-hits { position: absolute; inset: 0; display: flex; }
+        .ts-chart-hits span { flex: 1 1 0; }
+        .ts-chart-x { position: relative; height: 18px; margin: 4px 0 0 44px; font-size: 11px; color: var(--ts-text-muted, #64748b); }
+        .ts-chart-x span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+        .ts-chart-x span:first-child { transform: none; }
+        .ts-chart-x span:last-child { transform: translateX(-100%); }
+        .ts-chart-tip { position: absolute; top: 4px; transform: translateX(12px); z-index: 5; pointer-events: none; min-width: 170px; padding: 8px 10px; border-radius: 8px;
+            background: var(--ts-bg, #fff); border: 1px solid var(--ts-border, #e2e8f0); box-shadow: 0 8px 24px rgba(15, 23, 42, .14); font-size: 12px; color: var(--ts-text, #0f172a); }
+        .ts-chart-tip.flip { transform: translateX(calc(-100% - 12px)); }
+        .ts-chart-tip-time { color: var(--ts-text-muted, #64748b); margin-bottom: 4px; }
+        .ts-chart-tip-row { display: flex; align-items: center; gap: 6px; line-height: 1.6; }
+        .ts-chart-tip-row b { margin-left: auto; padding-left: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .ts-chart-tip-row.muted { color: var(--ts-text-muted, #64748b); padding-left: 20px; }
+        .ts-perf-row { cursor: pointer; }
+        .ts-perf-row:hover td { background: var(--ts-hover, #f8fafc); }
+        .ts-perf-row.selected td { background: var(--ts-selected, #eef2ff); }
+        .ts-perf-row.selected td:first-child { box-shadow: inset 3px 0 0 var(--ts-accent, #6366f1); }
+        .ts-perf-route { cursor: inherit !important; text-decoration: none !important; color: var(--ts-text, #0f172a) !important; }
+        .ts-perf-issues { border: 0; background: none; padding: 0 0 0 8px; font-size: 11px; color: var(--ts-text-muted, #64748b); cursor: pointer; opacity: 0; }
+        .ts-perf-row:hover .ts-perf-issues, .ts-perf-issues:focus-visible { opacity: 1; }
+        .ts-perf-issues:hover { color: var(--ts-accent, #6366f1); text-decoration: underline; }
+        .ts-runs { display: flex; align-items: flex-end; gap: 2px; height: 22px; min-width: 120px; }
+        .ts-run { display: block; width: 4px; border-radius: 2px 2px 0 0; background: #16a34a; }
+        /* Failed runs are striped as well as red, so they read without colour. */
+        .ts-run.failed { background: repeating-linear-gradient(135deg, var(--ts-chart-err, #dc2626) 0 2px, transparent 2px 3px); box-shadow: inset 0 0 0 1px var(--ts-chart-err, #dc2626); }
+        .ts-dark { --ts-chart-1: #818cf8; --ts-chart-2: #94a3b8; --ts-chart-err: #f87171; }
+        .ts-dark .ts-run { background: #4ade80; }
+        .ts-dark .ts-run.failed { background: repeating-linear-gradient(135deg, #f87171 0 2px, transparent 2px 3px); box-shadow: inset 0 0 0 1px #f87171; }
+        .ts-dark .ts-chart-tip { box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }

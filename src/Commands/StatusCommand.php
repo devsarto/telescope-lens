@@ -2,6 +2,10 @@
 
 namespace DevSarto\TelescopeLens\Commands;
 
+use DevSarto\TelescopeLens\Services\TelemetryStorage;
+use DevSarto\TelescopeLens\Services\Transport\DeferredTransport;
+use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
+use DevSarto\TelescopeLens\Services\Transport\Spool;
 use Illuminate\Console\Command;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -9,10 +13,10 @@ class StatusCommand extends Command
 {
     use UsesTelescopeDatabase;
 
-    protected $signature = 'telescope-lens:status';
+    protected $signature = 'telescope-lens:status {--strict : Fail on incomplete storage or unsafe production settings}';
     protected $description = 'Show Telescope Lens health: config, connections, and entry counts.';
 
-    public function handle(): int
+    public function handle(TelemetryStorage $storage, Spool $spool): int
     {
         $this->newLine();
         $this->line('<fg=cyan;options=bold>🧠  Telescope Lens — Status</>');
@@ -20,6 +24,75 @@ class StatusCommand extends Command
         $this->newLine();
 
         // ── Config ─────────────────────────────────────────────────────────
+        $this->line('<options=bold>Storage and delivery</>');
+        $name = $storage->current();
+        $this->components->twoColumnDetail('Application connection', config('database.default'));
+        $this->components->twoColumnDetail('Telemetry connection', $name);
+        $this->components->twoColumnDetail('Telescope recording', config('telescope.enabled') ? 'enabled' : 'disabled');
+        $this->components->twoColumnDetail('Issue delivery', DeferredTransport::enabled()
+            ? (DeferredTransport::queued() ? 'queue: '.DeferredTransport::connection() : 'scheduled spool')
+            : 'inline');
+        $this->components->twoColumnDetail('Emergency spool', $spool->count().' waiting');
+        $this->components->twoColumnDetail('Monitor summaries', $spool->forwarded()->count().' waiting');
+        try {
+            $warnings = $storage->problems();
+        } catch (\Throwable) {
+            $this->error('Telemetry storage unavailable. Check the named connection and permissions.');
+            return self::FAILURE;
+        }
+        if ($storage->sharesPrimary($name)) {
+            $warnings[] = 'Telemetry shares the application database.';
+        }
+        if (config("database.connections.{$name}.driver") === 'sqlite') {
+            $file = config("database.connections.{$name}.database");
+            if ($file !== ':memory:' && (! is_writable($file) || ! is_writable(dirname($file)))) {
+                $warnings[] = 'SQLite requires a writable database file and parent directory.';
+            }
+        }
+        $vectorConnection = config('telescope-lens.pgvector.connection');
+        if ($vectorConnection && $storage->sharesPrimary($vectorConnection)) {
+            $warnings[] = 'The vector checkpoint table uses the application database.';
+        }
+        if (config('telescope-lens.spool.enabled', true)) {
+            $directory = $spool->path();
+            while (! file_exists($directory) && dirname($directory) !== $directory) {
+                $directory = dirname($directory);
+            }
+            if (! is_dir($directory) || ! is_writable($directory)) {
+                $warnings[] = 'The spool directory or its parent is not writable.';
+            }
+        }
+        if (! DeferredTransport::enabled()) {
+            $warnings[] = 'Issue processing is inline. Enable TELESCOPE_LENS_ASYNC_EVENTS for production.';
+        }
+        if (DeferredTransport::enabled() && ! DeferredTransport::queued() &&
+            (! config('telescope-lens.spool.enabled') || ! config('telescope-lens.spool.schedule'))) {
+            $warnings[] = 'Deferred delivery needs a real queue or a scheduled writable spool.';
+        }
+        foreach (['index' => DeferredTransport::connection(), 'alert' => config('telescope-lens.alerts.queue.connection') ?: config('queue.default')] as $purpose => $queue) {
+            $driver = config("queue.connections.{$queue}.driver");
+            if (! $driver || in_array($driver, ['sync', 'null', 'deferred', 'background'], true)) {
+                $warnings[] = "Configure an asynchronous {$purpose} queue.";
+            }
+            if ($driver === 'database' && $storage->sharesPrimary(config("queue.connections.{$queue}.connection") ?: config('database.default'))) {
+                $warnings[] = "The {$purpose} queue uses the application database.";
+            }
+        }
+        $cache = config('cache.default');
+        if (config("cache.stores.{$cache}.driver") === 'database' && $storage->sharesPrimary(config("cache.stores.{$cache}.connection") ?: config('database.default'))) {
+            $warnings[] = 'Cache and locks may use the application database.';
+        }
+        if ((DeferredTransport::forwarding() || \DevSarto\TelescopeLens\TelescopeLens::mode() === 'agent')
+            && (! HttpTransport::configured() || ! str_starts_with((string) config('telescope-lens.agent.url'), 'https://') || ! config('telescope-lens.agent.verify_tls'))) {
+            $warnings[] = 'Monitor delivery requires a token, HTTPS and TLS verification.';
+        }
+        foreach ($warnings as $warning) {
+            $this->warn($warning);
+        }
+        if ($warnings && $this->option('strict')) {
+            return self::FAILURE;
+        }
+
         $this->line('<options=bold>Config</>');
         $embeddingsOn = \DevSarto\TelescopeLens\Support\EmbeddingAvailability::configured();
         $this->components->twoColumnDetail('Vector store', $embeddingsOn ? config('telescope-lens.vector_store.driver', 'qdrant') : '<fg=gray>not used</>');
@@ -170,7 +243,10 @@ class StatusCommand extends Command
                 $this->components->twoColumnDetail('Vectors indexed', '<fg=yellow>telescope_vectors table not found — run migrations</>');
             }
         } catch (\Throwable $e) {
-            $this->components->warn('Could not query telescope_entries: ' . $e->getMessage());
+            $this->components->warn('Could not query telescope_entries. Check telescope:install and run migrations.');
+            if ($this->option('strict')) {
+                return self::FAILURE;
+            }
         }
 
         $this->newLine();

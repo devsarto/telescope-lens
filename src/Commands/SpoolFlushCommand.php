@@ -4,6 +4,8 @@ namespace DevSarto\TelescopeLens\Commands;
 
 use DevSarto\TelescopeLens\Services\Transport\Spool;
 use DevSarto\TelescopeLens\Services\Transport\SpoolFlusher;
+use DevSarto\TelescopeLens\Services\Transport\DeferredTransport;
+use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
 use Illuminate\Console\Command;
 
 class SpoolFlushCommand extends Command
@@ -14,16 +16,23 @@ class SpoolFlushCommand extends Command
 
     public function handle(SpoolFlusher $flusher, Spool $spool): int
     {
-        if ($spool->isEmpty()) {
-            $this->line('Nothing is waiting in ' . $spool->path());
-
-            return self::SUCCESS;
+        $limit = max(1, (int) $this->option('limit'));
+        $failed = false;
+        $pending = $spool->forwarded();
+        if (DeferredTransport::forwarding() && ! $pending->isEmpty()) {
+            $remote = (new SpoolFlusher($pending))->flush($limit, 50, app(HttpTransport::class));
+            $this->line("Monitor summaries delivered {$remote['delivered']}, still waiting {$remote['remaining']}, pruned {$remote['pruned']}.");
+            $failed = $remote['remaining'] > 0 && $remote['delivered'] === 0;
         }
 
-        $result = $flusher->flush(max(1, (int) $this->option('limit')));
+        if ($spool->isEmpty()) {
+            $this->line('Nothing is waiting in ' . $spool->path());
+        } else {
+            $result = $flusher->flush($limit);
+            $this->line("Delivered {$result['delivered']}, still waiting {$result['remaining']}, too old and removed {$result['pruned']}.");
+            $failed = $failed || ($result['remaining'] > 0 && $result['delivered'] === 0);
+        }
 
-        $this->line("Delivered {$result['delivered']}, still waiting {$result['remaining']}, too old and removed {$result['pruned']}.");
-
-        return $result['remaining'] > 0 && $result['delivered'] === 0 ? self::FAILURE : self::SUCCESS;
+        return $failed ? self::FAILURE : self::SUCCESS;
     }
 }

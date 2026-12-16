@@ -10,7 +10,7 @@ class SpoolFlusher
     public function __construct(private readonly Spool $spool) {}
 
     /** @return array{delivered: int, remaining: int, pruned: int} */
-    public function flush(int $limit = 500, int $batch = 50): array
+    public function flush(int $limit = 500, int $batch = 50, ?EventTransport $transport = null): array
     {
         $delivered = 0;
 
@@ -22,7 +22,7 @@ class SpoolFlusher
 
         try {
             $pruned    = $this->spool->prune();
-            $transport = app(EventTransport::class);
+            $transport ??= app(EventTransport::class);
 
             foreach (array_chunk($this->spool->files($limit), max(1, $batch)) as $files) {
                 $events = [];

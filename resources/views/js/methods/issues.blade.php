@@ -22,8 +22,11 @@
         pendingIssueId:       null,
         _issuesRequest:       0,
         _issueRequest:        0,
-        issueFilters:         { environment: '', app: '', level: '', assignee: '', tag: '' },
-        issueFacets:          { environments: [], apps: [], assignees: [] },
+        issueFilters:         { level: '', type: '', environment: '', app: '', assignee: '', tag: '' },
+        issueFacets:          { environments: [], apps: [], assignees: [], counts: {} },
+        issueOverview:        {},
+        openIssueMenu:        '',
+        issueSorts:           { last_seen: 'Last seen', first_seen: 'Newest', occurrences: 'Most frequent', users: 'Most users' },
         selectedIssueIds:     [],
         bulkBusy:             false,
         issueComment:         '',
@@ -96,7 +99,9 @@
                         environments: d.environments || [],
                         apps:         d.apps || [],
                         assignees:    d.assignees || [],
+                        counts:       d.facets || {},
                     };
+                    if (!this.selectedIssue) this.loadIssueOverview();
 
                     // Deep link from an alert: ?view=issues&issue=42
                     if (this.pendingIssueId) {
@@ -143,6 +148,44 @@
             this.selectedIssue = null;
             this.loadIssues();
             this._pushUrl();
+        },
+
+        /** The filter menus, with how many issues each choice would leave. */
+        issueFilterDefs() {
+            const counts  = this.issueFacets.counts || {};
+            const order   = { level: ['fatal', 'emergency', 'alert', 'critical', 'error', 'warning'], type: ['exception', 'fatal', 'log', 'performance'] };
+            const types   = { exception: 'Exceptions', fatal: 'Crashes', log: 'Log errors', performance: 'Performance' };
+            const options = (key) => {
+                const list = Object.entries(counts[key] || {}).map(([value, count]) => ({ value, count }));
+                const selected = this.issueFilters[key];
+                if (selected && !list.some(o => o.value === selected)) list.push({ value: selected, count: 0 });
+                if (order[key]) list.sort((a, b) => order[key].indexOf(a.value) - order[key].indexOf(b.value));
+                return list;
+            };
+            const defs = [
+                { key: 'level', label: 'Level', any: 'Any level', name: v => v },
+                { key: 'type', label: 'Type', any: 'Any type', name: v => types[v] || v },
+                { key: 'environment', label: 'Environment', any: 'All environments', name: v => v },
+                { key: 'app', label: 'App', any: 'All apps', name: v => v },
+                { key: 'assignee', label: 'Assignee', any: 'Anyone', name: v => v === 'none' ? 'Unassigned' : v },
+            ];
+            // An app filter only means something when issues come from more than one app.
+            return defs.filter(d => d.key !== 'app' || options('app').length > 1 || this.issueFilters.app)
+                .map(d => ({ ...d, options: options(d.key) }));
+        },
+
+        loadIssueOverview() {
+            const params = new URLSearchParams();
+            if (this.issueFilters.environment) params.set('environment', this.issueFilters.environment);
+            if (this.issueFilters.app) params.set('app', this.issueFilters.app);
+            fetch(`${LENS_PREFIX}/issues/overview?${params}`, { headers: { Accept: 'application/json' } })
+                .then(r => r.ok ? r.json() : {}).then(d => { this.issueOverview = d || {}; }).catch(() => {});
+        },
+
+        overviewLevels() {
+            const order = ['fatal', 'emergency', 'alert', 'critical', 'error', 'warning'];
+            return Object.entries(this.issueOverview.by_level || {}).map(([level, n]) => ({ level, n }))
+                .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
         },
 
         setIssueFilter(key, value) {
@@ -388,6 +431,7 @@
                 case 'merged':     return `merged in ${d.from} (${d.occurrences} occurrences)`;
                 case 'unmerged':   return `split off ${d.from}`;
                 case 'linked':     return `opened a ${d.target === 'jira' ? 'Jira ticket' : 'GitHub issue'}`;
+                case 'ticket_comment': return `noted the return on the ${d.target === 'jira' ? 'Jira ticket' : 'GitHub issue'}`;
                 default:           return a.action;
             }
         },
@@ -455,7 +499,10 @@
 
         issueLocation(issue) {
             if (!issue.file) return '';
-            return issue.file + (issue.line ? ':' + issue.line : '');
+            // A file outside the app (a crash in a script, a mounted volume) arrives as an
+            // absolute path: the last three parts say enough.
+            const file = issue.file.startsWith('/') ? '…/' + issue.file.split('/').slice(-3).join('/') : issue.file;
+            return file + (issue.line ? ':' + issue.line : '');
         },
 
         compactNumber(n) {

@@ -29,6 +29,13 @@ class HttpTransport implements EventTransport
 
     public function replay(array $events): bool
     {
+        // A change to agent mode must never export previously queued local payloads.
+        foreach ($events as $event) {
+            if (($event['_lens_local'] ?? false) || ($event['_lens_forward'] ?? false)) {
+                return false;
+            }
+        }
+
         return $events === [] || $this->post('ingest', ['events' => $events]);
     }
 
@@ -45,7 +52,9 @@ class HttpTransport implements EventTransport
 
     private function post(string $path, array $payload): bool
     {
-        if (! static::configured()) {
+        if (! static::configured() || (! app()->environment('local', 'testing')
+            && (! str_starts_with((string) config('telescope-lens.agent.url'), 'https://')
+                || ! config('telescope-lens.agent.verify_tls', true)))) {
             return false;
         }
 
@@ -56,6 +65,7 @@ class HttpTransport implements EventTransport
                 ->connectTimeout(min($timeout, 2))
                 ->withToken((string) config('telescope-lens.agent.token'))
                 ->withOptions(['verify' => (bool) config('telescope-lens.agent.verify_tls', true)])
+                ->withoutRedirecting()
                 ->acceptJson()
                 ->post(rtrim((string) config('telescope-lens.agent.url'), '/') . '/' . $path, $payload + [
                     'app'         => (string) config('telescope-lens.app_name'),
@@ -78,7 +88,7 @@ class HttpTransport implements EventTransport
         return (bool) $ok;
     }
 
-    private function circuitOpen(): bool
+    public function circuitOpen(): bool
     {
         try {
             return (bool) Cache::get(self::BREAKER, false);

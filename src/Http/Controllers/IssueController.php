@@ -52,6 +52,15 @@ class IssueController extends Controller
         }
     }
 
+    /** The last 24 hours at a glance, for the panel shown before an issue is picked. */
+    public function overview(Request $request): JsonResponse
+    {
+        return response()->json($this->issues->overview([
+            'environment' => (string) $request->query('environment', ''),
+            'app'         => (string) $request->query('app', ''),
+        ]));
+    }
+
     public function show(int $id): JsonResponse
     {
         $issue = $this->issues->find($id);
@@ -80,6 +89,18 @@ class IssueController extends Controller
             'routes'  => $report->routes($hours, (string) $request->query('sort', 'p95'), $request->query('environment') ?: null, $request->query('app')),
             'cron'    => $cron->all(),
         ]);
+    }
+
+    /** Requests and response time over time, for all routes or one. */
+    public function performanceSeries(Request $request, \DevSarto\TelescopeLens\Services\Performance\PerformanceReport $report): JsonResponse
+    {
+        return response()->json($report->series(
+            (int) $request->query('hours', 24),
+            $request->query('method') ?: null,
+            $request->query('route') ?: null,
+            $request->query('environment') ?: null,
+            $request->query('app'),
+        ));
     }
 
     /** Monitor mode: the applications reporting here and whether they are alive. */

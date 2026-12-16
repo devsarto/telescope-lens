@@ -8,6 +8,7 @@ use DevSarto\TelescopeLens\Jobs\SendAlertNoticeJob;
 use DevSarto\TelescopeLens\Services\Alerts\AlertRules;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Every scheduled task the application defines: when it last ran, how long it
@@ -30,10 +31,41 @@ class CronMonitor
 
     public function starting(ScheduledEvent $task): void
     {
-        $this->touch($task, ['last_started_at' => $this->now(), 'last_status' => 'running']);
+        $values = ['last_started_at' => $this->now(), 'last_status' => 'running'];
+        if ($task->runInBackground) {
+            // Once two runs overlap, schedule:finish cannot identify either start.
+            $values['background_overlap'] = DB::raw('background_runs > 0');
+            $values['background_runs'] = DB::raw('background_runs + 1');
+        }
+        $this->touch($task, $values);
     }
 
-    public function finished(ScheduledEvent $task, float $seconds): void
+    public function backgroundFinished(ScheduledEvent $task): void
+    {
+        // schedule:finish runs in a separate process and supplies no runtime.
+        $this->finished($task, $this->endBackgroundRun($task));
+    }
+
+    private function endBackgroundRun(ScheduledEvent $task): ?float
+    {
+        $query = $this->telescopeQuery('telescope_lens_cron')->where('task_key', static::key($task));
+
+        return $query->getConnection()->transaction(function () use ($query) {
+            $row = (clone $query)->lockForUpdate()->first();
+            if (! $row || ! $row->background_runs) {
+                return null;
+            }
+
+            $query->decrement('background_runs');
+            if ($row->background_overlap || ! $row->last_started_at) {
+                return null;
+            }
+
+            return max(0, now()->timestamp - Carbon::parse($row->last_started_at)->timestamp);
+        });
+    }
+
+    public function finished(ScheduledEvent $task, ?float $seconds): void
     {
         $exit = $task->exitCode;
 
@@ -45,12 +77,14 @@ class CronMonitor
 
         $row = $this->touch($task, [
             'last_finished_at' => $this->now(),
-            'last_duration_ms' => (int) round($seconds * 1000),
+            'last_duration_ms' => $seconds !== null ? (int) round($seconds * 1000) : null,
             'last_status'      => 'ok',
             'last_exit_code'   => $exit,
             'last_error'       => null,
             'failures_in_row'  => 0,
         ], countRun: true);
+
+        $this->history($task, 'ok', $seconds);
 
         if ($row && $row->state !== 'ok') {
             $this->setState($row, 'ok', 'cron.recovered', "{$row->label} is running normally again",
@@ -60,13 +94,15 @@ class CronMonitor
 
     public function failed(ScheduledEvent $task, string $error, ?float $seconds = null): void
     {
-        $row = $this->touch($task, array_filter([
+        $row = $this->touch($task, [
             'last_finished_at' => $this->now(),
             'last_duration_ms' => $seconds !== null ? (int) round($seconds * 1000) : null,
             'last_status'      => 'failed',
             'last_exit_code'   => $task->exitCode,
             'last_error'       => mb_substr($error, 0, 500),
-        ], fn ($v) => $v !== null), countRun: true, failure: true);
+        ], countRun: true, failure: true);
+
+        $this->history($task, 'failed', $seconds, $error);
 
         if ($row && $row->state !== 'failing') {
             $this->setState($row, 'failing', 'cron.failed', "Scheduled task failed: {$row->label}",
@@ -74,9 +110,14 @@ class CronMonitor
         }
     }
 
+    public function executionFailed(ScheduledEvent $task, string $error): void
+    {
+        $this->failed($task, $error, $task->runInBackground ? $this->endBackgroundRun($task) : null);
+    }
+
     public function skipped(ScheduledEvent $task): void
     {
-        $this->touch($task, ['last_status' => 'skipped']);
+        $this->touch($task, ['last_status' => 'skipped', 'last_skipped_at' => $this->now()]);
     }
 
     /**
@@ -99,14 +140,14 @@ class CronMonitor
 
                 $tz      = $task->timezone ?: config('app.timezone');
                 $cron    = new CronExpression($task->expression);
-                $due     = Carbon::instance($cron->getPreviousRunDate(now($tz), 0, true))->setTimezone(config('app.timezone'));
-                $started = $row->last_started_at ? Carbon::parse($row->last_started_at) : null;
+                $due     = Carbon::instance($cron->getPreviousRunDate(now($tz)->subMinutes($grace), 0, true))->setTimezone(config('app.timezone'));
+                $last    = max($row->last_started_at, $row->last_skipped_at ?? null);
 
                 // Monitoring began after that run was due: nothing to hold against it yet.
                 $since = Carbon::parse($row->state_changed_at ?? $row->seen_in_schedule_at ?? $this->now());
 
-                if ($due->copy()->addMinutes($grace)->isPast() && $due->gte($since)
-                    && ($started === null || $started->lt($due)) && $row->state !== 'missed') {
+                if ($due->gt($since)
+                    && ($last === null || Carbon::parse($last)->lt($due)) && $row->state !== 'missed') {
                     $this->setState($row, 'missed', 'cron.missed', "Scheduled task did not run: {$row->label}",
                         "\"{$row->label}\" ({$row->expression}) was due at {$due->format('Y-m-d H:i')} and has not started. Is the scheduler (schedule:run) running on this server?");
                     $missed[] = $row->label;
@@ -119,12 +160,51 @@ class CronMonitor
         return $missed;
     }
 
+    /** Keeps the last `RUNS_KEPT` runs of each task. */
+    public const RUNS_KEPT = 50;
+
+    private function history(ScheduledEvent $task, string $status, ?float $seconds, ?string $error = null): void
+    {
+        try {
+            $key = static::key($task);
+            $this->telescopeQuery('telescope_lens_cron_runs')->insert([
+                'task_key'    => $key,
+                'started_at'  => now()->subMilliseconds((int) round(($seconds ?? 0) * 1000))->toDateTimeString(),
+                'duration_ms' => $seconds !== null ? (int) round($seconds * 1000) : null,
+                'status'      => $status,
+                'error'       => $error !== null ? mb_substr($error, 0, 500) : null,
+            ]);
+
+            $keep = $this->telescopeQuery('telescope_lens_cron_runs')->where('task_key', $key)
+                ->orderByDesc('id')->skip(self::RUNS_KEPT)->take(1)->value('id');
+            if ($keep !== null) {
+                $this->telescopeQuery('telescope_lens_cron_runs')->where('task_key', $key)->where('id', '<=', $keep)->delete();
+            }
+        } catch (\Throwable) {
+            // Not migrated yet: the task's own row still says how it went.
+        }
+    }
+
     /** @return list<array> */
     public function all(): array
     {
         $iso = fn ($v) => $v ? Carbon::parse($v, config('app.timezone'))->toIso8601String() : null;
 
+        $runs = [];
+        try {
+            foreach ($this->telescopeQuery('telescope_lens_cron_runs')->orderBy('id')->get() as $run) {
+                $runs[$run->task_key][] = [
+                    'at'          => $iso($run->started_at),
+                    'duration_ms' => $run->duration_ms !== null ? (int) $run->duration_ms : null,
+                    'status'      => $run->status,
+                    'error'       => $run->error,
+                ];
+            }
+        } catch (\Throwable) {
+        }
+
         return $this->telescopeQuery('telescope_lens_cron')->orderBy('label')->get()->map(fn ($r) => [
+            'runs_history'     => $runs[$r->task_key] ?? [],
             'label'            => $r->label,
             'expression'       => $r->expression,
             'state'            => $r->state,
@@ -168,10 +248,10 @@ class CronMonitor
         ]);
 
         if ($countRun) {
-            $values['runs'] = \Illuminate\Support\Facades\DB::raw('runs + 1');
+            $values['runs'] = DB::raw('runs + 1');
         }
         if ($failure) {
-            $values['failures_in_row'] = \Illuminate\Support\Facades\DB::raw('failures_in_row + 1');
+            $values['failures_in_row'] = DB::raw('failures_in_row + 1');
         }
 
         $query()->update($values);

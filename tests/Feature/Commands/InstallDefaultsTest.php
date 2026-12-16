@@ -6,6 +6,7 @@
  */
 
 beforeEach(function () {
+    app()->register(\Laravel\Telescope\TelescopeServiceProvider::class);
     $this->tmp = sys_get_temp_dir() . '/lens-install-' . uniqid();
     mkdir($this->tmp . '/config', 0755, true);
     mkdir($this->tmp . '/resources/views', 0755, true);

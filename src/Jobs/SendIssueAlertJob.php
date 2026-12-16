@@ -32,7 +32,9 @@ class SendIssueAlertJob implements ShouldQueue
         public readonly ?array $channels = null,
         public readonly int    $attempt = 1,
         public readonly ?string $rule = null,
+        public readonly ?int $regression = null,
     ) {
+        $this->afterCommit();
         $this->onConnection(config('telescope-lens.alerts.queue.connection'))
              ->onQueue(config('telescope-lens.alerts.queue.name'));
     }
@@ -45,11 +47,11 @@ class SendIssueAlertJob implements ShouldQueue
                 return;
             }
 
-            $results = $sender->send($issue, $this->reason, $this->channels, $this->rule !== null ? ['rule' => $this->rule] : []);
+            $results = $sender->send($issue, $this->reason, $this->channels, $this->rule !== null ? ['rule' => $this->rule] : [], $this->regression ?? null);
             $failed  = array_keys(array_filter($results, fn ($result) => $result !== true));
 
             if ($failed !== [] && $this->attempt < self::MAX_ATTEMPTS && $this->runsOnRealQueue()) {
-                static::dispatch($this->issueId, $this->reason, $failed, $this->attempt + 1, $this->rule)
+                static::dispatch($this->issueId, $this->reason, $failed, $this->attempt + 1, $this->rule, $this->regression ?? null)
                     ->delay(now()->addSeconds(30 * $this->attempt));
             }
         } catch (\Throwable $e) {

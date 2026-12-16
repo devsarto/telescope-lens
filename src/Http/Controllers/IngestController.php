@@ -48,6 +48,7 @@ class IngestController extends Controller
         RateLimiter::increment($key, 60, count($events));
 
         $environment = mb_substr((string) $request->json('environment', 'production'), 0, 50) ?: 'production';
+        $alerts      = $this->registry->all()[$app]['alerts'] ?? true;
         $accepted    = 0;
         $rejected    = 0;
 
@@ -60,7 +61,7 @@ class IngestController extends Controller
 
             try {
                 // An agent retries what it could not confirm; the event id makes that safe.
-                $recorder->recordEvent($event, dedupe: true);
+                $recorder->recordEvent($event, alert: $alerts, dedupe: true);
                 $accepted++;
             } catch (\Throwable $e) {
                 Log::warning('telescope-lens: ingest could not record an event', ['exception' => $e->getMessage(), 'telescope_lens' => true]);

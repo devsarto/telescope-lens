@@ -110,6 +110,8 @@ class ShutdownCapture
 
         return [
             'id'           => $this->uuid(),
+            '_lens_local' => $this->static['local'] ?? true,
+            '_lens_forward' => $this->static['forward'] ?? false,
             'type'         => 'fatal',
             'level'        => 'fatal',
             'handled'      => false,

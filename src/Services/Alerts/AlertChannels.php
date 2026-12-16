@@ -20,7 +20,10 @@ namespace DevSarto\TelescopeLens\Services\Alerts;
  */
 class AlertChannels
 {
-    public const TYPES = ['mail', 'slack', 'webhook', 'teams', 'discord', 'pagerduty'];
+    public const TYPES = ['mail', 'slack', 'webhook', 'teams', 'discord', 'pagerduty', 'jira', 'github'];
+
+    /** Channels that open tickets: used only when a rule names them, never for "every channel". */
+    public const TICKET_TYPES = ['jira', 'github'];
 
     /** @return array<string, array{type: string}&array<string, mixed>> */
     public function all(): array
@@ -75,6 +78,7 @@ class AlertChannels
             'mail'      => $channel['to'] !== [],
             'webhook'   => ! empty($channel['url']),
             'pagerduty' => ! empty($channel['routing_key']),
+            'jira', 'github' => app(\DevSarto\TelescopeLens\Services\Integrations\TicketCreator::class)->configured($channel['type']),
             default     => ! empty($channel['webhook_url']),
         };
     }

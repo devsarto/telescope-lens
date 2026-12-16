@@ -322,7 +322,9 @@ class IssueRecorder
         $woke = ! $isNew && ! $backfill && $this->wakeIfSnoozeEnded($issue, (int) $issue->occurrences + 1, $usersAfter, $occurredAt);
 
         if ($alert && ! $backfill) {
-            $this->raiseAlerts($issue, $isNew, $regressed || $woke, $occurredAt, $tags);
+            $this->raiseAlerts($issue, $isNew, $regressed, $occurredAt, $tags, $woke);
+            // A snooze ending is not a regression: the ticket only hears about real returns.
+            app(\DevSarto\TelescopeLens\Services\Integrations\AutoTicketer::class)->consider($issue, $isNew, $regressed);
         }
 
         return true;
@@ -383,7 +385,6 @@ class IssueRecorder
                 'snooze_until'       => null,
                 'snooze_until_count' => null,
                 'snooze_until_users' => null,
-                'regressed_at'       => $occurredAt,
             ]) === 1;
 
         if ($woke) {
@@ -448,9 +449,9 @@ class IssueRecorder
         $query->upsert($rows, ['issue_id', 'tag_key', 'tag_value'], ['times' => DB::raw($times . ' + 1')]);
     }
 
-    private function raiseAlerts(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = []): void
+    private function raiseAlerts(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = [], bool $woke = false): void
     {
-        $this->alerts->evaluate($issue, $isNew, $regressed, $occurredAt, $tags);
+        $this->alerts->evaluate($issue, $isNew, $regressed, $occurredAt, $tags, $woke);
     }
 
     /**

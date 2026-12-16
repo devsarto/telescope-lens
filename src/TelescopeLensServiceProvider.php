@@ -24,6 +24,7 @@ use DevSarto\TelescopeLens\Services\Issues\Capture\EventBuilder;
 use DevSarto\TelescopeLens\Services\Issues\Capture\EventFilter;
 use DevSarto\TelescopeLens\Services\Issues\Capture\ExceptionCollector;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Scope;
+use DevSarto\TelescopeLens\Services\Transport\DeferredTransport;
 use DevSarto\TelescopeLens\Services\Transport\EventTransport;
 use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
 use DevSarto\TelescopeLens\Services\Transport\LocalTransport;
@@ -47,6 +48,8 @@ class TelescopeLensServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(
             __DIR__ . '/../config/telescope-lens.php', 'telescope-lens'
         );
+
+        \DevSarto\TelescopeLens\Services\TelemetryStorage::configure(config('telescope-lens.storage_connection'));
 
         $this->app->singleton(VectorStore::class, function ($app) {
             $driver = config('telescope-lens.vector_store.driver', 'qdrant');
@@ -103,7 +106,8 @@ class TelescopeLensServiceProvider extends ServiceProvider
         $this->app->singleton(LocalTransport::class);
         // An agent sends its events to the monitor; everything else records them here.
         $this->app->singleton(EventTransport::class, fn ($app) => $app->make(
-            TelescopeLens::mode() === 'agent' ? HttpTransport::class : LocalTransport::class
+            DeferredTransport::enabled() ? DeferredTransport::class
+                : (TelescopeLens::mode() === 'agent' ? HttpTransport::class : LocalTransport::class)
         ));
         $this->app->singleton(\DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder::class);
         $this->app->singleton(\DevSarto\TelescopeLens\Services\Monitor\AppRegistry::class);
@@ -162,6 +166,7 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 \DevSarto\TelescopeLens\Commands\ReleaseCommand::class,
                 \DevSarto\TelescopeLens\Commands\AlertsDigestCommand::class,
                 \DevSarto\TelescopeLens\Commands\AlertsEvaluateCommand::class,
+                \DevSarto\TelescopeLens\Commands\ReconcileTicketsCommand::class,
                 \DevSarto\TelescopeLens\Commands\SpoolFlushCommand::class,
                 \DevSarto\TelescopeLens\Commands\HeartbeatCommand::class,
                 \DevSarto\TelescopeLens\Commands\MonitorCheckCommand::class,
@@ -254,9 +259,13 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 $listener = $this->app->make(TelescopeListener::class);
                 $listener->handle($entries);
             } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning(
-                    'telescope-lens: afterStoring hook failed — ' . $e->getMessage()
-                );
+                try {
+                    \Illuminate\Support\Facades\Log::warning('telescope-lens: afterStoring hook failed', [
+                        'exception' => $e::class, 'telescope_lens' => true,
+                    ]);
+                } catch (\Throwable) {
+                    // A broken logger must not interrupt the remaining Telescope hooks.
+                }
             }
 
             // Telescope runs its hooks with `every`, so a falsy return would stop
@@ -306,7 +315,7 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 $schedule->command('telescope-lens:spool:flush')->everyMinute()->withoutOverlapping();
             }
 
-            if ($mode === 'agent' && config('telescope-lens.agent.heartbeat', true)) {
+            if (($mode === 'agent' || DeferredTransport::forwarding()) && config('telescope-lens.agent.heartbeat', true)) {
                 $schedule->command('telescope-lens:heartbeat')->everyMinute();
             }
 

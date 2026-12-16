@@ -16,6 +16,7 @@ class LocalTransport implements EventTransport
             $recorded = app(IssueRecorder::class)->recordEvent($event);
         } catch (\Throwable $e) {
             // Most likely the database itself is the problem. The event waits on disk.
+            $event['_lens_local'] = true;
             return $this->spooling() && $this->spool->write($event);
         }
 

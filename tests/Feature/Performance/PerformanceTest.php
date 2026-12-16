@@ -259,3 +259,152 @@ it('counts only repeated reads as N+1', function () {
 
     expect(lensIssues()->count())->toBe(0);
 });
+
+it('charts traffic and response time over time, for all routes or one', function () {
+    config()->set('telescope-lens.performance.slow_request_ms', 0);
+    foreach (range(1, 20) as $i) {
+        perfRequest(40);
+    }
+    perfRequest(900, 500);
+    perfRequest(30, 200, '/health');
+
+    $all = $this->getJson('/telescope-lens/performance/series?hours=24')->assertOk()->json();
+    expect($all['step_hours'])->toBe(1)->and(count($all['points']))->toBeGreaterThanOrEqual(24);
+    $now = end($all['points']);
+    expect($now['count'])->toBe(22)->and($now['errors'])->toBe(1)->and($now['p95'])->toBeGreaterThan(40);
+
+    $one = $this->getJson('/telescope-lens/performance/series?hours=24&method=GET&route=/health')->json('points');
+    expect(end($one)['count'])->toBe(1);
+
+    // A week in three-hour steps keeps the chart readable.
+    $week = $this->getJson('/telescope-lens/performance/series?hours=168')->json();
+    expect($week['step_hours'])->toBe(3)->and(count($week['points']))->toBeLessThanOrEqual(57);
+    expect(array_sum(array_column($week['points'], 'count')))->toBe(22);
+});
+
+it('keeps the last runs of each scheduled task for the dashboard', function () {
+    $monitor = app(CronMonitor::class);
+    $task    = scheduled('feeds:import');
+
+    $monitor->finished($task, 1.5);
+    $task->exitCode = 1;
+    $monitor->finished($task, 0.25);
+
+    $history = collect($monitor->all())->firstWhere('label', 'artisan feeds:import')['runs_history'];
+    expect(array_column($history, 'status'))->toBe(['ok', 'failed'])
+        ->and(array_column($history, 'duration_ms'))->toBe([1500, 250]);
+
+    // Bounded: only the newest runs are kept.
+    $task->exitCode = 0;
+    foreach (range(1, CronMonitor::RUNS_KEPT + 5) as $i) {
+        $monitor->finished($task, 0.1);
+    }
+    expect(DB::connection('testing')->table('telescope_lens_cron_runs')->count())->toBe(CronMonitor::RUNS_KEPT);
+});
+
+it('counts a non-zero scheduler exit once and still records later exceptions', function () {
+    $task = scheduled('check:foreground');
+    $monitor = app(CronMonitor::class);
+    event(new Illuminate\Console\Events\ScheduledTaskStarting($task));
+    $task->exitCode = 1;
+    event(new Illuminate\Console\Events\ScheduledTaskFinished($task, 0.75));
+    event(new Illuminate\Console\Events\ScheduledTaskFailed($task, new RuntimeException('exit 1')));
+
+    $row = $monitor->all()[0];
+    expect($row['runs'])->toBe(1)
+        ->and($row['failures_in_row'])->toBe(1)
+        ->and(array_column($row['runs_history'], 'duration_ms'))->toBe([750]);
+
+    event(new Illuminate\Console\Events\ScheduledTaskStarting($task));
+    event(new Illuminate\Console\Events\ScheduledTaskFailed($task, new RuntimeException('failed to start')));
+    expect($monitor->all()[0]['runs'])->toBe(2);
+});
+
+it('waits for schedule:finish to record the background exit code', function () {
+    $task = scheduled('check:background')->runInBackground();
+    $monitor = app(CronMonitor::class);
+    event(new Illuminate\Console\Events\ScheduledTaskStarting($task));
+    event(new Illuminate\Console\Events\ScheduledTaskFinished($task, 0.01));
+    expect($monitor->all()[0]['runs'])->toBe(0);
+
+    $this->travel(12)->seconds();
+    $finished = scheduled('check:background')->runInBackground();
+    $finished->exitCode = 1;
+    event(new Illuminate\Console\Events\ScheduledBackgroundTaskFinished($finished));
+    $row = $monitor->all()[0];
+    expect($row['state'])->toBe('failing')
+        ->and($row['runs'])->toBe(1)
+        ->and($row['last_duration_ms'])->toBe(12000);
+});
+
+it('detects a stopped every-minute task even with five minutes of grace', function () {
+    $this->travelTo(now()->setTime(8, 0));
+    $monitor = app(CronMonitor::class);
+    $task = scheduled('check:frequent');
+    $monitor->starting($task);
+    $this->travel(5)->minutes();
+    expect($monitor->checkMissed([$task]))->toBe([]);
+    $this->travel(1)->minute();
+    expect($monitor->checkMissed([$task]))->toBe(['artisan check:frequent'])
+        ->and($monitor->checkMissed([$task]))->toBe([]);
+});
+
+it('keeps the weekly chart and route totals aligned inside a partial first bucket', function () {
+    $this->travelTo(now()->setTime(9, 30));
+    perfRequest(100);
+    $this->travel(2)->hours();
+    perfRequest(200);
+    $this->travel(167)->hours();
+
+    $report = app(PerformanceReport::class);
+    expect(array_sum(array_column($report->routes(168), 'count')))->toBe(1)
+        ->and(array_sum(array_column($report->series(168)['points'], 'count')))->toBe(1);
+});
+
+it('advances hourly and grouped charts with immutable application dates', function () {
+    Illuminate\Support\Facades\Date::use(Carbon\CarbonImmutable::class);
+    try {
+        perfRequest(200);
+        $report = app(PerformanceReport::class);
+        expect($report->series(24)['points'])->toHaveCount(24)
+            ->and(array_sum(array_column($report->series(168)['points'], 'count')))->toBe(1);
+    } finally {
+        Illuminate\Support\Facades\Date::useDefault();
+    }
+});
+
+it('honours a deliberate skip for that scheduled time only', function () {
+    $this->travelTo(now()->setTime(8, 0));
+    $monitor = app(CronMonitor::class);
+    $task = scheduled('check:conditional', '0 * * * *');
+    $monitor->checkMissed([$task]);
+    $this->travel(1)->hour();
+    event(new Illuminate\Console\Events\ScheduledTaskSkipped($task));
+    $this->travel(6)->minutes();
+    expect($monitor->checkMissed([$task]))->toBe([])
+        ->and($monitor->all()[0]['last_started_at'])->toBeNull();
+    $this->travel(1)->hour();
+    expect($monitor->checkMissed([$task]))->toBe(['artisan check:conditional']);
+});
+
+it('omits ambiguous durations until all overlapping background runs have finished', function () {
+    $monitor = app(CronMonitor::class);
+    $task = scheduled('check:overlap')->runInBackground();
+    $monitor->starting($task);
+    $this->travel(60)->seconds();
+    $monitor->starting($task);
+    $this->travel(15)->seconds();
+    $monitor->backgroundFinished($task);
+    $task->exitCode = 1;
+    $monitor->backgroundFinished($task);
+    $row = $monitor->all()[0];
+    expect($row['last_duration_ms'])->toBeNull()
+        ->and(array_column($row['runs_history'], 'duration_ms'))->toBe([null, null])
+        ->and(array_column($row['runs_history'], 'status'))->toBe(['ok', 'failed']);
+
+    $task->exitCode = 0;
+    $monitor->starting($task);
+    $this->travel(4)->seconds();
+    $monitor->backgroundFinished($task);
+    expect($monitor->all()[0]['last_duration_ms'])->toBe(4000);
+});

@@ -48,13 +48,13 @@ class AlertDispatcher
      * @param  object  $issue  The issue row as it was before this occurrence.
      * @param  array   $tags   Tags of the occurrence, for rules that filter on them.
      */
-    public function evaluate(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = []): void
+    public function evaluate(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = [], bool $woke = false): void
     {
         try {
             $rules = app(AlertRules::class);
 
             if (! $rules->configured()) {
-                $this->evaluateDefaults($issue, $isNew, $regressed, $occurredAt);
+                $this->evaluateDefaults($issue, $isNew, $regressed || $woke, $occurredAt);
 
                 return;
             }
@@ -64,7 +64,7 @@ class AlertDispatcher
             }
 
             $id     = (int) $issue->id;
-            $status = $isNew || $regressed ? 'unresolved' : (string) $issue->status;
+            $status = $isNew || $regressed || $woke ? 'unresolved' : (string) $issue->status;
             $fresh  = null;
             $row    = function () use ($id, &$fresh) {
                 return $fresh ??= $this->telescopeQuery('telescope_lens_issues')->where('id', $id)->first();
@@ -73,7 +73,7 @@ class AlertDispatcher
             foreach ($rules->all() as $rule) {
                 $fires = match ($rule['when']) {
                     'new'        => $isNew,
-                    'regression' => $regressed,
+                    'regression' => $regressed || $woke,
                     // Ignored and resolved issues keep counting but stay silent.
                     'spike'      => $status === 'unresolved'
                         && app(\DevSarto\TelescopeLens\Services\Issues\IssueRecorder::class)->occurrencesInLastHour($id, $occurredAt) >= $rule['threshold'],
@@ -82,7 +82,19 @@ class AlertDispatcher
                 };
 
                 if ($fires && ($current = $row()) !== null && $rules->matches($rule, $current, $tags)) {
-                    $this->fire($id, $rule['when'], $rule);
+                    // Snoozes can notify people, but must never trigger a regression ticket.
+                    if ($woke && $rule['when'] === self::REASON_REGRESSION && $rule['channels'] !== null) {
+                        $channels = app(AlertChannels::class)->all();
+                        $rule['channels'] = array_values(array_filter($rule['channels'], fn ($name) =>
+                            ! in_array($channels[$name]['type'] ?? null, AlertChannels::TICKET_TYPES, true)
+                        ));
+                        if ($rule['channels'] === []) {
+                            continue;
+                        }
+                    }
+                    $regression = $regressed && $rule['when'] === self::REASON_REGRESSION && ! empty($issue->external_url)
+                        ? (int) $issue->regressions + 1 : null;
+                    $this->fire($id, $rule['when'], $rule, regression: $regression);
                 }
             }
         } catch (\Throwable $e) {
@@ -125,7 +137,7 @@ class AlertDispatcher
     }
 
     /** One rule fired for one issue: claim its cooldown, then queue the alert. */
-    private function fire(int $issueId, string $reason, array $rule, ?string $spellStart = null): bool
+    private function fire(int $issueId, string $reason, array $rule, ?string $spellStart = null, ?int $regression = null): bool
     {
         if (! $this->claimRule($issueId, $rule, $spellStart)) {
             return false;
@@ -144,7 +156,7 @@ class AlertDispatcher
             return false;
         }
 
-        SendIssueAlertJob::dispatch($issueId, $reason, $channels, 1, $rule['name']);
+        SendIssueAlertJob::dispatch($issueId, $reason, $channels, 1, $rule['name'], $regression);
 
         return true;
     }

@@ -425,7 +425,7 @@ trait HasAiProviderWizard
                 $content .= PHP_EOL . "{$key}={$value}";
             }
 
-            $diff[] = [$verb, $key, (string) $value];
+            $diff[] = [$verb, $key, preg_match('/KEY|TOKEN|SECRET|PASSWORD|URL/i', $key) ? '[hidden]' : (string) $value];
         }
 
         file_put_contents($envPath, $content);

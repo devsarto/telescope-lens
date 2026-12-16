@@ -59,6 +59,11 @@ class IndexBatchJob implements ShouldQueue
 
     public function handle(Embedder $embedder, VectorStore $vectorStore): void
     {
+        \Laravel\Telescope\Telescope::withoutRecording(fn () => $this->index($embedder, $vectorStore));
+    }
+
+    private function index(Embedder $embedder, VectorStore $vectorStore): void
+    {
         try {
             // Load all entries for this batch
             $entries = $this->telescopeQuery()

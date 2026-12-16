@@ -69,6 +69,8 @@ class CaptureRegistrar
                     'base'        => str_replace('\\', '/', $this->app->basePath()),
                     'laravel'     => implode('.', array_slice(explode('.', $this->app->version()), 0, 2)),
                     'scrub'       => EventFilter::scrubbing(),
+                    'local'       => \DevSarto\TelescopeLens\TelescopeLens::mode() !== 'agent',
+                    'forward'     => \DevSarto\TelescopeLens\Services\Transport\DeferredTransport::forwarding(),
                 ],
                 (int) config('telescope-lens.fatal.reserved_kb', 256),
             ))->register());
@@ -242,11 +244,32 @@ class CaptureRegistrar
         $events  = $this->app['events'];
         $monitor = fn () => $this->app->make(\DevSarto\TelescopeLens\Services\Performance\CronMonitor::class);
 
-        $events->listen(\Illuminate\Console\Events\ScheduledTaskStarting::class, fn ($e) => $this->quietly(fn () => $monitor()->starting($e->task)));
-        $events->listen(\Illuminate\Console\Events\ScheduledTaskFinished::class, fn ($e) => $this->quietly(fn () => $monitor()->finished($e->task, (float) $e->runtime)));
-        $events->listen(\Illuminate\Console\Events\ScheduledTaskFailed::class, fn ($e) => $this->quietly(
-            fn () => $monitor()->failed($e->task, get_class($e->exception) . ': ' . $e->exception->getMessage())
+        // Laravel emits Finished followed by Failed for a non-zero foreground exit.
+        $recorded = new \WeakMap();
+        $events->listen(\Illuminate\Console\Events\ScheduledTaskStarting::class, function ($e) use ($monitor, $recorded) {
+            unset($recorded[$e->task]);
+            $this->quietly(fn () => $monitor()->starting($e->task));
+        });
+        $events->listen(\Illuminate\Console\Events\ScheduledTaskFinished::class, function ($e) use ($monitor, $recorded) {
+            if (! $e->task->runInBackground) {
+                $this->quietly(function () use ($monitor, $recorded, $e) {
+                    $monitor()->finished($e->task, (float) $e->runtime);
+                    if ($e->task->exitCode != 0) {
+                        $recorded[$e->task] = true;
+                    }
+                });
+            }
+        });
+        $events->listen(\Illuminate\Console\Events\ScheduledBackgroundTaskFinished::class, fn ($e) => $this->quietly(
+            fn () => $monitor()->backgroundFinished($e->task)
         ));
+        $events->listen(\Illuminate\Console\Events\ScheduledTaskFailed::class, function ($e) use ($monitor, $recorded) {
+            if (isset($recorded[$e->task])) {
+                unset($recorded[$e->task]);
+                return;
+            }
+            $this->quietly(fn () => $monitor()->executionFailed($e->task, get_class($e->exception) . ': ' . $e->exception->getMessage()));
+        });
         $events->listen(\Illuminate\Console\Events\ScheduledTaskSkipped::class, fn ($e) => $this->quietly(fn () => $monitor()->skipped($e->task)));
     }
 

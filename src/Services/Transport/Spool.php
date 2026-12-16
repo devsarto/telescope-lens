@@ -32,10 +32,16 @@ class Spool
         return $this->path;
     }
 
+    /** Separate quota and retry order so a monitor outage cannot block local recovery. */
+    public function forwarded(): self
+    {
+        return new self($this->path.'/forward', $this->maxFiles, $this->maxAgeHours);
+    }
+
     public function write(array $event): bool
     {
         try {
-            if (! is_dir($this->path) && ! @mkdir($this->path, 0775, true) && ! is_dir($this->path)) {
+            if (! is_dir($this->path) && ! @mkdir($this->path, 0700, true) && ! is_dir($this->path)) {
                 return false;
             }
 
@@ -55,6 +61,11 @@ class Spool
             $tmp  = $this->path . '/.' . $name . '.tmp';
 
             if (@file_put_contents($tmp, $json, LOCK_EX) === false) {
+                return false;
+            }
+
+            if (! @chmod($tmp, 0600)) {
+                @unlink($tmp);
                 return false;
             }
 
