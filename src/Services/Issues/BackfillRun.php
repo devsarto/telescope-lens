@@ -19,7 +19,7 @@ final class BackfillRun
     /**
      * @param  object  $issue  The issue row (id, first_seen_at, last_seen_at).
      * @param  \Closure(): bool  $recorded  Does the issue already hold this very entry?
-     *                                      Asked only on the last edge of the span.
+     *                                      Asked for entries at or after its newest one.
      */
     public function alreadyCounted(object $issue, string $occurredAt, \Closure $recorded): bool
     {
@@ -28,13 +28,15 @@ final class BackfillRun
             'last'  => (string) $issue->last_seen_at,
         ];
 
-        if ($occurredAt < $span['first'] || $occurredAt > $span['last']) {
+        // Older than anything the issue held: history this pass is adding.
+        if ($occurredAt < $span['first']) {
             return false;
         }
 
-        // Same second as the newest counted occurrence: only the entry itself says
-        // whether it is that one. Its row is recent, so trimming has not removed it.
-        if ($occurredAt === $span['last']) {
+        // At or after the newest counted occurrence: live capture may have recorded this
+        // very entry while the pass was running. Only the entry itself can say; its row
+        // is recent, so trimming has not removed it.
+        if ($occurredAt >= $span['last']) {
             return $recorded();
         }
 

@@ -38,7 +38,7 @@ class Spool
         return new self($this->path.'/forward', $this->maxFiles, $this->maxAgeHours);
     }
 
-    /** Events the current transport must never deliver, kept until they expire or the mode changes back. */
+    /** Events the current transport must never deliver. Nothing reads them back; they expire after max_age_hours. */
     public function held(): self
     {
         return new self($this->path.'/held', $this->maxFiles, $this->maxAgeHours);

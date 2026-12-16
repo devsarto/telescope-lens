@@ -31,7 +31,7 @@ class SpoolFlushCommand extends Command
             $result = $flusher->flush($limit);
             $this->line("Delivered {$result['delivered']}, still waiting {$result['remaining']}, too old and removed {$result['pruned']}.");
             if ($result['set_aside'] > 0) {
-                $this->warn("Set aside {$result['set_aside']} event(s) captured for this application's own database; agent mode does not send them. They are in {$spool->held()->path()}.");
+                $this->warn("Set aside {$result['set_aside']} event(s) captured for this application's own database; agent mode does not send them. They stay in {$spool->held()->path()} and expire after " . (int) config('telescope-lens.spool.max_age_hours', 72) . ' hours.');
             }
             $failed = $failed || ($result['remaining'] > 0 && $result['delivered'] === 0);
         }
