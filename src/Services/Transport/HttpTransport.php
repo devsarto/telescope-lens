@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Http;
  * timeout. When the monitor does not answer, a circuit breaker stops trying for
  * a minute and events go to the spool, to be delivered by the scheduler.
  */
-class HttpTransport implements EventTransport
+class HttpTransport implements EventTransport, RefusesEvents
 {
     private const BREAKER = 'telescope-lens:agent:monitor-down';
 
@@ -29,14 +29,20 @@ class HttpTransport implements EventTransport
 
     public function replay(array $events): bool
     {
-        // A change to agent mode must never export previously queued local payloads.
+        // The flusher sets refused events aside; this guard holds even when a caller does not.
         foreach ($events as $event) {
-            if (($event['_lens_local'] ?? false) || ($event['_lens_forward'] ?? false)) {
+            if ($this->refuses($event)) {
                 return false;
             }
         }
 
         return $events === [] || $this->post('ingest', ['events' => $events]);
+    }
+
+    /** A change to agent mode must never export payloads queued for this application's own database. */
+    public function refuses(array $event): bool
+    {
+        return ($event['_lens_local'] ?? false) || ($event['_lens_forward'] ?? false);
     }
 
     /** "This application is alive." Sent every minute by the scheduler. */

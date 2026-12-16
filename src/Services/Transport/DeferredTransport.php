@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 use Laravel\Telescope\Telescope;
 
 /** Only enqueue or spool in the caller. Workers and spool:flush perform destination I/O. */
-final class DeferredTransport implements EventTransport
+final class DeferredTransport implements EventTransport, RefusesEvents
 {
     public function __construct(
         private readonly LocalTransport $local,
@@ -73,6 +73,12 @@ final class DeferredTransport implements EventTransport
         }
 
         return false;
+    }
+
+    /** Only an agent refuses events: everything else records them locally first. */
+    public function refuses(array $event): bool
+    {
+        return TelescopeLens::mode() === 'agent' && $this->remote->refuses($event);
     }
 
     public function replay(array $events): bool

@@ -37,8 +37,10 @@ beforeEach(function () {
 
 afterEach(function () {
     array_map('unlink', glob($this->spoolDir . '/{,.}*.{json,tmp}', GLOB_BRACE) ?: []);
-    array_map("unlink", glob($this->spoolDir . "/forward/*.json") ?: []);
-    @rmdir($this->spoolDir."/forward");
+    foreach (['forward', 'held'] as $sub) {
+        array_map('unlink', glob($this->spoolDir . "/{$sub}/*.json") ?: []);
+        @rmdir($this->spoolDir . "/{$sub}");
+    }
     @rmdir($this->spoolDir);
 });
 
@@ -353,8 +355,25 @@ it('refuses to replay local payloads to an agent destination after a mode switch
     Http::fake();
     app(EventTransport::class)->send(lensEvent());
     config(['telescope-lens.mode' => 'agent']);
-    expect(app(SpoolFlusher::class)->flush()['remaining'])->toBe(1);
+    expect(app(SpoolFlusher::class)->flush())->toMatchArray(['remaining' => 0, 'set_aside' => 1]);
+    expect(app(Spool::class)->held()->count())->toBe(1);
     Http::assertNothingSent();
+});
+
+it('keeps delivering agent events spooled after a local one it may not send', function () {
+    config(['telescope-lens.agent.url' => 'https://monitor.test/lens', 'telescope-lens.agent.token' => LENS_TOKEN]);
+    Http::fake(['monitor.test/*' => Http::response(['accepted' => 1], 202)]);
+    $spool = app(Spool::class);
+    $spool->write(['_lens_local' => true] + lensEvent('captured while standalone'));
+    usleep(1000);   // file names sort by time: the local event is first in line
+    $spool->write(lensEvent('captured as an agent'));
+
+    config(['telescope-lens.mode' => 'agent']);
+    app()->forgetInstance(EventTransport::class);
+
+    expect(app(SpoolFlusher::class)->flush(10, 1))->toMatchArray(['delivered' => 1, 'remaining' => 0, 'set_aside' => 1]);
+    Http::assertSent(fn ($r) => $r['events'][0]['message'] === 'captured as an agent');
+    Http::assertSentCount(1);
 });
 
 it('enforces HTTPS and certificate verification outside local and test environments', function () {

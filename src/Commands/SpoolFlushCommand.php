@@ -30,6 +30,9 @@ class SpoolFlushCommand extends Command
         } else {
             $result = $flusher->flush($limit);
             $this->line("Delivered {$result['delivered']}, still waiting {$result['remaining']}, too old and removed {$result['pruned']}.");
+            if ($result['set_aside'] > 0) {
+                $this->warn("Set aside {$result['set_aside']} event(s) captured for this application's own database; agent mode does not send them. They are in {$spool->held()->path()}.");
+            }
             $failed = $failed || ($result['remaining'] > 0 && $result['delivered'] === 0);
         }
 

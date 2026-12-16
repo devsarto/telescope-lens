@@ -38,6 +38,28 @@ class Spool
         return new self($this->path.'/forward', $this->maxFiles, $this->maxAgeHours);
     }
 
+    /** Events the current transport must never deliver, kept until they expire or the mode changes back. */
+    public function held(): self
+    {
+        return new self($this->path.'/held', $this->maxFiles, $this->maxAgeHours);
+    }
+
+    /** Moves a spooled file into held(), out of the delivery queue. */
+    public function setAside(string $file): bool
+    {
+        $held = $this->held()->path();
+
+        try {
+            if (! is_dir($held) && ! @mkdir($held, 0700, true) && ! is_dir($held)) {
+                return false;
+            }
+
+            return @rename($file, $held . '/' . basename($file));
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function write(array $event): bool
     {
         try {
