@@ -18,6 +18,12 @@ final class TicketDeliveries
         return $this->telescopeQuery('telescope_lens_ticket_deliveries')->useWritePdo();
     }
 
+    /** Writes whose outcome is unknown: someone must check the tracker and run tickets:reconcile. */
+    public function uncertain(): Builder
+    {
+        return $this->records()->whereNull('result');
+    }
+
     public function deliver(int $issueId, string $target, string $operation, \Closure $send): string
     {
         if ($this->records()->getConnection()->transactionLevel() > 0) {

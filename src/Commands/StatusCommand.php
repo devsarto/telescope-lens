@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Commands;
 
+use DevSarto\TelescopeLens\Services\Integrations\TicketDeliveries;
 use DevSarto\TelescopeLens\Services\TelemetryStorage;
 use DevSarto\TelescopeLens\Services\Transport\DeferredTransport;
 use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
@@ -16,7 +17,7 @@ class StatusCommand extends Command
     protected $signature = 'telescope-lens:status {--strict : Fail on incomplete storage or unsafe production settings}';
     protected $description = 'Show Telescope Lens health: config, connections, and entry counts.';
 
-    public function handle(TelemetryStorage $storage, Spool $spool): int
+    public function handle(TelemetryStorage $storage, Spool $spool, TicketDeliveries $tickets): int
     {
         $this->newLine();
         $this->line('<fg=cyan;options=bold>🧠  Telescope Lens — Status</>');
@@ -180,6 +181,15 @@ class StatusCommand extends Command
             $channels === []                                 => '<fg=yellow>none configured</> — set TELESCOPE_LENS_ALERT_MAIL_TO or TELESCOPE_LENS_ALERT_SLACK_WEBHOOK',
             default                                          => '<fg=green>' . implode(', ', $channels) . '</>  (try: telescope-lens:alerts:test)',
         });
+        try {
+            // A tracker write that timed out is never retried blindly; until someone checks, no ticket opens.
+            $uncertain = $tickets->uncertain()->where('started_at', '<', now()->subMinute())->count();
+            $this->components->twoColumnDetail('Ticket writes to check', $uncertain === 0
+                ? '<fg=green>0</>'
+                : '<fg=yellow>' . $uncertain . '</> — check the tracker, then run telescope-lens:tickets:reconcile');
+        } catch (\Throwable) {
+            // Not migrated yet: the Issues line above already says so.
+        }
         $this->components->twoColumnDetail(
             'Release',
             app(\DevSarto\TelescopeLens\Services\ReleaseResolver::class)->current() ?: '<fg=gray>unknown — set TELESCOPE_LENS_RELEASE</>'

@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\Artisan;
 use DevSarto\TelescopeLens\Services\Integrations\AutoTicketer;
 use DevSarto\TelescopeLens\Services\Issues\Capture\EventBuilder;
 use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
@@ -315,9 +316,13 @@ it('holds uncertain creates across retries until an operator links the existing 
         Cache::flush();
     }
     $id = DB::connection('testing')->table('telescope_lens_ticket_deliveries')->value('id');
+    Artisan::call('telescope-lens:status');
+    expect(Artisan::output())->toMatch('/Ticket writes to check\W+1 — check the tracker/');
     $this->artisan('telescope-lens:tickets:reconcile')->assertSuccessful();
     $this->artisan("telescope-lens:tickets:reconcile {$id} --commented")->assertExitCode(2);
     $this->artisan("telescope-lens:tickets:reconcile {$id} --url=https://gateway.test/browse/OPS-7")->assertSuccessful();
+    Artisan::call('telescope-lens:status');
+    expect(Artisan::output())->toMatch('/Ticket writes to check\W+0/');
     expect(lensIssues()->value('external_url'))->toBe('https://gateway.test/browse/OPS-7')
         ->and($tickets->createIfMissing($issue->id, 'jira'))->toBeNull();
     Http::assertSentCount(1);

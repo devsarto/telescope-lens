@@ -18,7 +18,7 @@ class ReconcileTicketsCommand extends Command
 
     public function handle(TicketDeliveries $deliveries, TicketCreator $tickets): int
     {
-        $pending = $deliveries->records()->whereNull('result');
+        $pending = $deliveries->uncertain();
         if ($this->argument('id') === null) {
             $columns = ['id', 'issue_id', 'target', 'operation', 'started_at'];
             $this->table($columns, $pending->orderBy('id')->limit(100)->get($columns)->map(fn ($row) => (array) $row));
