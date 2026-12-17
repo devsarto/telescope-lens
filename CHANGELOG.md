@@ -4,7 +4,7 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
-## [1.2.0] — Unreleased
+## [1.2.0] — 2026-12-17
 
 Run `php artisan migrate` before restarting workers. Migration `000007` adds scheduled-task
 history. Migration `000008` tracks skipped and overlapping runs and records ticket deliveries.
