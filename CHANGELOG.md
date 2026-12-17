@@ -47,7 +47,9 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
   longer reported as missed, and nor is any task while the app is down for maintenance
   unless it runs in maintenance mode.
 - Unnamed closure tasks on the same schedule keep separate rows, named by where they are
-  defined. A task removed from the schedule or given a new time leaves the dashboard a day later.
+  defined. Closures added in a loop share a place, and moving one renames its row: give
+  them `->name('…')` for a stable row. A task removed from the schedule or given a new time
+  leaves the dashboard a day later.
 - The batch "AI explain" button works again: its route accepted only GET while the dashboard
   sent POST. It is now POST only, so a link or image tag cannot start a paid LLM call, and
   with `authorization.manage_gate` set, both AI analysis routes need that gate.
