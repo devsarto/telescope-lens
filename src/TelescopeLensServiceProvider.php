@@ -163,6 +163,7 @@ class TelescopeLensServiceProvider extends ServiceProvider
                 \DevSarto\TelescopeLens\Commands\IssuesCommand::class,
                 \DevSarto\TelescopeLens\Commands\IssuesBackfillCommand::class,
                 \DevSarto\TelescopeLens\Commands\IssuesPruneCommand::class,
+                \DevSarto\TelescopeLens\Commands\IssuesTestCommand::class,
                 \DevSarto\TelescopeLens\Commands\AlertsTestCommand::class,
                 \DevSarto\TelescopeLens\Commands\ReleaseCommand::class,
                 \DevSarto\TelescopeLens\Commands\AlertsDigestCommand::class,

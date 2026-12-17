@@ -13,6 +13,7 @@ use DevSarto\TelescopeLens\Mcp\Tools\RecentExceptionsTool;
 use DevSarto\TelescopeLens\Mcp\Tools\SearchEntriesTool;
 use DevSarto\TelescopeLens\Mcp\Tools\SlowQueriesTool;
 use DevSarto\TelescopeLens\Mcp\Tools\UpdateIssueStatusTool;
+use DevSarto\TelescopeLens\Mcp\Tools\WriteFailingTestTool;
 use RuntimeException;
 
 /**
@@ -34,6 +35,7 @@ class ToolRegistry
         ListIssuesTool::class,
         GetIssueTool::class,
         UpdateIssueStatusTool::class,
+        WriteFailingTestTool::class,
     ];
 
     /** @return list<array> */

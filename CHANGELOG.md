@@ -60,6 +60,12 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
 
 ### Added
 
+- **A failing test from an issue.** `telescope-lens:issues:test ID` and the MCP tool
+  `write_failing_test` write a Pest test that replays the issue's recorded HTTP request or
+  artisan command, list the SQL it ran so you know what to seed, and fail until the bug is
+  fixed. No AI is used; recorded values are masked as on the LLM path and written as safe
+  PHP literals. If Telescope no longer holds the occurrence, the test is a marked skeleton.
+
 - **Automatic Jira bugs.** `TELESCOPE_LENS_JIRA_AUTO=high|medium|all` opens a bug by itself
   for new issues at that level or above (`high`: crashes, critical logs, unhandled
   exceptions; `medium`: every error; `all`: performance warnings too). One bug per issue,

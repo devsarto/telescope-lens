@@ -48,6 +48,10 @@ run it on a second server as well, so it keeps working when your application can
   Anthropic, Gemini, Groq, OpenRouter, Hugging Face or a local Ollama.
 - **Explore** — batch tree, waterfall timeline, N+1 and slow-query detection, keyword
   or natural-language search over everything Telescope recorded.
+- **Failing test from an issue** — `telescope-lens:issues:test 42` (or the
+  `write_failing_test` MCP tool) writes a Pest test that replays the recorded request or
+  artisan command and lists the SQL it ran, so you know what to seed. It fails until the
+  bug is fixed. No AI involved; secrets are masked.
 - **MCP server** — Claude Code, Cursor, Copilot, Codex and others can list issues, read
   stack traces, follow a request's timeline and (once you allow it) mark issues resolved.
 - **Keeps working when things break** — errors are kept on disk while the database is
@@ -193,6 +197,7 @@ Then in your AI CLI:
 | `list_issues` | Open issues with counts, users affected and location. Filter by status / text. |
 | `get_issue` | One issue: stack trace, code at the throw site, trend, recent occurrences. |
 | `update_issue_status` | Resolve, ignore or reopen an issue. Off until `TELESCOPE_LENS_MCP_ALLOW_WRITES=true`. |
+| `write_failing_test` | A Pest test that replays an issue's request or command and fails while the bug is there. |
 
 ### Key filters (`search_telescope_entries`)
 
@@ -219,7 +224,7 @@ php artisan telescope-lens:status
 }
 ```
 
-📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — all 11 tools, all 14 filters, power patterns, troubleshooting.
+📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — all 12 tools, all 14 filters, power patterns, troubleshooting.
 
 ---
 
@@ -270,6 +275,7 @@ flowchart LR
 | `telescope-lens:issues [--status=] [--resolve=ID] [--json]` | List issues or change their status |
 | `telescope-lens:issues:backfill [--hours=N]` | Group exceptions Telescope already holds |
 | `telescope-lens:issues:prune` | Delete old resolved / ignored issues |
+| `telescope-lens:issues:test ID` | Print a failing Pest test that replays the issue |
 | `telescope-lens:alerts:test [--channel=]` | Send a sample alert to each configured channel |
 | `telescope-lens:alerts:evaluate` | Escalations, date snoozes, missed scheduled tasks (scheduled every 5 min) |
 | `telescope-lens:alerts:digest [--period=weekly] [--dry-run]` | Send or preview the digest |
