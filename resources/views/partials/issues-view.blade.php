@@ -489,6 +489,23 @@
                                 <div class="ts-issue-note" x-show="issueAnalysisNote" x-text="issueAnalysisNote"></div>
                             </section>
 
+                            {{-- Failing test --}}
+                            <section class="ts-issue-section">
+                                <div class="ts-issue-section-head">
+                                    <h3 class="ts-detail-section-title" style="margin:0">Failing test</h3>
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="issueTest.loading"
+                                        x-show="issueTest.id !== selectedIssue.id || !issueTest.source"
+                                        @click="writeFailingTest()" x-text="issueTest.loading ? 'Writing…' : 'Write test'"></button>
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" x-show="issueTest.id === selectedIssue.id && issueTest.source"
+                                        @click="copyToClipboard($el, issueTest.source)">Copy</button>
+                                </div>
+                                <template x-if="issueTest.id === selectedIssue.id && issueTest.source">
+                                    <pre class="ts-issue-context ts-issue-test" x-text="issueTest.source"></pre>
+                                </template>
+                                <div class="ts-issue-tile-sub" x-show="issueTest.id !== selectedIssue.id || !issueTest.source">A Pest test that replays this issue's recorded request or command and fails while its exception is still reported. No AI; secrets are masked. Save it under tests/ and run it.</div>
+                                <div class="ts-issue-note" x-show="issueTest.id === selectedIssue.id && issueTest.error" x-text="issueTest.error"></div>
+                            </section>
+
                             {{-- Recent occurrences --}}
                             <section class="ts-issue-section" x-show="(selectedIssue.events || []).length > 0">
                                 <h3 class="ts-detail-section-title">Recent occurrences</h3>

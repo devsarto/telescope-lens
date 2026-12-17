@@ -308,6 +308,7 @@
         .ts-issue-crumb-msg { font-family: ui-monospace, monospace; word-break: break-word; }
         .ts-issue-crumb-meta, .ts-issue-crumb-time { color: #6b7280; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .ts-issue-context { font-size: 0.75rem; background: #f8f9fb; border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 0.6rem 0.75rem; overflow: auto; max-height: 16rem; margin: 0; }
+        .ts-issue-test { max-height: 28rem; white-space: pre; tab-size: 4; }
         .ts-stack-location a { color: inherit; text-decoration: none; }
         .ts-stack-location a:hover { text-decoration: underline; }
 

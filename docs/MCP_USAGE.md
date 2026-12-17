@@ -104,7 +104,9 @@ and that the request was not stopped by auth, CSRF or a missing row first. A req
 by a signed-in user is marked incomplete until the test signs someone in. Secrets pass
 through the same masking as the LLM path. When Telescope has pruned the occurrence (or, on
 a monitor, an agent recorded it), or the issue is not an exception, you get a marked
-skeleton that says why. The tool returns source and writes no file.
+skeleton that says why. The tool returns source and writes no file. The same test is
+on each issue's page in the dashboard (**Write test**). It needs Laravel 11.4 or later,
+the first release with `Exceptions::fake()`.
 
 `get_issue` returns a `batch_id` for each recent occurrence still held by Telescope; pass
 it to `get_batch` or `get_sequence` to see the queries, logs and jobs of that request.

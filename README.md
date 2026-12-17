@@ -52,7 +52,8 @@ run it on a second server as well, so it keeps working when your application can
   `write_failing_test` MCP tool) writes a Pest test that replays the recorded request or
   artisan command and lists the SQL it ran, so you know what to seed. It fails while the
   exception is still reported, and is marked incomplete where it needs you first (a
-  signed-in user, a pruned occurrence). No AI involved; secrets are masked.
+  signed-in user, a pruned occurrence). Also a **Write test** button on each issue. No AI
+  involved; secrets are masked. The test needs Laravel 11.4+ (`Exceptions::fake()`).
 - **MCP server** — Claude Code, Cursor, Copilot, Codex and others can list issues, read
   stack traces, follow a request's timeline and (once you allow it) mark issues resolved.
 - **Keeps working when things break** — errors are kept on disk while the database is
