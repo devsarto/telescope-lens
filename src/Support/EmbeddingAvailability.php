@@ -37,14 +37,20 @@ class EmbeddingAvailability
         return strtolower(trim((string) config('telescope-lens.embedding.provider', '')));
     }
 
+    /** No provider chosen at all. */
+    public static function isOff(): bool
+    {
+        return in_array(static::provider(), ['', 'none', 'off', 'disabled', 'null'], true);
+    }
+
     /** Is an embedding provider configured with what it needs to make a call? */
     public static function configured(): bool
     {
-        $provider = static::provider();
-
-        if (in_array($provider, ['', 'none', 'off', 'disabled', 'null'], true)) {
+        if (static::isOff()) {
             return false;
         }
+
+        $provider = static::provider();
 
         if (isset(self::KEYS[$provider])) {
             return (string) config('telescope-lens.embedding.' . self::KEYS[$provider], '') !== '';
@@ -63,8 +69,8 @@ class EmbeddingAvailability
     {
         $provider = static::provider();
 
-        if (in_array($provider, ['', 'none', 'off', 'disabled', 'null'], true)) {
-            return 'No embedding provider configured (TELESCOPE_AI_EMBEDDING_PROVIDER). Search uses keywords only.';
+        if (static::isOff()) {
+            return static::optInHint() ?? 'No embedding provider configured (TELESCOPE_LENS_EMBEDDING_PROVIDER). Search uses keywords only.';
         }
 
         if (! static::configured()) {
@@ -72,6 +78,16 @@ class EmbeddingAvailability
         }
 
         return null;
+    }
+
+    /** When no provider is chosen but the app holds a Hugging Face token for itself: how to let Telescope Lens use it. */
+    public static function optInHint(): ?string
+    {
+        if (! static::isOff() || (string) config('telescope-lens.embedding.hf_api_key', '') === '') {
+            return null;
+        }
+
+        return 'No embedding provider chosen, so search uses keywords only. The app has a Hugging Face token, but Telescope Lens uses it only when told to: set TELESCOPE_LENS_EMBEDDING_PROVIDER=huggingface.';
     }
 
     public static function suspended(): bool

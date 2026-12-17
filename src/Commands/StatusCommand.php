@@ -7,6 +7,8 @@ use DevSarto\TelescopeLens\Services\TelemetryStorage;
 use DevSarto\TelescopeLens\Services\Transport\DeferredTransport;
 use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
 use DevSarto\TelescopeLens\Services\Transport\Spool;
+use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
+use DevSarto\TelescopeLens\Support\LlmAvailability;
 use Illuminate\Console\Command;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -95,7 +97,7 @@ class StatusCommand extends Command
         }
 
         $this->line('<options=bold>Config</>');
-        $embeddingsOn = \DevSarto\TelescopeLens\Support\EmbeddingAvailability::configured();
+        $embeddingsOn = EmbeddingAvailability::configured();
         $this->components->twoColumnDetail('Vector store', $embeddingsOn ? config('telescope-lens.vector_store.driver', 'qdrant') : '<fg=gray>not used</>');
         $this->components->twoColumnDetail(
             'Embedding',
@@ -103,7 +105,11 @@ class StatusCommand extends Command
         );
         $llmDriver = config('telescope-lens.llm.driver', '—');
         $llmModel  = config("telescope-lens.llm.{$llmDriver}.model", '—');
-        $this->components->twoColumnDetail('LLM', "{$llmDriver} / {$llmModel}");
+        $this->components->twoColumnDetail('LLM', LlmAvailability::configured() ? "{$llmDriver} / {$llmModel}" : '<fg=gray>none</>');
+        // A key the app holds for itself is not a choice to send telemetry: say how to opt in.
+        foreach (array_filter([EmbeddingAvailability::optInHint(), LlmAvailability::optInHint()]) as $hint) {
+            $this->line("  <fg=gray>{$hint}</>");
+        }
         $this->components->twoColumnDetail(
             'Query processing',
             config('telescope-lens.query_processing.enabled') ? '<fg=green>enabled</>' : '<fg=yellow>disabled</>'
@@ -174,7 +180,7 @@ class StatusCommand extends Command
         $channels   = $dispatcher->channels();
         $this->components->twoColumnDetail('Dashboard', \DevSarto\TelescopeLens\TelescopeLens::dashboardEnabled()
             ? '<fg=green>/' . trim((string) config('telescope-lens.route.prefix', 'telescope-lens'), '/') . '</>'
-            : '<fg=yellow>routes are off in this environment — alert links will not open (TELESCOPE_AI_ROUTE_PRODUCTION=true)</>');
+            : '<fg=yellow>routes are off in this environment — alert links will not open (TELESCOPE_LENS_ROUTE_PRODUCTION=true)</>');
 
         $this->components->twoColumnDetail('Alert channels', match (true) {
             ! config('telescope-lens.alerts.enabled', true) => '<fg=yellow>alerts disabled</>',

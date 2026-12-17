@@ -21,7 +21,7 @@ return [
     ],
 
     'qdrant' => [
-        'enabled'    => env('TELESCOPE_AI_QDRANT_ENABLED', true),
+        'enabled'    => env('TELESCOPE_LENS_QDRANT_ENABLED', env('TELESCOPE_AI_QDRANT_ENABLED', true)),
         'url'        => env('QDRANT_URL', 'http://localhost:6333'),
         'collection' => env('QDRANT_COLLECTION', 'telescope_entries'),
         'api_key'    => env('QDRANT_API_KEY'),  // optional — required for Qdrant Cloud
@@ -39,28 +39,30 @@ return [
     ],
 
     'embedding' => [
-        // Nothing set: Hugging Face when HF_TOKEN is there (the default before 1.1.1), otherwise none
-        // — keyword search, and no calls to a provider nobody set up.
-        'provider'    => env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_AI_PROVIDER', env('HF_TOKEN', env('HF_API_KEY')) ? 'huggingface' : 'none')),
-        // TELESCOPE_AI_EMBED_MODEL (preferred) or the legacy TELESCOPE_AI_EMBEDDING_MODEL both work.
+        // Nothing set: none — keyword search, and nothing is sent anywhere. A key such as HF_TOKEN or
+        // OPENAI_API_KEY that the app holds for its own use does not turn AI on; only a provider chosen
+        // here does. (Before 1.2 those keys switched it on.)
+        'provider'    => env('TELESCOPE_LENS_EMBEDDING_PROVIDER', env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_LENS_PROVIDER', env('TELESCOPE_AI_PROVIDER', 'none')))),
+        // Every TELESCOPE_LENS_* variable also accepts its older TELESCOPE_AI_* name; TELESCOPE_LENS_* wins.
+        // The model also accepts the legacy TELESCOPE_AI_EMBEDDING_MODEL.
         // Embedding and LLM use different model families and API endpoints — they CAN share a provider
         // (and API key) but need separate model configs.
-        // Use TELESCOPE_AI_PROVIDER=openai to default both embedding and LLM to the same provider at once.
-        'model'       => env('TELESCOPE_AI_EMBED_MODEL', env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2')),
+        // Use TELESCOPE_LENS_PROVIDER=openai to default both embedding and LLM to the same provider at once.
+        'model'       => env('TELESCOPE_LENS_EMBED_MODEL', env('TELESCOPE_AI_EMBED_MODEL', env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2'))),
         // Vector dimension of the chosen model. Must match the pgvector column size and Qdrant collection size.
         // Common values: 384 (bge-small, MiniLM), 512 (voyage-3-lite), 768 (nomic-embed-text),
         //                1024 (bge-m3, mistral-embed, jina-v3, cohere-v3), 1536 (text-embedding-3-small)
-        'dimensions'  => (int) env('TELESCOPE_AI_EMBED_DIM', 384),
+        'dimensions'  => (int) env('TELESCOPE_LENS_EMBED_DIM', env('TELESCOPE_AI_EMBED_DIM', 384)),
         // Circuit breaker: after this many consecutive failures, stop calling the provider
         // for `failure_cooldown` seconds so a provider outage does not slow every request.
-        'failure_threshold' => (int) env('TELESCOPE_AI_EMBED_FAILURE_THRESHOLD', 3),
-        'failure_cooldown'  => (int) env('TELESCOPE_AI_EMBED_FAILURE_COOLDOWN', 300),   // 0 disables the breaker
+        'failure_threshold' => (int) env('TELESCOPE_LENS_EMBED_FAILURE_THRESHOLD', env('TELESCOPE_AI_EMBED_FAILURE_THRESHOLD', 3)),
+        'failure_cooldown'  => (int) env('TELESCOPE_LENS_EMBED_FAILURE_COOLDOWN', env('TELESCOPE_AI_EMBED_FAILURE_COOLDOWN', 300)),   // 0 disables the breaker
         'hf_api_key'  => env('HF_TOKEN', env('HF_API_KEY')), // HF_TOKEN is the canonical HuggingFace env var
         'ollama_url'   => env('OLLAMA_URL', 'http://localhost:11434'),
         'ollama_model' => env('OLLAMA_EMBED_MODEL', 'nomic-embed-text'),
-        'custom_url'   => env('TELESCOPE_AI_EMBED_URL'),
+        'custom_url'   => env('TELESCOPE_LENS_EMBED_URL', env('TELESCOPE_AI_EMBED_URL')),
         // Provider-specific API keys
-        'openai_api_key'  => env('OPENAI_API_KEY', env('TELESCOPE_AI_API_KEY')),
+        'openai_api_key'  => env('OPENAI_API_KEY', env('TELESCOPE_LENS_API_KEY', env('TELESCOPE_AI_API_KEY'))),
         'mistral_api_key' => env('MISTRAL_API_KEY'),
         'jina_api_key'    => env('JINA_API_KEY'),
         'voyage_api_key'  => env('VOYAGE_API_KEY'),
@@ -69,12 +71,13 @@ return [
     ],
 
     'llm' => [
-        // Nothing set: OpenAI when OPENAI_API_KEY is there (the default before 1.1.1), otherwise none.
-        'driver'    => env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_AI_PROVIDER', env('OPENAI_API_KEY', env('TELESCOPE_AI_API_KEY')) ? 'openai' : 'none')),
+        // Nothing set: none. TELESCOPE_LENS_API_KEY, the key given to this package alone, selects OpenAI;
+        // an OPENAI_API_KEY the app holds for its own use does not.
+        'driver'    => env('TELESCOPE_LENS_LLM_DRIVER', env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_LENS_PROVIDER', env('TELESCOPE_AI_PROVIDER', env('TELESCOPE_LENS_API_KEY', env('TELESCOPE_AI_API_KEY')) ? 'openai' : 'none')))),
         // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface' | 'groq' | 'gemini' | 'mistral'
 
         'openai' => [
-            'api_key'  => env('OPENAI_API_KEY', env('TELESCOPE_AI_API_KEY')),
+            'api_key'  => env('OPENAI_API_KEY', env('TELESCOPE_LENS_API_KEY', env('TELESCOPE_AI_API_KEY'))),
             'model'    => env('OPENAI_LLM_MODEL', 'gpt-4o-mini'),
             'base_url' => 'https://api.openai.com/v1',
         ],
@@ -137,7 +140,7 @@ return [
     ],
 
     'query_processing' => [
-        'enabled'   => env('TELESCOPE_AI_QUERY_PROCESSING', true),
+        'enabled'   => env('TELESCOPE_LENS_QUERY_PROCESSING', env('TELESCOPE_AI_QUERY_PROCESSING', true)),
         'cache_ttl' => 3600,
     ],
 
@@ -149,9 +152,9 @@ return [
 
     'route' => [
         'enabled'              => true,
-        'prefix'               => env('TELESCOPE_AI_ROUTE_PREFIX', 'telescope-lens'),
+        'prefix'               => env('TELESCOPE_LENS_ROUTE_PREFIX', env('TELESCOPE_AI_ROUTE_PREFIX', 'telescope-lens')),
         'middleware'           => ['web'],
-        'production_enabled'   => env('TELESCOPE_AI_ROUTE_PRODUCTION', false),
+        'production_enabled'   => env('TELESCOPE_LENS_ROUTE_PRODUCTION', env('TELESCOPE_AI_ROUTE_PRODUCTION', false)),
     ],
 
     /*
@@ -169,7 +172,7 @@ return [
         // A second gate for changing issues (resolve, assign, merge, delete). Empty = everyone
         // who can view can change. Define it yourself: Gate::define('manageTelescopeLens', …).
         'manage_gate' => env('TELESCOPE_LENS_MANAGE_GATE'),
-        'gate'           => env('TELESCOPE_AI_GATE', 'viewTelescopeLens'),
+        'gate'           => env('TELESCOPE_LENS_GATE', env('TELESCOPE_AI_GATE', 'viewTelescopeLens')),
         'allowed_emails' => [],
     ],
 
@@ -190,9 +193,9 @@ return [
     | accidental heavy queries.
     */
     'mcp' => [
-        'max_results'        => (int) env('TELESCOPE_AI_MCP_MAX_RESULTS', 100),
-        'max_response_chars' => (int) env('TELESCOPE_AI_MCP_MAX_RESPONSE_CHARS', 50000),
-        'stderr_banner'      => filter_var(env('TELESCOPE_AI_MCP_STDERR_BANNER', true), FILTER_VALIDATE_BOOLEAN),
+        'max_results'        => (int) env('TELESCOPE_LENS_MCP_MAX_RESULTS', env('TELESCOPE_AI_MCP_MAX_RESULTS', 100)),
+        'max_response_chars' => (int) env('TELESCOPE_LENS_MCP_MAX_RESPONSE_CHARS', env('TELESCOPE_AI_MCP_MAX_RESPONSE_CHARS', 50000)),
+        'stderr_banner'      => filter_var(env('TELESCOPE_LENS_MCP_STDERR_BANNER', env('TELESCOPE_AI_MCP_STDERR_BANNER', true)), FILTER_VALIDATE_BOOLEAN),
         // Lets AI assistants resolve / ignore / reopen issues through the MCP server.
         // Off by default: reading is safe, changing your triage state is a decision.
         'allow_writes'       => filter_var(env('TELESCOPE_LENS_MCP_ALLOW_WRITES', false), FILTER_VALIDATE_BOOLEAN),

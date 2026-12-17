@@ -9,6 +9,16 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 Run `php artisan migrate` before restarting workers. Migration `000007` adds scheduled-task
 history. Migration `000008` tracks skipped and overlapping runs and records ticket deliveries.
 
+### Upgrading from 1.1
+
+- **AI stays off until you choose it.** An `OPENAI_API_KEY` or `HF_TOKEN` in the app no longer
+  turns the LLM or embeddings on. If you relied on that, set `TELESCOPE_LENS_PROVIDER=openai`
+  (or `TELESCOPE_LENS_LLM_DRIVER` / `TELESCOPE_LENS_EMBEDDING_PROVIDER`). `telescope-lens:status`
+  says so when it finds such a key.
+- **One prefix.** Every setting is now named `TELESCOPE_LENS_*`. The older `TELESCOPE_AI_*`
+  names still work; when both are set, `TELESCOPE_LENS_*` wins. `telescope-lens:configure`
+  renames the old lines it rewrites.
+
 ### Storage and delivery
 
 - Added dedicated Telescope storage setup, schema preparation and strict status checks.

@@ -33,9 +33,20 @@ class LlmAvailability
         }
 
         if (! static::configured()) {
-            return 'No LLM driver configured. Set TELESCOPE_AI_PROVIDER and the matching API key.';
+            return static::optInHint() ?? 'No LLM driver configured. Set TELESCOPE_LENS_PROVIDER and the matching API key.';
         }
 
         return null;
+    }
+
+    /** When no driver is chosen but the app holds an OpenAI key for itself: how to let Telescope Lens use it. */
+    public static function optInHint(): ?string
+    {
+        if (! in_array((string) config('telescope-lens.llm.driver', ''), ['', 'none'], true)
+            || (string) config('telescope-lens.llm.openai.api_key', '') === '') {
+            return null;
+        }
+
+        return 'No LLM driver chosen. The app has an OpenAI key, but Telescope Lens uses it only when told to: set TELESCOPE_LENS_LLM_DRIVER=openai.';
     }
 }

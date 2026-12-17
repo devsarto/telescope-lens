@@ -126,7 +126,7 @@ See [levels](docs/ISSUES_AND_ALERTS.md#levels) and
 ### Going to production
 
 The dashboard routes are off in `production` until you set
-`TELESCOPE_AI_ROUTE_PRODUCTION=true`, and access goes through a gate. Run the scheduler
+`TELESCOPE_LENS_ROUTE_PRODUCTION=true`, and access goes through a gate. Run the scheduler
 (the package schedules its own pruning, spool delivery and checks) and a real queue for
 alerts. To keep tracking errors when the app or its database is down, add a monitor
 server: [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md).
@@ -147,7 +147,9 @@ php artisan telescope-lens:sync-entries   # index existing entries for semantic 
 
 Embeddings go to `pgvector` (Postgres) or `qdrant`; providers are Ollama, OpenAI,
 Anthropic, Gemini, Groq, Mistral, OpenRouter, Hugging Face and others. With no provider
-set, nothing is ever sent anywhere.
+set, nothing is ever sent anywhere. An `OPENAI_API_KEY` or `HF_TOKEN` that your app keeps for
+its own use does not count as a choice: Telescope Lens uses a key only once you name its
+provider (`TELESCOPE_LENS_PROVIDER=openai`, or the two settings below).
 
 > **Nothing leaves your network:** pick `pgvector` + `ollama`.
 
@@ -347,7 +349,7 @@ TELESCOPE_LENS_JIRA_AUTO=off                       # high | medium | all: open J
 TELESCOPE_LENS_JIRA_ASSIGNEE=                      # Jira account ID for those bugs
 
 # ── Production ───────────────────────────────────────────────────────────────
-TELESCOPE_AI_ROUTE_PRODUCTION=true                 # dashboard is off in production by default
+TELESCOPE_LENS_ROUTE_PRODUCTION=true               # dashboard is off in production by default
 TELESCOPE_LENS_QUEUE_CONNECTION=redis              # alerts and indexing; default: your app's queue
 
 # ── Monitor server (optional) — see docs/RESILIENCE_AND_MONITOR.md ────────────
@@ -357,8 +359,8 @@ TELESCOPE_LENS_MONITOR_TOKEN=
 
 # ── AI (optional) ────────────────────────────────────────────────────────────
 TELESCOPE_VECTOR_STORE=pgvector                    # or qdrant
-TELESCOPE_AI_EMBEDDING_PROVIDER=ollama             # or openai, huggingface, mistral, jina, voyageai, cohere, custom, none
-TELESCOPE_AI_LLM_DRIVER=ollama                     # or openai, anthropic, openrouter, groq, gemini, mistral, huggingface, none
+TELESCOPE_LENS_EMBEDDING_PROVIDER=ollama           # or openai, huggingface, mistral, jina, voyageai, cohere, custom, none
+TELESCOPE_LENS_LLM_DRIVER=ollama                   # or openai, anthropic, openrouter, groq, gemini, mistral, huggingface, none
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 HF_TOKEN=

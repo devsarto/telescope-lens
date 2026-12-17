@@ -33,7 +33,7 @@ class AlertsTestCommand extends Command
         }
 
         if (! \DevSarto\TelescopeLens\TelescopeLens::dashboardEnabled()) {
-            $this->components->warn('The dashboard routes are off in this environment, so the "Open issue" link in alerts will not open. Set TELESCOPE_AI_ROUTE_PRODUCTION=true.');
+            $this->components->warn('The dashboard routes are off in this environment, so the "Open issue" link in alerts will not open. Set TELESCOPE_LENS_ROUTE_PRODUCTION=true.');
         }
 
         if (! config('telescope-lens.alerts.enabled', true)) {

@@ -166,7 +166,7 @@ class InstallCommand extends Command
         $this->newLine();
 
         $vectorStore = 'not used';
-        $configured  = $this->envHasAny(['TELESCOPE_AI_EMBEDDING_PROVIDER', 'TELESCOPE_AI_LLM_DRIVER', 'TELESCOPE_AI_PROVIDER']);
+        $configured  = $this->envHasAny(['TELESCOPE_LENS_EMBEDDING_PROVIDER', 'TELESCOPE_LENS_LLM_DRIVER', 'TELESCOPE_LENS_PROVIDER', 'TELESCOPE_AI_EMBEDDING_PROVIDER', 'TELESCOPE_AI_LLM_DRIVER', 'TELESCOPE_AI_PROVIDER']);
 
         if ($configured) {
             $this->components->twoColumnDetail('AI providers', '<fg=green>kept — embedding: ' . config('telescope-lens.embedding.provider')
@@ -189,8 +189,8 @@ class InstallCommand extends Command
             $this->newLine();
             $this->chooseLlmDriver();
         } else {
-            $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'none';
-            $this->envWrites['TELESCOPE_AI_LLM_DRIVER']         = 'none';
+            $this->envWrites['TELESCOPE_LENS_EMBEDDING_PROVIDER'] = 'none';
+            $this->envWrites['TELESCOPE_LENS_LLM_DRIVER']         = 'none';
             $this->components->twoColumnDetail('AI', '<fg=gray>off — add it later with php artisan telescope-lens:configure</>');
         }
 
@@ -373,7 +373,7 @@ class InstallCommand extends Command
     /** Will entries be embedded, given what is configured or about to be written? */
     protected function embeddingsOn(): bool
     {
-        $provider = (string) ($this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] ?? config('telescope-lens.embedding.provider', 'none'));
+        $provider = (string) ($this->envWrites['TELESCOPE_LENS_EMBEDDING_PROVIDER'] ?? config('telescope-lens.embedding.provider', 'none'));
 
         return ! in_array($provider, ['', 'none', 'off', 'disabled', 'null'], true);
     }

@@ -98,7 +98,7 @@ TELESCOPE_LENS_SILENT_AFTER=5             # minutes without a heartbeat before "
 
 # Alerts are sent from here, so configure the channels here
 TELESCOPE_LENS_ALERT_SLACK_WEBHOOK=https://hooks.slack.com/services/…
-TELESCOPE_AI_ROUTE_PRODUCTION=true        # the dashboard, behind the viewTelescope gate
+TELESCOPE_LENS_ROUTE_PRODUCTION=true        # the dashboard, behind the viewTelescope gate
 ```
 
 Run its scheduler (`* * * * * php artisan schedule:run`) and a queue worker. Health URLs

@@ -71,7 +71,7 @@ and the code around the throw site.
    until you turn them on, and access goes through a gate:
 
    ```dotenv
-   TELESCOPE_AI_ROUTE_PRODUCTION=true
+   TELESCOPE_LENS_ROUTE_PRODUCTION=true
    ```
 
    ```php
