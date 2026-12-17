@@ -67,6 +67,25 @@ it('wakes a snoozed issue after the agreed number of occurrences', function () {
     expect($actions)->toContain('snoozed', 'unsnoozed');
 });
 
+it('counts the users condition of a snooze from now, like occurrences', function () {
+    $recorder = app(IssueRecorder::class);
+    $event    = fn (string $user) => workflowEvent('by-users', ['id' => (string) Str::uuid(), 'fingerprint' => sha1('by-users'), 'user_key' => $user]);
+    foreach (['ann', 'bob', 'cy'] as $user) {
+        $recorder->recordEvent($event($user));
+    }
+    $id = (int) lensIssues()->value('id');
+
+    // 2 more users than the 3 already affected: wakes at 5, not on the next occurrence.
+    $this->postJson("/telescope-lens/issues/{$id}/snooze", ['users' => 2])->assertOk()->assertJsonPath('snoozed.users', 5);
+
+    $recorder->recordEvent($event('dee'));
+    $recorder->recordEvent($event('ann'));
+    expect(lensIssues()->value('status'))->toBe('ignored');
+
+    $recorder->recordEvent($event('eve'));
+    expect(lensIssues()->value('status'))->toBe('unresolved');
+});
+
 it('wakes a snoozed issue when its date passes, with or without a new occurrence', function () {
     $issue = lensIssue();
     app(IssueWorkflow::class)->snooze($issue->id, ['until' => now()->addDay()->toDateTimeString()]);
@@ -134,6 +153,8 @@ it('lets some people look and only others change', function () {
     $this->postJson("/telescope-lens/issues/{$issue->id}/status", ['status' => 'resolved'])->assertStatus(403);
     $this->postJson('/telescope-lens/issues/bulk', ['ids' => [$issue->id], 'action' => 'delete'])->assertStatus(403);
     $this->deleteJson("/telescope-lens/issues/{$issue->id}")->assertStatus(403);
+    $this->postJson("/telescope-lens/issues/{$issue->id}/analyse")->assertStatus(403);       // paid AI calls too
+    $this->postJson('/telescope-lens/batches/some-batch/ai-explain')->assertStatus(403);
     expect(lensIssues()->value('status'))->toBe('unresolved');
 
     Gate::define('manageTelescopeLens', fn ($user = null) => true);

@@ -190,8 +190,6 @@ class IssueRecorder
             $fingerprint = sha1($app . "\n" . $fingerprint);
         }
 
-        $issues = fn () => $this->telescopeQuery('telescope_lens_issues');
-
         $sample = json_encode(
             $this->buildSample($event, $class, $message, $occurredAt, $release, $culprit, $userKey, $tags),
             JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
@@ -211,38 +209,25 @@ class IssueRecorder
             'updated_at'      => $now,
         ];
 
-        $find = fn () => $issues()->where('fingerprint', $fingerprint)->where('environment', $environment)->first();
-
-        // Look first: the common case is an issue that already exists, and an ignored
-        // INSERT would still consume an auto-increment id on MySQL and SQLite.
-        $issue    = $find() ?? $this->mergedInto($fingerprint, $environment);
-        $inserted = 0;
-
-        if ($issue === null) {
-            // INSERT … ON CONFLICT DO NOTHING on every driver: no exception to catch, so
-            // an open Postgres transaction is never poisoned when two requests race here.
-            $inserted = $issues()->insertOrIgnore($mutable + [
-                'fingerprint'     => $fingerprint,
-                'environment'     => $environment,
-                'app'             => $app,
-                'type'            => $type,
-                'status'          => self::STATUS_UNRESOLVED,
-                'exception_class' => $class,
-                'occurrences'     => 1,
-                'users_affected'  => 0,
-                'first_seen_at'   => $occurredAt,
-                'last_seen_at'    => $occurredAt,
-                'first_release'   => $release,
-                'created_at'      => $now,
-            ]);
-
-            $issue = $find();
-            if ($issue === null) {
-                return false;
-            }
+        $opened = $this->findOrOpen($fingerprint, $environment, $mutable + [
+            'fingerprint'     => $fingerprint,
+            'environment'     => $environment,
+            'app'             => $app,
+            'type'            => $type,
+            'status'          => self::STATUS_UNRESOLVED,
+            'exception_class' => $class,
+            'occurrences'     => 1,
+            'users_affected'  => 0,
+            'first_seen_at'   => $occurredAt,
+            'last_seen_at'    => $occurredAt,
+            'first_release'   => $release,
+            'created_at'      => $now,
+        ]);
+        if ($opened === null) {
+            return false;
         }
 
-        $isNew     = $inserted === 1;
+        [$issue, $isNew] = $opened;
         $regressed = false;
         $counted   = $isNew;
 
@@ -251,29 +236,14 @@ class IssueRecorder
                 return false;
             }
 
-            if ($issue->status === self::STATUS_RESOLVED && ! $backfill && $this->reopens($issue, $release)) {
-                // Conditional update: only one concurrent request can reopen the issue.
-                $regressed = $issues()->where('id', $issue->id)->where('status', self::STATUS_RESOLVED)->update([
-                    'status'                  => self::STATUS_UNRESOLVED,
-                    'regressed_at'            => $occurredAt,
-                    'regressions'             => DB::raw('regressions + 1'),
-                    'resolve_in_next_release' => false,
-                ]) === 1;
-
-                if ($regressed) {
-                    $this->activity((int) $issue->id, 'regressed', ['release' => $release], $occurredAt);
-                }
-            }
+            $regressed = $issue->status === self::STATUS_RESOLVED && ! $backfill && $this->reopen($issue, $release, $occurredAt);
 
             // An exception storm: past a rate per minute the issue is only counted. The snapshot,
             // the occurrence row and the user bookkeeping are what cost queries, and the
-            // hundredth identical event in a minute adds nothing to them.
+            // hundredth identical event in a minute adds nothing to them. Alert rules still run:
+            // a burst can cross a spike threshold and stop before another occurrence comes.
             if (! $backfill && ! $regressed && $this->overDetailRate((int) $issue->id)) {
-                $update = ['occurrences' => DB::raw('occurrences + 1')];
-                if ($occurredAt >= $issue->last_seen_at) {
-                    $update['last_seen_at'] = $occurredAt;
-                }
-                $issues()->where('id', $issue->id)->update($update);
+                $this->countOccurrence($issue, $occurredAt, null);
                 $counted = true;
 
                 $this->bumpBucket((int) $issue->id, $occurredAt);
@@ -285,29 +255,11 @@ class IssueRecorder
                 return true;
             }
 
-            $update = ['occurrences' => DB::raw('occurrences + 1')];
-            if ($occurredAt >= $issue->last_seen_at) {
-                $update += $mutable + ['last_seen_at' => $occurredAt];
-            }
-            if ($occurredAt < $issue->first_seen_at) {
-                $update['first_seen_at'] = $occurredAt;
-            }
-            $issues()->where('id', $issue->id)->update($update);
+            $this->countOccurrence($issue, $occurredAt, $mutable);
             $counted = true;
         }
 
-        $usersAfter = (int) $issue->users_affected;
-        if ($userKey !== null) {
-            $firstForUser = $this->telescopeQuery('telescope_lens_issue_users')->insertOrIgnore([
-                'issue_id'      => $issue->id,
-                'user_key'      => $userKey,
-                'first_seen_at' => $occurredAt,
-            ]);
-            if ($firstForUser === 1) {
-                $issues()->where('id', $issue->id)->increment('users_affected');
-                $usersAfter++;
-            }
-        }
+        $usersAfter = $this->countUser($issue, $userKey, $occurredAt);
 
         $this->bumpBucket((int) $issue->id, $occurredAt);
 
@@ -329,11 +281,7 @@ class IssueRecorder
         $this->countTags((int) $issue->id, $tags);
 
         if ($release !== null && ! $backfill) {
-            try {
-                app(ReleaseTracker::class)->seen($app, $environment, $release, $occurredAt);
-            } catch (\Throwable) {
-                // The release list is a convenience; the issue is recorded.
-            }
+            $this->trackRelease($app, $environment, $release, $occurredAt);
         }
 
         // Trimming on every write would cost two queries per exception; one in ten keeps the table bounded.
@@ -350,6 +298,105 @@ class IssueRecorder
         }
 
         return true;
+    }
+
+    /**
+     * The issue with this fingerprint, opened with `$columns` when there is none.
+     *
+     * @return array{0: object, 1: bool}|null  The issue as it was before this occurrence, and
+     *                                          whether this call opened it. Null if it vanished.
+     */
+    private function findOrOpen(string $fingerprint, string $environment, array $columns): ?array
+    {
+        $find = fn () => $this->telescopeQuery('telescope_lens_issues')
+            ->where('fingerprint', $fingerprint)->where('environment', $environment)->first();
+
+        // Look first: the common case is an issue that already exists, and an ignored
+        // INSERT would still consume an auto-increment id on MySQL and SQLite.
+        $issue = $find() ?? $this->mergedInto($fingerprint, $environment);
+        if ($issue !== null) {
+            return [$issue, false];
+        }
+
+        // INSERT … ON CONFLICT DO NOTHING on every driver: no exception to catch, so
+        // an open Postgres transaction is never poisoned when two requests race here.
+        $inserted = $this->telescopeQuery('telescope_lens_issues')->insertOrIgnore($columns);
+
+        $issue = $find();
+
+        return $issue === null ? null : [$issue, $inserted === 1];
+    }
+
+    /** Reopens a resolved issue this occurrence counts against. True when this call reopened it. */
+    private function reopen(object $issue, ?string $release, string $occurredAt): bool
+    {
+        if (! $this->reopens($issue, $release)) {
+            return false;
+        }
+
+        // Conditional update: only one concurrent request can reopen the issue.
+        $reopened = $this->telescopeQuery('telescope_lens_issues')
+            ->where('id', $issue->id)->where('status', self::STATUS_RESOLVED)
+            ->update([
+                'status'                  => self::STATUS_UNRESOLVED,
+                'regressed_at'            => $occurredAt,
+                'regressions'             => DB::raw('regressions + 1'),
+                'resolve_in_next_release' => false,
+            ]) === 1;
+
+        if ($reopened) {
+            $this->activity((int) $issue->id, 'regressed', ['release' => $release], $occurredAt);
+        }
+
+        return $reopened;
+    }
+
+    /**
+     * One more occurrence of an existing issue. The newest occurrence also refreshes `$mutable`
+     * (message, sample…); null counts it alone, as during a storm.
+     */
+    private function countOccurrence(object $issue, string $occurredAt, ?array $mutable): void
+    {
+        $update = ['occurrences' => DB::raw('occurrences + 1')];
+
+        if ($occurredAt >= $issue->last_seen_at) {
+            $update += ($mutable ?? []) + ['last_seen_at' => $occurredAt];
+        }
+        if ($mutable !== null && $occurredAt < $issue->first_seen_at) {
+            $update['first_seen_at'] = $occurredAt;
+        }
+
+        $this->telescopeQuery('telescope_lens_issues')->where('id', $issue->id)->update($update);
+    }
+
+    /** Records the user against the issue. Returns the issue's affected users after this occurrence. */
+    private function countUser(object $issue, ?string $userKey, string $occurredAt): int
+    {
+        $users = (int) $issue->users_affected;
+        if ($userKey === null) {
+            return $users;
+        }
+
+        $firstForUser = $this->telescopeQuery('telescope_lens_issue_users')->insertOrIgnore([
+            'issue_id'      => $issue->id,
+            'user_key'      => $userKey,
+            'first_seen_at' => $occurredAt,
+        ]);
+        if ($firstForUser === 1) {
+            $this->telescopeQuery('telescope_lens_issues')->where('id', $issue->id)->increment('users_affected');
+            $users++;
+        }
+
+        return $users;
+    }
+
+    private function trackRelease(string $app, string $environment, string $release, string $occurredAt): void
+    {
+        try {
+            app(ReleaseTracker::class)->seen($app, $environment, $release, $occurredAt);
+        } catch (\Throwable) {
+            // The release list is a convenience; the issue is recorded.
+        }
     }
 
     /** The issue a merged fingerprint now belongs to. Only asked when no issue has the fingerprint itself. */

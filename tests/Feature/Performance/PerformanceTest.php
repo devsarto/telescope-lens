@@ -408,3 +408,70 @@ it('omits ambiguous durations until all overlapping background runs have finishe
     $monitor->backgroundFinished($task);
     expect($monitor->all()[0]['last_duration_ms'])->toBe(4000);
 });
+
+it('does not watch a task limited to other environments', function () {
+    $this->travelTo(now()->setTime(10, 0));
+    $monitor = app(CronMonitor::class);
+    $prodOnly = scheduled('billing:charge', '0 * * * *')->environments('production');
+
+    $monitor->checkMissed([$prodOnly]);
+    $this->travelTo(now()->setTime(12, 30));
+
+    expect($monitor->checkMissed([$prodOnly]))->toBe([])
+        ->and($monitor->all())->toBe([]);
+});
+
+it('does not call a task missed while the app is down for maintenance', function () {
+    $this->travelTo(now()->setTime(10, 0));
+    $monitor = app(CronMonitor::class);
+    $task    = scheduled('sync:prices', '0 * * * *');
+    $monitor->checkMissed([$task]);
+
+    $this->travelTo(now()->setTime(11, 30));
+    app()->maintenanceMode()->activate([]);
+    try {
+        expect($monitor->checkMissed([$task]))->toBe([]);
+    } finally {
+        app()->maintenanceMode()->deactivate();
+    }
+});
+
+it('keeps unnamed closure tasks on the same schedule apart', function () {
+    $schedule = app(Schedule::class);
+    $first    = $schedule->call(fn () => 'one')->hourly();
+    $second   = $schedule->call(fn () => 'two')->hourly();
+
+    $monitor = app(CronMonitor::class);
+    $monitor->starting($first);
+    $monitor->finished($first, 1.0);
+    $second->exitCode = 1;
+    $monitor->finished($second, 1.0);
+
+    $rows = collect($monitor->all());
+    expect($rows)->toHaveCount(2)
+        ->and($rows->pluck('label')->every(fn ($l) => str_starts_with($l, 'Closure at tests/') || str_contains($l, 'PerformanceTest.php:')))->toBeTrue()
+        ->and($rows->pluck('state')->sort()->values()->all())->toBe(['failing', 'ok']);
+});
+
+it('forgets a task a day after it leaves the schedule, with its runs', function () {
+    $this->travelTo(now()->setTime(10, 0));
+    $monitor = app(CronMonitor::class);
+    $old     = scheduled('reports:send', '0 * * * *');
+    $new     = scheduled('reports:send', '30 * * * *');   // the same command given a new time
+
+    $monitor->checkMissed([$old]);
+    $monitor->starting($old);
+    $monitor->finished($old, 1.0);
+
+    $this->travel(2)->hours();
+    $monitor->checkMissed([$new]);
+    expect($monitor->all())->toHaveCount(2);              // the old row stays for a while
+
+    $this->travel(CronMonitor::FORGET_AFTER_HOURS)->hours();
+    $monitor->checkMissed([]);                            // no schedule loaded: nothing is removed
+    expect($monitor->all())->toHaveCount(2);
+
+    $monitor->checkMissed([$new]);
+    expect(collect($monitor->all())->pluck('expression')->all())->toBe(['30 * * * *'])
+        ->and(DB::table('telescope_lens_cron_runs')->count())->toBe(0);
+});

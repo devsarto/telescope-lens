@@ -5,6 +5,8 @@ namespace DevSarto\TelescopeLens\Commands\Concerns;
 use DevSarto\TelescopeLens\Support\LensLog;
 use GuzzleHttp\Client;
 
+use DevSarto\TelescopeLens\Support\PublishedConfig;
+
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\password;
 use function Laravel\Prompts\select;
@@ -79,7 +81,7 @@ trait HasAiProviderWizard
             hint: 'Voyage AI & Jina AI have generous free tiers. Ollama is fully local.',
         );
 
-        $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = $provider;
+        $this->envWrites['TELESCOPE_LENS_EMBEDDING_PROVIDER'] = $provider;
         $this->chosenEmbeddingProvider = $provider;
 
         if ($provider === 'none') {
@@ -93,8 +95,8 @@ trait HasAiProviderWizard
                 $model = text('OpenAI embedding model', default: 'text-embedding-3-small',
                     hint: 'text-embedding-3-small (1536-dim) · text-embedding-3-large (3072-dim) · text-embedding-ada-002 (1536-dim)');
                 $key   = password('OpenAI API key', hint: 'Leave blank to read OPENAI_API_KEY from .env') ?: null;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM']   = 1536;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM']   = 1536;
                 if ($key) {
                     $this->envWrites['OPENAI_API_KEY'] = $key;
                     $this->chosenEmbeddingApiKey        = $key;
@@ -107,9 +109,9 @@ trait HasAiProviderWizard
                     hint: 'nomic-embed-text (768-dim) · mxbai-embed-large (1024-dim) · bge-m3 (1024-dim)');
                 $dim   = (int) text('Vector dimension for chosen model', default: '768');
                 $this->envWrites['OLLAMA_URL']            = $url;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
                 $this->envWrites['OLLAMA_EMBED_MODEL']    = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM'] = $dim;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM'] = $dim;
                 $this->chosenOllamaUrl                    = $url;
                 break;
 
@@ -117,8 +119,8 @@ trait HasAiProviderWizard
                 $model = text('Mistral embedding model', default: 'mistral-embed',
                     hint: 'mistral-embed (1024-dim)');
                 $key   = password('Mistral API key', hint: 'Leave blank to read MISTRAL_API_KEY from .env') ?: null;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM']   = 1024;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM']   = 1024;
                 if ($key) {
                     $this->envWrites['MISTRAL_API_KEY'] = $key;
                     $this->chosenEmbeddingApiKey         = $key;
@@ -129,8 +131,8 @@ trait HasAiProviderWizard
                 $model = text('Jina embedding model', default: 'jina-embeddings-v3',
                     hint: 'jina-embeddings-v3 (1024-dim) · jina-clip-v2 (1024-dim)');
                 $key   = password('Jina API key', hint: 'Get free key at jina.ai — read JINA_API_KEY from .env if blank') ?: null;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM']   = 1024;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM']   = 1024;
                 if ($key) {
                     $this->envWrites['JINA_API_KEY'] = $key;
                     $this->chosenEmbeddingApiKey      = $key;
@@ -142,8 +144,8 @@ trait HasAiProviderWizard
                     hint: 'voyage-3-lite (512-dim, free) · voyage-3 (1024-dim) · voyage-3-large (1024-dim)');
                 $dim   = str_contains($model, 'lite') ? 512 : 1024;
                 $key   = password('Voyage AI API key', hint: 'Get free key at voyageai.com — read VOYAGE_API_KEY from .env if blank') ?: null;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM']   = $dim;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM']   = $dim;
                 if ($key) {
                     $this->envWrites['VOYAGE_API_KEY'] = $key;
                     $this->chosenEmbeddingApiKey        = $key;
@@ -154,8 +156,8 @@ trait HasAiProviderWizard
                 $model = text('Cohere embedding model', default: 'embed-english-v3.0',
                     hint: 'embed-english-v3.0 (1024-dim) · embed-multilingual-v3.0 (1024-dim)');
                 $key   = password('Cohere API key', hint: 'Free trial at cohere.com — read COHERE_API_KEY from .env if blank') ?: null;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM']   = 1024;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM']   = 1024;
                 if ($key) {
                     $this->envWrites['COHERE_API_KEY'] = $key;
                     $this->chosenEmbeddingApiKey        = $key;
@@ -167,8 +169,8 @@ trait HasAiProviderWizard
                     hint: 'BAAI/bge-m3 (1024-dim, multilingual) · BAAI/bge-small-en-v1.5 (384-dim)');
                 $dim   = str_contains($model, 'small') ? 384 : 1024;
                 $key   = password('HuggingFace API key (HF_TOKEN)', hint: 'Leave blank to read HF_TOKEN from .env') ?: null;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM']   = $dim;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM']   = $dim;
                 if ($key) {
                     $this->envWrites['HF_TOKEN']      = $key;
                     $this->chosenEmbeddingApiKey       = $key;
@@ -180,9 +182,9 @@ trait HasAiProviderWizard
                     hint: 'Must expose POST /v1/embeddings (OpenAI-compatible format)');
                 $model = text('Model name to send in requests', default: 'custom');
                 $dim   = (int) text('Vector dimension', default: '1024');
-                $this->envWrites['TELESCOPE_AI_EMBED_URL']   = $url;
-                $this->envWrites['TELESCOPE_AI_EMBED_MODEL'] = $model;
-                $this->envWrites['TELESCOPE_AI_EMBED_DIM']   = $dim;
+                $this->envWrites['TELESCOPE_LENS_EMBED_URL']   = $url;
+                $this->envWrites['TELESCOPE_LENS_EMBED_MODEL'] = $model;
+                $this->envWrites['TELESCOPE_LENS_EMBED_DIM']   = $dim;
                 break;
         }
 
@@ -217,14 +219,14 @@ trait HasAiProviderWizard
         );
 
         if ($driver === 'none') {
-            $this->envWrites['TELESCOPE_AI_LLM_DRIVER']       = 'none';
-            $this->envWrites['TELESCOPE_AI_QUERY_PROCESSING'] = 'false';
+            $this->envWrites['TELESCOPE_LENS_LLM_DRIVER']       = 'none';
+            $this->envWrites['TELESCOPE_LENS_QUERY_PROCESSING'] = 'false';
             $this->components->twoColumnDetail('LLM', '<fg=yellow>disabled — classic search only</>');
             return;
         }
 
-        $this->envWrites['TELESCOPE_AI_LLM_DRIVER']       = $driver;
-        $this->envWrites['TELESCOPE_AI_QUERY_PROCESSING'] = 'true';
+        $this->envWrites['TELESCOPE_LENS_LLM_DRIVER']       = $driver;
+        $this->envWrites['TELESCOPE_LENS_QUERY_PROCESSING'] = 'true';
 
         switch ($driver) {
             case 'openai':
@@ -415,8 +417,16 @@ trait HasAiProviderWizard
         $diff    = []; // [verb, key, value]
 
         foreach ($this->envWrites as $key => $value) {
+            // A config published before 1.2 reads only the older names: write what it reads.
+            $key     = PublishedConfig::envName($key);
             $value   = str_contains((string) $value, ' ') ? "\"{$value}\"" : $value;
             $pattern = "/^{$key}=(.*)$/m";
+            $legacy  = str_starts_with($key, 'TELESCOPE_LENS_') ? 'TELESCOPE_AI_' . substr($key, 15) : null;
+
+            // An older TELESCOPE_AI_* line is renamed in place, so one setting has one line.
+            if ($legacy !== null && ! preg_match($pattern, $content) && preg_match("/^{$legacy}=/m", $content)) {
+                $content = preg_replace("/^{$legacy}=/m", "{$key}=", $content);
+            }
 
             if (preg_match($pattern, $content, $m)) {
                 $verb    = trim((string) $m[1]) === (string) $value ? '=' : '~';

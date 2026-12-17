@@ -67,7 +67,7 @@ Type these directly in your AI CLI — the agent picks the right tool and fills 
 
 ## Available tools
 
-The MCP server exposes 11 tools. Tool descriptions are written for the LLM, so it knows when to call which one.
+The MCP server exposes 12 tools. Tool descriptions are written for the LLM, so it knows when to call which one.
 
 | Tool                       | What it does                                                                |
 | -------------------------- | --------------------------------------------------------------------------- |
@@ -82,6 +82,7 @@ The MCP server exposes 11 tools. Tool descriptions are written for the LLM, so i
 | `list_issues`              | Issues (grouped exceptions) with counts, users affected, status, location.  |
 | `get_issue`                | One issue: stack trace, code at the throw site, trend, recent occurrences.  |
 | `update_issue_status`      | Mark an issue `resolved`, `ignored` or `unresolved` (needs `ALLOW_WRITES`). |
+| `write_failing_test`       | A Pest test that replays the issue's request or command; fails while its exception is reported. |
 
 ### Working with issues
 
@@ -92,8 +93,18 @@ than `get_recent_exceptions`.
 ```
 @telescope-lens list the open issues, most frequent first
 @telescope-lens show issue 42, then get the sequence for its latest occurrence
+@telescope-lens write a failing test for issue 42, save it under tests/Feature, then fix the bug
 @telescope-lens the fix for issue 42 is deployed — mark it resolved
 ```
+
+`write_failing_test` replays the latest occurrence Telescope still holds: the HTTP request
+(method, URI, payload) or the artisan command, with the SQL it ran listed as comments. It
+fakes Laravel's exception handler and asserts the issue's exception is no longer reported,
+and that the request was not stopped by auth, CSRF or a missing row first. A request made
+by a signed-in user is marked incomplete until the test signs someone in. Secrets pass
+through the same masking as the LLM path. When Telescope has pruned the occurrence (or, on
+a monitor, an agent recorded it), or the issue is not an exception, you get a marked
+skeleton that says why. The tool returns source and writes no file.
 
 `get_issue` returns a `batch_id` for each recent occurrence still held by Telescope; pass
 it to `get_batch` or `get_sequence` to see the queries, logs and jobs of that request.

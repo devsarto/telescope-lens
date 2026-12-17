@@ -7,6 +7,7 @@ use Cron\CronExpression;
 use DevSarto\TelescopeLens\Jobs\SendAlertNoticeJob;
 use DevSarto\TelescopeLens\Services\Alerts\AlertRules;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
+use Illuminate\Console\Scheduling\CallbackEvent;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Support\Facades\DB;
 
@@ -120,6 +121,9 @@ class CronMonitor
         $this->touch($task, ['last_status' => 'skipped', 'last_skipped_at' => $this->now()]);
     }
 
+    /** A task removed from the schedule, or rescheduled, leaves its old row for this long. */
+    public const FORGET_AFTER_HOURS = 24;
+
     /**
      * Registers the tasks in the schedule and flags those that should have started and have not.
      *
@@ -128,28 +132,20 @@ class CronMonitor
      */
     public function checkMissed(iterable $tasks): array
     {
-        $grace  = max(1, (int) config('telescope-lens.cron.grace_minutes', 5));
         $missed = [];
+        $seen   = 0;
 
         foreach ($tasks as $task) {
+            // schedule:run never starts a task limited to other environments: nothing to watch here.
+            if (! $task->runsInEnvironment(app()->environment())) {
+                continue;
+            }
+
+            $seen++;
             try {
                 $row = $this->touch($task, ['seen_in_schedule_at' => $this->now()]);
-                if ($row === null) {
-                    continue;
-                }
-
-                $tz      = $task->timezone ?: config('app.timezone');
-                $cron    = new CronExpression($task->expression);
-                $due     = Carbon::instance($cron->getPreviousRunDate(now($tz)->subMinutes($grace), 0, true))->setTimezone(config('app.timezone'));
-                $last    = max($row->last_started_at, $row->last_skipped_at ?? null);
-
-                // Monitoring began after that run was due: nothing to hold against it yet.
-                $since = Carbon::parse($row->state_changed_at ?? $row->seen_in_schedule_at ?? $this->now());
-
-                if ($due->gt($since)
-                    && ($last === null || Carbon::parse($last)->lt($due)) && $row->state !== 'missed') {
-                    $this->setState($row, 'missed', 'cron.missed', "Scheduled task did not run: {$row->label}",
-                        "\"{$row->label}\" ({$row->expression}) was due at {$due->format('Y-m-d H:i')} and has not started. Is the scheduler (schedule:run) running on this server?");
+                $due = $row !== null ? $this->missedRunDueAt($task, $row) : null;
+                if ($due !== null && $this->markMissed($row, $due)) {
                     $missed[] = $row->label;
                 }
             } catch (\Throwable) {
@@ -157,7 +153,62 @@ class CronMonitor
             }
         }
 
+        // An empty list means the schedule was not loaded, not that every task is gone.
+        if ($seen > 0) {
+            $this->forgetRemovedTasks();
+        }
+
         return $missed;
+    }
+
+    /** When the run that has not started was due; null when nothing is overdue. */
+    private function missedRunDueAt(ScheduledEvent $task, object $row): ?Carbon
+    {
+        // During maintenance schedule:run starts only tasks that opted in.
+        if (app()->isDownForMaintenance() && ! $task->runsInMaintenanceMode()) {
+            return null;
+        }
+
+        $grace = max(1, (int) config('telescope-lens.cron.grace_minutes', 5));
+        $tz    = $task->timezone ?: config('app.timezone');
+        $due   = Carbon::instance((new CronExpression($task->expression))->getPreviousRunDate(now($tz)->subMinutes($grace), 0, true))
+            ->setTimezone(config('app.timezone'));
+        $last  = max($row->last_started_at, $row->last_skipped_at ?? null);
+
+        // Monitoring began after that run was due: nothing to hold against it yet.
+        $since = Carbon::parse($row->state_changed_at ?? $row->seen_in_schedule_at ?? $this->now());
+
+        return $due->gt($since) && ($last === null || Carbon::parse($last)->lt($due)) ? $due : null;
+    }
+
+    private function markMissed(object $row, Carbon $due): bool
+    {
+        if ($row->state === 'missed') {
+            return false;
+        }
+
+        $this->setState($row, 'missed', 'cron.missed', "Scheduled task did not run: {$row->label}",
+            "\"{$row->label}\" ({$row->expression}) was due at {$due->format('Y-m-d H:i')} and has not started. Is the scheduler (schedule:run) running on this server?");
+
+        return true;
+    }
+
+    /** Rows of tasks no longer in the schedule (removed, renamed or given a new time) go, with their runs. */
+    private function forgetRemovedTasks(): void
+    {
+        $cutoff = now()->subHours(self::FORGET_AFTER_HOURS)->toDateTimeString();
+        $keys   = $this->telescopeQuery('telescope_lens_cron')->where('seen_in_schedule_at', '<', $cutoff)->pluck('task_key')->all();
+
+        if ($keys === []) {
+            return;
+        }
+
+        $this->telescopeQuery('telescope_lens_cron')->whereIn('task_key', $keys)->delete();
+        try {
+            $this->telescopeQuery('telescope_lens_cron_runs')->whereIn('task_key', $keys)->delete();
+        } catch (\Throwable) {
+            // Not migrated yet: there are no runs to remove.
+        }
     }
 
     /** Keeps the last `RUNS_KEPT` runs of each task. */
@@ -226,11 +277,39 @@ class CronMonitor
 
     public static function label(ScheduledEvent $task): string
     {
-        $label = (string) ($task->description ?: $task->command ?: 'Closure');
+        $label = (string) ($task->description ?: $task->command ?: static::callbackName($task));
         // `'/usr/bin/php8.4' 'artisan' reports:send` → `artisan reports:send`
         $label = preg_replace('/^.*?[\'"]?artisan[\'"]?\s+/', 'artisan ', $label) ?? $label;
 
         return mb_substr(trim($label), 0, 255);
+    }
+
+    /**
+     * Names an unnamed callback task by where it is defined (`Closure at routes/console.php:12`),
+     * so two of them on the same schedule keep separate rows.
+     */
+    private static function callbackName(ScheduledEvent $task): string
+    {
+        if (! $task instanceof CallbackEvent) {
+            return 'Closure';
+        }
+
+        try {
+            $callback = (fn () => $this->callback)->call($task);
+            if (is_string($callback)) {
+                return $callback;
+            }
+            if (is_object($callback) && ! $callback instanceof \Closure) {
+                return $callback::class;
+            }
+
+            $function = new \ReflectionFunction(\Closure::fromCallable($callback));
+            $file     = str_replace(base_path() . DIRECTORY_SEPARATOR, '', (string) $function->getFileName());
+
+            return "Closure at {$file}:{$function->getStartLine()}";
+        } catch (\Throwable) {
+            return 'Closure';
+        }
     }
 
     private function touch(ScheduledEvent $task, array $values, bool $countRun = false, bool $failure = false): ?object

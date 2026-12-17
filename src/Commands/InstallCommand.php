@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Commands;
 
+use DevSarto\TelescopeLens\Support\PublishedConfig;
 use DevSarto\TelescopeLens\Services\TelemetryStorage;
 use Illuminate\Console\Command;
 use Laravel\Telescope\Contracts\EntriesRepository;
@@ -92,13 +93,18 @@ class InstallCommand extends Command
         $this->components->task('Publishing telescope-lens config', function () {
             $force = $this->option('force');
             if (! $force && file_exists(config_path('telescope-lens.php'))) {
-                return; // Already published — skip silently.
+                return; // Already published: kept as it is.
             }
             $this->callSilently('vendor:publish', [
                 '--tag'   => 'telescope-lens-config',
                 '--force' => $force,
             ]);
         });
+
+        if (PublishedConfig::isOutdated()) {
+            $this->components->warn('Your config/telescope-lens.php is from before 1.2. It reads only TELESCOPE_AI_* names and can turn AI on '
+                . 'from OPENAI_API_KEY or HF_TOKEN. Update it: ' . PublishedConfig::UPDATE_HINT . '.');
+        }
 
         // ── Step 2: Telescope UI injection ─────────────────────────────────
         $this->newLine();
@@ -166,7 +172,7 @@ class InstallCommand extends Command
         $this->newLine();
 
         $vectorStore = 'not used';
-        $configured  = $this->envHasAny(['TELESCOPE_AI_EMBEDDING_PROVIDER', 'TELESCOPE_AI_LLM_DRIVER', 'TELESCOPE_AI_PROVIDER']);
+        $configured  = $this->envHasAny(['TELESCOPE_LENS_EMBEDDING_PROVIDER', 'TELESCOPE_LENS_LLM_DRIVER', 'TELESCOPE_LENS_PROVIDER', 'TELESCOPE_AI_EMBEDDING_PROVIDER', 'TELESCOPE_AI_LLM_DRIVER', 'TELESCOPE_AI_PROVIDER']);
 
         if ($configured) {
             $this->components->twoColumnDetail('AI providers', '<fg=green>kept — embedding: ' . config('telescope-lens.embedding.provider')
@@ -189,8 +195,8 @@ class InstallCommand extends Command
             $this->newLine();
             $this->chooseLlmDriver();
         } else {
-            $this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] = 'none';
-            $this->envWrites['TELESCOPE_AI_LLM_DRIVER']         = 'none';
+            $this->envWrites['TELESCOPE_LENS_EMBEDDING_PROVIDER'] = 'none';
+            $this->envWrites['TELESCOPE_LENS_LLM_DRIVER']         = 'none';
             $this->components->twoColumnDetail('AI', '<fg=gray>off — add it later with php artisan telescope-lens:configure</>');
         }
 
@@ -373,7 +379,7 @@ class InstallCommand extends Command
     /** Will entries be embedded, given what is configured or about to be written? */
     protected function embeddingsOn(): bool
     {
-        $provider = (string) ($this->envWrites['TELESCOPE_AI_EMBEDDING_PROVIDER'] ?? config('telescope-lens.embedding.provider', 'none'));
+        $provider = (string) ($this->envWrites['TELESCOPE_LENS_EMBEDDING_PROVIDER'] ?? config('telescope-lens.embedding.provider', 'none'));
 
         return ! in_array($provider, ['', 'none', 'off', 'disabled', 'null'], true);
     }

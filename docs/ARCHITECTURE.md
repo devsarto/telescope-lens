@@ -71,7 +71,8 @@ flowchart LR
 
     EQ --> TS_DB
     Job --> TS_DB
-    MCP --> SC
+    MCP --> Tools[MCP tools]
+    Tools --> EQ
 ```
 
 ---
@@ -234,19 +235,21 @@ Guide: [`ISSUES_AND_ALERTS.md`](ISSUES_AND_ALERTS.md).
 ```mermaid
 flowchart LR
     AI((AI Assistant)) -- stdio JSON-RPC --> MCP[McpServerCommand]
-    MCP --> Validate{whitelist filter<br/>+ uuid format<br/>+ limit caps}
-    Validate -->|invalid| Error[reject silently]
-    Validate -->|ok| Tools{dispatch tool}
-    Tools --> SC[SearchController]
-    SC --> EQ[EntryQueryService]
-    SC --> Emb[Embedder]
-    SC --> VS[VectorStore]
-    EQ --> DB[(telescope_entries)]
-    SC --> Out[format text or JSON<br/>cap mcp.max_response_chars]
+    MCP --> Reg[Mcp\ToolRegistry]
+    Reg -->|tools/list| Defs[each tool's definition]
+    Reg -->|tools/call| Tool[Mcp\Tools\*Tool]
+    Tool --> Input{Mcp\ToolInput<br/>limit, batch id, issue id}
+    Input -->|invalid| Error[JSON-RPC error -32602]
+    Input -->|ok| Svc[EntryQueryService<br/>BatchViewService<br/>IssueRepository]
+    Svc --> DB[(Telescope + issue tables)]
+    Tool --> Out[text, or JSON on request<br/>cap mcp.max_response_chars]
     Out --> AI
 ```
 
-The MCP server is a thin JSON-RPC bridge. It does **not** re-implement search; it calls the same `SearchController` methods used by the SPA, then formats the output for an LLM context window.
+`McpServerCommand` only speaks the protocol. Each tool is one class in `src/Mcp/Tools`
+with a static `definition()` (its name and input schema) and `handle(array $input)`.
+To add one, write the class and list it in `ToolRegistry::TOOLS`: tools/list and
+tools/call both read that list. Tools use the same services as the dashboard.
 
 See [`MCP_USAGE.md`](MCP_USAGE.md) for the tool reference and prompt examples.
 

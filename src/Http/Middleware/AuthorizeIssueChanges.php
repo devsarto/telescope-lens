@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Viewing issues and changing them can be two different permissions:
- * with `authorization.manage_gate` set, the routes that change something
- * also need that gate.
+ * with `authorization.manage_gate` set, the routes that change something,
+ * or start a paid AI call, also need that gate.
  */
 class AuthorizeIssueChanges
 {
@@ -18,7 +18,7 @@ class AuthorizeIssueChanges
         $gate = (string) config('telescope-lens.authorization.manage_gate', '');
 
         if ($gate !== '' && ! Gate::check($gate)) {
-            return response()->json(['error' => 'You can view issues but not change them.'], 403);
+            return response()->json(['error' => 'You can view issues, but changing them or running AI analysis needs more access.'], 403);
         }
 
         return $next($request);

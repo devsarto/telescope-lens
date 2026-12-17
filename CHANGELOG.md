@@ -9,6 +9,25 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 Run `php artisan migrate` before restarting workers. Migration `000007` adds scheduled-task
 history. Migration `000008` tracks skipped and overlapping runs and records ticket deliveries.
 
+### Upgrading from 1.1
+
+- **AI stays off until you choose it.** An `OPENAI_API_KEY` or `HF_TOKEN` in the app no longer
+  turns the LLM or embeddings on. If you relied on that, set `TELESCOPE_LENS_PROVIDER=openai`
+  (or `TELESCOPE_LENS_LLM_DRIVER` / `TELESCOPE_LENS_EMBEDDING_PROVIDER`). `telescope-lens:status`
+  says so when it finds such a key.
+- **One prefix.** Every setting is now named `TELESCOPE_LENS_*`. The older `TELESCOPE_AI_*`
+  names still work; when both are set, `TELESCOPE_LENS_*` wins. `telescope-lens:configure`
+  renames the old lines it rewrites.
+- **A config published before 1.2 keeps the old behaviour.** Laravel merges package config
+  shallowly, so a `config/telescope-lens.php` from 1.1 still reads only `TELESCOPE_AI_*` and
+  can turn AI on from an app's own key (1.1.0 turned it on by default). `status` and
+  `install` say so; update it with `php artisan vendor:publish --tag=telescope-lens-config --force`
+  and re-apply your changes. Until then `configure` keeps writing the names it reads.
+- **AI analysis needs the manage gate.** With `authorization.manage_gate` set, "AI root
+  cause" and "AI explain" need that gate too, since each call costs money.
+- **Snooze "until N users" means N more**, like "N more occurrences". Before, it was a
+  total, so a number at or below the current count woke the issue at once.
+
 ### Storage and delivery
 
 - Added dedicated Telescope storage setup, schema preparation and strict status checks.
@@ -33,8 +52,28 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
 - The package's own error logs (embedding and Qdrant failures) are no longer recorded
   as issues in your application.
 - `telescope-lens:status` shows tracker writes that need checking with `tickets:reconcile`.
+- Scheduled tasks limited to other environments (`->environments('production')`) are no
+  longer reported as missed, and nor is any task while the app is down for maintenance
+  unless it runs in maintenance mode.
+- Unnamed closure tasks on the same schedule keep separate rows, named by where they are
+  defined. Closures added in a loop share a place, and moving one renames its row: give
+  them `->name('…')` for a stable row. A task removed from the schedule or given a new time
+  leaves the dashboard a day later.
+- The batch "AI explain" button works again: its route accepted only GET while the dashboard
+  sent POST. It is now POST only, so a link or image tag cannot start a paid LLM call.
+- Spike rules read an issue's hourly count once per occurrence, however many there are.
+  Before, each spike rule ran its own query. A storm still costs one read per occurrence.
 
 ### Added
+
+- **A failing test from an issue.** `telescope-lens:issues:test ID` and the MCP tool
+  `write_failing_test` write a Pest test that replays the issue's recorded HTTP request or
+  artisan command and lists the SQL it ran so you know what to seed. It fakes the exception
+  handler and fails while the issue's exception is still reported, or when the request is
+  stopped before the code (auth, CSRF, a missing row). Where it needs you first (a signed-in
+  user, a pruned occurrence, an issue that is not an exception) it is marked incomplete and
+  says why. No AI is used; recorded values are masked as on the LLM path and written as safe
+  PHP literals.
 
 - **Automatic Jira bugs.** `TELESCOPE_LENS_JIRA_AUTO=high|medium|all` opens a bug by itself
   for new issues at that level or above (`high`: crashes, critical logs, unhandled

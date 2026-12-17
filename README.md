@@ -48,6 +48,11 @@ run it on a second server as well, so it keeps working when your application can
   Anthropic, Gemini, Groq, OpenRouter, Hugging Face or a local Ollama.
 - **Explore** — batch tree, waterfall timeline, N+1 and slow-query detection, keyword
   or natural-language search over everything Telescope recorded.
+- **Failing test from an issue** — `telescope-lens:issues:test 42` (or the
+  `write_failing_test` MCP tool) writes a Pest test that replays the recorded request or
+  artisan command and lists the SQL it ran, so you know what to seed. It fails while the
+  exception is still reported, and is marked incomplete where it needs you first (a
+  signed-in user, a pruned occurrence). No AI involved; secrets are masked.
 - **MCP server** — Claude Code, Cursor, Copilot, Codex and others can list issues, read
   stack traces, follow a request's timeline and (once you allow it) mark issues resolved.
 - **Keeps working when things break** — errors are kept on disk while the database is
@@ -126,7 +131,7 @@ See [levels](docs/ISSUES_AND_ALERTS.md#levels) and
 ### Going to production
 
 The dashboard routes are off in `production` until you set
-`TELESCOPE_AI_ROUTE_PRODUCTION=true`, and access goes through a gate. Run the scheduler
+`TELESCOPE_LENS_ROUTE_PRODUCTION=true`, and access goes through a gate. Run the scheduler
 (the package schedules its own pruning, spool delivery and checks) and a real queue for
 alerts. To keep tracking errors when the app or its database is down, add a monitor
 server: [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md).
@@ -147,7 +152,9 @@ php artisan telescope-lens:sync-entries   # index existing entries for semantic 
 
 Embeddings go to `pgvector` (Postgres) or `qdrant`; providers are Ollama, OpenAI,
 Anthropic, Gemini, Groq, Mistral, OpenRouter, Hugging Face and others. With no provider
-set, nothing is ever sent anywhere.
+set, nothing is ever sent anywhere. An `OPENAI_API_KEY` or `HF_TOKEN` that your app keeps for
+its own use does not count as a choice: Telescope Lens uses a key only once you name its
+provider (`TELESCOPE_LENS_PROVIDER=openai`, or the two settings below).
 
 > **Nothing leaves your network:** pick `pgvector` + `ollama`.
 
@@ -191,6 +198,7 @@ Then in your AI CLI:
 | `list_issues` | Open issues with counts, users affected and location. Filter by status / text. |
 | `get_issue` | One issue: stack trace, code at the throw site, trend, recent occurrences. |
 | `update_issue_status` | Resolve, ignore or reopen an issue. Off until `TELESCOPE_LENS_MCP_ALLOW_WRITES=true`. |
+| `write_failing_test` | A Pest test that replays an issue's request or command and fails while its exception is reported. |
 
 ### Key filters (`search_telescope_entries`)
 
@@ -217,7 +225,7 @@ php artisan telescope-lens:status
 }
 ```
 
-📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — all 11 tools, all 14 filters, power patterns, troubleshooting.
+📖 **Full guide:** [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — all 12 tools, all 14 filters, power patterns, troubleshooting.
 
 ---
 
@@ -228,7 +236,8 @@ flowchart LR
     Browser((Browser)) --> SPA[Alpine SPA]
     AI((AI Assistant)) -- stdio JSON-RPC --> MCP[mcp-server]
     SPA --> SC[SearchController]
-    MCP --> SC
+    MCP --> Tools[MCP tools<br/>one class per tool]
+    Tools --> EQ
     SC --> EQ[EntryQueryService<br/>SQL filters]
     SC --> QP[QueryProcessor<br/>LLM intent]
     SC --> Emb[Embedder]
@@ -268,6 +277,7 @@ flowchart LR
 | `telescope-lens:issues [--status=] [--resolve=ID] [--json]` | List issues or change their status |
 | `telescope-lens:issues:backfill [--hours=N]` | Group exceptions Telescope already holds |
 | `telescope-lens:issues:prune` | Delete old resolved / ignored issues |
+| `telescope-lens:issues:test ID` | Print a failing Pest test that replays the issue |
 | `telescope-lens:alerts:test [--channel=]` | Send a sample alert to each configured channel |
 | `telescope-lens:alerts:evaluate` | Escalations, date snoozes, missed scheduled tasks (scheduled every 5 min) |
 | `telescope-lens:alerts:digest [--period=weekly] [--dry-run]` | Send or preview the digest |
@@ -305,7 +315,7 @@ Default prefix: `/telescope-lens`
 | `POST` | `/issues/{id}/status` | `{"status": "resolved" \| "ignored" \| "unresolved"}` |
 | `POST` | `/issues/{id}/assign` | `{"assignee": "jane@acme.com"}` (empty to unassign) |
 | `POST` | `/issues/{id}/comments` | `{"body": "…"}` |
-| `POST` | `/issues/{id}/snooze` | Until a time, N more occurrences or N users |
+| `POST` | `/issues/{id}/snooze` | Until a time, N more occurrences or N more affected users |
 | `POST` | `/issues/{id}/merge` / `/unmerge` | Fold duplicates into this issue, or split one off |
 | `POST` | `/issues/bulk` | Resolve, ignore, reopen or delete several issues |
 | `DELETE` | `/issues/{id}` | Delete an issue |
@@ -315,10 +325,10 @@ Default prefix: `/telescope-lens`
 | `GET` | `/performance/series` | Requests, errors and p50 / p95 / p99 over time — `hours`, `method`, `route` |
 | `GET` | `/releases` | Releases with their new issues and regressions |
 | `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
-| `GET` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
+| `POST` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
 | `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) |
 
-Changes (`POST` / `DELETE` on issues) go through the `authorization.manage_gate` gate when one is set.
+Changes (`POST` / `DELETE` on issues) and the AI calls (`analyse`, `ai-explain`) go through the `authorization.manage_gate` gate when one is set.
 
 ### Examples
 
@@ -347,7 +357,7 @@ TELESCOPE_LENS_JIRA_AUTO=off                       # high | medium | all: open J
 TELESCOPE_LENS_JIRA_ASSIGNEE=                      # Jira account ID for those bugs
 
 # ── Production ───────────────────────────────────────────────────────────────
-TELESCOPE_AI_ROUTE_PRODUCTION=true                 # dashboard is off in production by default
+TELESCOPE_LENS_ROUTE_PRODUCTION=true               # dashboard is off in production by default
 TELESCOPE_LENS_QUEUE_CONNECTION=redis              # alerts and indexing; default: your app's queue
 
 # ── Monitor server (optional) — see docs/RESILIENCE_AND_MONITOR.md ────────────
@@ -357,8 +367,8 @@ TELESCOPE_LENS_MONITOR_TOKEN=
 
 # ── AI (optional) ────────────────────────────────────────────────────────────
 TELESCOPE_VECTOR_STORE=pgvector                    # or qdrant
-TELESCOPE_AI_EMBEDDING_PROVIDER=ollama             # or openai, huggingface, mistral, jina, voyageai, cohere, custom, none
-TELESCOPE_AI_LLM_DRIVER=ollama                     # or openai, anthropic, openrouter, groq, gemini, mistral, huggingface, none
+TELESCOPE_LENS_EMBEDDING_PROVIDER=ollama           # or openai, huggingface, mistral, jina, voyageai, cohere, custom, none
+TELESCOPE_LENS_LLM_DRIVER=ollama                   # or openai, anthropic, openrouter, groq, gemini, mistral, huggingface, none
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 HF_TOKEN=

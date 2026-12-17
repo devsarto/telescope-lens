@@ -71,7 +71,7 @@ and the code around the throw site.
    until you turn them on, and access goes through a gate:
 
    ```dotenv
-   TELESCOPE_AI_ROUTE_PRODUCTION=true
+   TELESCOPE_LENS_ROUTE_PRODUCTION=true
    ```
 
    ```php
@@ -602,6 +602,7 @@ The answer is a model's reading of a stack trace. Check it against the code.
 | `telescope-lens:issues` | List issues. `--status=`, `--sort=`, `--search=`, `--limit=`, `--json` |
 | `telescope-lens:issues --resolve=ID --ignore=ID --reopen=ID` | Change status (repeatable) |
 | `telescope-lens:issues:backfill [--hours=N]` | Group exceptions Telescope already holds. No alerts. Safe to re-run |
+| `telescope-lens:issues:test ID` | Print a Pest test that replays the issue's request or command and fails while the bug is there |
 | `telescope-lens:issues:prune [--resolved-days=N] [--stats-days=N]` | Delete old resolved / ignored issues and old trend rows |
 | `telescope-lens:alerts:test [--channel=slack]` | Send a sample alert to each configured channel |
 | `telescope-lens:alerts:evaluate` | Escalation rules, date snoozes and missed scheduled tasks (scheduled every 5 minutes) |
