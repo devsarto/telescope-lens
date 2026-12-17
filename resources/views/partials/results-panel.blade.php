@@ -1,6 +1,6 @@
                 <section class="ts-results-panel" id="ts-results">
                     <div class="ts-results-header">
-                        <span x-text="loading ? 'Loading…' : `${entries.length} result(s)`"></span>
+                        <span x-text="loading ? 'Loading…' : resultsSummary()"></span>
                         <div style="display:flex;gap:.5rem;align-items:center">
                             <span x-show="resultType === 'classic_search'" style="font-size:.7rem;background:#fef9c3;color:#854d0e;padding:.1rem .5rem;border-radius:.25rem" title="SQL LIKE search — no AI or Qdrant">SQL search</span>
                             <span x-show="resultType === 'ai_search'" style="font-size:.7rem;background:#e0e7ff;color:#3730a3;padding:.1rem .5rem;border-radius:.25rem" title="AI vector search via Qdrant">✨ AI search</span>
@@ -12,11 +12,18 @@
                         <div class="ts-loading"><div class="ts-spinner"></div> Loading…</div>
                     </template>
 
-                    <template x-if="!loading && entries.length === 0">
+                    <template x-if="!loading && searchError">
+                        <div class="ts-empty ts-search-error" role="alert">
+                            <span x-text="searchError"></span>
+                            <button class="ts-btn ts-btn-muted ts-btn-sm" @click="search()">Try again</button>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading && !searchError && entries.length === 0">
                         <div class="ts-empty" style="display:flex;flex-direction:column;align-items:center;gap:.5rem;padding:2rem">
                             <svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="opacity:.35"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
-                            <span style="color:#6b7280;font-size:.875rem">No entries found.</span>
-                            <button class="ts-btn ts-btn-muted ts-btn-sm" @click="resetAll()" style="margin-top:.25rem">Clear filters &amp; reset</button>
+                            <span class="ts-empty-text" x-text="hasActiveSearch() ? 'Nothing matches this search and these filters.' : 'No entries recorded yet.'"></span>
+                            <button class="ts-btn ts-btn-muted ts-btn-sm" x-show="hasActiveSearch()" @click="resetAll()" style="margin-top:.25rem">Clear search &amp; filters</button>
                         </div>
                     </template>
 

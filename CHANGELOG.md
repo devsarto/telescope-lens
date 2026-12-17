@@ -4,6 +4,53 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Measured durations for commands and queued jobs.** Telescope records no run time for
+  either. Lens now times them and stores `duration` on the entry, so the timeline shows
+  "412ms total" for a command or job batch, not a span rounded to whole seconds.
+- **Explore errors say what failed.** A rejected or failed search, such as HTTP 429 or 500,
+  shows the reason and a Try again button. It no longer shows "No entries found".
+- **A clear button in the Explore search box.**
+
+### Fixed
+
+- **Explore request durations.** The total and the badge showed the span between entries.
+  Telescope stores entry times to the second, so a 13 ms request read "1.00s". They now
+  show the request's measured duration, and "≈" marks a value that is only a span.
+- **Explore times in non-UTC apps.** Entry times were sent without a timezone, so the
+  browser read them as its own local time ("2h ago" for a request made minutes earlier).
+  They are now sent as ISO 8601 with the app's offset.
+- **Status filter on SQLite.** Telescope stores `response_status` as a number, and SQLite
+  never equates `500` with `'500'`, so the filter found nothing.
+- **User ID filter with UUID or ULID ids.** The id was cast to an integer, so `01HV…`
+  became 0 and the filter was silently dropped.
+- **Keyword search kept only words of four letters or more,** so `checkout 500` searched
+  for `checkout` alone. Codes and short names such as `500`, `SKU` and `PUT` now count.
+- **Keyword search stopped at the page size.** It said nothing about further matches and
+  had no Load more. It now pages, in recording order.
+- **AI search with `index_only=1`** searched every entry, not only the indexable ones.
+- **Stale Explore results.** A slow, older search could replace the list of a newer one.
+  Only the latest search now fills it.
+- **Contradicting Explore filters.** Range and From/To now clear each other; the server
+  had silently used only the range. Choosing a type clears Status, Method or Level when
+  they cannot match it, and hides those fields. Text filters apply on Enter or on leaving
+  the field, not only on Enter.
+- **Duplicate query groups** were keyed by the SQL with its values, so one N+1 showed as
+  many groups of one. They now use Telescope's query hash, as the N+1 count does.
+- **Caller paths** outside `base_path()` showed as full machine paths. They are now
+  relative to the project.
+- **Dashboard layout.** The Issues filter bar touched the top border. A long issue title
+  squeezed the header to one letter per line at 1024 px. Detail tabs clipped on narrow
+  screens. Buttons and fields collapsed at 390 px. Explore filters are aligned on one row
+  at 1440 px and in two columns on phones.
+- **Dark mode.** The issue Context and Failing test text was near-black on a dark background.
+- **The failing-test header** said "Seen 1 times by 1 users".
+
+---
+
 ## [1.2.0] — 2026-12-17
 
 Run `php artisan migrate` before restarting workers. Migration `000007` adds scheduled-task

@@ -84,3 +84,13 @@ it('tells the page when issue tracking is disabled', function () {
 
     $this->get('/telescope-lens')->assertSee('ISSUES_ENABLED  = false', false);
 });
+
+it('gives the issue context and failing-test blocks readable text in dark mode', function () {
+    // Dark mode set their background but kept the light theme's near-black text.
+    $this->get('/telescope-lens')->assertSee('.ts-dark .ts-issue-context { color: var(--ts-text); }', false);
+});
+
+it('groups duplicate queries by Telescope\'s query hash, as the server counts them', function () {
+    // Grouping by the SQL with values filled in split one N+1 into many groups of one.
+    $this->get('/telescope-lens')->assertSee('(e.content && e.content.hash) || e.family_hash', false);
+});

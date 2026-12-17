@@ -15,7 +15,7 @@
                                                 </span>
                                             </span>
                                             <span style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.78rem">
-                                                <span class="ts-perf-head-strong" x-text="`${fmtMs(timeline.duration_ms||0)}`"></span>
+                                                <span class="ts-perf-head-strong" x-text="`${timeline.duration_measured ? '' : '≈'}${fmtMs(timeline.duration_ms||0)}`"></span>
                                                 <span class="ts-perf-head-muted" x-text="`${timeline.summary.total_queries||0}q · ${fmtMs(timeline.summary.total_db_ms||0)} db`"></span>
                                                 <template x-if="(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0) > 0">
                                                     <span style="color:#dc2626;font-weight:600" x-text="`${(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0)} issue${((timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0))>1?'s':''}`"></span>
@@ -33,7 +33,7 @@
                                         <div class="ts-perf-tiles">
                                             <div class="ts-perf-tile">
                                                 <div class="ts-perf-tile-label">Duration</div>
-                                                <div class="ts-perf-tile-value" :class="(timeline.duration_ms||0) > 2000 ? 'danger' : ((timeline.duration_ms||0) > 800 ? 'warn' : '')" x-text="fmtMs(timeline.duration_ms || 0)"></div>
+                                                <div class="ts-perf-tile-value" :class="(timeline.duration_ms||0) > 2000 ? 'danger' : ((timeline.duration_ms||0) > 800 ? 'warn' : '')" x-text="(timeline.duration_measured ? '' : '≈') + fmtMs(timeline.duration_ms || 0)"></div>
                                                 <div class="ts-perf-tile-sub" x-text="`${timeline.total} events`"></div>
                                             </div>
                                             <div class="ts-perf-tile">

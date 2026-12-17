@@ -8,6 +8,7 @@
 providers:
   - Laravel\Telescope\TelescopeServiceProvider
   - DevSarto\TelescopeLens\TelescopeLensServiceProvider
+  - Workbench\App\Providers\WorkbenchServiceProvider
 
 migrations:
   - vendor/laravel/telescope/database/migrations

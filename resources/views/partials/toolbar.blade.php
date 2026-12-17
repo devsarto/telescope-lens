@@ -5,7 +5,9 @@
                         :placeholder="semanticMode ?
                             '✨ Describe what you\'re looking for, e.g. payment errors for user 5 in last 24h…' :
                             'Search Telescope entries…'"
-                        x-ref="searchInput" />
+                        x-ref="searchInput" aria-label="Search entries" />
+                    <button type="button" class="ts-search-clear" x-show="query" x-cloak
+                        @click="query = ''; search(); $refs.searchInput.focus()" aria-label="Clear search" title="Clear search">&times;</button>
                     <button type="button" class="ts-ai-pill" :class="{ active: semanticMode, disabled: !aiAvailable }"
                         @click="aiAvailable ? (semanticMode = !semanticMode) : null"
                         :title="!aiAvailable ?

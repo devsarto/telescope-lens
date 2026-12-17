@@ -18,7 +18,7 @@ run it on a second server as well, so it keeps working when your application can
 ![PHP](https://img.shields.io/badge/PHP-%5E8.2-777BB4)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-![Issues view](docs/screenshots/issues.png)
+![Issues: the production backlog with the last 24 hours at a glance](docs/screenshots/issues.png)
 
 ---
 
@@ -63,9 +63,22 @@ run it on a second server as well, so it keeps working when your application can
 - **Works with no AI at all** — issues, alerts and keyword search need nothing but your
   database. Every AI feature is optional and fails soft.
 
-![Issue detail, dark mode](docs/screenshots/issue-detail-dark.png)
+### Screenshots
 
-![Performance: requests and response time for one route](docs/screenshots/performance.png)
+The demo app in this repository, with synthetic data from `lens:demo-seed` and one real request to
+its `/demo/checkout` route. No customer data.
+
+**Investigate an issue.** The request, the code at the throw site, the cause chain and tag breakdowns.
+
+![Investigating an issue: the request, code at the throw site, the cause chain and tags](docs/screenshots/issue-investigation.png)
+
+**Turn it into a failing test.** **Write test** replays the recorded request as a Pest test. No AI involved.
+
+![A Pest test written from the recorded request, failing while the exception is still reported](docs/screenshots/failing-test.png)
+
+**See which route is slow.** Requests, errors and p50 / p95 for one route, with every route ranked below.
+
+![Requests, 5xx errors and p50/p95 response time for POST /checkout](docs/screenshots/performance.png)
 
 ---
 

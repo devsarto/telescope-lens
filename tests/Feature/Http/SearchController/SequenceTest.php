@@ -147,3 +147,59 @@ it('prepends dispatch root trigger with is_root_trigger=true when dispatch_batch
     // primary_uuid must point to the root trigger
     expect($response->json('primary_uuid'))->toBe($triggerRequest->uuid);
 });
+
+it('reports the request\'s measured duration, not the second-rounded span of its entries', function () {
+    // Telescope stores created_at to the second: a 13 ms request that crosses a second
+    // boundary used to read as 1000 ms.
+    $batch = 'sequence-duration-' . uniqid();
+    TelescopeEntryFactory::new()->type('query')->batchId($batch)
+        ->content(['sql' => 'select 1', 'time' => 0.4])->createdAt('2026-12-17 11:00:00')->create();
+    TelescopeEntryFactory::new()->type('request')->batchId($batch)
+        ->content(['method' => 'GET', 'uri' => '/posts', 'response_status' => 200, 'duration' => 13])->createdAt('2026-12-17 11:00:01')->create();
+
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=' . $batch);
+
+    expect($response->json('duration_ms'))->toEqual(13)
+        ->and($response->json('duration_measured'))->toBeTrue();
+});
+
+it('falls back to the entry span, marked as unmeasured, when no request timed the batch', function () {
+    $batch = 'sequence-span-' . uniqid();
+    TelescopeEntryFactory::new()->type('job')->batchId($batch)->createdAt('2026-12-17 11:00:00')->create();
+    TelescopeEntryFactory::new()->type('log')->batchId($batch)->createdAt('2026-12-17 11:00:02')->create();
+
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=' . $batch);
+
+    expect($response->json('duration_ms'))->toEqual(2000)
+        ->and($response->json('duration_measured'))->toBeFalse();
+});
+
+it('times a command batch by the command\'s measured duration', function () {
+    $batch = 'sequence-command-' . uniqid();
+    TelescopeEntryFactory::new()->type('query')->batchId($batch)->content(['sql' => 'select 1', 'time' => 1])->createdAt('2026-12-17 11:00:00')->create();
+    TelescopeEntryFactory::new()->type('command')->batchId($batch)
+        ->content(['command' => 'reports:daily', 'exit_code' => 0, 'duration' => 412.5])->createdAt('2026-12-17 11:00:01')->create();
+
+    $response = $this->getJson('/telescope-lens/sequence?batch_id=' . $batch);
+
+    expect($response->json('duration_ms'))->toEqual(412.5)
+        ->and($response->json('duration_measured'))->toBeTrue();
+});
+
+it('times a queued job\'s run by its own job entry, not by what dispatched it', function () {
+    $dispatch = 'dispatch-' . uniqid();
+    $execution = 'execution-' . uniqid();
+    TelescopeEntryFactory::new()->type('request')->batchId($dispatch)
+        ->content(['method' => 'POST', 'uri' => '/orders', 'duration' => 40])->create();
+    TelescopeEntryFactory::new()->type('job')->batchId($dispatch)
+        ->content(['name' => 'App\\Jobs\\Other', 'status' => 'processed', 'updated_batch_id' => 'someone-else', 'duration' => 9])->create();
+    TelescopeEntryFactory::new()->type('job')->batchId($dispatch)
+        ->content(['name' => 'App\\Jobs\\SendInvoice', 'status' => 'processed', 'updated_batch_id' => $execution, 'duration' => 2350])->create();
+    TelescopeEntryFactory::new()->type('query')->batchId($execution)->content(['sql' => 'select 1', 'time' => 1])->createdAt('2026-12-17 11:00:00')->create();
+    TelescopeEntryFactory::new()->type('log')->batchId($execution)->createdAt('2026-12-17 11:00:03')->create();
+
+    $response = $this->getJson("/telescope-lens/sequence?batch_id={$execution}&dispatch_batch_id={$dispatch}");
+
+    expect($response->json('duration_ms'))->toEqual(2350)
+        ->and($response->json('duration_measured'))->toBeTrue();
+});

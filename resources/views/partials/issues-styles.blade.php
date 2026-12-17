@@ -112,7 +112,8 @@
 
         /* ─── Issue detail ────────────────────────────────────── */
         .ts-issue-detail { padding: 1.1rem 1.25rem 2rem; display: flex; flex-direction: column; gap: 1.1rem; }
-        .ts-issue-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+        .ts-issue-detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem 1rem; }
+        .ts-issue-detail-head > :first-child { flex: 1 1 24rem; }
         .ts-issue-title { margin: 0.4rem 0 0; font-size: 1.1rem; font-weight: 600; color: #111827; overflow-wrap: anywhere; line-height: 1.3; }
         .ts-issue-detail-message { margin: 0.3rem 0 0; font-size: 0.88rem; color: #374151; white-space: pre-wrap; word-break: break-word; max-height: 9rem; overflow-y: auto; }
         .ts-issue-id { font-size: 0.72rem; color: #9ca3af; }
@@ -128,7 +129,7 @@
         }
         .ts-issue-status.resolved { background: #dcfce7; color: #166534; }
         .ts-issue-status.ignored  { background: #f3f4f6; color: #4b5563; }
-        .ts-issue-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+        .ts-issue-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
         .ts-issue-actions .ts-btn { padding: 0.4rem 0.8rem; font-size: 0.8rem; }
         .ts-issue-actions .ts-btn:disabled { opacity: 0.55; cursor: progress; }
 
@@ -217,7 +218,6 @@
         }
         @media (max-width: 768px) {
             .ts-issues-toolbar { flex-wrap: wrap; }
-            .ts-issue-detail-head { flex-direction: column; }
             .ts-issue-side .ts-acc-time { display: none; }
         }
 
@@ -314,7 +314,7 @@
 
         /* ─── Detail: activity, merge ─────────────────────────── */
         .ts-issue-comment-box { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.6rem; }
-        .ts-issue-comment-box .ts-filter-input { flex: 1; resize: vertical; font: inherit; font-size: 0.82rem; }
+        .ts-issue-comment-box .ts-filter-input { flex: 1; min-width: 0; resize: vertical; font: inherit; font-size: 0.82rem; }
         .ts-issue-activity { padding: 0.4rem 0; border-top: 1px solid #f1f2f4; font-size: 0.8rem; }
         .ts-issue-activity-head { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: baseline; }
         .ts-issue-activity.comment .ts-issue-activity-body { margin-top: 0.3rem; padding: 0.45rem 0.6rem; background: #f8f9fb; border: 1px solid #e5e7eb; border-radius: 0.45rem; white-space: pre-wrap; }
@@ -325,6 +325,7 @@
         .ts-dark .ts-issue-badge.warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
         .ts-dark .ts-issue-assignee { color: #a5b4fc; }
         .ts-dark .ts-issue-snooze, .ts-dark .ts-issue-context, .ts-dark .ts-issue-activity.comment .ts-issue-activity-body { background: var(--ts-bg); border-color: var(--ts-border); }
+        .ts-dark .ts-issue-context { color: var(--ts-text); }
         .ts-dark .ts-issue-crumbs { border-color: var(--ts-border); }
         .ts-dark .ts-issue-crumb, .ts-dark .ts-issue-activity, .ts-dark .ts-issue-merged { border-top-color: var(--ts-border); }
         .ts-dark .ts-issue-crumb:last-child { background: rgba(239, 68, 68, 0.12); }
@@ -337,6 +338,9 @@
 
         /* ─── Layout fixes ────────────────────────────────────── */
         .ts-issue-detail .ts-kv-key { padding-right: 1.25rem; width: 1%; }
+        /* A real table here: the shared grid rule made its tbody one unbreakable grid item. */
+        .ts-issue-detail table.ts-kv-table { display: table; width: 100%; }
+        .ts-issue-detail .ts-kv-val { overflow-wrap: anywhere; }
         .ts-issues-toolbar .ts-search-wrap { min-width: 12rem; }
         @media (max-width: 1100px) {
             .ts-issues-toolbar { flex-wrap: wrap; }
@@ -380,7 +384,7 @@
         .ts-dark .ts-issue-badge.ok { background: rgba(34, 197, 94, .15); color: #86efac; }
 
         /* ─── Filter bar: one row of menus ─────────────────── */
-        .ts-fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 12px; background: var(--ts-bg-2, #f8fafc); border-bottom: 1px solid var(--ts-border, #e2e8f0); }
+        .ts-fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 12px 16px; background: var(--ts-bg-2, #f8fafc); border-bottom: 1px solid var(--ts-border, #e2e8f0); }
         .ts-fmenu { position: relative; }
         .ts-fsort { margin-left: auto; }
         .ts-fpill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 13px; color: var(--ts-text, #0f172a);
@@ -464,8 +468,9 @@
         .ts-chart-hits span { flex: 1 1 0; }
         .ts-chart-x { position: relative; height: 18px; margin: 4px 0 0 44px; font-size: 11px; color: var(--ts-text-muted, #64748b); }
         .ts-chart-x span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-        .ts-chart-x span:first-child { transform: none; }
-        .ts-chart-x span:last-child { transform: translateX(-100%); }
+        .ts-chart-x span:first-of-type { transform: none; }
+        .ts-chart-x span:last-of-type { transform: translateX(-100%); }
+        @media (max-width: 640px) { .ts-chart-x span:nth-of-type(2), .ts-chart-x span:nth-of-type(4) { display: none; } }
         .ts-chart-tip { position: absolute; top: 4px; transform: translateX(12px); z-index: 5; pointer-events: none; min-width: 170px; padding: 8px 10px; border-radius: 8px;
             background: var(--ts-bg, #fff); border: 1px solid var(--ts-border, #e2e8f0); box-shadow: 0 8px 24px rgba(15, 23, 42, .14); font-size: 12px; color: var(--ts-text, #0f172a); }
         .ts-chart-tip.flip { transform: translateX(calc(-100% - 12px)); }

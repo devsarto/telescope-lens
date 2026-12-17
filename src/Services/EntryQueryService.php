@@ -20,6 +20,8 @@ class EntryQueryService
         'also', 'have', 'been', 'were', 'does', 'just', 'only', 'like',
         'some', 'more', 'many', 'much', 'most', 'such', 'each', 'both',
         'there', 'their', 'then', 'than', 'them', 'they', 'your', 'mine',
+        'the', 'and', 'for', 'are', 'was', 'all', 'any', 'but', 'not', 'you',
+        'how', 'why', 'who', 'see', 'has', 'had', 'its', 'our',
     ];
 
     public function __construct(
@@ -181,8 +183,9 @@ class EntryQueryService
 
         $builder = $this->filterBuilder->applyFiltersToBuilder($builder, $filters);
 
+        // By sequence: created_at holds whole seconds, and Load more pages on before_sequence.
         return $builder->limit($limit)
-            ->orderBy('created_at', 'desc')
+            ->orderBy('sequence', 'desc')
             ->get()
             ->map(fn ($entry) => $this->formatter->formatEntry($entry))
             ->toArray();
@@ -195,7 +198,8 @@ class EntryQueryService
 
         $keywords = array_values(array_filter(
             $words,
-            fn ($w) => strlen($w) >= 4 && !in_array(strtolower($w), self::STOP_WORDS, true),
+            // Short words are filler, except codes and names such as 500, SKU or PUT.
+            fn ($w) => (strlen($w) >= 3 || preg_match('/\d/', $w)) && !in_array(strtolower($w), self::STOP_WORDS, true),
         ));
 
         return $keywords ?: [$query];

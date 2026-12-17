@@ -2,6 +2,9 @@
 
 namespace DevSarto\TelescopeLens\Services;
 
+use Composer\Autoload\ClassLoader;
+use DevSarto\TelescopeLens\Support\Timestamp;
+
 /**
  * Converts raw Telescope entry objects into API-ready arrays.
  *
@@ -33,7 +36,7 @@ class EntryFormatterService
             'type'                    => $entry->type,
             'content'                 => json_decode($entry->content, true),
             'search_text'             => $entry->search_text ?? null,
-            'created_at'              => $entry->created_at,
+            'created_at'              => Timestamp::iso($entry->created_at),
             'should_display_on_index' => (bool) ($entry->should_display_on_index ?? 1),
         ];
 
@@ -86,7 +89,7 @@ class EntryFormatterService
     {
         return match ($type) {
             'query'                    => isset($content['time'])     ? (float) $content['time']     : null,
-            'request', 'client_request' => isset($content['duration']) ? (float) $content['duration'] : null,
+            'request', 'client_request', 'command', 'job' => isset($content['duration']) ? (float) $content['duration'] : null,
             default                    => null,
         };
     }
@@ -194,17 +197,33 @@ class EntryFormatterService
             $function = $content['function'] ?? null;
         }
 
-        // Normalise the file path so the SPA can render a clean basename
-        $displayFile = strpos($file, $appPath) === 0
-            ? ltrim(substr($file, strlen($appPath)), DIRECTORY_SEPARATOR)
-            : $file;
-
         return [
-            'file'     => $displayFile,
+            'file'     => $this->relativePath($file),
             'line'     => $line,
             'class'    => $class,
             'function' => $function,
         ];
+    }
+
+    /**
+     * A file path relative to the project, so no machine path reaches the page. The project is
+     * base_path(), or Composer's root when that differs (a package's Testbench demo app).
+     */
+    private function relativePath(string $file): string
+    {
+        $roots = [base_path()];
+        if (class_exists(ClassLoader::class, false)) {
+            $roots[] = dirname((new \ReflectionClass(ClassLoader::class))->getFileName(), 3);
+        }
+
+        foreach ($roots as $root) {
+            $root = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+            if (str_starts_with($file, $root)) {
+                return substr($file, strlen($root));
+            }
+        }
+
+        return $file;
     }
 
     /**

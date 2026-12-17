@@ -64,7 +64,7 @@ class SearchController extends Controller
             }
 
             $vector        = $this->embedder->embed($intent->cleanedQuery);
-            $indexOnly     = $request->query('index_only', 'true') === 'true';
+            $indexOnly     = $filters['index_only'] ?? true;
             $vectorFilters = $this->filterBuilder->filtersToQdrant($mergedFilters);
             $vectorExclude = array_values(array_filter($intent->exclude, 'is_string'));
 
@@ -129,11 +129,14 @@ class SearchController extends Controller
         $rawQuery = $request->query('q');
 
         if ($rawQuery) {
-            $entries = $this->queryService->fallbackSearch($rawQuery, $filters, $limit);
+            // One row past the page says whether there is a next one.
+            $entries = $this->queryService->fallbackSearch($rawQuery, $filters, $limit + 1);
+            $hasMore = count($entries) > $limit;
+            $entries = array_slice($entries, 0, $limit);
             return response()->json([
                 'entries'         => $entries,
                 'total'           => count($entries),
-                'has_more'        => false,
+                'has_more'        => $hasMore,
                 'type'            => 'classic_search',
                 'query'           => $rawQuery,
                 'filters_applied' => array_filter($filters),
