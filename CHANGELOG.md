@@ -43,6 +43,11 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
 - The package's own error logs (embedding and Qdrant failures) are no longer recorded
   as issues in your application.
 - `telescope-lens:status` shows tracker writes that need checking with `tickets:reconcile`.
+- Scheduled tasks limited to other environments (`->environments('production')`) are no
+  longer reported as missed, and nor is any task while the app is down for maintenance
+  unless it runs in maintenance mode.
+- Unnamed closure tasks on the same schedule keep separate rows, named by where they are
+  defined. A task removed from the schedule or given a new time leaves the dashboard a day later.
 
 ### Added
 
