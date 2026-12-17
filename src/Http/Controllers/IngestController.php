@@ -66,7 +66,8 @@ class IngestController extends Controller
             } catch (\Throwable $e) {
                 LensLog::warning('ingest could not record an event', ['exception' => $e->getMessage()]);
 
-                // Nothing was counted, so the agent may send the whole batch again.
+                // Events before this one were recorded. The agent sends the whole batch again,
+                // and their event ids, already marked as seen, keep them from being counted twice.
                 return response()->json(['error' => 'Storage is not available.'], 503);
             }
         }
