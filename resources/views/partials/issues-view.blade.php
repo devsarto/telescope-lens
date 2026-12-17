@@ -320,8 +320,7 @@
                                     : 'It reopens automatically, with an alert, if it happens again.'"></span>
                             </div>
                             <div class="ts-issue-note danger" x-show="selectedIssue.is_regression">
-                                Came back <span x-text="relativeTime(selectedIssue.regressed_at)"></span> after being resolved
-                                <span x-show="selectedIssue.regressions > 1" x-text="`(${selectedIssue.regressions} times in total)`"></span>.
+                                Came back <span x-text="relativeTime(selectedIssue.regressed_at)"></span> after being resolved<span x-show="selectedIssue.regressions > 1" x-text="` (${selectedIssue.regressions} times in total)`"></span>.
                             </div>
 
                             {{-- Occurrences over time --}}

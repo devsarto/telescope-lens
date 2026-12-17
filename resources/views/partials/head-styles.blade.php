@@ -169,6 +169,11 @@
             box-shadow: 0 1px 4px rgba(99,102,241,0.35);
         }
         .ts-ai-pill:hover:not(.active) { background: #e5e7eb; border-color: #d1d5db; }
+        .ts-search-clear {
+            border: 0; background: transparent; color: #6b7280; cursor: pointer;
+            font-size: 1.125rem; line-height: 1; padding: 0.25rem 0.375rem; border-radius: 0.375rem; flex-shrink: 0;
+        }
+        .ts-search-clear:hover { background: #e5e7eb; color: #111827; }
         .ts-btn {
             border: 0;
             border-radius: 0.5rem;
@@ -190,12 +195,13 @@
             padding: 0.6rem 1rem;
             background: #f8f9fb;
             display: flex;
-            gap: 1.5rem;
+            gap: 0.75rem 1rem;
             overflow-x: auto;
             overflow-y: hidden;
             flex-shrink: 0;
             flex-wrap: wrap;
-            align-items: center;
+            /* Bottom-aligned, so labels line up although date inputs are taller. */
+            align-items: flex-end;
         }
         .ts-filter-group {
             display: flex;
@@ -215,6 +221,11 @@
             min-width: 120px;
             transition: border-color 0.12s;
         }
+        /* Text fields default to 20 characters wide; ids, tags and status codes are short. */
+        .ts-filter-panel .ts-filter-input:where(:not([type="date"])) { width: 7.5rem; min-width: 0; }
+        .ts-filter-panel .ts-filter-select { min-width: 6.5rem; }
+        /* One height for selects, text and date fields, so labels and controls line up. */
+        .ts-filter-panel .ts-filter-input, .ts-filter-panel .ts-filter-select { height: 2.125rem; box-sizing: border-box; }
         .ts-filter-input:focus, .ts-filter-select:focus { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99,102,241,0.1); }
 
         /* ─── Main content with resizable panels ────────────────── */
@@ -333,7 +344,10 @@
             border-bottom: 1px solid #eaecef;
             background: #f8f9fb;
             flex-shrink: 0;
+            overflow-x: auto;
+            scrollbar-width: thin;
         }
+        @media (max-width: 1100px) { .ts-tab { padding: 0.625rem 0.75rem; } }
         .ts-tab {
             border: 0;
             background: transparent;
@@ -344,6 +358,8 @@
             font-weight: 500;
             border-bottom: 2px solid transparent;
             transition: all 0.1s;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
         .ts-tab:hover { color: #374151; }
         .ts-tab.active { color: #6366f1; border-bottom-color: #6366f1; }
@@ -364,17 +380,18 @@
             .ts-results-panel { border-right: none; border-bottom: 1px solid #e5e7eb; flex: 0 1 auto; max-height: 50vh; }
             .ts-detail-panel { width: 100%; max-width: none; border-left: none; border-top: 1px solid #e5e7eb; flex: 0 1 auto; min-width: auto; }
             .ts-resize-handle { display: none; }
-            .ts-filter-panel { flex-direction: column; align-items: stretch; gap: 0.75rem; }
-            .ts-filter-group { flex-direction: row; align-items: center; gap: 0.5rem; }
-            .ts-filter-label { min-width: 60px; }
-            .ts-filter-input, .ts-filter-select { min-width: auto; flex: 1; }
+            /* Two columns of fields, so ten stacked rows do not push the results off screen. */
+            .ts-filter-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.75rem; }
+            .ts-filter-group { min-width: 0; }
+            .ts-filter-panel .ts-filter-group > * { min-width: 0; width: 100%; }
         }
 
         @media (max-width: 480px) {
             .ts-toolbar { flex-wrap: wrap; gap: 0.35rem; }
-            .ts-search-input { min-width: 100%; }
+            .ts-search-wrap { min-width: 100%; }
+            .ts-search-input { min-width: 0; }
             .ts-mode-toggle { flex: 1; min-width: 100%; }
-            .ts-btn { flex: 1; min-width: 100%; }
+            .ts-toolbar .ts-btn { flex: 1; min-width: 100%; }
             .ts-filter-group { flex-direction: column; align-items: flex-start; }
         }
 
@@ -843,6 +860,8 @@
         /* Chip colors applied inline via typeBadgeStyle() — see badge note above. */
 
         .ts-empty { padding: 2rem; text-align: center; color: #9ca3af; font-size: 0.875rem; }
+        .ts-empty-text { color: #6b7280; font-size: 0.875rem; }
+        .ts-search-error { display: flex; flex-direction: column; align-items: center; gap: 0.625rem; color: #b91c1c; }
         .ts-loading { display: flex; gap: 0.375rem; align-items: center; padding: 1.5rem; color: #6b7280; font-size: 0.875rem; }
         .ts-spinner {
             width: 16px; height: 16px;
@@ -1276,6 +1295,10 @@
         .ts-dark .ts-stack-location { color: #818cf8; }
         .ts-dark .ts-stack-line-badge { color: #a5b4fc; }
         .ts-dark .ts-empty { color: var(--ts-text-dim); }
+        .ts-dark .ts-empty-text { color: var(--ts-text-muted); }
+        .ts-dark .ts-search-error { color: #fca5a5; }
+        .ts-dark .ts-search-clear { color: var(--ts-text-muted); }
+        .ts-dark .ts-search-clear:hover { background: var(--ts-bg-3); color: var(--ts-text); }
         .ts-dark .ts-loading { color: var(--ts-text-muted); }
         .ts-dark .ts-spinner { border-color: var(--ts-border); border-top-color: var(--ts-accent); }
 

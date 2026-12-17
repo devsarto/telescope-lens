@@ -383,6 +383,17 @@ class BatchViewService
             array_unshift($formatted, $formatEntry($rootTrigger, true));
         }
 
+        // Telescope stores created_at to the second, so the span between entries reads 0 or
+        // 1000 ms for any short run. The request, command or job behind the batch carries its
+        // own measured time (Lens adds it for commands and jobs: EntryDurations).
+        $spanMs = max(0, round(($lastUs - $firstUs) * 1000, 1));
+        $timed = $context->isAsync()
+            ? $this->executedJob($context)
+            : ($entries->firstWhere('type', 'request') ?? $entries->firstWhere('type', 'command'));
+        $measuredMs = $timed
+            ? $this->formatter->extractOwnDuration($timed->type, json_decode($timed->content, true) ?? [])
+            : null;
+
         $totalDbMs = 0;
         $slowCount = 0;
         $peakMemoryKb = 0;
@@ -407,7 +418,8 @@ class BatchViewService
             'truncated'        => $total > $limit,
             'limit'            => $limit,
             'primary_uuid'     => $primaryUuid,
-            'duration_ms'      => max(0, round(($lastUs - $firstUs) * 1000, 1)),
+            'duration_ms'      => $measuredMs ?? $spanMs,
+            'duration_measured'=> $measuredMs !== null,
             'entries'          => $formatted,
             'summary'          => [
                 'total_queries'    => $entries->where('type', 'query')->count(),
@@ -419,5 +431,15 @@ class BatchViewService
                 'type_counts'      => $typeCounts,
             ],
         ];
+    }
+
+    /** The job entry, stored in the dispatching batch, whose run is this execution batch. */
+    private function executedJob(BatchContext $context): ?object
+    {
+        return $this->telescopeQuery()
+            ->where('batch_id', $context->dispatchBatchId)
+            ->where('type', 'job')
+            ->get(['type', 'content'])
+            ->first(fn ($job) => (json_decode($job->content, true)['updated_batch_id'] ?? null) === $context->executionBatchId);
     }
 }

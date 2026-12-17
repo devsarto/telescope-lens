@@ -38,8 +38,9 @@ class FilterBuilder
             $filters['index_only'] = $request->query('index_only') !== 'false';
         }
 
-        if ($userId = $request->query('user_id')) {
-            $filters['user_id'] = (int) $userId;
+        // Kept as text: user ids may be UUIDs or ULIDs, and the match is on the exact Auth:<id> tag.
+        if (($userId = trim((string) $request->query('user_id'))) !== '') {
+            $filters['user_id'] = $userId;
         }
         if ($email = $request->query('user_email')) {
             $filters['user_email'] = $email;
@@ -234,7 +235,8 @@ class FilterBuilder
         }
 
         if ($driver === 'sqlite') {
-            $builder->whereRaw("json_extract(content, '$.{$path}') = ?", [$value]);
+            // json_extract returns numbers as numbers, and SQLite never equates 500 with '500'.
+            $builder->whereRaw("CAST(json_extract(content, '$.{$path}') AS TEXT) = ?", [(string) $value]);
             return;
         }
 

@@ -354,3 +354,59 @@ it('uri_contains filter on sqlite scopes the LIKE to the uri JSON key (no false 
     expect($uuids)->toContain($orders->uuid)
         ->not->toContain($decoy->uuid);
 });
+
+it('sends entry times with the app timezone offset, so browsers elsewhere read them right', function () {
+    // Telescope stores `Y-m-d H:i:s` in the app timezone. Without an offset a browser in
+    // another zone read it as local time: requests a minute old showed as "2h ago".
+    config(['app.timezone' => 'Africa/Cairo']);
+    TelescopeEntryFactory::new()->type('request')->createdAt('2026-12-17 11:18:17')->create();
+
+    $response = $this->getJson('/telescope-lens/entries');
+
+    expect($response->json('entries.0.created_at'))->toBe('2026-12-17T11:18:17+02:00');
+});
+
+// ─── Explore filters and search: accuracy ─────────────────────────────────
+
+it('filters by an HTTP status stored as a number', function () {
+    // Telescope stores response_status as an integer; the filter arrives as text.
+    $failed = TelescopeEntryFactory::new()->type('request')->content(['uri' => '/a', 'method' => 'GET', 'response_status' => 500])->create();
+    $ok     = TelescopeEntryFactory::new()->type('request')->content(['uri' => '/b', 'method' => 'GET', 'response_status' => 200])->create();
+
+    $uuids = collect($this->getJson('/telescope-lens/entries?index_only=1&status=500')->json('entries'))->pluck('uuid');
+
+    expect($uuids->all())->toBe([$failed->uuid]);
+});
+
+it('filters by a user id that is not a number', function () {
+    $mine   = TelescopeEntryFactory::new()->type('request')->withTag('Auth:01HV6ZK1T4')->create();
+    $theirs = TelescopeEntryFactory::new()->type('request')->withTag('Auth:2')->create();
+
+    $uuids = collect($this->getJson('/telescope-lens/entries?index_only=1&user_id=01HV6ZK1T4')->json('entries'))->pluck('uuid');
+
+    expect($uuids->all())->toBe([$mine->uuid]);
+});
+
+it('says when a keyword search has more results, and pages through them without repeats', function () {
+    $uuids = collect(range(1, 3))->map(fn ($i) => TelescopeEntryFactory::new()->type('request')
+        ->content(['uri' => "/checkout/{$i}", 'method' => 'POST'])->createdAt('2026-12-17 11:00:00')->create()->uuid);
+
+    $first = $this->getJson('/telescope-lens/entries?index_only=1&q=checkout&limit=2');
+    expect($first->json('has_more'))->toBeTrue()->and($first->json('entries'))->toHaveCount(2);
+
+    $last = collect($first->json('entries'))->last()['sequence'];
+    $next = $this->getJson("/telescope-lens/entries?index_only=1&q=checkout&limit=2&before_sequence={$last}");
+
+    expect($next->json('has_more'))->toBeFalse();
+    $seen = collect($first->json('entries'))->merge($next->json('entries'))->pluck('uuid');
+    expect($seen->sort()->values()->all())->toBe($uuids->sort()->values()->all());
+});
+
+it('keeps short codes such as a status or SKU in a keyword search', function () {
+    $match = TelescopeEntryFactory::new()->type('request')->content(['uri' => '/checkout', 'method' => 'POST', 'response_status' => 500])->create();
+    TelescopeEntryFactory::new()->type('request')->content(['uri' => '/checkout', 'method' => 'POST', 'response_status' => 201])->create();
+
+    $uuids = collect($this->getJson('/telescope-lens/entries?index_only=1&q=checkout%20500')->json('entries'))->pluck('uuid');
+
+    expect($uuids->all())->toBe([$match->uuid]);
+});

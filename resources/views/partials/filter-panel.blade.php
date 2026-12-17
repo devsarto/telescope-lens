@@ -1,4 +1,4 @@
-            {{-- ─── Filter panel (now horizontal below toolbar) ──────── --}}
+            {{-- ─── Filter panel (horizontal, below the toolbar). Selects apply at once; text fields on Enter or blur. --}}
             <aside class="ts-filter-panel">
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">Type</label>
@@ -12,7 +12,7 @@
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">Range</label>
-                    <select class="ts-filter-select" x-model="filters.time_range" @change="search()">
+                    <select class="ts-filter-select" x-model="filters.time_range" @change="onRangeChange()">
                         <option value="">All time</option>
                         <option value="15m">15 min</option>
                         <option value="1h">1 hour</option>
@@ -24,35 +24,35 @@
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">From</label>
-                    <input class="ts-filter-input" type="date" x-model="filters.date_from" @change="search()"
-                        @click="$el.showPicker()" />
+                    <input class="ts-filter-input" type="date" x-model="filters.date_from" @change="onDateChange()"
+                        :max="filters.date_to || null" @click="$el.showPicker()" />
                 </div>
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">To</label>
-                    <input class="ts-filter-input" type="date" x-model="filters.date_to" @change="search()"
-                        @click="$el.showPicker()" />
+                    <input class="ts-filter-input" type="date" x-model="filters.date_to" @change="onDateChange()"
+                        :min="filters.date_from || null" @click="$el.showPicker()" />
                 </div>
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">User ID</label>
-                    <input class="ts-filter-input" placeholder="e.g. 42" x-model="filters.user_id"
-                        @keyup.enter="search()" />
+                    <input class="ts-filter-input" placeholder="e.g. 42" x-model.trim="filters.user_id"
+                        @change="search()" title="The signed-in user's id. Applies on Enter or when you leave the field." />
                 </div>
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">Tag</label>
-                    <input class="ts-filter-input" placeholder="e.g. Auth:1" x-model="filters.tag"
-                        @keyup.enter="search()" />
+                    <input class="ts-filter-input" placeholder="e.g. Auth:1" x-model.trim="filters.tag"
+                        @change="search()" title="An exact Telescope tag. Applies on Enter or when you leave the field." />
                 </div>
 
-                <div class="ts-filter-group">
+                <div class="ts-filter-group" x-show="filterApplies('status')">
                     <label class="ts-filter-label">Status</label>
-                    <input class="ts-filter-input" placeholder="200, 500…" x-model="filters.status"
-                        @keyup.enter="search()" />
+                    <input class="ts-filter-input" placeholder="e.g. 500" x-model.trim="filters.status"
+                        @change="search()" title="An HTTP status such as 500, or a job status such as failed. Applies on Enter or when you leave the field." />
                 </div>
 
-                <div class="ts-filter-group">
+                <div class="ts-filter-group" x-show="filterApplies('method')">
                     <label class="ts-filter-label">Method</label>
                     <select class="ts-filter-select" x-model="filters.method" @change="search()">
                         <option value="">Any</option>
@@ -64,7 +64,7 @@
                     </select>
                 </div>
 
-                <div class="ts-filter-group">
+                <div class="ts-filter-group" x-show="filterApplies('log_level')">
                     <label class="ts-filter-label">Level</label>
                     <select class="ts-filter-select" x-model="filters.log_level" @change="search()">
                         <option value="">Any</option>
@@ -77,7 +77,7 @@
                 </div>
 
                 <div class="ts-filter-group">
-                    <label class="ts-filter-label">Limit</label>
+                    <label class="ts-filter-label">Per page</label>
                     <select class="ts-filter-select" x-model="filters.limit" @change="search()">
                         <option value="25">25</option>
                         <option value="50">50</option>

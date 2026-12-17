@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Schema;
 use Carbon\Carbon;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
 use DevSarto\TelescopeLens\Support\Like;
+use DevSarto\TelescopeLens\Support\Timestamp;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Database\Query\Builder;
 
@@ -594,14 +595,6 @@ class IssueRepository
     /** Timestamps are stored in the application timezone; send them out unambiguous. */
     public function iso(mixed $value): ?string
     {
-        if ($value === null || $value === '') {
-            return null;
-        }
-
-        try {
-            return Carbon::parse($value, config('app.timezone'))->toIso8601String();
-        } catch (\Throwable) {
-            return (string) $value;
-        }
+        return Timestamp::iso($value);
     }
 }

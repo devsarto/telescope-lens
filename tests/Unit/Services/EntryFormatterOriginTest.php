@@ -92,3 +92,14 @@ it('falls back to backtrace class@function for non-query entries', function () {
         ->and($origin['class'])->toBe('App\\Services\\User')
         ->and($origin['function'])->toBe('register');
 });
+
+it('shows a caller as a project-relative path, never a machine path', function () {
+    $projectRoot = dirname(__DIR__, 3);
+    $entry = (object) ['type' => 'query'];
+
+    $inApp     = $this->formatter->extractOrigin($entry, ['file' => base_path('app/Http/Kernel.php'), 'line' => 3]);
+    $inProject = $this->formatter->extractOrigin($entry, ['file' => $projectRoot . '/workbench/routes/web.php', 'line' => 75]);
+
+    expect($inApp['file'])->toBe('app/Http/Kernel.php')
+        ->and($inProject['file'])->toBe('workbench/routes/web.php');
+});

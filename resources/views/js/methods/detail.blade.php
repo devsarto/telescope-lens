@@ -233,7 +233,8 @@
             for (const e of entries) {
                 if (e.type !== 'query') continue;
                 if (!(e.duplicate_count > 1 || e.is_n_plus_one)) continue;
-                const key = e.family_hash || ((e.content && (e.content.sql || e.content.query)) || e.uuid);
+                // Same key the server counts duplicates by: Telescope's query hash (SQL without bindings).
+                const key = (e.content && e.content.hash) || e.family_hash || ((e.content && (e.content.sql || e.content.query)) || e.uuid);
                 if (!groups.has(key)) {
                     groups.set(key, {
                         key,

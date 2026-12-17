@@ -26,43 +26,74 @@
         },
 
         search() {
+            // Only the latest search may fill the list: an older, slower response is dropped.
+            const token = ++this.searchToken;
             this.loading       = true;
+            this.loadingMore   = false;
+            this.searchError   = '';
             this.hasMore       = false;
             this.lastSequence  = null;
             this.entries       = [];
             this.selectedEntry = null;
             this.batchTree     = null;
             this.timeline      = null;
+            this._pushUrl();
 
-            const params   = this._buildParams();
-            const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
-            fetch(`${LENS_PREFIX}${endpoint}?${params}`)
-                .then(r => r.json())
+            this._fetchEntries(this._buildParams())
                 .then(d => {
+                    if (token !== this.searchToken) return;
                     this.entries    = d.entries || [];
                     this.resultType = d.type || '';
                     this.loading    = false;
                     this._updatePagination(d);
-                    this._pushUrl();
                 })
-                .catch(() => { this.loading = false; });
+                .catch(message => {
+                    if (token !== this.searchToken) return;
+                    this.loading     = false;
+                    this.searchError = message;
+                });
         },
 
         loadMore() {
             if (this.loadingMore || !this.lastSequence) return;
+            const token = this.searchToken;
             this.loadingMore = true;
 
-            const params   = this._buildParams(this.lastSequence);
-            const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
-            fetch(`${LENS_PREFIX}${endpoint}?${params}`)
-                .then(r => r.json())
+            this._fetchEntries(this._buildParams(this.lastSequence))
                 .then(d => {
-                    const more   = d.entries || [];
-                    this.entries = [...this.entries, ...more];
+                    if (token !== this.searchToken) return;
+                    const seen   = new Set(this.entries.map(e => e.uuid));
+                    this.entries = [...this.entries, ...(d.entries || []).filter(e => !seen.has(e.uuid))];
                     this.loadingMore = false;
                     this._updatePagination(d);
                 })
-                .catch(() => { this.loadingMore = false; });
+                .catch(() => {
+                    if (token !== this.searchToken) return;
+                    this.loadingMore = false;
+                });
+        },
+
+        /** GET the list endpoint; rejects with a sentence the results panel can show. */
+        _fetchEntries(params) {
+            const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
+            return fetch(`${LENS_PREFIX}${endpoint}?${params}`, { headers: { Accept: 'application/json' } })
+                .catch(() => Promise.reject('Could not reach the server. Check your connection and try again.'))
+                .then(r => {
+                    if (r.ok) return r.json();
+                    return Promise.reject(r.status === 429
+                        ? 'Too many searches in a short time. Wait a moment, then try again.'
+                        : `The search failed (HTTP ${r.status}). The application log has the details.`);
+                });
+        },
+
+        /** Whether a query or any filter narrows the list (the page size does not). */
+        hasActiveSearch() {
+            return !!this.query || Object.entries(this.filters).some(([k, v]) => k !== 'limit' && v);
+        },
+
+        resultsSummary() {
+            const n = this.entries.length;
+            return `${n} ${n === 1 ? 'result' : 'results'}${this.hasMore ? ', more below' : ''}`;
         },
 
         _updatePagination(responseData) {
@@ -116,6 +147,9 @@
             for (const k of Object.keys(this.filters)) {
                 if (params.has(k)) this.filters[k] = params.get(k);
             }
+            // A shared link can carry what the panel no longer allows: apply the same rules.
+            this.dropUnmatchableFilters();
+            if (this.filters.time_range) this.filters.date_from = this.filters.date_to = '';
         },
 
         resetAll() {

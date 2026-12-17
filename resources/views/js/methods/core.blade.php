@@ -9,6 +9,8 @@
         lastSequence: null,
         entries:      [],
         resultType:   '',
+        searchError:  '',
+        searchToken:  0,
         types:        [],
 
         filters: {
@@ -182,5 +184,34 @@
 
         // ─── Type filter change ────────────────────────────
         onTypeChange() {
+            this.dropUnmatchableFilters();
+            this.search();
+        },
+
+        /** A filter the selected type cannot match would silently empty the list, from a hidden field. */
+        dropUnmatchableFilters() {
+            for (const name of ['status', 'method', 'log_level']) {
+                if (!this.filterApplies(name)) this.filters[name] = '';
+            }
+        },
+
+        /** Whether a type-specific filter can match the selected type (any type: yes). */
+        filterApplies(name) {
+            const types = {
+                status:    ['request', 'client_request', 'job'],
+                method:    ['request', 'client_request'],
+                log_level: ['log'],
+            }[name];
+            return !types || !this.filters.type || types.includes(this.filters.type);
+        },
+
+        // A relative range and From/To would contradict each other; the server reads only the range.
+        onRangeChange() {
+            if (this.filters.time_range) this.filters.date_from = this.filters.date_to = '';
+            this.search();
+        },
+
+        onDateChange() {
+            if (this.filters.date_from || this.filters.date_to) this.filters.time_range = '';
             this.search();
         },

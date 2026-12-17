@@ -31,6 +31,7 @@ use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
 use DevSarto\TelescopeLens\Services\Transport\LocalTransport;
 use DevSarto\TelescopeLens\Services\Transport\Spool;
 use DevSarto\TelescopeLens\Services\Transport\SpoolFlusher;
+use DevSarto\TelescopeLens\Services\Timing\EntryDurations;
 use DevSarto\TelescopeLens\Services\Issues\IssueFingerprinter;
 use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
@@ -51,6 +52,12 @@ class TelescopeLensServiceProvider extends ServiceProvider
         );
 
         \DevSarto\TelescopeLens\Services\TelemetryStorage::configure(config('telescope-lens.storage_connection'));
+
+        // In register(), so these listeners run before the storage listeners Telescope adds in boot().
+        if (class_exists(\Laravel\Telescope\Telescope::class)) {
+            $this->app->singleton(EntryDurations::class);
+            $this->app->make(EntryDurations::class)->register($this->app['events']);
+        }
 
         $this->app->singleton(VectorStore::class, function ($app) {
             $driver = config('telescope-lens.vector_store.driver', 'qdrant');

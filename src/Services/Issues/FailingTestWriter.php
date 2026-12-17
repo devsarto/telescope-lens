@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Services\Issues;
 
 use DevSarto\TelescopeLens\Services\BatchViewService;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
+use Illuminate\Support\Str;
 
 /**
  * Turns an issue into a Pest test that fails while the bug is there.
@@ -95,7 +96,7 @@ class FailingTestWriter
     {
         $lines = [
             sprintf('// Issue #%d: %s: %s', $issue['id'], $issue['exception_class'], $this->redactor->redact((string) $issue['message'])),
-            sprintf('// Seen %d times by %d users in %s, last at %s%s.', $issue['occurrences'], $issue['users_affected'],
+            sprintf('// Seen %d %s by %d %s in %s, last at %s%s.', $issue['occurrences'], Str::plural('time', (int) $issue['occurrences']), $issue['users_affected'], Str::plural('user', (int) $issue['users_affected']),
                 $issue['environment'], $issue['last_seen_at'], $issue['last_release'] ? " (release {$issue['last_release']})" : ''),
         ];
         if (! empty($issue['file'])) {

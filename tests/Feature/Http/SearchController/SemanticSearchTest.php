@@ -152,3 +152,19 @@ it('returns 429 when the search rate limit is exceeded', function () {
     $this->getJson('/telescope-lens/search?q=a')->assertOk();
     $this->getJson('/telescope-lens/search?q=a')->assertStatus(429);
 });
+
+it('searches only indexable entries when the dashboard sends index_only=1', function () {
+    $processor = Mockery::mock(QueryProcessorService::class);
+    $processor->shouldReceive('process')->andReturn(new SearchIntent('orders', [], null, []));
+    app()->instance(QueryProcessorService::class, $processor);
+    $embedder = Mockery::mock(Embedder::class);
+    $embedder->shouldReceive('embed')->andReturn([0.1]);
+    app()->instance(Embedder::class, $embedder);
+
+    $vectorStore = Mockery::mock(VectorStore::class);
+    $vectorStore->shouldReceive('searchIndexableEntries')->once()->andReturn([]);
+    $vectorStore->shouldNotReceive('search');
+    app()->instance(VectorStore::class, $vectorStore);
+
+    $this->getJson('/telescope-lens/search?q=orders&index_only=1')->assertOk();
+});

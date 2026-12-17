@@ -14,7 +14,7 @@
                                             <div class="ts-tl-header-right">
                                                 <span class="ts-tl-duration-pill"
                                                     :class="timeline.duration_ms > 3000 ? 'danger' : timeline.duration_ms > 1000 ? 'warn' : ''"
-                                                    x-text="timeline.duration_ms > 0 ? `≥${timeline.duration_ms}ms total` : 'same second'"
+                                                    x-text="timeline.duration_measured ? `${fmtMs(timeline.duration_ms)} total` : (timeline.duration_ms > 0 ? `≈${fmtMs(timeline.duration_ms)} total` : 'under 1 s')"
                                                 ></span>
                                                 <button
                                                     type="button"
