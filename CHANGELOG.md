@@ -51,6 +51,9 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
 - The batch "AI explain" button works again: its route accepted only GET while the dashboard
   sent POST. It is now POST only, so a link or image tag cannot start a paid LLM call, and
   with `authorization.manage_gate` set, both AI analysis routes need that gate.
+- During an exception storm, occurrences past `detail_per_minute` no longer run the alert
+  rules, so they cost no extra queries. The next minute's first occurrences still see the
+  full count, and several spike rules share one count.
 
 ### Added
 

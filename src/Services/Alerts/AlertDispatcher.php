@@ -6,6 +6,7 @@ use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Events\IssueAlertRaised;
 use DevSarto\TelescopeLens\Jobs\SendAlertNoticeJob;
 use DevSarto\TelescopeLens\Jobs\SendIssueAlertJob;
+use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\Cache;
 
@@ -69,14 +70,18 @@ class AlertDispatcher
             $row    = function () use ($id, &$fresh) {
                 return $fresh ??= $this->telescopeQuery('telescope_lens_issues')->where('id', $id)->first();
             };
+            // Asked once however many spike rules there are.
+            $lastHour = null;
+            $inLastHour = function () use ($id, $occurredAt, &$lastHour) {
+                return $lastHour ??= app(IssueRecorder::class)->occurrencesInLastHour($id, $occurredAt);
+            };
 
             foreach ($rules->all() as $rule) {
                 $fires = match ($rule['when']) {
                     'new'        => $isNew,
                     'regression' => $regressed || $woke,
                     // Ignored and resolved issues keep counting but stay silent.
-                    'spike'      => $status === 'unresolved'
-                        && app(\DevSarto\TelescopeLens\Services\Issues\IssueRecorder::class)->occurrencesInLastHour($id, $occurredAt) >= $rule['threshold'],
+                    'spike'      => $status === 'unresolved' && $inLastHour() >= $rule['threshold'],
                     'users'      => $status === 'unresolved' && (int) ($row()?->users_affected ?? 0) >= $rule['threshold'],
                     default      => false,   // unresolved_for and app_silent come from the scheduler
                 };
@@ -213,7 +218,7 @@ class AlertDispatcher
 
         $threshold = (int) config('telescope-lens.alerts.spike.threshold', 50);
         if ($threshold > 0 && $this->wants(self::REASON_SPIKE)
-            && app(\DevSarto\TelescopeLens\Services\Issues\IssueRecorder::class)->occurrencesInLastHour((int) $issue->id, $occurredAt) >= $threshold) {
+            && app(IssueRecorder::class)->occurrencesInLastHour((int) $issue->id, $occurredAt) >= $threshold) {
             $this->raise((int) $issue->id, self::REASON_SPIKE);
         }
     }
