@@ -321,6 +321,8 @@ it('counts a non-zero scheduler exit once and still records later exceptions', f
 });
 
 it('waits for schedule:finish to record the background exit code', function () {
+    // Starts are stored to the second: a clock that ticks past one mid-test would add a second.
+    $this->freezeSecond();
     $task = scheduled('check:background')->runInBackground();
     $monitor = app(CronMonitor::class);
     event(new Illuminate\Console\Events\ScheduledTaskStarting($task));
