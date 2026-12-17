@@ -266,10 +266,9 @@ class IssueRecorder
             }
 
             // An exception storm: past a rate per minute the issue is only counted. The snapshot,
-            // the occurrence row, the user bookkeeping and the alert rules are what cost queries,
-            // and the hundredth identical event in a minute adds nothing to them. The counts still
-            // go into the hourly bucket, so the next minute's first occurrences, which reach the
-            // rules, see the whole spike.
+            // the occurrence row and the user bookkeeping are what cost queries, and the
+            // hundredth identical event in a minute adds nothing to them. Alert rules still run:
+            // a burst can cross a spike threshold and stop before another occurrence comes.
             if (! $backfill && ! $regressed && $this->overDetailRate((int) $issue->id)) {
                 $update = ['occurrences' => DB::raw('occurrences + 1')];
                 if ($occurredAt >= $issue->last_seen_at) {
@@ -279,6 +278,10 @@ class IssueRecorder
                 $counted = true;
 
                 $this->bumpBucket((int) $issue->id, $occurredAt);
+
+                if ($alert) {
+                    $this->raiseAlerts($issue, false, false, $occurredAt);
+                }
 
                 return true;
             }

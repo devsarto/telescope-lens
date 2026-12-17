@@ -145,7 +145,7 @@ it('finds entries by a class name, whose backslashes are an escape character in 
     expect($search('100% declined'))->toHaveCount(1);          // % is taken literally
 });
 
-it('does not run alert rules for occurrences past the detail rate, and still catches the spike', function () {
+it('alerts on a burst that crosses a spike threshold and stops, reading the count once per occurrence', function () {
     Bus::fake();
     config()->set('telescope-lens.issues.detail_per_minute', 3);
     config()->set('telescope-lens.alerts.slack.webhook_url', 'https://hooks.slack.test/x');
@@ -162,19 +162,11 @@ it('does not run alert rules for occurrences past the detail rate, and still cat
 
     DB::connection('testing')->enableQueryLog();
     foreach (range(5, 10) as $i) {
-        $recorder->record([lensException()]);                 // past the rate: counted only
+        $recorder->record([lensException()]);                 // past the rate: counted, rules still run
     }
-    $read = collect(DB::connection('testing')->getQueryLog())
+    $reads = collect(DB::connection('testing')->getQueryLog())
         ->filter(fn ($q) => str_starts_with(strtolower($q['query']), 'select') && str_contains($q['query'], 'telescope_lens_issue_stats'));
-    expect($read)->toBeEmpty();
-    Bus::assertNotDispatched(\DevSarto\TelescopeLens\Jobs\SendIssueAlertJob::class);
 
-    // The next minute's first occurrence reaches the rules, and asks for the hour's count once.
-    $this->travel(1)->minute();
-    DB::connection('testing')->flushQueryLog();
-    $recorder->record([lensException()]);
-    $read = collect(DB::connection('testing')->getQueryLog())
-        ->filter(fn ($q) => str_starts_with(strtolower($q['query']), 'select') && str_contains($q['query'], 'telescope_lens_issue_stats'));
-    expect($read)->toHaveCount(1);
+    expect($reads)->toHaveCount(6);                             // one per occurrence, not one per rule
     Bus::assertDispatchedTimes(\DevSarto\TelescopeLens\Jobs\SendIssueAlertJob::class, 2);
 });
