@@ -73,7 +73,8 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
   stopped before the code (auth, CSRF, a missing row). Where it needs you first (a signed-in
   user, a pruned occurrence, an issue that is not an exception) it is marked incomplete and
   says why. No AI is used; recorded values are masked as on the LLM path and written as safe
-  PHP literals.
+  PHP literals. Also on each issue's page (**Write test**, with Copy). The generated test
+  needs Laravel 11.4 or later (`Exceptions::fake()`).
 
 - **Automatic Jira bugs.** `TELESCOPE_LENS_JIRA_AUTO=high|medium|all` opens a bug by itself
   for new issues at that level or above (`high`: crashes, critical logs, unhandled

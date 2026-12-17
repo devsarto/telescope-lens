@@ -19,6 +19,7 @@
         issueStackOpen:       false,
         issueAnalysisLoading: false,
         issueAnalysisNote:    '',
+        issueTest:            { id: null, source: '', error: '', loading: false },
         pendingIssueId:       null,
         _issuesRequest:       0,
         _issueRequest:        0,
@@ -472,6 +473,23 @@
                     this.selectedIssue = { ...this.selectedIssue, ai_analysis: d.analysis, ai_analysed_at: d.analysed_at, has_analysis: true };
                 })
                 .catch(() => { this.issueAnalysisLoading = false; this.issueAnalysisNote = 'AI analysis request failed.'; });
+        },
+
+        /** Fetch the failing test for the open issue; shown only while that issue stays open. */
+        writeFailingTest() {
+            if (!this.selectedIssue || this.issueTest.loading) return;
+            const id = this.selectedIssue.id;
+            this.issueTest = { id, source: '', error: '', loading: true };
+
+            fetch(`${LENS_PREFIX}/issues/${id}/test`, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+                .then(r => r.json().then(d => ({ ok: r.ok, d })))
+                .then(({ ok, d }) => {
+                    if (this.issueTest.id !== id) return;
+                    this.issueTest = ok
+                        ? { id, source: d.source, error: '', loading: false }
+                        : { id, source: '', error: d.error || 'Could not write the test.', loading: false };
+                })
+                .catch(() => { if (this.issueTest.id === id) this.issueTest = { id, source: '', error: 'Could not write the test.', loading: false }; });
         },
 
         /** Jump from an occurrence to its full Telescope batch in the Explore view. */

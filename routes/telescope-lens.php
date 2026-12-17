@@ -25,6 +25,7 @@ Route::get('/apps',                  [IssueController::class, 'apps']);
 Route::get('/issues',                [IssueController::class, 'index']);
 Route::get('/issues/overview',     [IssueController::class, 'overview']);
 Route::get('/issues/{id}',           [IssueController::class, 'show'])->whereNumber('id');
+Route::get('/issues/{id}/test',      [IssueController::class, 'failingTest'])->whereNumber('id');
 
 // Changes, and AI calls that cost money. They are POST, so the `web` group checks the CSRF token.
 // With `authorization.manage_gate` set, these need that gate on top of the one for viewing.

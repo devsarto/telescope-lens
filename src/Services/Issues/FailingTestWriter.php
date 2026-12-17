@@ -102,7 +102,7 @@ class FailingTestWriter
             $lines[] = "// Thrown at {$issue['file']}:{$issue['line']}";
         }
         $lines[] = '// Written by telescope-lens from what Telescope recorded. It fails while the exception is still';
-        $lines[] = "// reported, or is marked incomplete where it needs you first. Uses Laravel's Exceptions::fake().";
+        $lines[] = "// reported, or is marked incomplete where it needs you first. Needs Laravel 11.4+ (Exceptions::fake).";
 
         return array_map(fn (string $line) => $this->comment($line), $lines);
     }

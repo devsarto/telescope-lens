@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Http\Controllers;
 
 use DevSarto\TelescopeLens\Http\Concerns\EnforcesRateLimit;
 use DevSarto\TelescopeLens\Services\Issues\IssueAnalysisService;
+use DevSarto\TelescopeLens\Services\Issues\FailingTestWriter;
 use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
 use DevSarto\TelescopeLens\Services\Issues\IssueRepository;
 use DevSarto\TelescopeLens\Services\Issues\IssueWorkflow;
@@ -20,6 +21,7 @@ class IssueController extends Controller
         private readonly IssueRepository      $issues,
         private readonly IssueAnalysisService $analysis,
         private readonly IssueWorkflow        $workflow,
+        private readonly FailingTestWriter    $failingTests,
     ) {}
 
     /** Paginated issue list with per-status counts and a 24-hour trend per issue. */
@@ -242,6 +244,16 @@ class IssueController extends Controller
         $user = $request->user();
 
         return (string) ($user?->email ?? $user?->name ?? ($user ? 'user:' . $user->getAuthIdentifier() : 'dashboard'));
+    }
+
+    /** A Pest test that replays the issue and fails while its exception is reported. Read-only. */
+    public function failingTest(int $id): JsonResponse
+    {
+        $source = $this->failingTests->write($id);
+
+        return $source === null
+            ? response()->json(['error' => 'Issue not found'], 404)
+            : response()->json(['source' => $source]);
     }
 
     /** AI root-cause analysis. Stored on the issue; pass refresh=1 to regenerate. */

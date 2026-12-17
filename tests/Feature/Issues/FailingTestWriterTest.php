@@ -177,3 +177,14 @@ it('does not replay an issue that is not an exception', function () {
         ->and($source)->toContain('This is a performance issue')->toContain('markTestIncomplete(')->not->toContain('$this->json(');
 });
 
+it('serves the test to the dashboard, which offers a button for it', function () {
+    $issue = issueWithBatch([['request', ['method' => 'GET', 'uri' => '/orders', 'payload' => [], 'response_status' => 500]]]);
+
+    $this->getJson("/telescope-lens/issues/{$issue->id}/test")->assertOk()
+        ->assertJsonPath('source', fn ($source) => str_contains($source, "\$this->json('GET', '/orders', \$payload);")
+            && str_contains($source, 'Needs Laravel 11.4+'));
+    $this->getJson('/telescope-lens/issues/99999/test')->assertNotFound();
+
+    $this->get('/telescope-lens')->assertOk()->assertSee('writeFailingTest()', false)->assertSee('Write test');
+});
+
