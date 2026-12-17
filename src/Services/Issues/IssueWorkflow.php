@@ -44,7 +44,7 @@ class IssueWorkflow
      * Ignore the issue until something changes.
      *
      * @param  array{until?: string|null, occurrences?: int|null, users?: int|null}  $conditions
-     *         `occurrences` is "this many more"; `users` is a total of affected users.
+     *         `occurrences` and `users` both mean "this many more" than now; both are stored as totals.
      */
     public function snooze(int $id, array $conditions, ?string $by = null): bool
     {
@@ -55,17 +55,17 @@ class IssueWorkflow
 
         $until = ! empty($conditions['until']) ? Carbon::parse($conditions['until'])->toDateTimeString() : null;
         $more  = isset($conditions['occurrences']) && (int) $conditions['occurrences'] > 0 ? (int) $conditions['occurrences'] : null;
-        $users = isset($conditions['users']) && (int) $conditions['users'] > 0 ? (int) $conditions['users'] : null;
+        $moreUsers = isset($conditions['users']) && (int) $conditions['users'] > 0 ? (int) $conditions['users'] : null;
 
         $this->table()->where('id', $id)->update([
             'status'             => IssueRecorder::STATUS_IGNORED,
             'snooze_until'       => $until,
             'snooze_until_count' => $more !== null ? (int) $row->occurrences + $more : null,
-            'snooze_until_users' => $users,
+            'snooze_until_users' => $moreUsers !== null ? (int) $row->users_affected + $moreUsers : null,
             'updated_at'         => $this->now(),
         ]);
 
-        $this->log($id, 'snoozed', $by, data: array_filter(['until' => $until, 'more_occurrences' => $more, 'users' => $users]));
+        $this->log($id, 'snoozed', $by, data: array_filter(['until' => $until, 'more_occurrences' => $more, 'more_users' => $moreUsers]));
 
         return true;
     }

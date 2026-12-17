@@ -54,6 +54,8 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
 - During an exception storm, occurrences past `detail_per_minute` no longer run the alert
   rules, so they cost no extra queries. The next minute's first occurrences still see the
   full count, and several spike rules share one count.
+- A snooze "until N users" now means N more affected users, like "N more occurrences".
+  Before, it was a total, so a number at or below the current count woke the issue at once.
 
 ### Added
 

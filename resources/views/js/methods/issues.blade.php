@@ -424,6 +424,7 @@
                 case 'snoozed':    return 'snoozed it' + [
                     d.until ? ` until ${this.fullTime(d.until)}` : '',
                     d.more_occurrences ? ` for ${d.more_occurrences} more occurrences` : '',
+                    d.more_users ? ` until ${d.more_users} more users are affected` : '',
                     d.users ? ` until ${d.users} users are affected` : '',
                 ].filter(Boolean).join(', or');
                 case 'unsnoozed':  return `woke up: ${d.reason}`;

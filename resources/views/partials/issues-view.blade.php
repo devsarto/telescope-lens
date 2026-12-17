@@ -259,7 +259,7 @@
                                     <span>Or until</span>
                                     <input type="datetime-local" class="ts-filter-input" x-model="issueSnooze.until" aria-label="Until">
                                     <input type="number" min="1" class="ts-filter-input ts-issue-num" x-model="issueSnooze.occurrences" placeholder="N more times" aria-label="More occurrences">
-                                    <input type="number" min="1" class="ts-filter-input ts-issue-num" x-model="issueSnooze.users" placeholder="N users" aria-label="Affected users">
+                                    <input type="number" min="1" class="ts-filter-input ts-issue-num" x-model="issueSnooze.users" placeholder="N more users" aria-label="More affected users">
                                     <button type="button" class="ts-btn ts-btn-primary ts-btn-sm" :disabled="!issueSnooze.until && !issueSnooze.occurrences && !issueSnooze.users" @click="snoozeIssue()">Snooze</button>
                                 </div>
                                 <div class="ts-issue-tile-sub">Whichever comes first wakes it up as unresolved, with an alert.</div>

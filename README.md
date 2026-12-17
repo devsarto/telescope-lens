@@ -307,7 +307,7 @@ Default prefix: `/telescope-lens`
 | `POST` | `/issues/{id}/status` | `{"status": "resolved" \| "ignored" \| "unresolved"}` |
 | `POST` | `/issues/{id}/assign` | `{"assignee": "jane@acme.com"}` (empty to unassign) |
 | `POST` | `/issues/{id}/comments` | `{"body": "…"}` |
-| `POST` | `/issues/{id}/snooze` | Until a time, N more occurrences or N users |
+| `POST` | `/issues/{id}/snooze` | Until a time, N more occurrences or N more affected users |
 | `POST` | `/issues/{id}/merge` / `/unmerge` | Fold duplicates into this issue, or split one off |
 | `POST` | `/issues/bulk` | Resolve, ignore, reopen or delete several issues |
 | `DELETE` | `/issues/{id}` | Delete an issue |
