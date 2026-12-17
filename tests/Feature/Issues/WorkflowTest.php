@@ -134,6 +134,8 @@ it('lets some people look and only others change', function () {
     $this->postJson("/telescope-lens/issues/{$issue->id}/status", ['status' => 'resolved'])->assertStatus(403);
     $this->postJson('/telescope-lens/issues/bulk', ['ids' => [$issue->id], 'action' => 'delete'])->assertStatus(403);
     $this->deleteJson("/telescope-lens/issues/{$issue->id}")->assertStatus(403);
+    $this->postJson("/telescope-lens/issues/{$issue->id}/analyse")->assertStatus(403);       // paid AI calls too
+    $this->postJson('/telescope-lens/batches/some-batch/ai-explain')->assertStatus(403);
     expect(lensIssues()->value('status'))->toBe('unresolved');
 
     Gate::define('manageTelescopeLens', fn ($user = null) => true);

@@ -317,10 +317,10 @@ Default prefix: `/telescope-lens`
 | `GET` | `/performance/series` | Requests, errors and p50 / p95 / p99 over time — `hours`, `method`, `route` |
 | `GET` | `/releases` | Releases with their new issues and regressions |
 | `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
-| `GET` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
+| `POST` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
 | `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) |
 
-Changes (`POST` / `DELETE` on issues) go through the `authorization.manage_gate` gate when one is set.
+Changes (`POST` / `DELETE` on issues) and the AI calls (`analyse`, `ai-explain`) go through the `authorization.manage_gate` gate when one is set.
 
 ### Examples
 

@@ -13,7 +13,6 @@ Route::get('/entries/{uuid}', [SearchController::class, 'show']);
 Route::get('/batch-tree',     [SearchController::class, 'batchTree']);
 Route::get('/sequence',       [SearchController::class, 'sequence']);
 Route::get('/batches/{batchId}/explain', [SearchController::class, 'explainBatch']);
-Route::get('/batches/{batchId}/ai-explain', [SearchController::class, 'aiExplainBatch']);
 Route::get('/types',          [SearchController::class, 'types']);
 Route::get('/tags',           [SearchController::class, 'tags']);
 
@@ -26,10 +25,12 @@ Route::get('/apps',                  [IssueController::class, 'apps']);
 Route::get('/issues',                [IssueController::class, 'index']);
 Route::get('/issues/overview',     [IssueController::class, 'overview']);
 Route::get('/issues/{id}',           [IssueController::class, 'show'])->whereNumber('id');
-Route::post('/issues/{id}/analyse',  [IssueController::class, 'analyse'])->whereNumber('id');
 
-// Changes. With `authorization.manage_gate` set, these need that gate on top of the one for viewing.
+// Changes, and AI calls that cost money. They are POST, so the `web` group checks the CSRF token.
+// With `authorization.manage_gate` set, these need that gate on top of the one for viewing.
 Route::middleware(\DevSarto\TelescopeLens\Http\Middleware\AuthorizeIssueChanges::class)->group(function () {
+    Route::post('/batches/{batchId}/ai-explain', [SearchController::class, 'aiExplainBatch']);
+    Route::post('/issues/{id}/analyse',  [IssueController::class, 'analyse'])->whereNumber('id');
     Route::post('/issues/bulk',          [IssueController::class, 'bulk']);
     Route::delete('/issues/{id}',        [IssueController::class, 'destroy'])->whereNumber('id');
     Route::post('/issues/{id}/status',   [IssueController::class, 'updateStatus'])->whereNumber('id');
