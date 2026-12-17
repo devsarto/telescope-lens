@@ -5,6 +5,8 @@ namespace DevSarto\TelescopeLens\Commands\Concerns;
 use DevSarto\TelescopeLens\Support\LensLog;
 use GuzzleHttp\Client;
 
+use DevSarto\TelescopeLens\Support\PublishedConfig;
+
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\password;
 use function Laravel\Prompts\select;
@@ -415,6 +417,8 @@ trait HasAiProviderWizard
         $diff    = []; // [verb, key, value]
 
         foreach ($this->envWrites as $key => $value) {
+            // A config published before 1.2 reads only the older names: write what it reads.
+            $key     = PublishedConfig::envName($key);
             $value   = str_contains((string) $value, ' ') ? "\"{$value}\"" : $value;
             $pattern = "/^{$key}=(.*)$/m";
             $legacy  = str_starts_with($key, 'TELESCOPE_LENS_') ? 'TELESCOPE_AI_' . substr($key, 15) : null;

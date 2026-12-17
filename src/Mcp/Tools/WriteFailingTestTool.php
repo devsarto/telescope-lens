@@ -18,7 +18,7 @@ class WriteFailingTestTool implements Tool
     {
         return [
             'name'        => 'write_failing_test',
-            'description' => 'Write a Pest test that reproduces an issue and fails while the bug is there: it replays the recorded HTTP request (method, URI, payload) or artisan command, and lists the SQL queries that ran so you know what data to seed. Save it under tests/, run it to see it fail, fix the bug, run it again. Returns PHP source; writes no file.',
+            'description' => 'Write a Pest test that reproduces an issue: it replays the recorded HTTP request (method, URI, payload) or artisan command, lists the SQL queries that ran so you know what data to seed, and fails while the issue\'s exception is still reported. Where it needs a person first (a signed-in user, a pruned occurrence) it is marked incomplete and says why. Save it under tests/, run it to see it fail, fix the bug, run it again. Returns PHP source; writes no file.',
             'inputSchema' => [
                 'type'       => 'object',
                 'properties' => [

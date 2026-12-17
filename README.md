@@ -50,8 +50,9 @@ run it on a second server as well, so it keeps working when your application can
   or natural-language search over everything Telescope recorded.
 - **Failing test from an issue** — `telescope-lens:issues:test 42` (or the
   `write_failing_test` MCP tool) writes a Pest test that replays the recorded request or
-  artisan command and lists the SQL it ran, so you know what to seed. It fails until the
-  bug is fixed. No AI involved; secrets are masked.
+  artisan command and lists the SQL it ran, so you know what to seed. It fails while the
+  exception is still reported, and is marked incomplete where it needs you first (a
+  signed-in user, a pruned occurrence). No AI involved; secrets are masked.
 - **MCP server** — Claude Code, Cursor, Copilot, Codex and others can list issues, read
   stack traces, follow a request's timeline and (once you allow it) mark issues resolved.
 - **Keeps working when things break** — errors are kept on disk while the database is
@@ -197,7 +198,7 @@ Then in your AI CLI:
 | `list_issues` | Open issues with counts, users affected and location. Filter by status / text. |
 | `get_issue` | One issue: stack trace, code at the throw site, trend, recent occurrences. |
 | `update_issue_status` | Resolve, ignore or reopen an issue. Off until `TELESCOPE_LENS_MCP_ALLOW_WRITES=true`. |
-| `write_failing_test` | A Pest test that replays an issue's request or command and fails while the bug is there. |
+| `write_failing_test` | A Pest test that replays an issue's request or command and fails while its exception is reported. |
 
 ### Key filters (`search_telescope_entries`)
 
@@ -235,7 +236,8 @@ flowchart LR
     Browser((Browser)) --> SPA[Alpine SPA]
     AI((AI Assistant)) -- stdio JSON-RPC --> MCP[mcp-server]
     SPA --> SC[SearchController]
-    MCP --> SC
+    MCP --> Tools[MCP tools<br/>one class per tool]
+    Tools --> EQ
     SC --> EQ[EntryQueryService<br/>SQL filters]
     SC --> QP[QueryProcessor<br/>LLM intent]
     SC --> Emb[Embedder]

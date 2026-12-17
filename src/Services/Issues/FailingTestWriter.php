@@ -41,14 +41,17 @@ class FailingTestWriter
         $entries = $this->recordedEntries($issue);
         $request = $this->first($entries, 'request');
         $command = $this->first($entries, 'command');
+        $type    = (string) ($issue['type'] ?? 'exception');
 
         $body = match (true) {
-            $request !== null => $this->requestTest($issue, $request, $entries),
-            $command !== null => $this->commandTest($issue, $command, $entries),
-            default           => $this->skeleton($issue, $entries === []),
+            $type !== 'exception' => $this->skeleton($issue, "This is a {$type} issue, not an exception, so a replay has nothing to assert."),
+            $request !== null     => $this->requestTest($issue, $request, $entries),
+            $command !== null     => $this->commandTest($issue, $command, $entries),
+            $entries === []       => $this->skeleton($issue, 'Telescope no longer holds an occurrence of this issue (pruned, or recorded by an agent on another server), so there is nothing to replay.'),
+            default               => $this->skeleton($issue, 'The occurrence came from neither an HTTP request nor an artisan command (a queued job, say), so it cannot be replayed here.'),
         };
 
-        return "<?php\n\n" . implode("\n", $this->header($issue)) . "\n\n" . $body;
+        return "<?php\n\nuse Illuminate\\Support\\Facades\\Exceptions;\n\n" . implode("\n", $this->header($issue)) . "\n\n" . $body;
     }
 
     /** Entries of the most recent occurrence Telescope still holds, oldest first. */
@@ -91,14 +94,15 @@ class FailingTestWriter
     private function header(array $issue): array
     {
         $lines = [
-            sprintf('// Issue #%d: %s: %s', $issue['id'], $issue['exception_class'], $issue['message']),
+            sprintf('// Issue #%d: %s: %s', $issue['id'], $issue['exception_class'], $this->redactor->redact((string) $issue['message'])),
             sprintf('// Seen %d times by %d users in %s, last at %s%s.', $issue['occurrences'], $issue['users_affected'],
                 $issue['environment'], $issue['last_seen_at'], $issue['last_release'] ? " (release {$issue['last_release']})" : ''),
         ];
         if (! empty($issue['file'])) {
             $lines[] = "// Thrown at {$issue['file']}:{$issue['line']}";
         }
-        $lines[] = '// Written by telescope-lens from what Telescope recorded. It fails while the bug is there.';
+        $lines[] = '// Written by telescope-lens from what Telescope recorded. It fails while the exception is still';
+        $lines[] = "// reported, or is marked incomplete where it needs you first. Uses Laravel's Exceptions::fake().";
 
         return array_map(fn (string $line) => $this->comment($line), $lines);
     }
@@ -108,17 +112,23 @@ class FailingTestWriter
         $method  = strtoupper((string) ($request['method'] ?? 'GET'));
         $uri     = $this->redactor->redact((string) ($request['uri'] ?? '/'));
         $payload = $this->redactor->redactArray(is_array($request['payload'] ?? null) ? $request['payload'] : []);
-        $status  = $request['response_status'] ?? null;
+        $status  = (int) ($request['response_status'] ?? 0);
 
-        $lines = [];
-        $lines[] = "    // The request as Telescope recorded it. Masked values (********, [email], [redacted]…) need real ones.";
+        // Answers that mean the request stopped before the code that failed. The one it gave
+        // when the issue was recorded is left out: it may be what the code answers on purpose.
+        $blocked = array_values(array_diff([401, 403, 404, 419], [$status]));
+
+        $lines = ['    Exceptions::fake();', ''];
+        $lines[] = '    // The request as Telescope recorded it. Masked values (********, [email], [redacted]…) need real ones.';
         $lines[] = '    $payload = ' . $this->export($payload, 1) . ';';
         $lines[] = '';
         $lines = array_merge($lines, $this->userLines($request), $this->queryLines($entries));
         $lines[] = '    $response = $this->json(' . $this->export($method) . ', ' . $this->export($uri) . ', $payload);';
         $lines[] = '';
-        $lines[] = $this->comment("    // It answered {$status} when the issue was recorded.");
-        $lines[] = '    expect($response->status())->toBeLessThan(500);';
+        $lines[] = $this->comment("    // When the issue was recorded it answered {$status}.");
+        $lines[] = '    expect(in_array($response->status(), [' . implode(', ', $blocked) . '], true))->toBeFalse('
+            . $this->export('The request did not reach the code: sign in, seed the rows it reads, or pass the check first.') . ');';
+        $lines[] = '    Exceptions::assertNotReported(' . $this->export((string) $issue['exception_class']) . ');';
 
         return $this->test("does not fail like issue #{$issue['id']} on {$method} " . strtok($uri, '?'), $lines);
     }
@@ -138,29 +148,27 @@ class FailingTestWriter
             }
         }
 
-        $lines = $this->queryLines($entries);
+        $lines = ['    Exceptions::fake();', ''];
+        $lines = array_merge($lines, $this->queryLines($entries));
         $lines[] = '    $this->artisan(' . $this->export($name) . ', ' . $this->export($this->redactor->redactArray($parameters), 1) . ')->assertSuccessful();';
+        $lines[] = '    Exceptions::assertNotReported(' . $this->export((string) $issue['exception_class']) . ');';
 
         return $this->test("does not fail like issue #{$issue['id']} in artisan {$name}", $lines);
     }
 
-    private function skeleton(array $issue, bool $notInTelescope): string
+    private function skeleton(array $issue, string $why): string
     {
-        $why = $notInTelescope
-            ? 'Telescope no longer holds an occurrence of this issue (pruned, or recorded by an agent on another server), so there is nothing to replay.'
-            : 'The occurrence came from neither an HTTP request nor an artisan command (a queued job, say), so it cannot be replayed here.';
-
         $lines = [
             $this->comment("    // {$why}"),
-            $this->comment('    // It happened while: ' . ($issue['culprit'] ?: 'unknown')),
+            $this->comment('    // It happened while: ' . $this->redactor->redact((string) ($issue['culprit'] ?: 'unknown'))),
             '    // Write the steps that lead to it, then assert what should happen instead.',
-            '    $this->markTestIncomplete(' . $this->export("Reproduce {$issue['exception_class']}: {$issue['message']}") . ');',
+            '    $this->markTestIncomplete(' . $this->export('Reproduce ' . $issue['exception_class'] . ': ' . $this->redactor->redact((string) $issue['message'])) . ');',
         ];
 
         return $this->test("does not fail like issue #{$issue['id']}", $lines);
     }
 
-    /** @return list<string> */
+    /** A request made by a signed-in user cannot reach the code until the test signs someone in. */
     private function userLines(array $request): array
     {
         $id = $request['user']['id'] ?? null;
@@ -169,8 +177,9 @@ class FailingTestWriter
         }
 
         return [
-            $this->comment("    // It failed for user {$id}. Sign in as a user like them:"),
+            $this->comment("    // It failed for user {$id}. Sign in as a user like them, then delete the incomplete mark:"),
             '    // $this->actingAs(User::factory()->create());',
+            '    $this->markTestIncomplete(' . $this->export("Sign in as a user like user {$id} first.") . ');',
             '',
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Commands;
 
+use DevSarto\TelescopeLens\Support\PublishedConfig;
 use DevSarto\TelescopeLens\Services\TelemetryStorage;
 use Illuminate\Console\Command;
 use Laravel\Telescope\Contracts\EntriesRepository;
@@ -92,13 +93,18 @@ class InstallCommand extends Command
         $this->components->task('Publishing telescope-lens config', function () {
             $force = $this->option('force');
             if (! $force && file_exists(config_path('telescope-lens.php'))) {
-                return; // Already published — skip silently.
+                return; // Already published: kept as it is.
             }
             $this->callSilently('vendor:publish', [
                 '--tag'   => 'telescope-lens-config',
                 '--force' => $force,
             ]);
         });
+
+        if (PublishedConfig::isOutdated()) {
+            $this->components->warn('Your config/telescope-lens.php is from before 1.2. It reads only TELESCOPE_AI_* names and can turn AI on '
+                . 'from OPENAI_API_KEY or HF_TOKEN. Update it: ' . PublishedConfig::UPDATE_HINT . '.');
+        }
 
         // ── Step 2: Telescope UI injection ─────────────────────────────────
         $this->newLine();

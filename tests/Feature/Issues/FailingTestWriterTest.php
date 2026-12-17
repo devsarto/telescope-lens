@@ -50,7 +50,10 @@ it('replays the recorded request, with the queries to seed', function () {
         ->toContain("'password' => '********',")
         ->toContain('//   select * from orders where id = 5')
         ->toContain('It failed for user 7')
-        ->toContain('expect($response->status())->toBeLessThan(500);')
+        ->toContain("\$this->markTestIncomplete('Sign in as a user like user 7 first.');")
+        ->toContain('expect(in_array($response->status(), [401, 403, 404, 419], true))->toBeFalse(')
+        ->toContain("Exceptions::assertNotReported('App\\\\Exceptions\\\\PaymentFailed');")
+        ->toContain('use Illuminate\\Support\\Facades\\Exceptions;')
         ->toContain('Thrown at app/Services/PaymentService.php:145')
         ->not->toContain('secret-session');
 });
@@ -99,7 +102,8 @@ it('replays an artisan command', function () {
         ->toContain("'--force' => true,")
         ->not->toContain('--queue')
         ->not->toContain('dry-run')
-        ->toContain('->assertSuccessful();');
+        ->toContain('->assertSuccessful();')
+        ->toContain('Exceptions::assertNotReported(');
 });
 
 it('says what is missing when Telescope no longer holds the occurrence', function () {
@@ -124,3 +128,52 @@ it('is offered as an MCP tool and an artisan command', function () {
         ->assertSuccessful();
     $this->artisan('telescope-lens:issues:test', ['id' => 99999])->assertFailed();
 });
+
+/** Runs the body of a generated test inside this test, as the developer would run the file. */
+function runGeneratedTest(object $case, string $source): void
+{
+    preg_match('/function \(\) \{\n(.*)\n\}\);/s', $source, $m);
+    (function () use ($m) {
+        eval('use Illuminate\\Support\\Facades\\Exceptions; ' . $m[1]);
+    })->call($case);
+}
+
+it('fails while the exception is reported, and passes once it is fixed', function () {
+    $fixed = false;
+    Illuminate\Support\Facades\Route::post('/lens-replay/{order}', function () use (&$fixed) {
+        return $fixed ? response()->json(['ok' => true]) : throw new LogicException('order total is negative');
+    });
+    $issue = issueWithBatch(
+        [['request', ['method' => 'POST', 'uri' => '/lens-replay/5', 'payload' => ['qty' => -1], 'response_status' => 500]]],
+        ['exception_class' => 'LogicException', 'message' => 'order total is negative'],
+    );
+    $source = app(FailingTestWriter::class)->write($issue->id);
+
+    expect(fn () => runGeneratedTest($this, $source))->toThrow(PHPUnit\Framework\AssertionFailedError::class);
+
+    $fixed = true;
+    runGeneratedTest($this, $source);
+});
+
+it('does not pass when the request never reaches the code', function () {
+    Illuminate\Support\Facades\Route::get('/lens-guarded', fn () => abort(401));
+    $issue = issueWithBatch([['request', ['method' => 'GET', 'uri' => '/lens-guarded', 'payload' => [], 'response_status' => 500]]]);
+
+    expect(fn () => runGeneratedTest($this, app(FailingTestWriter::class)->write($issue->id)))
+        ->toThrow(PHPUnit\Framework\AssertionFailedError::class, 'did not reach the code');
+});
+
+it('keeps the answer the issue gave out of the blocked list', function () {
+    $issue = issueWithBatch([['request', ['method' => 'GET', 'uri' => '/orders/9', 'payload' => [], 'response_status' => 404]]]);
+
+    expect(app(FailingTestWriter::class)->write($issue->id))->toContain('[401, 403, 419]');
+});
+
+it('does not replay an issue that is not an exception', function () {
+    $issue = issueWithBatch([['request', ['method' => 'GET', 'uri' => '/slow', 'payload' => [], 'response_status' => 200]]], ['type' => 'performance']);
+
+    $source = app(FailingTestWriter::class)->write($issue->id);
+    expect(lintPhp($source))->toBe('ok')
+        ->and($source)->toContain('This is a performance issue')->toContain('markTestIncomplete(')->not->toContain('$this->json(');
+});
+

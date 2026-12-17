@@ -71,7 +71,8 @@ flowchart LR
 
     EQ --> TS_DB
     Job --> TS_DB
-    MCP --> SC
+    MCP --> Tools[MCP tools]
+    Tools --> EQ
 ```
 
 ---

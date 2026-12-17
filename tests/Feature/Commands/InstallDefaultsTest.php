@@ -153,3 +153,55 @@ it('renames an older TELESCOPE_AI_ line instead of adding a second one', functio
     expect(lensEnvFile($this->tmp))->toContain("TELESCOPE_LENS_LLM_DRIVER=none\nTELESCOPE_LENS_QUERY_PROCESSING=false")
         ->not->toContain('TELESCOPE_AI_');
 });
+
+// ─── A config published before 1.2 ─────────────────────────────────────────
+
+function publishOldConfig(string $dir): void
+{
+    // The shape 1.1.1 published: only TELESCOPE_AI_* names, and AI on from an app's own key.
+    file_put_contents($dir . '/config/telescope-lens.php', <<<'PHP'
+<?php
+return [
+    'embedding' => ['provider' => env('TELESCOPE_AI_EMBEDDING_PROVIDER', env('TELESCOPE_AI_PROVIDER', env('HF_TOKEN') ? 'huggingface' : 'none'))],
+    'llm' => ['driver' => env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_AI_PROVIDER', env('OPENAI_API_KEY') ? 'openai' : 'none'))],
+];
+PHP);
+}
+
+it('writes the names an older published config reads, so choosing none still turns AI off', function () {
+    publishOldConfig($this->tmp);
+    file_put_contents($this->tmp . '/.env', "APP_NAME=Shop\nOPENAI_API_KEY=sk-x\nTELESCOPE_AI_LLM_DRIVER=openai\n");
+
+    $this->artisan('telescope-lens:configure', ['--llm' => true])
+        ->expectsQuestion('LLM for query understanding and root cause?', 'none')
+        ->assertSuccessful();
+
+    expect(lensEnvFile($this->tmp))->toContain('TELESCOPE_AI_LLM_DRIVER=none')
+        ->not->toContain('TELESCOPE_LENS_LLM_DRIVER');
+
+    putenv('TELESCOPE_AI_LLM_DRIVER=none');
+    putenv('OPENAI_API_KEY=sk-x');
+    try {
+        expect((require $this->tmp . '/config/telescope-lens.php')['llm']['driver'])->toBe('none');
+    } finally {
+        putenv('TELESCOPE_AI_LLM_DRIVER');
+        putenv('OPENAI_API_KEY');
+    }
+});
+
+it('warns about a config published before 1.2', function () {
+    publishOldConfig($this->tmp);
+
+    $this->artisan('telescope-lens:status')->expectsOutputToContain('published before 1.2');
+    $this->artisan('telescope-lens:install', ['--quick' => true])->expectsOutputToContain('from before 1.2')->assertSuccessful();
+
+    expect(lensEnvFile($this->tmp))->toContain('TELESCOPE_AI_LLM_DRIVER=none')->not->toContain('TELESCOPE_LENS_LLM_DRIVER');
+});
+
+it('makes no call when no embedding provider is chosen, whatever keys the app holds', function () {
+    config(['telescope-lens.embedding.provider' => 'none', 'telescope-lens.embedding.hf_api_key' => 'hf_x']);
+
+    expect(fn () => (new \DevSarto\TelescopeLens\Services\Embedder())->embed('anything'))
+        ->toThrow(RuntimeException::class, 'No embedding provider is chosen');
+});
+

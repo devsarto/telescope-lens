@@ -18,6 +18,15 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
 - **One prefix.** Every setting is now named `TELESCOPE_LENS_*`. The older `TELESCOPE_AI_*`
   names still work; when both are set, `TELESCOPE_LENS_*` wins. `telescope-lens:configure`
   renames the old lines it rewrites.
+- **A config published before 1.2 keeps the old behaviour.** Laravel merges package config
+  shallowly, so a `config/telescope-lens.php` from 1.1 still reads only `TELESCOPE_AI_*` and
+  can turn AI on from an app's own key (1.1.0 turned it on by default). `status` and
+  `install` say so; update it with `php artisan vendor:publish --tag=telescope-lens-config --force`
+  and re-apply your changes. Until then `configure` keeps writing the names it reads.
+- **AI analysis needs the manage gate.** With `authorization.manage_gate` set, "AI root
+  cause" and "AI explain" need that gate too, since each call costs money.
+- **Snooze "until N users" means N more**, like "N more occurrences". Before, it was a
+  total, so a number at or below the current count woke the issue at once.
 
 ### Storage and delivery
 
@@ -51,20 +60,20 @@ history. Migration `000008` tracks skipped and overlapping runs and records tick
   them `->name('…')` for a stable row. A task removed from the schedule or given a new time
   leaves the dashboard a day later.
 - The batch "AI explain" button works again: its route accepted only GET while the dashboard
-  sent POST. It is now POST only, so a link or image tag cannot start a paid LLM call, and
-  with `authorization.manage_gate` set, both AI analysis routes need that gate.
+  sent POST. It is now POST only, so a link or image tag cannot start a paid LLM call.
 - Spike rules read an issue's hourly count once per occurrence, however many there are.
-  Before, each spike rule ran its own query, including during an exception storm.
-- A snooze "until N users" now means N more affected users, like "N more occurrences".
-  Before, it was a total, so a number at or below the current count woke the issue at once.
+  Before, each spike rule ran its own query. A storm still costs one read per occurrence.
 
 ### Added
 
 - **A failing test from an issue.** `telescope-lens:issues:test ID` and the MCP tool
   `write_failing_test` write a Pest test that replays the issue's recorded HTTP request or
-  artisan command, list the SQL it ran so you know what to seed, and fail until the bug is
-  fixed. No AI is used; recorded values are masked as on the LLM path and written as safe
-  PHP literals. If Telescope no longer holds the occurrence, the test is a marked skeleton.
+  artisan command and lists the SQL it ran so you know what to seed. It fakes the exception
+  handler and fails while the issue's exception is still reported, or when the request is
+  stopped before the code (auth, CSRF, a missing row). Where it needs you first (a signed-in
+  user, a pruned occurrence, an issue that is not an exception) it is marked incomplete and
+  says why. No AI is used; recorded values are masked as on the LLM path and written as safe
+  PHP literals.
 
 - **Automatic Jira bugs.** `TELESCOPE_LENS_JIRA_AUTO=high|medium|all` opens a bug by itself
   for new issues at that level or above (`high`: crashes, critical logs, unhandled

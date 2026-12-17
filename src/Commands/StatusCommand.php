@@ -9,6 +9,7 @@ use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
 use DevSarto\TelescopeLens\Services\Transport\Spool;
 use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
 use DevSarto\TelescopeLens\Support\LlmAvailability;
+use DevSarto\TelescopeLens\Support\PublishedConfig;
 use Illuminate\Console\Command;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -107,6 +108,10 @@ class StatusCommand extends Command
         $llmModel  = config("telescope-lens.llm.{$llmDriver}.model", '—');
         $this->components->twoColumnDetail('LLM', LlmAvailability::configured() ? "{$llmDriver} / {$llmModel}" : '<fg=gray>none</>');
         // A key the app holds for itself is not a choice to send telemetry: say how to opt in.
+        if (PublishedConfig::isOutdated()) {
+            $this->warn('config/telescope-lens.php was published before 1.2: it reads only TELESCOPE_AI_* names and can turn AI on '
+                . 'from OPENAI_API_KEY or HF_TOKEN. Update it: ' . PublishedConfig::UPDATE_HINT . '.');
+        }
         foreach (array_filter([EmbeddingAvailability::optInHint(), LlmAvailability::optInHint()]) as $hint) {
             $this->line("  <fg=gray>{$hint}</>");
         }

@@ -72,6 +72,11 @@ class Embedder implements EmbedderContract
 
     protected function generateEmbedding(string $text): array
     {
+        // Nothing is sent anywhere until a provider is chosen, whatever keys the app holds.
+        if (in_array($this->provider, ['', 'none', 'off', 'disabled', 'null'], true)) {
+            throw new \RuntimeException('No embedding provider is chosen (TELESCOPE_LENS_EMBEDDING_PROVIDER).');
+        }
+
         if ($this->provider === 'auto') {
             return $this->embedWithAutoDetection($text);
         }
