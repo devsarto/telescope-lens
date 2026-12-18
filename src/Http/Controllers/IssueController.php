@@ -28,19 +28,11 @@ class IssueController extends Controller
     public function index(Request $request): JsonResponse
     {
         try {
-            return response()->json($this->issues->list([
-                'status'      => (string) $request->query('status', IssueRecorder::STATUS_UNRESOLVED),
-                'q'           => (string) $request->query('q', ''),
-                'sort'        => (string) $request->query('sort', 'last_seen'),
-                'environment' => (string) $request->query('environment', ''),
-                'app'         => (string) $request->query('app', ''),
-                'level'       => (string) $request->query('level', ''),
-                'type'        => (string) $request->query('type', ''),
-                'assignee'    => (string) $request->query('assignee', ''),
-                'handled'     => (string) $request->query('handled', ''),
-                'tag'         => (string) $request->query('tag', ''),
-                'page'        => (int) $request->query('page', 1),
-                'per_page'    => (int) $request->query('per_page', 25),
+            return response()->json($this->issues->list($this->listFilters($request) + [
+                'status'   => (string) $request->query('status', IssueRecorder::STATUS_UNRESOLVED),
+                'sort'     => (string) $request->query('sort', 'last_seen'),
+                'page'     => (int) $request->query('page', 1),
+                'per_page' => (int) $request->query('per_page', 25),
             ]));
         } catch (\Illuminate\Database\QueryException $e) {
             // Only look at the schema once something has gone wrong, not on every request.
@@ -57,10 +49,23 @@ class IssueController extends Controller
     /** The last 24 hours at a glance, for the panel shown before an issue is picked. */
     public function overview(Request $request): JsonResponse
     {
-        return response()->json($this->issues->overview([
-            'environment' => (string) $request->query('environment', ''),
-            'app'         => (string) $request->query('app', ''),
-        ]));
+        return response()->json($this->issues->overview($this->listFilters($request)));
+    }
+
+    /**
+     * What narrows the list besides its status tab. The overview takes the same ones, so
+     * its numbers always describe the list next to it.
+     *
+     * @return array<string, string>
+     */
+    private function listFilters(Request $request): array
+    {
+        $filters = [];
+        foreach (['q', 'environment', 'app', 'level', 'type', 'assignee', 'handled', 'tag'] as $key) {
+            $filters[$key] = (string) $request->query($key, '');
+        }
+
+        return $filters;
     }
 
     public function show(int $id): JsonResponse

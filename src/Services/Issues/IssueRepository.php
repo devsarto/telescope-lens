@@ -125,7 +125,11 @@ class IssueRepository
             'new_24h'       => $this->filtered($filters)->where('first_seen_at', '>=', $since)->count(),
             'regressed_24h' => $this->filtered($filters)->where('regressed_at', '>=', $since)->count(),
             'unresolved'    => $open()->count(),
-            'by_level'      => $open()->select('level', DB::raw('count(*) as n'))->groupBy('level')->pluck('n', 'level')->map(fn ($n) => (int) $n)->all(),
+            // Every level, whatever the level filter, as in the filter menus: the bar shows
+            // the spread and marks the level picked.
+            'by_level'      => $this->filtered(array_merge($filters, ['level' => '']))
+                ->where('status', IssueRecorder::STATUS_UNRESOLVED)
+                ->select('level', DB::raw('count(*) as n'))->groupBy('level')->pluck('n', 'level')->map(fn ($n) => (int) $n)->all(),
             'loudest'       => $loudest->map(fn ($r) => isset($rows[$r->issue_id]) ? [
                 'id'          => (int) $r->issue_id,
                 'short_class' => class_basename(str_replace('\\', '/', (string) $rows[$r->issue_id]->exception_class)),

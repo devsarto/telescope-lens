@@ -128,6 +128,15 @@ class SearchController extends Controller
         $filters  = $this->filterBuilder->buildFilters($request);
         $rawQuery = $request->query('q');
 
+        // index_only picks one row per batch for the default view. Telescope also clears
+        // should_display_on_index on every earlier occurrence of a repeated exception, so as
+        // a filter it would cut "type = exception" (or a keyword search) down to one row per
+        // exception, while the type menu counts them all. A list or a search shows every entry.
+        $batchRoots = ! $rawQuery && ! empty($filters['index_only']) && empty($filters['type']);
+        if (! $batchRoots) {
+            unset($filters['index_only']);
+        }
+
         if ($rawQuery) {
             // One row past the page says whether there is a next one.
             $entries = $this->queryService->fallbackSearch($rawQuery, $filters, $limit + 1);
@@ -145,7 +154,7 @@ class SearchController extends Controller
 
         // Batch-view mode: one representative entry per batch.
         // When a type filter is active, fall through to flat list (like Telescope's own Jobs/Exceptions pages).
-        if (!empty($filters['index_only']) && empty($filters['type'])) {
+        if ($batchRoots) {
             [$entries, $hasMore] = $this->batchViewService->getBatchViewRoots($filters, $limit);
         } else {
             $entries = $this->batchViewService->getRecentEntries($filters, $limit + 1);
@@ -271,9 +280,15 @@ class SearchController extends Controller
         return response()->json($this->analysisService->aiAnalyse($result));
     }
 
-    public function types(): JsonResponse
+    /** Entries per type, within the time range, user and tag filters that apply to every type. */
+    public function types(Request $request): JsonResponse
     {
-        return response()->json(['types' => $this->queryService->getTypeCounts()]);
+        $filters = array_intersect_key(
+            $this->filterBuilder->buildFilters($request),
+            array_flip(['date_range', 'user_id', 'tag']),
+        );
+
+        return response()->json(['types' => $this->queryService->getTypeCounts(array_filter($filters))]);
     }
 
     public function tags(Request $request): JsonResponse

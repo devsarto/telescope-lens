@@ -217,6 +217,21 @@ it('shows all entries of a type individually when index_only and type filter are
     }
 });
 
+it('lists every occurrence of a repeated exception, as the type counts do', function () {
+    // Telescope keeps only the latest occurrence of an exception on its index: it clears
+    // should_display_on_index on the earlier ones with the same family_hash.
+    $older  = TelescopeEntryFactory::new()->type('exception')->familyHash('payment-timeout')->content(['class' => 'RuntimeException', 'message' => 'Payment gateway timeout'])->shouldNotDisplayOnIndex()->create();
+    $latest = TelescopeEntryFactory::new()->type('exception')->familyHash('payment-timeout')->content(['class' => 'RuntimeException', 'message' => 'Payment gateway timeout'])->create();
+
+    $count = collect($this->getJson('/telescope-lens/types')->json('types'))->firstWhere('type', 'exception')['count'];
+    $listed = collect($this->getJson('/telescope-lens/entries?index_only=1&type=exception')->json('entries'))->pluck('uuid');
+    $found  = collect($this->getJson('/telescope-lens/entries?index_only=1&q=gateway')->json('entries'))->pluck('uuid');
+
+    expect($count)->toBe(2)
+        ->and($listed->all())->toEqualCanonicalizing([$older->uuid, $latest->uuid])
+        ->and($found->all())->toContain($older->uuid, $latest->uuid);
+});
+
 it('includes batch_stats when index_only is set', function () {
     // Arrange — one primary request + query/log siblings + exception
     $batchId = 'batch-stats-test-001';

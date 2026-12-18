@@ -175,12 +175,14 @@
                                 <span class="ts-ostat-l">Open issues by level</span>
                                 <div class="ts-levelbar">
                                     <template x-for="lvl in overviewLevels()" :key="lvl.level">
-                                        <span class="ts-levelbar-seg" :class="`lvl-${lvl.level}`" :style="`flex-grow:${lvl.n}`" :title="`${lvl.n} ${lvl.level}`"></span>
+                                        <span class="ts-levelbar-seg" :class="[`lvl-${lvl.level}`, { dim: issueFilters.level && issueFilters.level !== lvl.level }]" :style="`flex-grow:${lvl.n}`" :title="`${lvl.n} open ${lvl.level}`"></span>
                                     </template>
                                 </div>
                                 <div class="ts-levelbar-legend">
                                     <template x-for="lvl in overviewLevels()" :key="lvl.level">
-                                        <button type="button" class="ts-levelbar-key" @click="setIssueFilter('level', lvl.level)">
+                                        <button type="button" class="ts-levelbar-key" @click="pickOverviewLevel(lvl.level)"
+                                            :class="{ active: issueFilters.level === lvl.level }" :aria-pressed="issueFilters.level === lvl.level"
+                                            :title="issueFilters.level === lvl.level && issueStatus === 'unresolved' ? 'Show every level again' : `Show the ${lvl.n} open ${lvl.level} issues`">
                                             <span class="ts-fmenu-dot" :class="`lvl-${lvl.level}`"></span>
                                             <span x-text="`${lvl.level} ${lvl.n}`"></span>
                                         </button>

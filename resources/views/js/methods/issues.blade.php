@@ -175,10 +175,10 @@
                 .map(d => ({ ...d, options: options(d.key) }));
         },
 
+        /** The overview describes the list beside it: same search and filters, any status. */
         loadIssueOverview() {
-            const params = new URLSearchParams();
-            if (this.issueFilters.environment) params.set('environment', this.issueFilters.environment);
-            if (this.issueFilters.app) params.set('app', this.issueFilters.app);
+            const params = this._issueParams(1);
+            for (const key of ['status', 'sort', 'page', 'per_page']) params.delete(key);
             fetch(`${LENS_PREFIX}/issues/overview?${params}`, { headers: { Accept: 'application/json' } })
                 .then(r => r.ok ? r.json() : {}).then(d => { this.issueOverview = d || {}; }).catch(() => {});
         },
@@ -187,6 +187,18 @@
             const order = ['fatal', 'emergency', 'alert', 'critical', 'error', 'warning'];
             return Object.entries(this.issueOverview.by_level || {}).map(([level, n]) => ({ level, n }))
                 .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
+        },
+
+        /**
+         * A level in "Open issues by level": its counts are open issues, so show the open
+         * ones of that level. The level already picked clears the filter again.
+         */
+        pickOverviewLevel(level) {
+            const same = this.issueFilters.level === level && this.issueStatus === 'unresolved';
+            this.issueFilters.level = same ? '' : level;
+            this.issueStatus        = 'unresolved';
+            this.loadIssues();
+            this._pushUrl();
         },
 
         setIssueFilter(key, value) {

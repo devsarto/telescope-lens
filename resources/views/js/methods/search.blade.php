@@ -28,6 +28,7 @@
         search() {
             // Only the latest search may fill the list: an older, slower response is dropped.
             const token = ++this.searchToken;
+            this.loadTypes();
             this.loading       = true;
             this.loadingMore   = false;
             this.searchError   = '';

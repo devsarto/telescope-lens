@@ -224,3 +224,23 @@ it('counts what each filter choice would leave, and sums up the last day', funct
         ->and($overview['by_level'])->toEqualCanonicalizing(['fatal' => 1, 'error' => 1])
         ->and($overview['new_24h'])->toBe(3);
 });
+
+it('sums up the same issues the list shows, under every filter it has', function () {
+    lensIssue(['level' => 'error', 'type' => 'exception', 'message' => 'Card declined', 'assignee' => 'maya@acme.test']);
+    lensIssue(['level' => 'error', 'type' => 'exception', 'message' => 'Card declined']);
+    lensIssue(['level' => 'warning', 'type' => 'exception', 'message' => 'Card declined']);
+    lensIssue(['level' => 'error', 'type' => 'log', 'message' => 'Stock sync failed']);
+    lensIssue(['level' => 'error', 'type' => 'exception', 'message' => 'Card declined', 'status' => 'ignored']);
+
+    foreach (['type=exception', 'q=declined', 'assignee=none', 'type=exception&level=error'] as $query) {
+        $list     = $this->getJson("/telescope-lens/issues?status=unresolved&{$query}")->assertOk()->json();
+        $overview = $this->getJson("/telescope-lens/issues/overview?{$query}")->assertOk()->json();
+
+        expect($overview['unresolved'])->toBe($list['counts']['unresolved'], $query)
+            // The level breakdown ignores the level filter, like the filter menus do.
+            ->and($overview['by_level'])->toEqualCanonicalizing($list['facets']['level'], $query);
+    }
+
+    expect($this->getJson('/telescope-lens/issues/overview?type=exception&level=error')->json('by_level'))
+        ->toEqualCanonicalizing(['error' => 2, 'warning' => 1]);
+});
