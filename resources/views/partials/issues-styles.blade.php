@@ -426,6 +426,8 @@
         .ts-levelbar-legend { display: flex; flex-wrap: wrap; gap: 12px; }
         .ts-levelbar-key { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font-size: 12px; color: var(--ts-text, #0f172a); cursor: pointer; }
         .ts-levelbar-key:hover { text-decoration: underline; }
+        .ts-levelbar-seg.dim { opacity: 0.25; }
+        .ts-levelbar-key.active { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
         .ts-loud { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; cursor: pointer;
             border: 1px solid var(--ts-border, #e2e8f0); border-radius: 10px; background: var(--ts-bg, #fff); }
         .ts-loud:hover { border-color: var(--ts-accent, #6366f1); }

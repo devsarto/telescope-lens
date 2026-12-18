@@ -11,6 +11,7 @@
         resultType:   '',
         searchError:  '',
         searchToken:  0,
+        _typesToken:  0,
         types:        [],
 
         filters: {
@@ -61,8 +62,7 @@
         init() {
             this.darkMode = localStorage.getItem('ts-dark-mode') === '1';
             this._restoreFromUrl();
-            this.loadTypes();
-            this.search();
+            this.search();   // loads the type counts too
             if (this.view === 'issues') this.loadIssues(); else this.loadIssueCounts();
             if (this.view === 'performance') this.loadPerfView();
             this.startIssuePolling();
@@ -168,10 +168,23 @@
                 'mail', 'notification', 'schedule', 'event', 'client_request',
             ];
 
-            fetch(`${LENS_PREFIX}/types`)
+            // Counted under the filters every type shares, so "exception (12)" is what the list will hold.
+            const params = new URLSearchParams();
+            for (const key of ['time_range', 'date_from', 'date_to', 'user_id', 'tag']) {
+                if (this.filters[key]) params.set(key, this.filters[key]);
+            }
+            const token = ++this._typesToken;
+
+            fetch(`${LENS_PREFIX}/types?${params}`)
                 .then(r => r.json())
                 .then(d => {
+                    if (token !== this._typesToken) return;
                     const fromDb = d.types || [];
+                    // The selected type stays in the menu at 0, or the select would show "All"
+                    // while the list is still filtered by it.
+                    if (this.filters.type && !fromDb.some(t => t.type === this.filters.type)) {
+                        fromDb.push({ type: this.filters.type, count: 0 });
+                    }
                     const dbMap  = Object.fromEntries(fromDb.map(t => [t.type, t.count]));
 
                     // Known types in priority order, then any unknown custom types appended

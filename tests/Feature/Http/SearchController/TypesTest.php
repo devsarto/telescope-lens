@@ -57,3 +57,20 @@ it('returns zero types when no entries exist', function () {
     $response->assertStatus(200);
     $response->assertJson(['types' => []]);
 });
+
+it('counts only what the shared Explore filters leave, so a count matches its list', function () {
+    TelescopeEntryFactory::new()->type('exception')->createdAt(now()->subMinutes(10)->toDateTimeString())->create();
+    TelescopeEntryFactory::new()->type('exception')->createdAt(now()->subDays(3)->toDateTimeString())->create();
+    TelescopeEntryFactory::new()->type('request')->createdAt(now()->subDays(3)->toDateTimeString())->create();
+
+    $count = fn (string $query) => collect($this->getJson("/telescope-lens/types?{$query}")->json('types'))->keyBy('type')
+        ->map(fn ($t) => (int) $t['count'])->all();
+
+    expect($count(''))->toEqualCanonicalizing(['exception' => 2, 'request' => 1])
+        ->and($count('time_range=1h'))->toBe(['exception' => 1])
+        // Type-specific filters do not narrow the counts: the panel drops them for other types.
+        ->and($count('time_range=1h&status=500'))->toBe(['exception' => 1]);
+
+    $listed = $this->getJson('/telescope-lens/entries?index_only=1&type=exception&time_range=1h')->json('entries');
+    expect($listed)->toHaveCount(1);
+});

@@ -208,9 +208,14 @@ class EntryQueryService
     /**
      * Return all non-hidden entry types with their counts, ordered by frequency.
      */
-    public function getTypeCounts(): array
+    /**
+     * Entries per type. Given the Explore filters, counts only what they leave, so a
+     * type's number matches the list it opens; type-specific filters (status, method,
+     * level) are the caller's to leave out.
+     */
+    public function getTypeCounts(array $filters = []): array
     {
-        return $this->telescopeQuery()
+        return $this->filterBuilder->applyFiltersToBuilder($this->telescopeQuery(), $filters)
             ->select('type')
             ->selectRaw('COUNT(*) as count')
             ->whereNotIn('type', EntryType::hiddenValues())

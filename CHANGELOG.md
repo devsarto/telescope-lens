@@ -4,6 +4,23 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Explore showed 3 exceptions where the type menu said 120.** Telescope keeps only the
+  latest occurrence of a repeated exception on its index, and the dashboard's `index_only`
+  flag was applied as a filter, so picking a type or searching listed one row per exception.
+  `index_only` now only picks one row per batch in the default view; a type list or a
+  keyword search shows every entry.
+- **Explore type counts ignored the other filters.** "exception (120)" stayed 120 under
+  "Last hour", a date range, a user or a tag. The counts now follow those filters and
+  refresh with each search; the selected type stays in the menu at 0.
+- **"Open issues by level" did not match the list.** Its counts are open issues, but a
+  click kept the current tab (Resolved or Ignored), and the panel ignored the search, type
+  and assignee filters. A click now opens the Unresolved tab at that level (a second click
+  clears it), the picked level is marked, and the panel uses the list's filters.
+
 ## [1.3.0] — 2026-12-18
 
 ### Added
