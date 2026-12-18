@@ -20,7 +20,7 @@
                                                 <template x-if="(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0) > 0">
                                                     <span style="color:#dc2626;font-weight:600" x-text="`${(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0)} issue${((timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0))>1?'s':''}`"></span>
                                                 </template>
-                                                <template x-if="timeline.route">
+                                                <template x-if="timeline.route && issuesEnabled">
                                                     <button type="button" class="ts-btn-sm ts-route-link" @click="openPerfRoute(timeline.route)"
                                                         :title="`Charts and requests of ${timeline.route.method} ${timeline.route.route}`"
                                                         x-text="`${timeline.route.method} ${timeline.route.route} on Performance →`"></button>

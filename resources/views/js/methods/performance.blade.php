@@ -1,5 +1,5 @@
         // ─── Performance view ──────────────────────────────
-        perf:        { enabled: false, routes: [], cron: [] },
+        perf:        { enabled: false, hours: 24, routes: [], summary: null, cron: [] },
         perfHours:   24,
         perfSort:    'p95',
         perfLoading: false,
@@ -33,7 +33,7 @@
                 if (res.ok) {
                     const data = await res.json();
                     if (request.signal.aborted) return;
-                    this.perf = { enabled: data.enabled, routes: data.routes || [], cron: data.cron || [] };
+                    this.perf = { enabled: data.enabled, hours: data.hours || this.perfHours, routes: data.routes || [], summary: data.summary || null, cron: data.cron || [] };
                     this._sortPerf();
                 }
             } catch (e) {
@@ -67,6 +67,7 @@
             this.loadPerfSeries();
             this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
             if (this.perfRoute) this.loadPerfRequests();
+            this._pushUrl();
         },
 
         // ─── The requests behind a route's numbers ─────────
@@ -129,11 +130,13 @@
             this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
         },
 
-        /** From a request's own Performance tab to its route's numbers: the charts and requests of that route. */
+        /**
+         * From a request's own Performance tab to its route's numbers: the charts and requests of that
+         * route. Nothing changes unless the Performance page can be opened, and the Explore filters stay as they are.
+         */
         openPerfRoute(route) {
-            if (!route) return;
+            if (!route || !this.issuesEnabled) return;
             this.perfRoute    = { method: route.method, route: route.route };
-            this.filters.batch_id = '';
             this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
             this.setView('performance');
         },
@@ -231,16 +234,14 @@
             return perHour >= 1 ? `${Math.round(perHour)}/h` : '<1/h';
         },
 
-        /** The whole application over the period, from the per-route rows (percentiles weighted by requests). */
+        /** The whole application over the period. */
         perfSummary() {
-            const routes = this.perf.routes, count = routes.reduce((s, r) => s + r.count, 0) || 0;
-            const errors = routes.reduce((s, r) => s + Math.round(r.count * r.error_rate / 100), 0);
-            const weighted = (key) => count ? routes.reduce((s, r) => s + (r[key] || 0) * r.count, 0) / count : 0;
-            const rpm = count / (this.perfHours * 60);
+            // As the server counted it: exact counts, and a percentile of the merged histogram.
+            const s = this.perf.summary || {}, routes = this.perf.routes;
             return {
-                count, errors, errorRate: count ? errors / count * 100 : 0,
-                p50: count ? weighted('p50') : null, queries: weighted('queries_per_request'),
-                rate: this.perfRate(rpm),
+                count: s.count || 0, errors: s.errors || 0, errorRate: s.error_rate || 0,
+                p50: s.count ? s.p50 : null, queries: s.queries_per_request || 0,
+                rate: this.perfRate(s.count ? s.count / ((this.perf.hours || this.perfHours) * 60) : 0),
                 slowest: routes.reduce((top, r) => (!top || r.p95 > top.p95) ? r : top, null),
             };
         },

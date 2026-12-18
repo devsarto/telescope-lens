@@ -9,7 +9,7 @@
                                         <div class="ts-tl-header">
                                             <div class="ts-tl-header-left">
                                                 <span class="ts-tl-event-count" x-text="timeline.total + ' events'"></span>
-                                                <span class="ts-tl-truncated" title="Telescope stores times to the second, so bars follow the order entries were recorded and how long each took.">bars: recorded order × duration</span>
+                                                <span class="ts-tl-truncated" title="Telescope stores times to the second, so start times are not known. Entries are in recorded order; each bar is how long that entry took, not when it ran.">bars: duration of each entry, not clock time</span>
                                                 <span class="ts-tl-truncated" x-show="timeline.truncated" x-text="`(showing first ${timeline.limit})`"></span>
                                             </div>
                                             <div class="ts-tl-header-right">
@@ -84,7 +84,7 @@
                                                     <div>
                                                         <div class="ts-timeline-item" @click="toggleTimelineRow(item.uuid)">
                                                             <div class="ts-timeline-delta">
-                                                                <div x-text="`+${fmtMs(wfLayout().map[item.uuid]?.start || 0)}`" style="color:#9ca3af" title="Offset from the start of the request, from recorded order and durations"></div>
+                                                                <div x-text="`#${entryOrder(item)}`" style="color:#9ca3af" title="Position in recorded order. Start times are not recorded."></div>
                                                                 <template x-if="item.duration_own_ms != null">
                                                                     <div x-text="formatDuration(item.duration_own_ms)" class="ts-timeline-dur"></div>
                                                                 </template>
@@ -138,9 +138,11 @@
                                                                                 <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
                                                                             </template>
                                                                         </div>
+                                                                        {{-- Decorative: the entry's duration is also in the text beside it. --}}
                                                                         <div class="ts-wf" aria-hidden="true">
-                                                                            <span class="ts-wf-bar" :class="[item.type, { failed: item.type === 'span' && item.content?.status === 'error' }]"
-                                                                                :style="`left:${waterfallPos(item).left}%;width:${waterfallPos(item).width}%;--wf:${typeColor(item.type)}`"></span>
+                                                                            <span class="ts-wf-bar" x-show="waterfallPos(item).state !== 'missing'"
+                                                                                :class="[item.type, waterfallPos(item).state, { failed: item.type === 'span' && item.content?.status === 'error' }]"
+                                                                                :style="`width:${waterfallPos(item).width}%;--wf:${typeColor(item.type)}`"></span>
                                                                         </div>
                                                                         {{-- Pretty stack trace --}}
                                                                         <template x-if="item.stack && item.stack.length > 0">

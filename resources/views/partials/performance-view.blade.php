@@ -26,7 +26,7 @@
                 </div>
 
                 {{-- Whole application, this period --}}
-                <div class="ts-perf-summary" x-show="perf.enabled && perf.routes.length > 0" x-cloak>
+                <div class="ts-perf-overview" x-show="perf.enabled && perf.summary && perf.routes.length > 0" x-cloak>
                     <div class="ts-perf-tile">
                         <div class="ts-perf-tile-label">Requests</div>
                         <div class="ts-perf-tile-value" x-text="compactNumber(perfSummary().count)"></div>
@@ -40,7 +40,7 @@
                     <div class="ts-perf-tile">
                         <div class="ts-perf-tile-label">Typical response</div>
                         <div class="ts-perf-tile-value" x-text="perfMs(perfSummary().p50)"></div>
-                        <div class="ts-perf-tile-sub">p50, weighted by requests</div>
+                        <div class="ts-perf-tile-sub">p50 of all requests</div>
                     </div>
                     <div class="ts-perf-tile">
                         <div class="ts-perf-tile-label">Slowest route p95</div>
@@ -50,7 +50,7 @@
                     <div class="ts-perf-tile">
                         <div class="ts-perf-tile-label">Queries per request</div>
                         <div class="ts-perf-tile-value" :class="perfSummary().queries >= 30 ? 'warn' : ''" x-text="perfSummary().queries.toFixed(1)"></div>
-                        <div class="ts-perf-tile-sub">average across routes</div>
+                        <div class="ts-perf-tile-sub">total queries ÷ requests</div>
                     </div>
                 </div>
 
@@ -202,7 +202,7 @@
                                         <button type="button" class="ts-perf-issues" @click.stop="issuesForRoute(r)" :title="`Issues on ${r.method} ${r.route}`">issues →</button>
                                     </td>
                                     <td x-text="compactNumber(r.count)"></td>
-                                    <td x-text="perfRate(r.count / (perfHours * 60))"></td>
+                                    <td x-text="perfRate(r.count / ((perf.hours || perfHours) * 60))"></td>
                                     <td :class="{ 'ts-perf-bad': r.error_rate >= 1 }" x-text="`${r.error_rate}%`"></td>
                                     <td x-text="perfMs(r.p50)"></td>
                                     <td :class="{ 'ts-perf-bad': r.p95 >= perfSlowMs }" x-text="perfMs(r.p95)"></td>

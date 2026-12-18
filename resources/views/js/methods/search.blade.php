@@ -134,7 +134,13 @@
         // ─── URL state sync ────────────────────────────────
         _pushUrl() {
             const params = new URLSearchParams();
-            if (this.view === 'performance') params.set('view', 'performance');
+            if (this.view === 'performance') {
+                params.set('view', 'performance');
+                if (this.perfRoute) {
+                    params.set('perf_method', this.perfRoute.method);
+                    params.set('perf_route', this.perfRoute.route);
+                }
+            }
             if (this.view === 'issues') {
                 params.set('view', 'issues');
                 if (this.issueStatus !== 'unresolved') params.set('issue_status', this.issueStatus);
@@ -154,6 +160,9 @@
             const params = new URLSearchParams(window.location.search);
             this.view = (['issues', 'performance'].includes(params.get('view')) && this.issuesEnabled) ? params.get('view') : 'explore';
             if (['unresolved', 'resolved', 'ignored', 'all'].includes(params.get('issue_status'))) this.issueStatus = params.get('issue_status');
+            // The route selected on Performance: only what a route can look like is taken from a link.
+            const perfMethod = params.get('perf_method') || '', perfRoute = params.get('perf_route') || '';
+            this.perfRoute = this.view === 'performance' && /^[A-Z]+$/.test(perfMethod) && perfRoute.startsWith('/') ? { method: perfMethod, route: perfRoute } : null;
             // An alert links to ?view=issues&issue=<id>; open it whatever its status is.
             if (/^\d+$/.test(params.get('issue') || '')) {
                 this.pendingIssueId = parseInt(params.get('issue'), 10);

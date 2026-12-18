@@ -90,10 +90,14 @@ class IssueController extends Controller
     /** Per-route performance over the last N hours, and the scheduled tasks. */
     public function performance(Request $request, \DevSarto\TelescopeLens\Services\Performance\PerformanceReport $report, \DevSarto\TelescopeLens\Services\Performance\CronMonitor $cron): JsonResponse
     {
+        $hours    = max(1, min((int) $request->query('hours', 24), 720));
+        $overview = $report->overview($hours, (string) $request->query('sort', 'p95'), $request->query('environment') ?: null, $request->query('app'));
+
         return response()->json([
             'enabled' => \DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder::enabled(),
-            'hours'   => $hours = max(1, min((int) $request->query('hours', 24), 720)),
-            'routes'  => $report->routes($hours, (string) $request->query('sort', 'p95'), $request->query('environment') ?: null, $request->query('app')),
+            'hours'   => $hours,
+            'routes'  => $overview['routes'],
+            'summary' => $overview['summary'],
             'cron'    => $cron->all(),
         ]);
     }

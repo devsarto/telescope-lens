@@ -230,56 +230,25 @@
 
         // ─── Waterfall helpers ─────────────────────────────
         /**
-         * Where each entry's bar sits. Telescope stores times to the second, so a fast request has
-         * no real start offsets: bars are laid out from the order entries were recorded and their
-         * durations, a span holding what ran inside it. Close in shape, not exact to the millisecond.
+         * Each entry's own measured duration on one scale (see js/waterfall): how long, never when.
+         * Telescope stores times to the second, so no start offsets are known or inferred.
          */
-        wfLayout() {
+        wfBars() {
             const t = this.timeline;
-            if (!t) return { map: {}, total: 0 };
+            if (!t) return {};
             // Cached outside the component's reactive state: writing to it while rendering would re-render forever.
             const cache = (window.__lensWaterfall ||= new WeakMap()), raw = window.Alpine?.raw ? window.Alpine.raw(t) : t;
-            if (cache.has(raw)) return cache.get(raw);
-
-            const map = {}, open = [];
-            let cursor = 0;
-            const close = (span) => {
-                cursor = Math.max(cursor, span.start + span.dur);
-                map[span.uuid].dur = Math.max(span.dur, cursor - span.start);
-            };
-
-            for (const e of t.entries || []) {
-                if (e.uuid === t.primary_uuid) continue;
-                const depth = e.depth || 0;
-                while (open.length && open[open.length - 1].depth >= depth) close(open.pop());
-
-                const dur = Math.max(0, Number(e.duration_own_ms) || 0);
-                map[e.uuid] = { start: cursor, dur };
-                if (e.type === 'span') open.push({ uuid: e.uuid, depth, start: cursor, dur });
-                else cursor += dur;
-            }
-            while (open.length) close(open.pop());
-
-            const layout = { map, total: Math.max(cursor, Number(t.duration_ms) || 0, 0.01) };
-            cache.set(raw, layout);
-            return layout;
+            if (!cache.has(raw)) cache.set(raw, lensTimelineBars(t.entries, t.primary_uuid, t.duration_measured ? t.duration_ms : null));
+            return cache.get(raw);
         },
 
         waterfallPos(item) {
-            const { map, total } = this.wfLayout();
-            const at = map[item.uuid] || { start: 0, dur: 0 };
-            const left = Math.min(99.4, at.start / total * 100);
-            // A hairline minimum, so an event that took no time is still seen.
-            return { left: Number(left.toFixed(2)), width: Number(Math.max(0.6, Math.min(100 - left, at.dur / total * 100)).toFixed(2)) };
+            return this.wfBars()[item.uuid] || { state: 'missing', width: 0 };
         },
 
-        waterfallTicks() {
-            const total = (this.timeline && this.timeline.duration_ms) || 0;
-            if (!total) return [];
-            return [0, 0.25, 0.5, 0.75, 1].map(p => ({
-                pct: p * 100,
-                label: fmtMs(Math.round(total * p)),
-            }));
+        /** Position in the listed order, from 1: what the timeline shows instead of a start time. */
+        entryOrder(item) {
+            return ((this.timeline && this.timeline.entries) || []).findIndex(e => e.uuid === item.uuid) + 1;
         },
 
         // ─── Performance / bottleneck derivations ──────────

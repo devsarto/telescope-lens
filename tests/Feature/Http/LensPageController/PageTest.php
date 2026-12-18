@@ -94,3 +94,12 @@ it('groups duplicate queries by Telescope\'s query hash, as the server counts th
     // Grouping by the SQL with values filled in split one N+1 into many groups of one.
     $this->get('/telescope-lens')->assertSee('(e.content && e.content.hash) || e.family_hash', false);
 });
+
+it('page includes the timeline bar helper that the timeline draws from', function () {
+    // The Node tests run that helper as a file; this proves the page ships the same file and the timeline calls it.
+    $page = $this->get('/telescope-lens')->assertOk()->getContent();
+
+    expect($page)->toContain('function lensTimelineBars(')
+        ->and($page)->toContain('lensTimelineBars(t.entries, t.primary_uuid')
+        ->and($page)->toContain('ts-wf-bar');
+});

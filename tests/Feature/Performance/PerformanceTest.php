@@ -49,6 +49,74 @@ it('rolls requests up per route with percentiles and error rate', function () {
     expect(array_key_first($routes->all()))->toBe('/orders/{order}');      // sorted by p95
 });
 
+it('totals the whole application from the same rows, with the routes\' histograms added together', function () {
+    config()->set('telescope-lens.performance.slow_request_ms', 0);
+
+    // Uneven on purpose: a busy fast route and a rare slow one. The median of all requests is fast;
+    // an average of the two routes' medians, weighted or not, would not be.
+    foreach (range(1, 90) as $i) {
+        perfRequest(40, 200, '/fast', [['select 1', 1.5], ['select 2', 2.5]]);
+    }
+    foreach (range(1, 7) as $i) {
+        perfRequest(2500, 200, '/slow');
+    }
+    foreach (range(1, 3) as $i) {
+        perfRequest(2600, 500, '/slow');
+    }
+
+    $overview = app(PerformanceReport::class)->overview(24);
+    $summary  = $overview['summary'];
+
+    expect($summary['count'])->toBe(100)
+        ->and($summary['errors'])->toBe(3)
+        ->and($summary['error_rate'])->toBe(3.0)
+        ->and($summary['queries'])->toBe(180)
+        ->and($summary['queries_per_request'])->toBe(1.8)
+        ->and($summary['routes'])->toBe(2)
+        ->and($summary['rpm'])->toBe(round(100 / (24 * 60), 2))
+        ->and($summary['p50'])->toBeLessThanOrEqual(50)
+        ->and($summary['p95'])->toBeGreaterThan(2000)
+        ->and($summary['max_ms'])->toBeGreaterThanOrEqual(2600);
+
+    // Exactly the rows the routes are made of
+    expect(array_sum(array_column($overview['routes'], 'count')))->toBe($summary['count']);
+});
+
+it('keeps routes() as it was, and reads the rollups once for routes and totals', function () {
+    config()->set('telescope-lens.performance.slow_request_ms', 0);
+    perfRequest(40, 200, '/a');
+    perfRequest(900, 200, '/b');
+
+    $report = app(PerformanceReport::class);
+    $conn   = DB::connection('testing');
+    $conn->enableQueryLog();
+    $conn->flushQueryLog();
+    $overview = $report->overview(24, 'count');
+    $reads    = collect($conn->getQueryLog())->filter(fn ($q) => str_contains($q['query'], 'telescope_lens_perf'))->count();
+    $conn->disableQueryLog();
+
+    expect($reads)->toBe(1)
+        ->and($report->routes(24, 'count'))->toBe($overview['routes'])
+        ->and(array_column($report->routes(24, 'p95'), 'route'))->toBe(['/b', '/a'], 'sorted by what was asked');
+});
+
+it('answers zero totals, not an error, when nothing was recorded', function () {
+    $summary = app(PerformanceReport::class)->overview(24)['summary'];
+
+    expect($summary)->toMatchArray(['count' => 0, 'errors' => 0, 'error_rate' => 0.0, 'p50' => 0, 'queries' => 0, 'queries_per_request' => 0.0, 'routes' => 0]);
+});
+
+it('sends the summary beside the routes, and changes nothing about them', function () {
+    config()->set('telescope-lens.performance.slow_request_ms', 0);
+    perfRequest(40, 200, '/a');
+
+    $this->getJson('/telescope-lens/performance?hours=24&sort=count')
+        ->assertOk()
+        ->assertJsonPath('summary.count', 1)
+        ->assertJsonPath('routes.0.route', '/a')
+        ->assertJsonStructure(['enabled', 'hours', 'routes', 'summary', 'cron']);
+});
+
 it('skips requests no route matched, and counts sampled ones for the rest', function () {
     config()->set('telescope-lens.performance.slow_request_ms', 0);
     perfRequest(20, 404, null);

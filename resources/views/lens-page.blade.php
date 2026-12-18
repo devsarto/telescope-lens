@@ -59,6 +59,7 @@
 <script>
 {{-- PHP-injected constants and utility functions (require Blade rendering) --}}
 @include('telescope-lens::js.constants')
+@include('telescope-lens::js.waterfall')
 
 {{-- Alpine.data() registration — component object built from focused method partials --}}
 document.addEventListener('alpine:init', () => {

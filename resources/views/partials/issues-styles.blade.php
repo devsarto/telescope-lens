@@ -487,7 +487,7 @@
         .ts-chart-tip-row { display: flex; align-items: center; gap: 6px; line-height: 1.6; }
         .ts-chart-tip-row b { margin-left: auto; padding-left: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
         .ts-chart-tip-row.muted { color: var(--ts-text-muted, #64748b); padding-left: 20px; }
-        .ts-perf-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+        .ts-perf-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
         .ts-perf-tile-route { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ts-perf-table td, .ts-perf-table th { font-variant-numeric: tabular-nums; }
         .ts-perf-row { cursor: pointer; }
