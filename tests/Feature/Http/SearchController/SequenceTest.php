@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
 use DevSarto\TelescopeLens\Tests\Fixtures\TelescopeEntryFactory;
 
 beforeEach(function () {
@@ -202,4 +203,16 @@ it('times a queued job\'s run by its own job entry, not by what dispatched it', 
 
     expect($response->json('duration_ms'))->toEqual(2350)
         ->and($response->json('duration_measured'))->toBeTrue();
+});
+
+it('names the route a request ran on, so its Performance tab can link to the route', function () {
+    DB::table('telescope_entries_tags')->insert(['entry_uuid' => $this->entry1->uuid, 'tag' => 'route:GET /api/products/{product}']);
+
+    $this->getJson('/telescope-lens/sequence?batch_id=' . $this->batchId)
+        ->assertOk()
+        ->assertJsonPath('route', ['method' => 'GET', 'route' => '/api/products/{product}']);
+});
+
+it('has no route for a batch whose request was never tagged', function () {
+    $this->getJson('/telescope-lens/sequence?batch_id=' . $this->batchId)->assertOk()->assertJsonPath('route', null);
 });

@@ -12,6 +12,18 @@ class PerformanceReport
     /** @return list<array{method: string, route: string, count: int, rpm: float, error_rate: float, avg_ms: int, p50: int, p95: int, p99: int, max_ms: int, queries_per_request: float}> */
     public function routes(int $hours = 24, string $sort = 'p95', ?string $environment = null, ?string $app = null): array
     {
+        return $this->overview($hours, $sort, $environment, $app)['routes'];
+    }
+
+    /**
+     * The routes, and the totals of all of them, from one read of the rollups. The totals are
+     * counted from the same rows, with the 16 histogram buckets of every route added together:
+     * a percentile of the whole is not an average of the routes' percentiles.
+     *
+     * @return array{routes: list<array>, summary: array{count: int, errors: int, error_rate: float, rpm: float, p50: int, p95: int, p99: int, max_ms: int, queries: int, queries_per_request: float, routes: int}}
+     */
+    public function overview(int $hours = 24, string $sort = 'p95', ?string $environment = null, ?string $app = null): array
+    {
         $hours = max(1, min($hours, 24 * 30));
         $rows  = $this->telescopeQuery('telescope_lens_perf')
             ->where('bucket', '>=', now()->startOfHour()->subHours($hours - 1)->toDateTimeString())
@@ -52,7 +64,33 @@ class PerformanceReport
         $sort = in_array($sort, ['p50', 'p95', 'p99', 'count', 'error_rate', 'avg_ms', 'max_ms'], true) ? $sort : 'p95';
         usort($out, fn ($a, $b) => $b[$sort] <=> $a[$sort]);
 
-        return $out;
+        $total = ['count' => 0, 'errors' => 0, 'queries' => 0, 'max_ms' => 0, 'h' => array_fill(0, 16, 0)];
+        foreach ($routes as $r) {
+            $total['count']   += $r['count'];
+            $total['errors']  += $r['errors'];
+            $total['queries'] += $r['queries'];
+            $total['max_ms']   = max($total['max_ms'], $r['max_ms']);
+            for ($i = 0; $i < 16; $i++) {
+                $total['h'][$i] += $r['h'][$i];
+            }
+        }
+
+        return [
+            'routes'  => $out,
+            'summary' => [
+                'count'               => $total['count'],
+                'errors'              => $total['errors'],
+                'error_rate'          => $total['count'] ? round($total['errors'] / $total['count'] * 100, 2) : 0.0,
+                'rpm'                 => round($total['count'] / ($hours * 60), 2),
+                'p50'                 => $this->percentile($total['h'], 0.50, $total['max_ms']),
+                'p95'                 => $this->percentile($total['h'], 0.95, $total['max_ms']),
+                'p99'                 => $this->percentile($total['h'], 0.99, $total['max_ms']),
+                'max_ms'              => $total['max_ms'],
+                'queries'             => $total['queries'],
+                'queries_per_request' => $total['count'] ? round($total['queries'] / $total['count'], 1) : 0.0,
+                'routes'              => count($routes),
+            ],
+        ];
     }
 
     /**

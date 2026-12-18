@@ -220,6 +220,8 @@ class PerformanceRecorder
     private function callSite(): ?array
     {
         $fingerprinter = app(IssueFingerprinter::class);
+        // This package's own files, wherever it is checked out: not application code, whatever the folder is called.
+        $own = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR;
 
         foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 60) as $frame) {
             $file = $frame['file'] ?? null;
@@ -227,7 +229,7 @@ class PerformanceRecorder
                 continue;
             }
             $relative = $fingerprinter->relativePath($file);
-            if (! str_starts_with($relative, 'vendor/') && ! str_contains($file, '/telescope-lens/src/') && ! str_contains($file, '/telescope-ai/src/')) {
+            if (! str_starts_with($relative, 'vendor/') && ! str_starts_with($file, $own)) {
                 return ['file' => $relative, 'line' => $frame['line'] ?? null, 'in_app' => true, 'symbol' => null];
             }
         }

@@ -229,25 +229,26 @@
         },
 
         // ─── Waterfall helpers ─────────────────────────────
-        waterfallPos(item) {
-            const total = (this.timeline && this.timeline.duration_ms) || 0;
-            if (!total) return { left: 0, width: 100 };
-            const start = Math.max(0, Math.min(total, item.delta_ms || 0));
-            const dur   = Math.max(0, item.duration_own_ms || 0);
-            const left  = (start / total) * 100;
-            // Always reserve a couple of px so zero-duration events remain visible
-            const widthPct = Math.max(0.6, (dur / total) * 100);
-            const right = Math.min(100, left + widthPct);
-            return { left: Number(left.toFixed(2)), width: Number((right - left).toFixed(2)) };
+        /**
+         * Each entry's own measured duration on one scale (see js/waterfall): how long, never when.
+         * Telescope stores times to the second, so no start offsets are known or inferred.
+         */
+        wfBars() {
+            const t = this.timeline;
+            if (!t) return {};
+            // Cached outside the component's reactive state: writing to it while rendering would re-render forever.
+            const cache = (window.__lensWaterfall ||= new WeakMap()), raw = window.Alpine?.raw ? window.Alpine.raw(t) : t;
+            if (!cache.has(raw)) cache.set(raw, lensTimelineBars(t.entries, t.primary_uuid, t.duration_measured ? t.duration_ms : null));
+            return cache.get(raw);
         },
 
-        waterfallTicks() {
-            const total = (this.timeline && this.timeline.duration_ms) || 0;
-            if (!total) return [];
-            return [0, 0.25, 0.5, 0.75, 1].map(p => ({
-                pct: p * 100,
-                label: fmtMs(Math.round(total * p)),
-            }));
+        waterfallPos(item) {
+            return this.wfBars()[item.uuid] || { state: 'missing', width: 0 };
+        },
+
+        /** Position in the listed order, from 1: what the timeline shows instead of a start time. */
+        entryOrder(item) {
+            return ((this.timeline && this.timeline.entries) || []).findIndex(e => e.uuid === item.uuid) + 1;
         },
 
         // ─── Performance / bottleneck derivations ──────────

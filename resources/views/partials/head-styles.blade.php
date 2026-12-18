@@ -736,6 +736,21 @@
         }
         /* Utility classes to replace hardcoded inline colors — keep for compat */
         .ts-origin-primary { display: none; }
+        /* Not an inline style: Alpine's :style (nesting indent) would replace it. */
+        .ts-tl-content { flex: 1 1 0%; min-width: 0; }
+        /* The application's totals on Performance: the existing tile, a little roomier. Its own class: `.ts-perf-summary` is the pill row of a batch. */
+        .ts-perf-overview .ts-perf-tile { padding: .8rem .95rem; }
+        .ts-perf-overview .ts-perf-tile-value { font-size: 1.45rem; letter-spacing: -.01em; }
+        .ts-route-link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; color: #4f46e5; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 6px; padding: .2rem .55rem; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+        .ts-route-link:hover { background: #e0e7ff; }
+        .ts-dark .ts-route-link { color: #a5b4fc; background: var(--ts-bg-3); border-color: var(--ts-border); }
+        .ts-dark .ts-route-link:hover { background: var(--ts-border); }
+        /* Duration lane under each timeline entry: how long, from the left edge, on one scale. Not a clock. */
+        .ts-wf { position: relative; height: 6px; margin: .4rem 0 .15rem; border-radius: 3px; background: rgba(100, 116, 139, .12); }
+        .ts-wf-bar { position: absolute; top: 0; bottom: 0; left: 0; min-width: 2px; border-radius: 3px; background: var(--wf, #6366f1); }
+        .ts-wf-bar.span { opacity: .55; }
+        .ts-wf-bar.zero { opacity: .45; }
+        .ts-wf-bar.failed { background: #dc2626; opacity: 1; }
         .ts-timeline-item {
             display: flex;
             gap: 0.85rem;

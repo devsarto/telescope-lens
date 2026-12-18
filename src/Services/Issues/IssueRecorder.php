@@ -94,15 +94,45 @@ class IssueRecorder
         }
 
         $eventId = mb_substr((string) ($event['id'] ?? ''), 0, 64);
-        $marked  = false;
 
         if ($dedupe && $eventId !== '') {
-            $marked = $this->telescopeQuery('telescope_lens_seen_events')
-                ->insertOrIgnore(['event_id' => $eventId, 'seen_at' => now()->toDateTimeString()]) === 1;
+            try {
+                return $this->recordOnce($event, $class, $fingerprint, $eventId, $alert, $backfill);
+            } catch (\Throwable $e) {
+                // Nothing of the failed attempt was kept. A failure that comes again, in a detail row or in
+                // a best-effort write that PostgreSQL turns into an aborted transaction, must not block the
+                // delivery for ever: record it as before the transaction, where a counted event is accepted.
+                LensLog::warning('event not recorded in one transaction, trying without', ['exception' => $e->getMessage()]);
 
-            if (! $marked) {
+                return $this->recordWithReceipt($event, $class, $fingerprint, $eventId, $alert, $backfill);
+            }
+        }
+
+        $counted = false;
+
+        // Ordinary capture: nothing here is a delivery that can come twice.
+        try {
+            return $this->store($event, $class, $fingerprint, $eventId, $alert, $backfill, $counted);
+        } catch (\Throwable $e) {
+            if ($counted) {
+                // The occurrence is in; only a detail row failed. Retrying would count it twice.
+                LensLog::warning('issue counted, detail not stored', ['exception' => $e->getMessage()]);
+
                 return true;
             }
+
+            throw $e;
+        }
+    }
+
+    /** A delivery that can come twice, without a transaction: the receipt first, then the count. */
+    private function recordWithReceipt(array $event, string $class, string $fingerprint, string $eventId, bool $alert, ?BackfillRun $backfill): bool
+    {
+        $marked = $this->telescopeQuery('telescope_lens_seen_events')
+            ->insertOrIgnore(['event_id' => $eventId, 'seen_at' => now()->toDateTimeString()]) === 1;
+
+        if (! $marked) {
+            return true;
         }
 
         $counted = false;
@@ -117,19 +147,85 @@ class IssueRecorder
                 return true;
             }
 
-            if ($marked) {
-                $this->forgetSeen($eventId);
-            }
+            $this->forgetSeen($eventId);
 
             throw $e;
         }
 
         // Nothing was recorded: a later delivery of the same event must still be able to count it.
-        if (! $stored && $marked) {
+        if (! $stored) {
             $this->forgetSeen($eventId);
         }
 
         return $stored;
+    }
+
+    /**
+     * A delivery that can come twice: the receipt of its id and everything it counts are written
+     * in one transaction on the Telescope connection, so a failure leaves neither (a retry then
+     * counts it once) and two deliveries of one id cannot both count (the second waits for the
+     * first's receipt, then finds it). Alerts and tickets wait until the commit: they talk to the
+     * outside world and must not tell of an occurrence that was rolled back.
+     */
+    private function recordOnce(array $event, string $class, string $fingerprint, string $eventId, bool $alert, ?BackfillRun $backfill): bool
+    {
+        $this->afterCommit = [];
+
+        try {
+            $stored = DB::connection($this->getTelescopeConnection())->transaction(function () use ($event, $class, $fingerprint, $eventId, $alert, $backfill) {
+                $received = $this->telescopeQuery('telescope_lens_seen_events')
+                    ->insertOrIgnore(['event_id' => $eventId, 'seen_at' => now()->toDateTimeString()]) === 1;
+
+                if (! $received) {
+                    return null;
+                }
+
+                $counted = false;
+                $stored  = $this->store($event, $class, $fingerprint, $eventId, $alert, $backfill, $counted);
+
+                // Nothing was recorded: a later delivery of the same event must still be able to count it.
+                if (! $stored) {
+                    $this->forgetSeen($eventId);
+                }
+
+                return $stored;
+            });
+
+            $deferred = $this->afterCommit;
+        } finally {
+            $this->afterCommit = null;
+        }
+
+        // Already seen: accepted, not counted again.
+        if ($stored === null) {
+            return true;
+        }
+
+        foreach ($deferred as $send) {
+            try {
+                $send();
+            } catch (\Throwable $e) {
+                // The occurrence is counted and committed; a failed alert is not a reason to count it again.
+                LensLog::warning('alert after a recorded event failed', ['exception' => $e->getMessage()]);
+            }
+        }
+
+        return $stored;
+    }
+
+    /** @var list<\Closure>|null  Set while an event is recorded in a transaction: what waits for its commit. */
+    private ?array $afterCommit = null;
+
+    /** Runs now, or after the commit of the event being recorded. */
+    private function whenCommitted(\Closure $send): void
+    {
+        if ($this->afterCommit === null) {
+            $send();
+
+            return;
+        }
+
+        $this->afterCommit[] = $send;
     }
 
     private static function backfillRun(bool|BackfillRun|null $backfill): ?BackfillRun
@@ -294,7 +390,7 @@ class IssueRecorder
         if ($alert && ! $backfill) {
             $this->raiseAlerts($issue, $isNew, $regressed, $occurredAt, $tags, $woke);
             // A snooze ending is not a regression: the ticket only hears about real returns.
-            app(\DevSarto\TelescopeLens\Services\Integrations\AutoTicketer::class)->consider($issue, $isNew, $regressed);
+            $this->whenCommitted(fn () => app(\DevSarto\TelescopeLens\Services\Integrations\AutoTicketer::class)->consider($issue, $isNew, $regressed));
         }
 
         return true;
@@ -393,7 +489,7 @@ class IssueRecorder
     private function trackRelease(string $app, string $environment, string $release, string $occurredAt): void
     {
         try {
-            app(ReleaseTracker::class)->seen($app, $environment, $release, $occurredAt);
+            $this->bestEffort(fn () => app(ReleaseTracker::class)->seen($app, $environment, $release, $occurredAt));
         } catch (\Throwable) {
             // The release list is a convenience; the issue is recorded.
         }
@@ -463,17 +559,27 @@ class IssueRecorder
         return $woke;
     }
 
+    /**
+     * A write whose failure the caller swallows. In a savepoint, so that on PostgreSQL the failed
+     * statement cannot leave the surrounding transaction aborted (its commit would then be a silent
+     * rollback of the whole event).
+     */
+    private function bestEffort(\Closure $write): void
+    {
+        DB::connection($this->getTelescopeConnection())->transaction($write);
+    }
+
     /** A line in the issue's history, written by the system. Never fatal. */
     private function activity(int $issueId, string $action, array $data, string $at): void
     {
         try {
-            $this->telescopeQuery('telescope_lens_issue_activity')->insert([
+            $this->bestEffort(fn () => $this->telescopeQuery('telescope_lens_issue_activity')->insert([
                 'issue_id'   => $issueId,
                 'actor'      => null,
                 'action'     => $action,
                 'data'       => json_encode(array_filter($data, fn ($v) => $v !== null)),
                 'created_at' => $at,
-            ]);
+            ]));
         } catch (\Throwable) {
             // History is a convenience; the issue itself is already updated.
         }
@@ -520,7 +626,7 @@ class IssueRecorder
 
     private function raiseAlerts(object $issue, bool $isNew, bool $regressed, string $occurredAt, array $tags = [], bool $woke = false): void
     {
-        $this->alerts->evaluate($issue, $isNew, $regressed, $occurredAt, $tags, $woke);
+        $this->whenCommitted(fn () => $this->alerts->evaluate($issue, $isNew, $regressed, $occurredAt, $tags, $woke));
     }
 
     /**

@@ -3,8 +3,8 @@
 
             <div class="ts-toolbar ts-issues-toolbar">
                 <div class="ts-perf-title">
-                    <strong>Routes</strong>
-                    <span class="ts-perf-sub" x-text="perf.enabled ? 'Response times from the server’s point of view, per route' : 'Not recording'"></span>
+                    <strong>Performance</strong>
+                    <span class="ts-perf-sub" x-text="perf.enabled ? 'Server response times per route, with the requests behind them' : 'Not recording'"></span>
                 </div>
                 <div class="ts-seg" role="tablist" aria-label="Period">
                     <template x-for="h in [[1,'1 hour'],[24,'24 hours'],[168,'7 days']]" :key="h[0]">
@@ -23,6 +23,35 @@
 
                 <div class="ts-perf-empty" x-show="perf.enabled && !perfLoading && perf.routes.length === 0" x-cloak>
                     No requests timed in this period yet.
+                </div>
+
+                {{-- Whole application, this period --}}
+                <div class="ts-perf-overview" x-show="perf.enabled && perf.summary && perf.routes.length > 0" x-cloak>
+                    <div class="ts-perf-tile">
+                        <div class="ts-perf-tile-label">Requests</div>
+                        <div class="ts-perf-tile-value" x-text="compactNumber(perfSummary().count)"></div>
+                        <div class="ts-perf-tile-sub" x-text="`${perfSummary().rate} · ${perf.routes.length} route${perf.routes.length === 1 ? '' : 's'}`"></div>
+                    </div>
+                    <div class="ts-perf-tile">
+                        <div class="ts-perf-tile-label">Failure rate</div>
+                        <div class="ts-perf-tile-value" :class="perfSummary().errorRate >= 1 ? 'danger' : ''" x-text="`${perfSummary().errorRate.toFixed(2)}%`"></div>
+                        <div class="ts-perf-tile-sub" x-text="`${compactNumber(perfSummary().errors)} 5xx responses`"></div>
+                    </div>
+                    <div class="ts-perf-tile">
+                        <div class="ts-perf-tile-label">Typical response</div>
+                        <div class="ts-perf-tile-value" x-text="perfMs(perfSummary().p50)"></div>
+                        <div class="ts-perf-tile-sub">p50 of all requests</div>
+                    </div>
+                    <div class="ts-perf-tile">
+                        <div class="ts-perf-tile-label">Slowest route p95</div>
+                        <div class="ts-perf-tile-value" :class="perfSummary().slowest && perfSummary().slowest.p95 >= perfSlowMs ? 'danger' : ''" x-text="perfSummary().slowest ? perfMs(perfSummary().slowest.p95) : '—'"></div>
+                        <div class="ts-perf-tile-sub ts-perf-tile-route" x-text="perfSummary().slowest ? `${perfSummary().slowest.method} ${perfSummary().slowest.route}` : ''"></div>
+                    </div>
+                    <div class="ts-perf-tile">
+                        <div class="ts-perf-tile-label">Queries per request</div>
+                        <div class="ts-perf-tile-value" :class="perfSummary().queries >= 30 ? 'warn' : ''" x-text="perfSummary().queries.toFixed(1)"></div>
+                        <div class="ts-perf-tile-sub">total queries ÷ requests</div>
+                    </div>
                 </div>
 
                 <div class="ts-chart-scope" x-show="perf.enabled && perfSeries.points.some(p => p.count > 0)" x-cloak>
@@ -161,7 +190,7 @@
                                         <button type="button" class="ts-perf-sort" :class="{ active: perfSort === col[0] }" @click="sortPerformance(col[0])" :title="col[2]" x-text="col[1]"></button>
                                     </th>
                                 </template>
-                                <th class="left" aria-label="p95 compared"></th>
+                                <th class="left" title="p95 compared across routes">p95 share</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -173,7 +202,7 @@
                                         <button type="button" class="ts-perf-issues" @click.stop="issuesForRoute(r)" :title="`Issues on ${r.method} ${r.route}`">issues →</button>
                                     </td>
                                     <td x-text="compactNumber(r.count)"></td>
-                                    <td x-text="r.rpm === 0 ? '<0.01' : (r.rpm < 1 ? r.rpm.toFixed(2) : r.rpm.toFixed(1))"></td>
+                                    <td x-text="perfRate(r.count / ((perf.hours || perfHours) * 60))"></td>
                                     <td :class="{ 'ts-perf-bad': r.error_rate >= 1 }" x-text="`${r.error_rate}%`"></td>
                                     <td x-text="perfMs(r.p50)"></td>
                                     <td :class="{ 'ts-perf-bad': r.p95 >= perfSlowMs }" x-text="perfMs(r.p95)"></td>

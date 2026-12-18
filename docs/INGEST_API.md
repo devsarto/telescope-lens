@@ -146,6 +146,8 @@ Send one a minute (Lens agents do, from the scheduler).
 | Events per request | 100 | |
 | Wrong tokens per IP address | 30, then blocked for 5 minutes | |
 
+The browser endpoint has its own limits, [below](#browser-limits).
+
 ## Example
 
 ```bash
@@ -154,7 +156,185 @@ curl -sS https://monitor.example.com/telescope-lens/ingest \
   -d '{"environment":"production","events":[{"id":"'"$(uuidgen)"'","class":"ImportFailed","message":"Feed returned 503","fingerprint":"'"$(printf 'ImportFailed:feed' | sha1sum | cut -c1-40)"'","level":"error","culprit":"cron import-feed"}]}'
 ```
 
-## Not covered
+## Browser errors: `POST /api/v1/ingest/errors`
 
-This API is for servers. It has no public browser key, no allowed-origins check and no
-JavaScript SDK, so browser errors cannot be sent to it safely.
+For JavaScript running in a page. It has its own door, because a browser cannot keep a
+secret: the **public key** only says which application a report is for, and the
+**allowed origins** decide who may use it. (The key and the `Origin` header can be forged
+by anything that is not a browser. They keep strangers' pages from filing errors under
+your application and let the limits below count them; they are not a login.)
+
+The path is fixed and sits outside the dashboard prefix. It exists in every mode: on a
+monitor, in standalone mode, and answers `401` on an agent, whose browsers report to the monitor.
+
+### Setup
+
+Standalone (or the monitor's own application):
+
+```dotenv
+TELESCOPE_LENS_BROWSER_KEY=lens_pk_0123456789abcdef   # 16+ characters, safe to print in a page
+TELESCOPE_LENS_BROWSER_ORIGINS=https://shop.example.com,https://*.shop.example.com
+```
+
+On a monitor, per application (the `name:token` variable cannot carry these):
+
+```php
+'monitor' => ['apps' => [
+    'shop' => [
+        'token'           => env('LENS_TOKEN_SHOP'),          // servers only
+        'public_key'      => 'lens_pk_0123456789abcdef',      // browsers
+        'allowed_origins' => ['https://shop.example.com', 'https://*.shop.example.com'],
+    ],
+]],
+```
+
+Optional, per application: `'environments' => ['production', 'staging']` (the environments its
+browsers may report as; a browser that names another is filed under the first one, and an
+application with none listed is filed under this monitor's own environment), and
+`'browser_alerts' => true` (browser errors raise alerts only when asked to; the application's
+own `alerts` setting is for its servers).
+
+The monitor's own pages use the `TELESCOPE_LENS_BROWSER_KEY` and `…_ORIGINS` above, under the empty
+application name, and are filed under the monitor's own environment. This application never takes
+an environment from its browsers. `TELESCOPE_LENS_BROWSER_ALERTS=true` turns alerts on for them.
+
+The key fails closed: a public key is never a private token — not an application's token, not an
+agent's — and a key that two applications (or an application and the monitor itself) share belongs to
+none of them, whichever is configured first; the page prints nothing for it and the endpoint answers
+`401`. The key does not work as a bearer token on `/ingest` or `/heartbeat`. With no
+`allowed_origins`, every origin is refused. `https://*.example.com` matches subdomains, not
+`example.com`; scheme and port must match.
+
+An **agent** prints the key its monitor gave this application and posts there:
+`TELESCOPE_LENS_BROWSER_KEY=…` and `TELESCOPE_LENS_BROWSER_ENDPOINT=https://monitor.example.com/api/v1/ingest/errors`.
+
+In the layout, before `</head>`:
+
+```blade
+@lensErrors            {{-- or @lensErrors($nonce) under a Content-Security-Policy --}}
+```
+
+It prints the public key, a request id and a ~8 KB dependency-free script. The script is
+also in `resources/browser/lens.js` if you would rather bundle it (set `window.__LENS__`
+to `{key, endpoint, requestId, release, environment}` first). Without a key it prints nothing.
+
+### What the script does
+
+- Reports `error` (what `window.onerror` sees, without taking the handler away from the
+  page), `unhandledrejection`, and Inertia's failure events: `inertia:invalid` /
+  `inertia:exception` (v1, v2) and `inertia:httpException` / `inertia:networkError` (v3).
+  Validation errors are not reported.
+- **Vue:** Vue catches errors thrown in components and only logs them, so install the plugin:
+  `createApp(…).use(plugin).use(window.Lens.vue)` (with `window.Lens?.vue` when the key may be unset).
+  It reports the error, then runs the `errorHandler` you set before it, or logs it as Vue would.
+- `Lens.captureException(error)` and `Lens.captureMessage(text)` for errors you catch yourself.
+- Sends at most 10 events per page load, and an identical error once per page. With Inertia, a
+  visit to another URL is a new page for that purpose (the same error may be reported again, and the
+  request id of the first page is no longer sent); the ten events are not renewed, so a long-lived
+  page stays bounded. `inertia:navigate` also fires for the page that was loaded and for visits that
+  stay on the same URL: those are not navigations.
+- Leaves out stack frames of browser extensions (`chrome-extension:`, `moz-extension:`, …), and an error
+  whose stack is only theirs. Frames of the application in a mixed stack are kept.
+- Never reports its own failures, and never reads the page, forms, storage or cookies.
+- Cleans before sending: page and stack URLs become paths (no host, query string, fragment
+  or credentials; segments that look like ids, UUIDs, e-mail addresses or tokens become
+  `:id`), and messages lose bearer tokens, JWTs, `token=`/`password=`/`session=`/`csrf=`/`otp=`/`cvv=`-style
+  values, e-mail addresses, card numbers and long hex strings.
+
+**The server is what protects the data.** Whatever sent a request — the script, another script, `curl` —
+the server cleans the same fields again before anything is queued or stored: the message, function
+names, page and file paths, user agent, release and environment; URL credentials, query strings and
+fragments, protocol-relative hosts and percent-encoded secrets in them; bearer tokens, JWTs, API keys,
+`token=`-style values and `session`/`auth`/`csrf`/`otp`/`cvv` values, e-mail addresses, Luhn-valid card
+numbers and long hex strings. (The script also masks any long run of digits; the server masks cards by their
+check digit, so an order number is left alone.) Ids are not masked: they are kept as they are, so that different events stay different.
+
+### Linking to the backend request
+
+`@lensErrors` makes one id per request and tags that request's Telescope entry
+`lens-req:<id>`. The browser sends it back with each error, and the job that records the
+error finds the entry, so the issue's occurrence opens the request's timeline: queries,
+exceptions, jobs and spans of the page that was loading. Telescope stores a request after
+the response is sent, so on a real queue (`database`, `redis`, `sqs`, `beanstalkd`) a job that does
+not find it waits 10 seconds, up to twice, then records the error without the link. Each wait is
+an attempt, and recording keeps three of its own after them. On the `sync` driver (whatever the
+connection is called) nothing can wait: the error is recorded at once, linked if its request is
+already stored and unlinked if not. Only this application's own pages are linked: the requests of a
+monitor's other applications are in their own Telescope, so a monitor does not wait for them. The
+entry the id names must exist and be a request. The id belongs to the page load: after a visit to
+another URL with Inertia, the script stops sending it, and XHR requests are not linked.
+
+### Request
+
+The key goes in the query string and the body is plain text (`Content-Type: text/plain`),
+so that a browser sends it without a preflight request. `OPTIONS` is answered for clients that do preflight.
+
+```http
+POST /api/v1/ingest/errors?key=lens_pk_0123456789abcdef
+Origin: https://shop.example.com
+Content-Type: text/plain
+
+{"environment":"production","release":"v2.4.1","events":[{
+  "id": "0b8f6c1e-6a52-4f0e-9d3c-3f0c2a7b9e11",
+  "type": "TypeError",
+  "message": "Cannot read properties of undefined (reading 'total')",
+  "source": "onerror",
+  "page": "/checkout",
+  "request_id": "3f2a9c1e-7b1d-4c0e-9a55-0f6a3c9d1e22",
+  "occurred_at": "2026-12-18T10:42:07Z",
+  "frames": [{ "file": "/assets/app.3f9c1a7b.js", "line": 10, "fn": "pay" }]
+}]}
+```
+
+| Field | Limit | |
+|---|---|---|
+| `events` | 1–20 | |
+| `type` | 100 | Error class name: `TypeError`, `InertiaResponseError`, … Default `Error` |
+| `message` | 1000 | Scrubbed on arrival |
+| `source` | | `onerror`, `unhandledrejection`, `inertia`, `vue`, `manual` |
+| `page` | 300 | URL or path of the page; stored as a path |
+| `frames` | 30 | `{file, line, fn}`; files stored as paths, `line` a whole number from 1 to 10 000 000, `fn` scrubbed |
+| `request_id` | uuid | From `@lensErrors`. Anything else is dropped |
+| `id` | 8–64 of `A-Za-z0-9_.:-` | Send it again on a retry: an id already seen is not counted twice. It counts for your application only; one that is not of this shape is replaced |
+| `environment` | 50 | Only used for an application of a monitor, and only if it is one of its `environments` |
+| `release` | 100 | Letters, digits and `._+-/:~` only; the rest is dropped |
+
+A field of the wrong type (an array where text belongs) is treated as absent, never converted.
+An event with neither a usable `message` nor a usable `type` is rejected and counted in `rejected`.
+
+There is no `fingerprint`: the server makes one from the type, the message with its numbers and ids
+removed, the top frame's file without its content hash, and the top frame's function name (digits
+removed). What is a hash: 8–32 hexadecimal digits with at least one digit (webpack), or exactly 8
+characters of `A-Za-z0-9_-` with at least one capital letter, digit or `_` (Vite, Rollup), after a `.` or
+`-` and before `.js`, `.mjs`, `.cjs` or `.css`. So `app.3f9c1a7b.js` and `app-Bx12Zk9q.js` are `app.js`, while
+`some-feature-checkout.js` and `some-feature-payments.js` stay two files. Tradeoffs: a name that looks like a
+hash (`app-UserForm.js`) is taken for one; and the function name of a minified bundle can change with a deploy,
+which then makes one issue per deploy for such a bug. Frames of browser extensions never count.
+
+| Status | |
+|---|---|
+| `202` `{"accepted": 1, "rejected": 0}` | Checked and queued; recorded by a queue worker. Alerts only if the application asked for them |
+| `401` | Unknown key |
+| `403` | Origin missing, `null`, or not listed |
+| `413` | Over `monitor.max_payload_kb` |
+| `422` | Not 1–20 events in `events` |
+| `429` | Over a limit; `Retry-After` in seconds |
+
+Answers to an allowed origin carry `Access-Control-Allow-Origin` for that origin. Laravel's
+default CORS configuration covers `api/*` and answers `*` before the package can; the
+origin list is enforced on the server either way.
+
+Events are recorded by `RecordBrowserEventsJob` on the queue (`telescope-lens.queue`,
+`event_queue`). With the `sync` driver they are recorded before the `202`; run a worker in production.
+An event is counted once however many times it is delivered: the receipt of its id and what it counts are
+written in one transaction on the Telescope connection, so a failure leaves neither, and alerts and tickets
+go out after the commit.
+
+### Browser limits
+
+| | Default | Setting |
+|---|---|---|
+| Requests per IP address per minute | 60 (wrong keys and origins count double) | `telescope-lens.browser.rate_limit_ip` |
+| Events per key per minute | 600, a strict ceiling in a bucket of its own: a request that would cross it is refused whole with `429` and does not use any of it (every event sent counts, accepted or not) | `telescope-lens.browser.rate_limit_key` |
+| Body size | 512 KB | `telescope-lens.monitor.max_payload_kb` |
+| Events per request | 20 | `telescope-lens.browser.max_events` |

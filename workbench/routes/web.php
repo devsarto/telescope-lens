@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Schedule;
 |   /demo/posts           the same query once per row: an N+1
 |   /demo/orders/{id}     custom spans (TelescopeLens::span) around queries, nested
 |
+|   /demo/browser        a page with @lensErrors and buttons that throw in the browser
+|
 | Two scheduled tasks, for the Performance view: `testbench schedule:run`.
 */
 
@@ -132,4 +134,36 @@ Route::get('/demo/timeout', function () {
     while (true) {
         hash('sha256', random_bytes(64));
     }
+});
+
+Route::get('/demo/browser', function () {
+    // Work behind the page, so the timeline a browser error links to has something in it.
+    TelescopeLens::span('cart.load', function () {
+        DB::select('select ? as items', [3]);
+        TelescopeLens::span('cart.prices', function () {
+            usleep(40_000);
+            DB::select('select ? as price', [129.90]);
+        });
+    });
+
+    return \Illuminate\Support\Facades\Blade::render(<<<'HTML'
+<!doctype html>
+<html><head><title>Browser errors demo</title>@lensErrors</head>
+<body>
+  <h1>Browser errors demo</h1>
+  <input id="card" value="4242 4242 4242 4242"> <input id="mail" value="jane@example.com">
+  <button id="throw">window error</button>
+  <button id="reject">unhandled rejection</button>
+  <button id="secret">error with secrets</button>
+  <button id="inertia">inertia:exception</button>
+  <script>
+    document.getElementById('throw').onclick = () => setTimeout(() => { null.total; }, 0);
+    document.getElementById('reject').onclick = () => Promise.reject(new Error('Checkout promise rejected for order 4812'));
+    document.getElementById('secret').onclick = () => setTimeout(() => {
+      throw new Error('Charge failed token=abcdef123456 for ' + document.getElementById('mail').value + ' card ' + document.getElementById('card').value + ' GET ' + location.origin + '/pay?access=SECRETQ#frag');
+    }, 0);
+    document.getElementById('inertia').onclick = () => document.dispatchEvent(new CustomEvent('inertia:exception', { detail: { exception: new Error('Visit failed') } }));
+  </script>
+</body></html>
+HTML);
 });

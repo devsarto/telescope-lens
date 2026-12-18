@@ -125,6 +125,10 @@ class TelescopeLensServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'telescope-lens');
+
+        \DevSarto\TelescopeLens\Services\Browser\RequestId::register();
+        \Illuminate\Support\Facades\Blade::directive('lensErrors', fn (string $nonce = '') =>
+            "<?php echo app(\\DevSarto\\TelescopeLens\\Services\\Browser\\BrowserSdk::class)->render(request(), " . ($nonce !== '' ? $nonce : 'null') . "); ?>");
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
         // The package's migrations are dated 2024; Telescope's is published with the date it
@@ -358,6 +362,16 @@ class TelescopeLensServiceProvider extends ServiceProvider
 
     protected function registerRoutes(): void
     {
+        // Errors from browsers. Public by design: the key and the list of allowed origins decide.
+        // Outside the dashboard prefix, so the address does not change with it. Answers 401 on
+        // an agent, which has no keys of its own.
+        Route::middleware([
+            \DevSarto\TelescopeLens\Http\Middleware\IgnoreTelescopeRecording::class,
+            \DevSarto\TelescopeLens\Http\Middleware\AuthorizeBrowserKey::class,
+        ])->group(function () {
+            Route::match(['POST', 'OPTIONS'], \DevSarto\TelescopeLens\Services\Browser\BrowserSdk::PATH, [\DevSarto\TelescopeLens\Http\Controllers\BrowserIngestController::class, 'errors']);
+        });
+
         // Where agents report. Not part of the dashboard: no session, no CSRF, and open in
         // production — the bearer token of the sending application is the way in.
         if (TelescopeLens::mode() === 'monitor') {

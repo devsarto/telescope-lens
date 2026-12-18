@@ -97,3 +97,18 @@ jobs:
           LENS_TEST_DB_USERNAME: ${{ matrix.db == 'pgsql' && 'postgres' || 'root' }}
           LENS_TEST_DB_PASSWORD: lens
         run: vendor/bin/pest --no-coverage
+
+  # The browser script has no build and no dependencies: its tests need Node and nothing else.
+  browser-sdk:
+    runs-on: ubuntu-latest
+    name: Browser SDK (Node)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run the SDK tests
+        run: node --test tests/js/*.test.mjs

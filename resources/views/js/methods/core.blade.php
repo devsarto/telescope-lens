@@ -122,6 +122,7 @@
                 this._restoreFromUrl();
                 this.search();
                 if (this.view === 'issues') this.loadIssues();
+                if (this.view === 'performance') this.loadPerfView();
             });
         },
 

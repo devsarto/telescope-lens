@@ -1,5 +1,5 @@
         // ─── Performance view ──────────────────────────────
-        perf:        { enabled: false, routes: [], cron: [] },
+        perf:        { enabled: false, hours: 24, routes: [], summary: null, cron: [] },
         perfHours:   24,
         perfSort:    'p95',
         perfLoading: false,
@@ -13,7 +13,7 @@
         perfSlowMs:  {{ (int) config('telescope-lens.performance.slow_request_ms', 3000) ?: 3000 }},
         perfColumns: [
             ['count', 'Requests', 'Requests in the period'],
-            ['rpm', 'Per min', 'Requests per minute'],
+            ['rpm', 'Rate', 'Requests per minute (per hour when under one a minute)'],
             ['error_rate', 'Errors', 'Share of 5xx responses'],
             ['p50', 'p50', 'Half the requests were faster than this'],
             ['p95', 'p95', '95% of requests were faster than this'],
@@ -33,7 +33,7 @@
                 if (res.ok) {
                     const data = await res.json();
                     if (request.signal.aborted) return;
-                    this.perf = { enabled: data.enabled, routes: data.routes || [], cron: data.cron || [] };
+                    this.perf = { enabled: data.enabled, hours: data.hours || this.perfHours, routes: data.routes || [], summary: data.summary || null, cron: data.cron || [] };
                     this._sortPerf();
                 }
             } catch (e) {
@@ -67,6 +67,7 @@
             this.loadPerfSeries();
             this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
             if (this.perfRoute) this.loadPerfRequests();
+            this._pushUrl();
         },
 
         // ─── The requests behind a route's numbers ─────────
@@ -127,6 +128,17 @@
             this.filters.batch_id = r.batch_id;
             this.search();
             this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
+        },
+
+        /**
+         * From a request's own Performance tab to its route's numbers: the charts and requests of that
+         * route. Nothing changes unless the Performance page can be opened, and the Explore filters stay as they are.
+         */
+        openPerfRoute(route) {
+            if (!route || !this.issuesEnabled) return;
+            this.perfRoute    = { method: route.method, route: route.route };
+            this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
+            this.setView('performance');
         },
 
         isPerfRoute(r) {
@@ -212,6 +224,26 @@
         _sortPerf() {
             const col = this.perfSort;
             this.perf.routes = [...this.perf.routes].sort((a, b) => (b[col] ?? 0) - (a[col] ?? 0));
+        },
+
+        /** Throughput: "12/min", or "3/h" when a route is hit less than once a minute. */
+        perfRate(rpm) {
+            if (!rpm) return '—';
+            if (rpm >= 1) return `${rpm >= 10 ? Math.round(rpm) : rpm.toFixed(1)}/min`;
+            const perHour = rpm * 60;
+            return perHour >= 1 ? `${Math.round(perHour)}/h` : '<1/h';
+        },
+
+        /** The whole application over the period. */
+        perfSummary() {
+            // As the server counted it: exact counts, and a percentile of the merged histogram.
+            const s = this.perf.summary || {}, routes = this.perf.routes;
+            return {
+                count: s.count || 0, errors: s.errors || 0, errorRate: s.error_rate || 0,
+                p50: s.count ? s.p50 : null, queries: s.queries_per_request || 0,
+                rate: this.perfRate(s.count ? s.count / ((this.perf.hours || this.perfHours) * 60) : 0),
+                slowest: routes.reduce((top, r) => (!top || r.p95 > top.p95) ? r : top, null),
+            };
         },
 
         perfBarWidth(value) {

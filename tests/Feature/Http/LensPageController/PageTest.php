@@ -30,9 +30,9 @@ it('page contains links back to native telescope pages', function () {
     $response = $this->get('/telescope-lens');
 
     // Assert
-    // Sidebar links back to telescope
+    // Lens is its own app: no "Back to Telescope" link in the header.
     $response->assertSee('telescope', false);
-    $response->assertSee('Back to Telescope', false);
+    $response->assertDontSee('Back to Telescope', false);
 });
 
 it('page contains batch tree and timeline UI markers', function () {
@@ -93,4 +93,13 @@ it('gives the issue context and failing-test blocks readable text in dark mode',
 it('groups duplicate queries by Telescope\'s query hash, as the server counts them', function () {
     // Grouping by the SQL with values filled in split one N+1 into many groups of one.
     $this->get('/telescope-lens')->assertSee('(e.content && e.content.hash) || e.family_hash', false);
+});
+
+it('page includes the timeline bar helper that the timeline draws from', function () {
+    // The Node tests run that helper as a file; this proves the page ships the same file and the timeline calls it.
+    $page = $this->get('/telescope-lens')->assertOk()->getContent();
+
+    expect($page)->toContain('function lensTimelineBars(')
+        ->and($page)->toContain('lensTimelineBars(t.entries, t.primary_uuid')
+        ->and($page)->toContain('ts-wf-bar');
 });

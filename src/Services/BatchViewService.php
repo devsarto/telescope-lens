@@ -5,6 +5,7 @@ namespace DevSarto\TelescopeLens\Services;
 use DateTime;
 use DevSarto\TelescopeLens\Dtos\BatchContext;
 use DevSarto\TelescopeLens\Enums\EntryType;
+use DevSarto\TelescopeLens\Services\Performance\RouteTag;
 use DevSarto\TelescopeLens\Services\Tracing\SpanRecorder;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -423,6 +424,7 @@ class BatchViewService
             'truncated'        => $total > $limit,
             'limit'            => $limit,
             'primary_uuid'     => $primaryUuid,
+            'route'            => $this->routeOf($primaryUuid),
             'duration_ms'      => $measuredMs ?? $spanMs,
             'duration_measured'=> $measuredMs !== null,
             'entries'          => $formatted,
@@ -522,5 +524,33 @@ class BatchViewService
             ->where('type', 'job')
             ->get(['type', 'content'])
             ->first(fn ($job) => (json_decode($job->content, true)['updated_batch_id'] ?? null) === $context->executionBatchId);
+    }
+
+    /**
+     * The route a request ran on, from the `route:METHOD /pattern` tag Performance recording
+     * puts on it: what the Performance page groups by. Null for anything but a tagged request.
+     *
+     * @return array{method: string, route: string}|null
+     */
+    private function routeOf(?string $uuid): ?array
+    {
+        if ($uuid === null) {
+            return null;
+        }
+
+        try {
+            $tag = $this->telescopeQuery('telescope_entries_tags')
+                ->where('entry_uuid', $uuid)
+                ->where('tag', 'like', RouteTag::PREFIX . '%')
+                ->value('tag');
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! is_string($tag) || preg_match('/^' . preg_quote(RouteTag::PREFIX, '/') . '([A-Z]+) (\/.*)$/', $tag, $m) !== 1) {
+            return null;
+        }
+
+        return ['method' => $m[1], 'route' => $m[2]];
     }
 }
