@@ -400,3 +400,16 @@ it('enforces HTTPS and certificate verification outside local and test environme
     expect(app(HttpTransport::class)->heartbeat([]))->toBeFalse();
     Http::assertNothingSent();
 });
+
+it('stores an agent event\'s time in the application\'s timezone, one instant as one value', function () {
+    config()->set('app.timezone', 'Africa/Cairo');
+    $normalizer = app(\DevSarto\TelescopeLens\Services\Monitor\EventNormalizer::class);
+    $raw = fn (string $at) => ['class' => 'RuntimeException', 'fingerprint' => str_repeat('a', 40), 'occurred_at' => $at];
+
+    $instant = \Carbon\CarbonImmutable::now('UTC')->subMinutes(5)->startOfSecond();
+    $utc     = $normalizer->normalise($raw($instant->format('Y-m-d\TH:i:s\Z')), 'shop', 'production');
+    $cairo   = $normalizer->normalise($raw($instant->setTimezone('+02:00')->format('Y-m-d\TH:i:sP')), 'shop', 'production');
+
+    expect($utc['occurred_at'])->toBe($instant->setTimezone('Africa/Cairo')->toDateTimeString())
+        ->and($cairo['occurred_at'])->toBe($utc['occurred_at']);
+});

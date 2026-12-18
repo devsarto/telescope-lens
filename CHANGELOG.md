@@ -30,7 +30,7 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   asked to (`browser.alerts`, or `browser_alerts` for an application of a monitor), a key shared by two
   applications or equal to a private token is refused, an application of a monitor reports only the
   environments configured for it, the per-key limit is a strict ceiling per request, an event is counted
-  once per delivery (one transaction, alerts after the commit), and extension-only stacks are ignored. A request id printed by the directive ties each error to the Telescope timeline of
+  once per delivery (in one transaction where the database allows it, alerts after the commit; an event whose detail rows keep failing is still counted and accepted, as before), and extension-only stacks are ignored. A request id printed by the directive ties each error to the Telescope timeline of
   the page that was loading. Documented in `docs/INGEST_API.md`.
 - **Custom spans.** `TelescopeLens::span('name', fn () => …)` and `TelescopeLens::startSpan()`
   time a section of your own code. The request's timeline in Explore shows each span with
@@ -48,6 +48,9 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Fixed
 
+- **Event times from agents with an offset.** `…10:00Z` and `…12:00+02:00` are one instant; they are now
+  stored in the application's timezone, as every other time is, instead of as the sender's wall clock.
+  Rows stored before this keep the value they were stored with.
 - **Timeline rows were squeezed to the width of their text** (Alpine's `:style` replaced the
   row's `flex:1`), and every offset read `0ms` because Telescope stores times to the second.
 - The Performance page's "Per min" read `<0.01` on every route; it is now a rate (`3/h`, `12/min`).

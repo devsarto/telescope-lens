@@ -96,7 +96,16 @@ class IssueRecorder
         $eventId = mb_substr((string) ($event['id'] ?? ''), 0, 64);
 
         if ($dedupe && $eventId !== '') {
-            return $this->recordOnce($event, $class, $fingerprint, $eventId, $alert, $backfill);
+            try {
+                return $this->recordOnce($event, $class, $fingerprint, $eventId, $alert, $backfill);
+            } catch (\Throwable $e) {
+                // Nothing of the failed attempt was kept. A failure that comes again, in a detail row or in
+                // a best-effort write that PostgreSQL turns into an aborted transaction, must not block the
+                // delivery for ever: record it as before the transaction, where a counted event is accepted.
+                LensLog::warning('event not recorded in one transaction, trying without', ['exception' => $e->getMessage()]);
+
+                return $this->recordWithReceipt($event, $class, $fingerprint, $eventId, $alert, $backfill);
+            }
         }
 
         $counted = false;
@@ -114,6 +123,41 @@ class IssueRecorder
 
             throw $e;
         }
+    }
+
+    /** A delivery that can come twice, without a transaction: the receipt first, then the count. */
+    private function recordWithReceipt(array $event, string $class, string $fingerprint, string $eventId, bool $alert, ?BackfillRun $backfill): bool
+    {
+        $marked = $this->telescopeQuery('telescope_lens_seen_events')
+            ->insertOrIgnore(['event_id' => $eventId, 'seen_at' => now()->toDateTimeString()]) === 1;
+
+        if (! $marked) {
+            return true;
+        }
+
+        $counted = false;
+
+        try {
+            $stored = $this->store($event, $class, $fingerprint, $eventId, $alert, $backfill, $counted);
+        } catch (\Throwable $e) {
+            if ($counted) {
+                // The occurrence is in; only a detail row failed. Retrying would count it twice.
+                LensLog::warning('issue counted, detail not stored', ['exception' => $e->getMessage()]);
+
+                return true;
+            }
+
+            $this->forgetSeen($eventId);
+
+            throw $e;
+        }
+
+        // Nothing was recorded: a later delivery of the same event must still be able to count it.
+        if (! $stored) {
+            $this->forgetSeen($eventId);
+        }
+
+        return $stored;
     }
 
     /**
@@ -445,7 +489,7 @@ class IssueRecorder
     private function trackRelease(string $app, string $environment, string $release, string $occurredAt): void
     {
         try {
-            app(ReleaseTracker::class)->seen($app, $environment, $release, $occurredAt);
+            $this->bestEffort(fn () => app(ReleaseTracker::class)->seen($app, $environment, $release, $occurredAt));
         } catch (\Throwable) {
             // The release list is a convenience; the issue is recorded.
         }
@@ -515,17 +559,27 @@ class IssueRecorder
         return $woke;
     }
 
+    /**
+     * A write whose failure the caller swallows. In a savepoint, so that on PostgreSQL the failed
+     * statement cannot leave the surrounding transaction aborted (its commit would then be a silent
+     * rollback of the whole event).
+     */
+    private function bestEffort(\Closure $write): void
+    {
+        DB::connection($this->getTelescopeConnection())->transaction($write);
+    }
+
     /** A line in the issue's history, written by the system. Never fatal. */
     private function activity(int $issueId, string $action, array $data, string $at): void
     {
         try {
-            $this->telescopeQuery('telescope_lens_issue_activity')->insert([
+            $this->bestEffort(fn () => $this->telescopeQuery('telescope_lens_issue_activity')->insert([
                 'issue_id'   => $issueId,
                 'actor'      => null,
                 'action'     => $action,
                 'data'       => json_encode(array_filter($data, fn ($v) => $v !== null)),
                 'created_at' => $at,
-            ]);
+            ]));
         } catch (\Throwable) {
             // History is a convenience; the issue itself is already updated.
         }

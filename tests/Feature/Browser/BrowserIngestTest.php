@@ -296,12 +296,12 @@ it('does not wait for the requests of a monitor\'s other applications, whose Tel
         ->and(DB::table('telescope_lens_issues')->value('last_batch_id'))->toBeNull();
 });
 
-it('links only to an entry that exists and is a request', function () {
-    DB::table('telescope_entries_tags')->insert(['entry_uuid' => 'cccccccc-0000-0000-0000-000000000009', 'tag' => RequestId::tag(RID)]);
-    expect(app(\DevSarto\TelescopeLens\Services\Browser\RequestLink::class)->find(RID))->toBeNull(); // a tag without an entry
-
+it('links only to an entry that is a request', function () {
+    // A tag cannot outlive its entry: Telescope's foreign key (enforced on MySQL and PostgreSQL) forbids it.
     DB::table('telescope_entries')->insert(['sequence' => 9, 'uuid' => 'cccccccc-0000-0000-0000-000000000009', 'batch_id' => 'b', 'family_hash' => null,
         'should_display_on_index' => true, 'type' => 'query', 'content' => '{}', 'created_at' => now()]);
+    DB::table('telescope_entries_tags')->insert(['entry_uuid' => 'cccccccc-0000-0000-0000-000000000009', 'tag' => RequestId::tag(RID)]);
+
     expect(app(\DevSarto\TelescopeLens\Services\Browser\RequestLink::class)->find(RID))->toBeNull(); // an entry that is not a request
 });
 
@@ -711,32 +711,36 @@ it('tells of a new issue after it is committed, and once', function () {
     expect($watch->levels)->toBe([$base]);
 });
 
-it('leaves no receipt, no count and no alert when a write fails, and records it whole on retry', function () {
+it('accepts and counts once an event whose detail rows keep failing, as the legacy ingest always did', function () {
     $watch = watchAlerts();
     $event = app(BrowserEventNormalizer::class)->normalise(browserEvent(['request_id' => null]), '', 'production', null, null);
+    $recorder = app(\DevSarto\TelescopeLens\Services\Issues\IssueRecorder::class);
 
-    // The last write of an occurrence is its tag counts: without the table, it fails after the rest was written.
+    // The last write of an occurrence is its tag counts: without the table it fails every time. The
+    // one-transaction attempt is rolled back whole, and the event is then recorded as the legacy
+    // ingest, the spool replay and this job recorded it before: counted, detail missing, accepted.
     \Illuminate\Support\Facades\Schema::connection('testing')->drop('telescope_lens_issue_tags');
-    expect(fn () => app()->call([new RecordBrowserEventsJob([$event], true), 'handle']))->toThrow(\Illuminate\Database\QueryException::class);
 
-    expect(DB::table('telescope_lens_issues')->count())->toBe(0)
-        ->and(DB::table('telescope_lens_issue_events')->count())->toBe(0)
-        ->and(DB::table('telescope_lens_seen_events')->count())->toBe(0)
-        ->and($watch->levels)->toBe([]);
+    expect($recorder->recordEvent($event, alert: true, dedupe: true))->toBeTrue()
+        ->and((int) DB::table('telescope_lens_issues')->value('occurrences'))->toBe(1)
+        ->and(DB::table('telescope_lens_seen_events')->count())->toBe(1);
 
-    \Illuminate\Support\Facades\Schema::connection('testing')->create('telescope_lens_issue_tags', function ($table) {
-        $table->unsignedBigInteger('issue_id');
-        $table->string('tag_key', 50);
-        $table->string('tag_value', 150);
-        $table->unsignedBigInteger('times')->default(1);
-        $table->primary(['issue_id', 'tag_key', 'tag_value']);
-    });
-    app()->call([new RecordBrowserEventsJob([$event], true), 'handle']);
+    // A delivery that comes again is not counted again, and is not an error to the sender.
+    expect($recorder->recordEvent($event, alert: true, dedupe: true))->toBeTrue()
+        ->and((int) DB::table('telescope_lens_issues')->value('occurrences'))->toBe(1);
+});
 
-    expect((int) DB::table('telescope_lens_issues')->value('occurrences'))->toBe(1)
+it('records an event whose best-effort write fails with a database error, even where a failed statement aborts the transaction', function () {
+    $event = app(BrowserEventNormalizer::class)->normalise(browserEvent(['request_id' => null]), '', 'production', 'v1', null);
+
+    // The release list is written after the count and its failure is swallowed. On PostgreSQL that
+    // statement aborts the transaction the event is in; the event must still be recorded.
+    \Illuminate\Support\Facades\Schema::connection('testing')->drop('telescope_lens_releases');
+
+    expect(app(\DevSarto\TelescopeLens\Services\Issues\IssueRecorder::class)->recordEvent($event, alert: true, dedupe: true))->toBeTrue()
+        ->and((int) DB::table('telescope_lens_issues')->value('occurrences'))->toBe(1)
         ->and(DB::table('telescope_lens_issue_events')->count())->toBe(1)
-        ->and(DB::table('telescope_lens_seen_events')->count())->toBe(1)
-        ->and($watch->levels)->toHaveCount(1);
+        ->and(DB::table('telescope_lens_seen_events')->count())->toBe(1);
 });
 
 it('counts the events of a batch that were recorded once, when the rest of the batch is delivered again', function () {
