@@ -167,7 +167,19 @@
 
     root.Lens = {
       captureException: function (error) { captureError(config, error, 'manual'); },
-      captureMessage: function (message) { capture(config, 'Message', message, '', 'manual'); }
+      captureMessage: function (message) { capture(config, 'Message', message, '', 'manual'); },
+      // Vue catches errors thrown in components and only logs them: window.onerror never sees them.
+      // app.use(window.Lens.vue) reports them, then lets any handler you set earlier run.
+      vue: {
+        install: function (app) {
+          var previous = app.config.errorHandler;
+          app.config.errorHandler = function (error) {
+            captureError(config, error, 'vue');
+            if (previous) return previous.apply(this, arguments);
+            if (root.console) root.console.error(error);
+          };
+        }
+      }
     };
   }
 

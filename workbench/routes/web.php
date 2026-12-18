@@ -136,7 +136,17 @@ Route::get('/demo/timeout', function () {
     }
 });
 
-Route::get('/demo/browser', fn () => \Illuminate\Support\Facades\Blade::render(<<<'HTML'
+Route::get('/demo/browser', function () {
+    // Work behind the page, so the timeline a browser error links to has something in it.
+    TelescopeLens::span('cart.load', function () {
+        DB::select('select ? as items', [3]);
+        TelescopeLens::span('cart.prices', function () {
+            usleep(40_000);
+            DB::select('select ? as price', [129.90]);
+        });
+    });
+
+    return \Illuminate\Support\Facades\Blade::render(<<<'HTML'
 <!doctype html>
 <html><head><title>Browser errors demo</title>@lensErrors</head>
 <body>
@@ -155,4 +165,5 @@ Route::get('/demo/browser', fn () => \Illuminate\Support\Facades\Blade::render(<
     document.getElementById('inertia').onclick = () => document.dispatchEvent(new CustomEvent('inertia:exception', { detail: { exception: new Error('Visit failed') } }));
   </script>
 </body></html>
-HTML));
+HTML);
+});

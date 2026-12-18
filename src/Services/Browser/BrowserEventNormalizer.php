@@ -29,7 +29,7 @@ final class BrowserEventNormalizer
         $message = mb_substr($this->redactor->mask(mb_scrub((string) ($raw['message'] ?? ''))), 0, 1000);
         $frames  = $this->frames($raw['frames'] ?? []);
         $page    = UrlScrubber::path($raw['page'] ?? '', 300);
-        $source  = in_array($raw['source'] ?? null, ['onerror', 'unhandledrejection', 'inertia', 'manual'], true) ? $raw['source'] : 'manual';
+        $source  = in_array($raw['source'] ?? null, ['onerror', 'unhandledrejection', 'inertia', 'vue', 'manual'], true) ? $raw['source'] : 'manual';
         $top     = $frames[0] ?? null;
 
         // The same bug on every deploy: file names without their content hash, no line numbers

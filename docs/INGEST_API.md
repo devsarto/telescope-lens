@@ -211,6 +211,9 @@ to `{key, endpoint, requestId, release, environment}` first). Without a key it p
   page), `unhandledrejection`, and Inertia's failure events: `inertia:invalid` /
   `inertia:exception` (v1, v2) and `inertia:httpException` / `inertia:networkError` (v3).
   Validation errors are not reported.
+- **Vue:** Vue catches errors thrown in components and only logs them, so install the plugin:
+  `createApp(…).use(plugin).use(window.Lens.vue)` (with `window.Lens?.vue` when the key may be unset).
+  It reports the error, then runs the `errorHandler` you set before it, or logs it as Vue would.
 - `Lens.captureException(error)` and `Lens.captureMessage(text)` for errors you catch yourself.
 - Sends at most 10 events per page load, and an identical error once.
 - Never reports its own failures, and never reads the page, forms, storage or cookies.
@@ -257,7 +260,7 @@ Content-Type: text/plain
 | `events` | 1–20 | |
 | `type` | 100 | Error class name: `TypeError`, `InertiaResponseError`, … Default `Error` |
 | `message` | 1000 | Scrubbed on arrival |
-| `source` | | `onerror`, `unhandledrejection`, `inertia`, `manual` |
+| `source` | | `onerror`, `unhandledrejection`, `inertia`, `vue`, `manual` |
 | `page` | 300 | URL or path of the page; stored as a path |
 | `frames` | 30 | `{file, line, fn}`; files stored as paths |
 | `request_id` | uuid | From `@lensErrors`. Anything else is dropped |

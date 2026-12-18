@@ -43,3 +43,24 @@ test('Chrome and Firefox stacks parse, with queries stripped from file names', (
   assert.equal(firefox[0].file, '/assets/app.js');
   assert.equal(firefox[0].fn, 'pay');
 });
+
+test('the Vue plugin reports, then keeps the previous handler', async () => {
+  globalThis.__LENS__ = { key: 'k', endpoint: 'https://x.test/e' };
+  const calls = [];
+  globalThis.fetch = (url, init) => { calls.push(JSON.parse(init.body).events[0]); return Promise.resolve(); };
+  globalThis.addEventListener = () => {};
+  const { createRequire: cr } = await import('node:module');
+  const load = cr(import.meta.url);
+  delete load.cache[load.resolve('../../resources/browser/lens.js')];
+  load('../../resources/browser/lens.js');
+
+  let previous = 0;
+  const app = { config: { errorHandler: () => { previous++; } } };
+  globalThis.Lens.vue.install(app);
+  app.config.errorHandler(new TypeError('boom token=abcdefghijk'), {}, 'render');
+
+  assert.equal(previous, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].source, 'vue');
+  assert.match(calls[0].message, /token=\[redacted\]/);
+});
