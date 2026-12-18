@@ -104,6 +104,53 @@
                     </section>
                 </div>
 
+                {{-- The requests behind the selected route's numbers --}}
+                <section class="ts-perf-reqs" x-show="perf.enabled && perfRoute" x-cloak aria-labelledby="ts-perf-reqs-title">
+                    <header class="ts-perf-reqs-head">
+                        <h3 id="ts-perf-reqs-title" class="ts-perf-reqs-title">Requests</h3>
+                        <div class="ts-seg" role="tablist" aria-label="Which requests">
+                            <template x-for="o in [['slowest', 'Slowest'], ['recent', 'Latest'], ['errors', 'Errors']]" :key="o[0]">
+                                <button type="button" class="ts-seg-btn" role="tab" :aria-selected="perfRequests.order === o[0]"
+                                    :class="{ active: perfRequests.order === o[0] }" @click="setPerfRequestOrder(o[0])" x-text="o[1]"></button>
+                            </template>
+                        </div>
+                        <span class="ts-perf-sub" x-text="perfRequestsNote()"></span>
+                    </header>
+
+                    <div class="ts-loading" x-show="perfRequests.loading && !perfRequests.items.length"><div class="ts-spinner"></div> Loading requests…</div>
+                    <div class="ts-perf-empty" x-show="perfRequests.error" x-text="perfRequests.error"></div>
+                    <div class="ts-perf-empty" x-show="!perfRequests.loading && !perfRequests.error && !perfRequests.items.length" x-text="perfRequestsEmpty()"></div>
+
+                    <div class="ts-perf-table-wrap" x-show="perfRequests.items.length" :class="{ 'ts-stale': perfRequests.loading }">
+                        <table class="ts-perf-table">
+                            <thead>
+                                <tr>
+                                    <th class="left">When</th>
+                                    <th class="left">URL</th>
+                                    <th>Status</th>
+                                    <th>Duration</th>
+                                    <th>Queries</th>
+                                    <th>Memory</th>
+                                    <th class="left">User</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template x-for="r in perfRequests.items" :key="r.uuid">
+                                    <tr class="ts-perf-row" tabindex="0" @click="openPerfRequest(r)" @keydown.enter="openPerfRequest(r)" :title="`Open the timeline of this request`">
+                                        <td class="left" :title="fullTime(r.created_at)" x-text="relativeTime(r.created_at)"></td>
+                                        <td class="left ts-perf-req-uri" :title="r.uri" x-text="r.uri || '—'"></td>
+                                        <td :class="{ 'ts-perf-bad': r.status >= 500 }" x-text="r.status ?? '—'"></td>
+                                        <td :class="{ 'ts-perf-bad': r.duration >= perfSlowMs }" x-text="r.duration != null ? perfMs(r.duration) : '—'"></td>
+                                        <td :class="{ 'ts-perf-bad': r.queries >= 30 }" x-text="r.queries"></td>
+                                        <td x-text="r.memory_mb != null ? `${r.memory_mb} MB` : '—'"></td>
+                                        <td class="left" x-text="r.user_id ?? 'guest'"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
                 <div class="ts-perf-table-wrap" x-show="perf.routes.length > 0" x-cloak>
                     <table class="ts-perf-table">
                         <thead>

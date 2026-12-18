@@ -21,6 +21,8 @@ const TYPE_ROUTES = {
     redis:          'redis',
     client_request: 'client-requests',
     view:           'views',
+    dump:           'dumps',
+    batch:          'batches',
 };
 
 const TYPE_COLORS = {
@@ -40,7 +42,11 @@ const TYPE_COLORS = {
     redis:          '#ef4444',
     client_request: '#0ea5e9',
     view:           '#16a34a',
+    span:           '#8b5cf6',
 };
+
+// Timeline entries → the span each ran in (see _spanParents in detail methods).
+const SPAN_PARENTS = new WeakMap();
 
 // ─── Utility: format milliseconds ───────────────────────────────────────
 function fmtMs(ms) {

@@ -47,12 +47,24 @@
                     this.resultType = d.type || '';
                     this.loading    = false;
                     this._updatePagination(d);
+                    this._openPendingTimeline();
                 })
                 .catch(message => {
                     if (token !== this.searchToken) return;
                     this.loading     = false;
                     this.searchError = message;
                 });
+        },
+
+        /** Coming from a request on the Performance tab: select it and show its timeline. */
+        _openPendingTimeline() {
+            const uuid = this.pendingTimelineUuid;
+            if (!uuid) return;
+            this.pendingTimelineUuid = null;
+            const entry = this.entries.find(e => e.uuid === uuid) || this.entries[0];
+            if (!entry) return;
+            this.selectEntry(entry);
+            this.loadTimeline();
         },
 
         loadMore() {

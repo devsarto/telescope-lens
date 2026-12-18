@@ -46,7 +46,7 @@
                                                                         <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
                                                                             <span class="ts-badge" :style="typeBadgeStyle(item.type)" x-text="item.type"></span>
                                                                             <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
-                                                                            <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                            <a x-show="telescopeDetailUrl(item)" :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
                                                                         </div>
                                                                         <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
                                                                         <template x-if="item.type === 'log' && item.content?.level">
@@ -89,18 +89,26 @@
                                                                     <div x-text="formatDuration(item.duration_own_ms)" class="ts-timeline-dur"></div>
                                                                 </template>
                                                             </div>
-                                                            <div style="flex:1;min-width:0">
+                                                            <div style="flex:1;min-width:0" :class="{ 'ts-tl-nested': item.depth > 0 }"
+                                                                :style="item.depth > 0 ? `margin-left:${Math.min(item.depth, 6) * 1.1}rem` : ''">
                                                                 <div style="display:flex;gap:0;border-radius:.375rem;overflow:hidden">
                                                                     <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
                                                                     <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
                                                                         <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
                                                                             <span class="ts-badge" :style="typeBadgeStyle(item.type)" x-text="item.type"></span>
                                                                             <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
+                                                                            <template x-if="item.type === 'span' && item.content?.status === 'error'"><span class="ts-badge-slow">FAILED</span></template>
+                                                                            <template x-if="item.type === 'span' && spanChildCount(item) > 0">
+                                                                                <button type="button" class="ts-span-toggle" @click.stop="toggleSpan(item.uuid)"
+                                                                                    :aria-expanded="!collapsedSpans.includes(item.uuid)"
+                                                                                    :title="collapsedSpans.includes(item.uuid) ? 'Show what ran inside' : 'Hide what ran inside'"
+                                                                                    x-text="`${collapsedSpans.includes(item.uuid) ? '▸' : '▾'} ${spanChildCount(item)} inside`"></button>
+                                                                            </template>
                                                                             <template x-if="item.is_n_plus_one"><span class="ts-badge-n1">N+1</span></template>
                                                                             <template x-if="!item.is_n_plus_one && item.duplicate_count > 1">
                                                                                 <span class="ts-badge-dup" x-text="`DUP×${item.duplicate_count}`"></span>
                                                                             </template>
-                                                                            <a :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                            <a x-show="telescopeDetailUrl(item)" :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
                                                                         </div>
                                                                         <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
                                                                         <template x-if="item.type === 'log' && item.content?.level">

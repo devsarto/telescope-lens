@@ -5,6 +5,7 @@ namespace DevSarto\TelescopeLens;
 use Closure;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Capturer;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Scope;
+use DevSarto\TelescopeLens\Services\Tracing\Span;
 use Throwable;
 
 /**
@@ -91,6 +92,52 @@ class TelescopeLens
     public static function captureMessage(string $message, string $level = 'error', array $context = []): bool
     {
         return (bool) static::quietly(fn () => app(Capturer::class)->captureMessage($message, $level, $context));
+    }
+
+    /**
+     * Time a section of code. It shows in the request's timeline in Explore, with the
+     * queries, HTTP calls and jobs that ran inside it nested under it.
+     *
+     *     $total = TelescopeLens::span('pricing.calculate', fn () => $pricing->for($cart));
+     *     TelescopeLens::span('import.rows', function (Span $span) use ($rows) {
+     *         $span->attribute('rows', count($rows));
+     *         ...
+     *     });
+     *
+     * Returns what the callback returns, and rethrows what it throws (the span is then
+     * marked as an error). When Telescope is not recording, the callback just runs.
+     *
+     * @template T
+     * @param  callable(Span): T  $callback
+     * @param  array<string, mixed>  $attributes  Shown with the span; leave secrets out.
+     * @return T
+     */
+    public static function span(string $name, callable $callback, array $attributes = []): mixed
+    {
+        $span = Span::start($name, $attributes);
+
+        try {
+            $result = $callback($span);
+        } catch (Throwable $e) {
+            $span->finish($e);
+
+            throw $e;
+        }
+
+        $span->finish();
+
+        return $result;
+    }
+
+    /**
+     * Start a span to finish yourself, for code that cannot be wrapped in a closure.
+     * Call finish() on it — a span never finished is not recorded.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public static function startSpan(string $name, array $attributes = []): Span
+    {
+        return Span::start($name, $attributes);
     }
 
     /** Monitoring code must never be the thing that breaks the application. */

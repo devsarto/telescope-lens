@@ -362,6 +362,13 @@
         .ts-perf-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--ts-text, #0f172a); background: none; padding: 0; }
         .ts-perf-empty { color: var(--ts-text-muted, #64748b); font-size: 13px; padding: 12px 0; }
         .ts-perf-h { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin: 28px 0 8px; color: var(--ts-text, #0f172a); }
+        /* Requests of the selected route */
+        .ts-perf-reqs { margin: 16px 0 20px; }
+        .ts-perf-reqs-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 8px; }
+        .ts-perf-reqs-title { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ts-text, #0f172a); }
+        .ts-perf-req-uri { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+        .ts-perf-reqs .ts-perf-row:focus-visible { outline: 2px solid #6366f1; outline-offset: -2px; }
+        .ts-stale { opacity: 0.6; transition: opacity 0.15s; }
         .ts-perf-table-wrap { border: 1px solid var(--ts-border, #e2e8f0); border-radius: 8px; overflow-x: auto; background: var(--ts-bg, #fff); }
         .ts-perf-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ts-text, #0f172a); }
         .ts-perf-table th, .ts-perf-table td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--ts-border, #e2e8f0); white-space: nowrap; }

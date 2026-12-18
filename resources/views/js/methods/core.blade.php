@@ -40,7 +40,9 @@
         timelineIssues:      [],
         timelineOrder:       'asc',
         expandedTimelineRows:[],
+        collapsedSpans:      [],
         pendingJumpUuid:     null,
+        pendingTimelineUuid: null,   // open this entry's timeline once the search lands (Performance → request)
         perfPanelOpen:       false,
         aiExplain:           null,
         aiExplainLoading:    false,

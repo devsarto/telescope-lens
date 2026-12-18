@@ -110,6 +110,26 @@ class IssueController extends Controller
         ));
     }
 
+    /** The requests behind one route's numbers: slowest, latest or failed. */
+    public function performanceRequests(Request $request, \DevSarto\TelescopeLens\Services\Performance\RouteRequests $requests): JsonResponse
+    {
+        $method = strtoupper((string) $request->query('method', ''));
+        $route  = (string) $request->query('route', '');
+        if (! preg_match('/^[A-Z]{3,7}$/', $method) || $route === '' || mb_strlen($route) > 255) {
+            return response()->json(['error' => 'Give the route\'s method and pattern, as the Performance tab lists them.'], 422);
+        }
+
+        $hours = max(1, min((int) $request->query('hours', 24), 720));
+        $order = (string) $request->query('order', 'slowest');
+
+        return response()->json([
+            'method' => $method,
+            'route'  => $route,
+            'hours'  => $hours,
+            'order'  => in_array($order, \DevSarto\TelescopeLens\Services\Performance\RouteRequests::ORDERS, true) ? $order : 'slowest',
+        ] + $requests->find($method, $route, $hours, $order, (int) $request->query('limit', 20)));
+    }
+
     /** Monitor mode: the applications reporting here and whether they are alive. */
     public function apps(\DevSarto\TelescopeLens\Services\Monitor\AppMonitor $monitor): JsonResponse
     {

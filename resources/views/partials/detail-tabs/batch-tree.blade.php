@@ -29,7 +29,7 @@
                                                     <span class="ts-badge" :style="typeBadgeStyle(batchTree.primary.type)" x-text="batchTree.primary.type"></span>
                                                     <span style="font-size:.8125rem;font-weight:500" x-text="entryTitle(batchTree.primary)"></span>
                                                 </div>
-                                                <a :href="telescopeDetailUrl(batchTree.primary)" target="_blank" class="ts-detail-link">↗</a>
+                                                <a x-show="telescopeDetailUrl(batchTree.primary)" :href="telescopeDetailUrl(batchTree.primary)" target="_blank" class="ts-detail-link">↗</a>
                                             </div>
                                             <div class="ts-sub-text" style="margin-top:.25rem" x-text="entrySub(batchTree.primary)"></div>
                                             <div style="font-size:.7rem;color:#9ca3af;margin-top:.25rem" x-text="`${batchTree.total} entries in batch` + (batchTree.truncated ? ` (showing first ${batchTree.limit})` : '')"></div>
@@ -82,7 +82,7 @@
                                                                     </div>
                                                                     <div style="display:flex;gap:.375rem;align-items:center">
                                                                         <span class="ts-tree-row-meta" x-text="treeRowMeta(row)"></span>
-                                                                        <a :href="telescopeDetailUrl(row)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
+                                                                        <a x-show="telescopeDetailUrl(row)" :href="telescopeDetailUrl(row)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
                                                                     </div>
                                                                 </div>
                                                                 <template x-if="expandedTreeRows.includes(row.uuid)">

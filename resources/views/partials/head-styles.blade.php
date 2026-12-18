@@ -892,6 +892,11 @@
         .ts-timeline-item > .ts-timeline-delta { flex: 0 0 64px; }
         .ts-timeline-item > .ts-timeline-body-col { flex: 1 1 auto; min-width: 0; }
         .ts-timeline-item:hover { background: #f8faff; }
+        /* Entries that ran inside a span (TelescopeLens::span), indented under it */
+        .ts-tl-nested { border-left: 2px solid #ddd6fe; padding-left: 0.6rem; }
+        .ts-span-toggle { border: 1px solid #ddd6fe; background: #f5f3ff; color: #6d28d9; border-radius: 999px; padding: 0 0.5rem; font-size: 0.7rem; line-height: 1.25rem; cursor: pointer; }
+        .ts-span-toggle:hover { background: #ede9fe; }
+        .ts-span-toggle:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 1px; }
         .ts-timeline-entry-wrap {
             display: flex;
             gap: 0;
@@ -1220,6 +1225,9 @@
         .ts-dark .ts-tree-row:hover { background: var(--ts-hover); }
         .ts-dark .ts-tree-row-meta { color: var(--ts-text-dim); }
         .ts-dark .ts-timeline-item:hover { background: var(--ts-hover); }
+        .ts-dark .ts-tl-nested { border-left-color: #4c1d95; }
+        .ts-dark .ts-span-toggle { background: #2e1065; border-color: #4c1d95; color: #ddd6fe; }
+        .ts-dark .ts-span-toggle:hover { background: #3b0764; }
         /* Fix specificity: light-mode hover darkens summary text; override for dark */
         .ts-dark .ts-timeline-item:hover .ts-timeline-summary { color: var(--ts-text); }
         .ts-dark .ts-timeline-root-item { background: rgba(99,102,241,0.1); border-color: rgba(99,102,241,0.3); }

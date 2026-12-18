@@ -88,6 +88,7 @@
         _fetchTimeline() {
             this.timelineLoading = true;
             this.timeline        = null;
+            this.collapsedSpans  = [];
 
             const sequenceUrl = `${LENS_PREFIX}/sequence?batch_id=${encodeURIComponent(this.execBatchId())}`
                 + (this.isAsyncJob() ? `&dispatch_batch_id=${encodeURIComponent(this.dispatchBatchId())}` : '');
@@ -168,6 +169,38 @@
             }
         },
 
+        // ─── Spans: what ran inside each one, and folding it away ───
+        /** uuid → the span it ran in, for the timeline on screen. */
+        _spanParents() {
+            const entries = this.timeline?.entries || [];
+            // Cached outside Alpine's state: writing reactive state while rendering re-renders.
+            let parents = SPAN_PARENTS.get(entries);
+            if (!parents) {
+                parents = Object.fromEntries(entries.filter(e => e.span_uuid).map(e => [e.uuid, e.span_uuid]));
+                SPAN_PARENTS.set(entries, parents);
+            }
+            return parents;
+        },
+
+        /** Is the entry inside the span, at any depth? */
+        _insideSpan(uuid, spanUuid) {
+            const parents = this._spanParents();
+            for (let at = parents[uuid], hops = 0; at && hops < 64; at = parents[at], hops++) {
+                if (at === spanUuid) return true;
+            }
+            return false;
+        },
+
+        spanChildCount(span) {
+            return (this.timeline?.entries || []).filter(e => this._insideSpan(e.uuid, span.uuid)).length;
+        },
+
+        toggleSpan(uuid) {
+            this.collapsedSpans = this.collapsedSpans.includes(uuid)
+                ? this.collapsedSpans.filter(u => u !== uuid)
+                : [...this.collapsedSpans, uuid];
+        },
+
         sortedTimeline() {
             if (!this.timeline || !this.timeline.entries) return [];
             // Pin root trigger first, then sort remaining entries by time
@@ -178,7 +211,10 @@
             const children = primaryUuid
                 ? this.timeline.entries.filter(e => e.uuid !== primaryUuid)
                 : this.timeline.entries;
-            const sorted = this.timelineOrder === 'desc' ? [...children].reverse() : [...children];
+            const shown  = this.collapsedSpans.length
+                ? children.filter(e => !this.collapsedSpans.some(span => this._insideSpan(e.uuid, span)))
+                : children;
+            const sorted = this.timelineOrder === 'desc' ? [...shown].reverse() : [...shown];
             return root ? [root, ...sorted] : sorted;
         },
 

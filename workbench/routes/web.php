@@ -1,5 +1,7 @@
 <?php
 
+use DevSarto\TelescopeLens\Services\Tracing\Span;
+use DevSarto\TelescopeLens\TelescopeLens;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -17,6 +19,7 @@ use Illuminate\Support\Facades\Schedule;
 |   /demo/report          a caught-and-reported exception plus an error log
 |   /demo/slow            a slow request with a slow query (TELESCOPE_LENS_PERFORMANCE=true)
 |   /demo/posts           the same query once per row: an N+1
+|   /demo/orders/{id}     custom spans (TelescopeLens::span) around queries, nested
 |
 | Two scheduled tasks, for the Performance view: `testbench schedule:run`.
 */
@@ -76,6 +79,40 @@ Route::get('/demo/posts', function () {
     }
 
     return ['posts' => count($authors)];
+});
+
+Route::get('/demo/orders/{id}', function (int $id) {
+    $order = TelescopeLens::span('order.load', function (Span $span) use ($id) {
+        $order = DB::selectOne('select ? as id, ? as total', [$id, 129.90]);
+        DB::select('select ? as line', [1]);
+        $span->attribute('lines', 1);
+
+        return $order;
+    }, ['order' => $id]);
+
+    $price = TelescopeLens::span('pricing.calculate', function () use ($order) {
+        $tax = TelescopeLens::span('pricing.tax', function () use ($order) {
+            usleep(30_000);
+            DB::select('select ? as rate', [0.2]);
+
+            return $order->total * 0.2;
+        });
+        DB::select('select ? as discount', [0]);
+
+        return $order->total + $tax;
+    });
+
+    // A span that fails: marked FAILED in the timeline, the exception still handled by the app.
+    try {
+        TelescopeLens::span('loyalty.points', function () {
+            usleep(10_000);
+            throw new RuntimeException('Loyalty service unavailable');
+        });
+    } catch (RuntimeException) {
+        // Points are added later.
+    }
+
+    return ['order' => $id, 'total' => round($price, 2)];
 });
 
 Schedule::call(fn () => null)->name('demo:healthy')->everyMinute();

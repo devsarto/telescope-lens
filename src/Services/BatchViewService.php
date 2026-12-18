@@ -5,6 +5,7 @@ namespace DevSarto\TelescopeLens\Services;
 use DateTime;
 use DevSarto\TelescopeLens\Dtos\BatchContext;
 use DevSarto\TelescopeLens\Enums\EntryType;
+use DevSarto\TelescopeLens\Services\Tracing\SpanRecorder;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -340,7 +341,9 @@ class BatchViewService
             ?? $entries->first();
         $primaryUuid = $primary?->uuid;
 
-        $formatEntry = function ($entry, bool $isRootTrigger = false) use ($firstUs, $hashCounts, $parseTs) {
+        [$spanOf, $depthOf] = $this->spanNesting($entries);
+
+        $formatEntry = function ($entry, bool $isRootTrigger = false) use ($firstUs, $hashCounts, $parseTs, $spanOf, $depthOf) {
             $entryUs = (float) $parseTs($entry->created_at)->format('U.u');
             $deltaMs = max(0, round(($entryUs - $firstUs) * 1000, 1));
             $content = json_decode($entry->content, true) ?? [];
@@ -355,6 +358,8 @@ class BatchViewService
                     : null,
                 'traceparent'     => $content['traceparent'] ?? $content['trace_id'] ?? null,
                 'is_root_trigger' => $isRootTrigger,
+                'span_uuid'       => $spanOf[$entry->uuid] ?? null,
+                'depth'           => $depthOf[$entry->uuid] ?? 0,
             ];
 
             if ($entry->type === 'job' && isset($content['queued_at'])) {
@@ -431,6 +436,45 @@ class BatchViewService
                 'type_counts'      => $typeCounts,
             ],
         ];
+    }
+
+    /**
+     * Which span each entry ran inside, and how deep. A span lists the entries queued while
+     * it ran (SpanRecorder), and is queued before them; an inner span comes after the outer
+     * one, so going in sequence order the innermost span is the last one to claim an entry.
+     *
+     * @param  iterable<object>  $entries  In sequence order.
+     * @return array{0: array<string, string>, 1: array<string, int>}  uuid → span uuid, uuid → depth
+     */
+    private function spanNesting(iterable $entries): array
+    {
+        $claimed = [];
+        foreach ($entries as $entry) {
+            if ($entry->type !== SpanRecorder::TYPE) {
+                continue;
+            }
+            $children = (json_decode((string) $entry->content, true) ?? [])['children'] ?? [];
+            foreach (is_array($children) ? $children : [] as $child) {
+                if (is_string($child) && $child !== $entry->uuid) {
+                    $claimed[$child] = $entry->uuid;
+                }
+            }
+        }
+
+        $spanOf = [];
+        $depthOf = [];
+        foreach ($entries as $entry) {
+            $span = $claimed[$entry->uuid] ?? null;
+            // Only a span already seen (earlier in the timeline) can hold an entry.
+            if ($span !== null && isset($depthOf[$span])) {
+                $spanOf[$entry->uuid]  = $span;
+                $depthOf[$entry->uuid] = $depthOf[$span] + 1;
+            } else {
+                $depthOf[$entry->uuid] = 0;
+            }
+        }
+
+        return [$spanOf, $depthOf];
     }
 
     /** The job entry, stored in the dispatching batch, whose run is this execution batch. */

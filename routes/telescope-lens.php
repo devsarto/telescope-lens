@@ -21,6 +21,7 @@ Route::get('/tags',           [SearchController::class, 'tags']);
 Route::get('/releases',              [IssueController::class, 'releases']);
 Route::get('/performance',           [IssueController::class, 'performance']);
 Route::get('/performance/series',    [IssueController::class, 'performanceSeries']);
+Route::get('/performance/requests',  [IssueController::class, 'performanceRequests']);
 Route::get('/apps',                  [IssueController::class, 'apps']);
 Route::get('/issues',                [IssueController::class, 'index']);
 Route::get('/issues/overview',     [IssueController::class, 'overview']);

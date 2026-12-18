@@ -89,7 +89,7 @@ class EntryFormatterService
     {
         return match ($type) {
             'query'                    => isset($content['time'])     ? (float) $content['time']     : null,
-            'request', 'client_request', 'command', 'job' => isset($content['duration']) ? (float) $content['duration'] : null,
+            'request', 'client_request', 'command', 'job', 'span' => isset($content['duration']) ? (float) $content['duration'] : null,
             default                    => null,
         };
     }

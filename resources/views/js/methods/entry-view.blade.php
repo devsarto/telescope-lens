@@ -228,6 +228,17 @@
                     if (c.output) code('Output', c.output);
                     break;
 
+                case 'span':
+                    kv('Span', [
+                        { key: 'Name',      val: c.name },
+                        { key: 'Duration',  val: c.duration != null ? fmtMs(c.duration) : null },
+                        { key: 'Status',    val: c.status === 'error' ? 'Failed' : 'OK' },
+                        { key: 'Exception', val: c.exception },
+                        { key: 'Inside',    val: Array.isArray(c.children) ? `${c.children.length} entries` : null },
+                    ]);
+                    if (c.attributes && Object.keys(c.attributes).length) code('Attributes', c.attributes);
+                    break;
+
                 case 'schedule':
                     kv('Scheduled Task', [
                         { key: 'Command',     val: c.command },
