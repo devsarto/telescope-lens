@@ -18,9 +18,13 @@ final class RequestLink
                 return null;
             }
 
-            $batch = $this->telescopeQuery()->where('uuid', $uuid)->value('batch_id');
+            // The tag is only a pointer: the entry it names must exist, and be a request.
+            $entry = $this->telescopeQuery()->where('uuid', $uuid)->where('type', 'request')->first(['batch_id']);
+            if ($entry === null) {
+                return null;
+            }
 
-            return ['entry_uuid' => $uuid, 'batch_id' => is_string($batch) ? $batch : null];
+            return ['entry_uuid' => $uuid, 'batch_id' => is_string($entry->batch_id) ? $entry->batch_id : null];
         } catch (\Throwable) {
             return null;
         }

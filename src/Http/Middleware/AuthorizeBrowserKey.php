@@ -26,7 +26,9 @@ final class AuthorizeBrowserKey
 
     public function handle(Request $request, Closure $next): Response
     {
-        $app = $this->registry->byPublicKey((string) $request->query('key', ''));
+        // `?key[]=x` is an array: not a key, and never cast to a string.
+        $key    = $request->query('key', '');
+        $app    = $this->registry->byPublicKey(is_string($key) ? $key : '');
         $origin = (string) $request->headers->get('Origin', '');
 
         if ($request->isMethod('OPTIONS')) {

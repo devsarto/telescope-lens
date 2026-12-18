@@ -21,7 +21,8 @@ final class RecordBrowserEventsJob implements ShouldQueue, ShouldBeEncrypted
 {
     use InteractsWithQueue, Queueable;
 
-    public int $tries = 3;
+    /** The waits for a request's link are releases, and a release is an attempt: recording keeps its three. */
+    public int $tries = self::LINK_WAITS + 3;
 
     /** How many times an unfound request is waited for before the error is recorded without its link. */
     private const LINK_WAITS = 2;
@@ -48,16 +49,22 @@ final class RecordBrowserEventsJob implements ShouldQueue, ShouldBeEncrypted
                 $id = $event['_request_id'] ?? null;
                 unset($event['_request_id']);
 
-                if (is_string($id) && ($link = $links->find($id)) !== null) {
-                    $event = $link + $event;
-                } elseif (is_string($id)) {
-                    $unlinked = true;
+                // Only this application's own requests are in this Telescope: a monitor's
+                // applications are somewhere else, and their events are not waited for.
+                if (is_string($id) && ($event['app'] ?? '') === '') {
+                    if (($link = $links->find($id)) !== null) {
+                        $event = $link + $event;
+                    } else {
+                        $unlinked = true;
+                    }
                 }
                 $events[] = $event;
             }
 
-            // The browser can report before Telescope has stored the page's request.
-            if ($unlinked && $this->job !== null && $this->attempts() <= self::LINK_WAITS) {
+            // The browser can report before Telescope has stored the page's request. Waiting
+            // means being released to a queue: on `sync` (whatever the connection is called)
+            // nothing would run the job again, so it records now, without the link.
+            if ($unlinked && $this->job !== null && DeferredTransport::queued() && $this->attempts() <= self::LINK_WAITS) {
                 $this->release($this->backoff());
 
                 return;

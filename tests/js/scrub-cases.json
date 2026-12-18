@@ -1,0 +1,18 @@
+[
+  { "name": "bearer token", "input": "Bearer abcdef1234567890abcdef", "forbidden": ["abcdef1234567890abcdef"] },
+  { "name": "token= value", "input": "token=abcdefghijk failed", "forbidden": ["abcdefghijk"] },
+  { "name": "json password", "input": "{\"password\":\"hunter2hunter2\"}", "forbidden": ["hunter2hunter2"] },
+  { "name": "api key", "input": "api_key: sk_live_abcdefghijklmnop1234", "forbidden": ["abcdefghijklmnop1234"] },
+  { "name": "jwt", "input": "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghij", "forbidden": ["eyJzdWIi"] },
+  { "name": "email", "input": "mail jane.doe@example.com now", "forbidden": ["jane.doe@example.com"] },
+  { "name": "card number (Luhn-valid)", "input": "card 4242 4242 4242 4242", "forbidden": ["4242 4242"] },
+  { "name": "url query and fragment", "input": "GET https://api.test/v1/me?access=zzzSECRET&x=1#frag failed", "forbidden": ["zzzSECRET", "frag"] },
+  { "name": "protocol-relative url", "input": "load //cdn.test/a.js?sid=SESSIONVALUE failed", "forbidden": ["SESSIONVALUE"] },
+  { "name": "url credentials", "input": "fetch https://user:p4ssw0rdX@host.test/x failed", "forbidden": ["p4ssw0rdX"] },
+  { "name": "session", "input": "session=abcdef123456 expired", "forbidden": ["abcdef123456"] },
+  { "name": "csrf", "input": "csrf: tokenvalue123 mismatch", "forbidden": ["tokenvalue123"] },
+  { "name": "otp", "input": "otp=482913 rejected", "forbidden": ["482913"] },
+  { "name": "cvv", "input": "cvv=123 invalid", "forbidden": ["cvv=123"] },
+  { "name": "authorization", "input": "authorization: Zm9vOmJhcg== end", "forbidden": ["Zm9vOmJhcg"] },
+  { "name": "32 hex digits", "input": "id d41d8cd98f00b204e9800998ecf8427e seen", "forbidden": ["d41d8cd98f00b204e9800998ecf8427e"] }
+]

@@ -4,7 +4,6 @@ namespace DevSarto\TelescopeLens\Services\Browser;
 
 use DevSarto\TelescopeLens\Services\Monitor\AppRegistry;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
-use DevSarto\TelescopeLens\TelescopeLens;
 use Illuminate\Http\Request;
 
 /** What `@lensErrors` prints: the public key and request id for the script, then the script. */
@@ -40,10 +39,8 @@ final class BrowserSdk
 
     private function key(): ?string
     {
-        // On a monitor the key is the application's; an agent prints the key its monitor gave it.
-        $key = trim((string) config('telescope-lens.browser.public_key', ''));
-
-        return strlen($key) >= 16 ? $key : null;
+        // Never a private token, and never a key the server would refuse (shared with another application).
+        return $this->registry->pageKey();
     }
 
     private function script(): string

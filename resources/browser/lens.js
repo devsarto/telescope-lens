@@ -27,7 +27,9 @@
     [/\b(?:\d[ -]?){13,19}\b/g, '[number]'],
     [/\b[A-Fa-f0-9]{32,}\b/g, '[hex]'],
     // A whole URL inside a message loses its query and fragment.
-    [/\bhttps?:\/\/[^\s"'<>)]+/gi, function (u) { return u.replace(/[?#].*$/, ''); }]
+    [/\bhttps?:\/\/[^\s"'<>)]+/gi, function (u) { return u.replace(/[?#].*$/, ''); }],
+    // and so does a protocol-relative one (//host/path?query)
+    [/(^|[\s"'(=,])\/\/[^\s"'<>)]+/g, function (m, before) { return before + m.slice(before.length).replace(/[?#].*$/, ''); }]
   ];
 
   function scrubText(text) {
@@ -36,11 +38,17 @@
     return text.slice(0, MAX_MESSAGE);
   }
 
+  // Browser extensions run in pages that are not the application's: their errors are not its errors.
+  var EXTENSION = /^(?:chrome|moz|safari(?:-web)?|ms-browser|edge)-extension:/i;
+
   function scrubSegment(s) {
     var d = s;
-    try { d = decodeURIComponent(s); } catch (e) { /* keep */ }
+    try { d = decodeURIComponent(decodeURIComponent(s)); } catch (e) { try { d = decodeURIComponent(s); } catch (e2) { /* keep */ } }
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d)) return ':id';
-    if (/^\d{3,}$/.test(d) || d.indexOf('@') !== -1) return ':id';
+    if (/^\d{3,}$/.test(d)) return ':id';
+    // A query string, fragment, credentials or key=value pair smuggled into one (encoded) segment.
+    if (/[?#@=;]/.test(d)) return ':id';
+    if (/^eyJ[\w-]+\.[\w-]+\.[\w-]*$/.test(d) || /^[0-9a-f]{32,}$/i.test(d)) return ':id';
     if (/^(?=.*\d)[A-Za-z0-9_-]{20,}$/.test(d)) return ':id';
     return s;
   }
@@ -48,23 +56,36 @@
   // A URL → its path alone: no host, query, fragment or credentials; id-like segments masked.
   function scrubUrl(url) {
     if (!url) return '';
-    var path = String(url).replace(/[#?].*$/, '').replace(/^[a-z][a-z0-9+.-]*:\/\/[^\/]*/i, '');
-    if (/^(?:data|blob|javascript):/i.test(path)) return '';
+    var u = String(url).replace(/\s+/g, '');
+    if (/^(?:data|blob|javascript|about|file|filesystem):/i.test(u)) return '';
+    var path = u.replace(/[#?][\s\S]*$/, '').replace(/^(?:[a-z][a-z0-9+.-]*:)?\/\/[^\/]*/i, '');
     return path.split('/').map(scrubSegment).join('/').slice(0, 500);
   }
 
-  // Chrome "  at fn (url:1:2)" and Firefox/Safari "fn@url:1:2" → [{fn, file, line}]
-  function parseStack(stack) {
+  // Chrome "  at fn (url:1:2)" and Firefox/Safari "fn@url:1:2" → [{fn, file, line, ext}]
+  function rawFrames(stack) {
     var frames = [];
     String(stack || '').split('\n').forEach(function (raw) {
       var line = raw.trim(), m;
-      if ((m = /^at\s+(?:(.*?)\s+\()?(.+?):(\d+):(\d+)\)?$/.exec(line))) {
-        frames.push({ fn: m[1] || '', file: scrubUrl(m[2]), line: +m[3] });
-      } else if ((m = /^(.*?)@(.+?):(\d+):(\d+)$/.exec(line))) {
-        frames.push({ fn: m[1] || '', file: scrubUrl(m[2]), line: +m[3] });
+      if ((m = /^at\s+(?:(.*?)\s+\()?(.+?):(\d+):(\d+)\)?$/.exec(line)) || (m = /^(.*?)@(.+?):(\d+):(\d+)$/.exec(line))) {
+        frames.push({ fn: scrubText(m[1] || '').slice(0, 255), file: m[2], line: +m[3] });
       }
     });
-    return frames.filter(function (f) { return f.file; }).slice(0, MAX_FRAMES);
+    return frames;
+  }
+
+  // Extension frames are left out; a stack made only of them is not this application's.
+  function parseStack(stack) {
+    return rawFrames(stack)
+      .filter(function (f) { return !EXTENSION.test(f.file); })
+      .map(function (f) { return { fn: f.fn, file: scrubUrl(f.file), line: f.line }; })
+      .filter(function (f) { return f.file; })
+      .slice(0, MAX_FRAMES);
+  }
+
+  function extensionOnly(stack) {
+    var frames = rawFrames(stack);
+    return frames.length > 0 && frames.every(function (f) { return EXTENSION.test(f.file); });
   }
 
   // ── Sending ──────────────────────────────────────────────────────────────
@@ -98,6 +119,7 @@
 
   function capture(config, type, message, stack, source) {
     try {
+      if (extensionOnly(stack)) return;
       var frames = parseStack(stack);
       var event = {
         id: uuid(),
@@ -139,6 +161,7 @@
       // A failed <img>/<script> has a target that is not the window and no message: not a JS error.
       if (!e || (e.target && e.target !== root && !e.error)) return;
       if (e.error) return captureError(config, e.error, 'onerror');
+      if (e.filename && EXTENSION.test(e.filename)) return;
       var where = e.filename ? '\n    at ' + scrubUrl(e.filename) + ':' + (e.lineno || 0) + ':' + (e.colno || 0) : '';
       capture(config, 'Error', e.message, where, 'onerror');
     });
@@ -152,6 +175,21 @@
     // Validation errors ("error") are the user's input, not the application's failure.
     var doc = root.document;
     if (doc && doc.addEventListener) {
+      // `inertia:navigate` also fires for the page that was loaded, and for visits that stay on the
+      // same URL (partial reloads): only a visit to another URL is a navigation. After one, the id
+      // of the request that rendered the first page is not this page's, so it is not sent, and an
+      // error seen on the page before may be reported again. The ten events a document may send
+      // are not renewed: a long-lived page stays bounded.
+      var lastPage = root.location ? root.location.pathname + root.location.search : '';
+      doc.addEventListener('inertia:navigate', function (e) {
+        var page = e && e.detail && e.detail.page;
+        var url = page && typeof page.url === 'string' ? page.url : (root.location ? root.location.pathname + root.location.search : '');
+        if (url === lastPage) return;
+        lastPage = url;
+        config.requestId = null;
+        seen = {};
+      });
+
       ['exception', 'networkError'].forEach(function (name) {
         doc.addEventListener('inertia:' + name, function (e) {
           captureError(config, e && e.detail && (e.detail.exception || e.detail.error), 'inertia');
@@ -184,7 +222,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { scrubText: scrubText, scrubUrl: scrubUrl, parseStack: parseStack };
+    module.exports = { scrubText: scrubText, scrubUrl: scrubUrl, parseStack: parseStack, extensionOnly: extensionOnly };
   }
   if (root.__LENS__) install(root.__LENS__);
 })(typeof window !== 'undefined' ? window : globalThis);

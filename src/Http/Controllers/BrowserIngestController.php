@@ -26,28 +26,37 @@ class BrowserIngestController extends Controller
 
     public function errors(Request $request): JsonResponse
     {
-        $app = (string) $request->attributes->get(AuthorizeBrowserKey::APP);
+        $app    = (string) $request->attributes->get(AuthorizeBrowserKey::APP);
+        $config = $this->registry->browserApps()[$app] ?? null;
+        if ($config === null) {
+            return response()->json(['error' => 'Unknown key.'], 401);
+        }
 
         // The body is plain text on purpose (no preflight request), so it is read, not negotiated.
         $body   = json_decode((string) $request->getContent(), true);
-        $events = is_array($body) ? ($body['events'] ?? null) : null;
+        $body   = is_array($body) ? $body : [];
+        $events = $body['events'] ?? null;
         $max    = max(1, (int) config('telescope-lens.browser.max_events', 20));
 
         if (! is_array($events) || $events === [] || count($events) > $max) {
             return response()->json(['error' => "Send between 1 and {$max} events in \"events\"."], 422);
         }
 
-        // Its own budget: a public key must not be able to use up the server-side one.
+        // The ceiling is strict and counts events as received, good or not: a batch that would
+        // cross it is refused whole, and gives its share back. Its own budget: a public key must
+        // not be able to use up the server-side one.
         $key   = 'telescope-lens:browser-key:' . sha1($app);
         $limit = max(1, (int) config('telescope-lens.browser.rate_limit_key', 600));
-        if (RateLimiter::tooManyAttempts($key, $limit)) {
+        $sent  = count($events);
+        if (RateLimiter::increment($key, 60, $sent) > $limit) {
+            RateLimiter::decrement($key, 60, $sent);
+
             return $this->door->limited($key, $request->headers->get('Origin'));
         }
-        RateLimiter::increment($key, 60, count($events));
 
-        $environment = mb_substr((string) ($body['environment'] ?? ''), 0, 50) ?: (string) app()->environment();
-        $release     = mb_substr((string) ($body['release'] ?? ''), 0, 100) ?: null;
-        $agent       = mb_substr((string) $request->userAgent(), 0, 200) ?: null;
+        $environment = $this->environment($app, $config['environments'], $body['environment'] ?? null);
+        $release     = BrowserEventNormalizer::release($body['release'] ?? null);
+        $agent       = $request->userAgent();
 
         $normalised = [];
         foreach ($events as $raw) {
@@ -57,9 +66,29 @@ class BrowserIngestController extends Controller
         }
 
         if ($normalised !== []) {
-            Bus::dispatch(new RecordBrowserEventsJob($normalised, $this->registry->browserApps()[$app]['alerts']));
+            Bus::dispatch(new RecordBrowserEventsJob($normalised, (bool) $config['alerts']));
         }
 
         return response()->json(['accepted' => count($normalised), 'rejected' => count($events) - count($normalised)], 202);
+    }
+
+    /**
+     * Which environment an error is filed under. This application's own pages say nothing the
+     * server does not know, so its environment is the server's. The browsers of an application
+     * of a monitor may name one of the environments configured for it; anything else, or nothing,
+     * is the first of them, and an application with none configured is this monitor's.
+     *
+     * @param  list<string>  $allowed
+     */
+    private function environment(string $app, array $allowed, mixed $claimed): string
+    {
+        $own = (string) app()->environment();
+        if ($app === '' || $allowed === []) {
+            return $own;
+        }
+
+        $claimed = BrowserEventNormalizer::environment($claimed);
+
+        return in_array($claimed, $allowed, true) ? $claimed : (string) $allowed[0];
     }
 }

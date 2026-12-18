@@ -165,7 +165,9 @@ class EventNormalizer
     private function time(mixed $value): string
     {
         try {
-            $time = is_string($value) && $value !== '' ? Carbon::parse($value) : now();
+            // Stored as every time here is: in the application's timezone. `…10:00Z` and
+            // `…12:00+02:00` are one instant and must be one stored value.
+            $time = is_string($value) && $value !== '' ? Carbon::parse($value)->setTimezone(config('app.timezone')) : now();
         } catch (\Throwable) {
             $time = now();
         }

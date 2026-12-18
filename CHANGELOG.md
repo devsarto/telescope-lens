@@ -8,21 +8,29 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Added
 
-- **Waterfall in the timeline.** Every entry has a bar showing where it ran in the request
-  and how long it took, spans holding what ran inside them, failed spans in red. Telescope
-  stores times to the second, so bars follow recorded order and duration; the header says so.
+- **Durations in the timeline.** Every entry has a bar for how long it took, on one scale
+  (the request's measured time), failed spans in red; an entry with no measured duration has no
+  bar, one measured as zero has a hairline. Telescope stores times to the second, so when each
+  entry started is not known and is not drawn: entries are numbered in recorded order instead, and the
+  header says the bars are not clock time. Entries keep their nesting and order.
 - **Request → route.** A request's Performance tab links to its route on the Performance page
   (charts and the requests behind it).
 - **Performance summary.** The Performance page opens with the application's totals: requests,
-  failure rate, typical response, slowest route, queries per request.
+  failure rate, typical response, slowest route, queries per request. Counted by the server in the same
+  read as the routes: exact request, error and query counts, and the median of the routes' histograms
+  added together (not an average of the routes' medians). `GET /performance` gains `summary`; `routes` is as it was.
 - **Vue errors.** `app.use(window.Lens.vue)` reports errors Vue catches in components,
   which never reach `window.onerror`.
 - **Browser errors (Ingest v1).** `@lensErrors` in a layout reports JavaScript errors —
   `error`, `unhandledrejection`, Inertia failures — to `POST /api/v1/ingest/errors`, with a
   public key per application, a list of allowed origins, a limit per IP address and per key,
   and the existing body cap. Answers 202 and records on the queue. The script is
-  dependency-free, cleans URLs, tokens and messages before sending, and the server does it
-  again. A request id printed by the directive ties each error to the Telescope timeline of
+  dependency-free and cleans URLs, tokens and messages before sending; the server cleans every stored
+  field again, whoever sent the request, before anything is queued. Browser errors alert only when
+  asked to (`browser.alerts`, or `browser_alerts` for an application of a monitor), a key shared by two
+  applications or equal to a private token is refused, an application of a monitor reports only the
+  environments configured for it, the per-key limit is a strict ceiling per request, an event is counted
+  once per delivery (one transaction, alerts after the commit), and extension-only stacks are ignored. A request id printed by the directive ties each error to the Telescope timeline of
   the page that was loading. Documented in `docs/INGEST_API.md`.
 - **Custom spans.** `TelescopeLens::span('name', fn () => …)` and `TelescopeLens::startSpan()`
   time a section of your own code. The request's timeline in Explore shows each span with
