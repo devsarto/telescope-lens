@@ -4,7 +4,7 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ---
 
-## [Unreleased]
+## [1.3.0] — 2026-12-18
 
 ### Added
 
