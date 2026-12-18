@@ -18,6 +18,9 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   latest or failed requests that Telescope holds, with duration, queries, memory and user;
   one click opens a request on its timeline. Requests are found by a `route:METHOD /pattern`
   tag that Lens adds while performance recording is on.
+- **Ingest API reference** (`docs/INGEST_API.md`): authentication, the event schema with
+  every field's limit, responses, limits and safe retries for the monitor's `/ingest` and
+  `/heartbeat`, so non-Laravel senders can report to a monitor. A test posts its example.
 
 ### Fixed
 

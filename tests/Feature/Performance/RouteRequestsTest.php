@@ -99,3 +99,16 @@ it('tags each recorded request with its method and route pattern', function () {
         ->and($tags(IncomingEntry::make([])->type(EntryType::QUERY)))->toBe([])
         ->and(RouteTag::for('get', '/' . str_repeat('a', 300)))->toHaveLength(255);
 });
+
+it('finds the slowest across every chunk it reads', function () {
+    foreach (range(1, 230) as $i) {
+        routeRequest($i === 17 ? 5000 : 10 + $i % 50);   // the slowest is among the oldest
+    }
+
+    $data = routeRequests('&limit=3');
+
+    expect($data['matched'])->toBe(230)
+        ->and($data['scanned_all'])->toBeTrue()
+        ->and($data['requests'][0]['duration'])->toEqual(5000)
+        ->and($data['requests'])->toHaveCount(3);
+});

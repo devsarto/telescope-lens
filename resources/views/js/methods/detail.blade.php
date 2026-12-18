@@ -214,8 +214,18 @@
             const shown  = this.collapsedSpans.length
                 ? children.filter(e => !this.collapsedSpans.some(span => this._insideSpan(e.uuid, span)))
                 : children;
-            const sorted = this.timelineOrder === 'desc' ? [...shown].reverse() : [...shown];
+            const sorted = this.timelineOrder === 'desc' ? this._newestFirst(shown) : [...shown];
             return root ? [root, ...sorted] : sorted;
+        },
+
+        /** Newest first, a span still above what ran inside it: whole top-level blocks are reversed. */
+        _newestFirst(entries) {
+            const blocks = [];
+            for (const e of entries) {
+                if (e.depth > 0 && blocks.length) blocks[blocks.length - 1].push(e);
+                else blocks.push([e]);
+            }
+            return blocks.reverse().flat();
         },
 
         // ─── Waterfall helpers ─────────────────────────────

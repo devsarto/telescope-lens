@@ -124,9 +124,9 @@
             this.view  = 'explore';
             this.query = '';
             for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
-            this.filters.batch_id   = r.batch_id;
-            this.pendingTimelineUuid = r.uuid;
+            this.filters.batch_id = r.batch_id;
             this.search();
+            this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
         },
 
         isPerfRoute(r) {

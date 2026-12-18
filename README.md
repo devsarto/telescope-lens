@@ -164,12 +164,13 @@ section in a span and the request's timeline in Explore shows it, with whatever 
 it nested underneath:
 
 ```php
+use DevSarto\TelescopeLens\Span;
 use DevSarto\TelescopeLens\TelescopeLens;
 
 $total = TelescopeLens::span('pricing.calculate', fn () => $pricing->for($cart));
 
 // With values to show alongside it (keep secrets out):
-TelescopeLens::span('import.rows', function ($span) use ($rows) {
+TelescopeLens::span('import.rows', function (Span $span) use ($rows) {
     $span->attribute('rows', count($rows));
     // ...
 }, ['file' => $name]);
@@ -358,7 +359,7 @@ Default prefix: `/telescope-lens`
 | `GET` | `/search` | Semantic search (falls back to SQL on any AI failure) |
 | `GET` | `/search/similar` | Batches similar to `?batch_id=…` (requires AI) |
 | `GET` | `/batch-tree` | Grouped batch lifecycle |
-| `GET` | `/sequence` | Timeline with `delta_ms`, `memory_kb`, `traceparent` |
+| `GET` | `/sequence` | Timeline of a batch, in running order: `delta_ms`, `duration_own_ms`, `memory_kb`, `traceparent`, and for entries inside a span `span_uuid` and `depth` |
 | `GET` | `/batches/{batchId}/explain` | N+1, slow queries, memory peak, severity |
 | `GET` | `/types` | Entry-type counts |
 | `GET` | `/tags` | Tag counts |
@@ -376,10 +377,11 @@ Default prefix: `/telescope-lens`
 | `POST` | `/issues/{id}/ticket` | `{"target": "github" \| "jira"}` — create a ticket and link it |
 | `GET` | `/performance` | Per-route p50 / p95 / p99 and scheduled tasks (with their last runs) — `hours`, `sort`, `environment` |
 | `GET` | `/performance/series` | Requests, errors and p50 / p95 / p99 over time — `hours`, `method`, `route` |
+| `GET` | `/performance/requests` | The requests behind one route — `method`, `route` (the pattern, e.g. `/orders/{order}`), `hours`, `order` (`slowest` \| `recent` \| `errors`), `limit` (≤ 100) |
 | `GET` | `/releases` | Releases with their new issues and regressions |
 | `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
 | `POST` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
-| `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) |
+| `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) — see [`docs/INGEST_API.md`](docs/INGEST_API.md) |
 
 Changes (`POST` / `DELETE` on issues) and the AI calls (`analyse`, `ai-explain`) go through the `authorization.manage_gate` gate when one is set.
 
@@ -390,6 +392,7 @@ GET /telescope-lens/entries?type=exception&time_range=1h&limit=50
 GET /telescope-lens/entries?type=query&slow=true&time_range=24h
 GET /telescope-lens/search?q=payment+retries+timing+out+after+deploy
 GET /telescope-lens/sequence?batch_id=<uuid>
+GET /telescope-lens/performance/requests?method=GET&route=/orders/{order}&order=slowest&hours=24
 GET /telescope-lens/batches/<uuid>/explain
 GET /telescope-lens/search/similar?batch_id=<uuid>&limit=5
 ```
@@ -500,6 +503,7 @@ This command exists in the demo app only; it is not part of the package.
 
 - [`docs/ISSUES_AND_ALERTS.md`](docs/ISSUES_AND_ALERTS.md) — issues, alerts, rules, performance, scheduled tasks, privacy, limits
 - [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md) — what happens when the database, PHP or the server fails; setting up a monitor server
+- [`docs/INGEST_API.md`](docs/INGEST_API.md) — the monitor's ingest API: authentication, event schema, responses, limits, retries
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — flow diagrams, class diagram, failure semantics, security boundaries
 - [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — MCP tool reference, prompt examples, power patterns
 - [`docs/mcp/SETUP.md`](docs/mcp/SETUP.md) — manual MCP wiring per client

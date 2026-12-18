@@ -1,6 +1,6 @@
 <?php
 
-use DevSarto\TelescopeLens\Services\Tracing\Span;
+use DevSarto\TelescopeLens\Span;
 use DevSarto\TelescopeLens\TelescopeLens;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -108,8 +108,8 @@ Route::get('/demo/orders/{id}', function (int $id) {
             usleep(10_000);
             throw new RuntimeException('Loyalty service unavailable');
         });
-    } catch (RuntimeException) {
-        // Points are added later.
+    } catch (RuntimeException $e) {
+        report($e);   // shown inside the span on the timeline; points are added later
     }
 
     return ['order' => $id, 'total' => round($price, 2)];

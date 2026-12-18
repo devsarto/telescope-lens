@@ -341,7 +341,7 @@ class BatchViewService
             ?? $entries->first();
         $primaryUuid = $primary?->uuid;
 
-        [$spanOf, $depthOf] = $this->spanNesting($entries);
+        [$entries, $spanOf, $depthOf] = $this->spanNesting($entries);
 
         $formatEntry = function ($entry, bool $isRootTrigger = false) use ($firstUs, $hashCounts, $parseTs, $spanOf, $depthOf) {
             $entryUs = (float) $parseTs($entry->created_at)->format('U.u');
@@ -439,42 +439,79 @@ class BatchViewService
     }
 
     /**
-     * Which span each entry ran inside, and how deep. A span lists the entries queued while
-     * it ran (SpanRecorder), and is queued before them; an inner span comes after the outer
-     * one, so going in sequence order the innermost span is the last one to claim an entry.
+     * Which span each entry ran inside, how deep, and the entries in the order they ran.
      *
-     * @param  iterable<object>  $entries  In sequence order.
-     * @return array{0: array<string, string>, 1: array<string, int>}  uuid → span uuid, uuid → depth
+     * A span lists the entries queued while it ran, in queue order (SpanRecorder), and is
+     * queued where it began. Spans are stored in queue order, so an inner span comes after
+     * the outer one: going in sequence order, the innermost span is the last to claim an
+     * entry. Telescope stores exceptions before every other entry, though, so an exception
+     * reported inside a span would sit above it: it is moved back to where it ran.
+     *
+     * @param  \Illuminate\Support\Collection<int, object>  $entries  In sequence order.
+     * @return array{0: \Illuminate\Support\Collection<int, object>, 1: array<string, string>, 2: array<string, int>}
+     *         the entries in running order, uuid → span uuid, uuid → depth
      */
-    private function spanNesting(iterable $entries): array
+    private function spanNesting(\Illuminate\Support\Collection $entries): array
     {
-        $claimed = [];
+        $children = [];
+        $claimed  = [];
         foreach ($entries as $entry) {
             if ($entry->type !== SpanRecorder::TYPE) {
                 continue;
             }
-            $children = (json_decode((string) $entry->content, true) ?? [])['children'] ?? [];
-            foreach (is_array($children) ? $children : [] as $child) {
-                if (is_string($child) && $child !== $entry->uuid) {
+            $list = (json_decode((string) $entry->content, true) ?? [])['children'] ?? [];
+            $children[$entry->uuid] = array_values(array_filter(is_array($list) ? $list : [], 'is_string'));
+            foreach ($children[$entry->uuid] as $child) {
+                if ($child !== $entry->uuid) {
                     $claimed[$child] = $entry->uuid;
                 }
             }
         }
 
+        if ($children === []) {
+            return [$entries, [], array_fill_keys($entries->pluck('uuid')->all(), 0)];
+        }
+
         $spanOf = [];
-        $depthOf = [];
         foreach ($entries as $entry) {
             $span = $claimed[$entry->uuid] ?? null;
-            // Only a span already seen (earlier in the timeline) can hold an entry.
-            if ($span !== null && isset($depthOf[$span])) {
-                $spanOf[$entry->uuid]  = $span;
-                $depthOf[$entry->uuid] = $depthOf[$span] + 1;
-            } else {
-                $depthOf[$entry->uuid] = 0;
+            if ($span !== null && isset($children[$span])) {
+                $spanOf[$entry->uuid] = $span;
             }
         }
 
-        return [$spanOf, $depthOf];
+        $depthOf = [];
+        foreach ($entries as $entry) {
+            $depth = 0;
+            for ($at = $spanOf[$entry->uuid] ?? null; $at !== null && $depth < 64; $at = $spanOf[$at] ?? null) {
+                $depth++;
+            }
+            $depthOf[$entry->uuid] = $depth;
+        }
+
+        // Entries stored ahead of their span (exceptions) go back to where they ran: after
+        // the entry that ran just before them in the span, or first in it.
+        $order = $entries->values()->all();
+        $index = fn (array $list) => array_flip(array_map(fn ($e) => $e->uuid, $list));
+        $at    = $index($order);
+        $early = array_values(array_filter($order, fn ($e) => isset($spanOf[$e->uuid]) && $at[$e->uuid] < $at[$spanOf[$e->uuid]]));
+        if ($early !== []) {
+            $earlyIds = array_flip(array_map(fn ($e) => $e->uuid, $early));
+            $order    = array_values(array_filter($order, fn ($e) => ! isset($earlyIds[$e->uuid])));
+            foreach ($early as $entry) {
+                $at       = $index($order);
+                $siblings = $children[$spanOf[$entry->uuid]];
+                $after    = $spanOf[$entry->uuid];
+                foreach (array_slice($siblings, 0, (int) array_search($entry->uuid, $siblings, true)) as $before) {
+                    if (isset($at[$before])) {
+                        $after = $before;
+                    }
+                }
+                array_splice($order, $at[$after] + 1, 0, [$entry]);
+            }
+        }
+
+        return [collect($order), $spanOf, $depthOf];
     }
 
     /** The job entry, stored in the dispatching batch, whose run is this execution batch. */

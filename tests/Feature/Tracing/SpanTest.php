@@ -1,7 +1,7 @@
 <?php
 
 use DevSarto\TelescopeLens\Mcp\EntryText;
-use DevSarto\TelescopeLens\Services\Tracing\Span;
+use DevSarto\TelescopeLens\Span;
 use DevSarto\TelescopeLens\TelescopeLens;
 use Illuminate\Support\Facades\DB;
 use Laravel\Telescope\Contracts\EntriesRepository;
@@ -174,4 +174,68 @@ it('describes a span for AI assistants', function () {
     $text = EntryText::summary(['type' => 'span', 'content' => ['name' => 'stripe.charge', 'duration' => 412.5, 'status' => 'error', 'exception' => 'App\\Exceptions\\CardDeclined', 'children' => ['a', 'b']]]);
 
     expect($text)->toBe('span stripe.charge  (412.5ms, failed: App\\Exceptions\\CardDeclined, 2 inside)');
+});
+
+it('places a span at the time it began, not when it ended', function () {
+    $began = now()->startOfSecond();
+    Carbon\Carbon::setTestNow($began);
+    $span = TelescopeLens::startSpan('slow.report');
+    Carbon\Carbon::setTestNow($began->copy()->addSeconds(3));
+    $query = queryEntry('select totals');
+    $span->finish();
+    Carbon\Carbon::setTestNow();
+
+    $recorded = collect(Telescope::$entriesQueue)->firstWhere('type', 'span');
+    expect($recorded->recordedAt->toDateTimeString())->toBe($began->toDateTimeString())
+        ->and($query->recordedAt->toDateTimeString())->toBe($began->copy()->addSeconds(3)->toDateTimeString());
+});
+
+it('nests an exception reported inside a span where it happened, though Telescope stores exceptions first', function () {
+    Telescope::recordRequest(IncomingEntry::make(['method' => 'POST', 'uri' => '/checkout', 'response_status' => 200, 'duration' => 80]));
+    TelescopeLens::span('stripe.charge', function () {
+        queryEntry('insert attempt');
+        $e = new RuntimeException('Card declined');
+        Telescope::recordException(new Laravel\Telescope\IncomingExceptionEntry($e, [
+            'class' => RuntimeException::class, 'file' => __FILE__, 'line' => __LINE__, 'message' => 'Card declined', 'trace' => [], 'line_preview' => [],
+        ]));
+        queryEntry('update attempt');
+    });
+    queryEntry('select after');
+    Telescope::store(app(EntriesRepository::class));
+
+    $batchId = DB::connection('testing')->table('telescope_entries')->value('batch_id');
+    $rows = collect($this->getJson('/telescope-lens/sequence?batch_id=' . $batchId)->assertOk()->json('entries'));
+    $label = fn ($e) => $e['type'] === 'exception' ? 'exception' : ($e['content']['name'] ?? $e['content']['sql'] ?? $e['type']);
+
+    // Stored first, shown where it ran: inside the span, between its two queries.
+    expect($rows->map($label)->reject(fn ($l) => $l === 'request')->values()->all())
+        ->toBe(['stripe.charge', 'insert attempt', 'exception', 'update attempt', 'select after'])
+        ->and($rows->firstWhere('type', 'exception')['depth'])->toBe(1)
+        ->and($rows->firstWhere('type', 'exception')['span_uuid'])->toBe($rows->firstWhere('type', 'span')['uuid']);
+});
+
+it('places exceptions first in a span and inside nested spans where they ran', function () {
+    $exception = fn (string $message) => Telescope::recordException(new Laravel\Telescope\IncomingExceptionEntry(new RuntimeException($message), [
+        'class' => RuntimeException::class, 'file' => __FILE__, 'line' => __LINE__, 'message' => $message, 'trace' => [], 'line_preview' => [],
+    ]));
+
+    Telescope::recordRequest(IncomingEntry::make(['method' => 'GET', 'uri' => '/report', 'response_status' => 200, 'duration' => 50]));
+    TelescopeLens::span('outer', function () use ($exception) {
+        $exception('first thing in outer');
+        queryEntry('select a');
+        TelescopeLens::span('inner', function () use ($exception) {
+            queryEntry('select b');
+            $exception('last thing in inner');
+        });
+    });
+    Telescope::store(app(EntriesRepository::class));
+
+    $batchId = DB::connection('testing')->table('telescope_entries')->where('type', 'request')->value('batch_id');
+    $rows = collect($this->getJson('/telescope-lens/sequence?batch_id=' . $batchId)->assertOk()->json('entries'))
+        ->reject(fn ($e) => $e['type'] === 'request')->values();
+    $label = fn ($e) => $e['content']['name'] ?? $e['content']['sql'] ?? $e['content']['message'];
+
+    expect($rows->map(fn ($e) => $label($e) . '@' . $e['depth'])->all())->toBe([
+        'outer@0', 'first thing in outer@1', 'select a@1', 'inner@1', 'select b@2', 'last thing in inner@2',
+    ]);
 });

@@ -1,7 +1,9 @@
 <?php
 
-namespace DevSarto\TelescopeLens\Services\Tracing;
+namespace DevSarto\TelescopeLens;
 
+use DevSarto\TelescopeLens\Services\Tracing\SpanRecorder;
+use Illuminate\Support\Carbon;
 use Throwable;
 
 /**
@@ -24,6 +26,7 @@ final class Span
         private array $attributes,
         private readonly int $startedNs,
         private readonly ?int $position,
+        private readonly ?Carbon $startedAt,
     ) {}
 
     /** @param  array<string, mixed>  $attributes */
@@ -36,7 +39,9 @@ final class Span
             // Telescope not booted: a span that records nothing.
         }
 
-        return new self($name, $attributes, hrtime(true), $recording ? SpanRecorder::position() : null);
+        return $recording
+            ? new self($name, $attributes, hrtime(true), SpanRecorder::position(), now())
+            : new self($name, $attributes, hrtime(true), null, null);
     }
 
     /** Add a value to show with the span, such as a row count or an id. */
@@ -55,7 +60,7 @@ final class Span
         }
         $this->finished = true;
 
-        if ($this->position === null) {
+        if ($this->position === null || $this->startedAt === null) {
             return;
         }
 
@@ -66,7 +71,7 @@ final class Span
                 'status'     => $error ? 'error' : 'ok',
                 'exception'  => $error ? $error::class : null,
                 'attributes' => $this->attributes ?: null,
-            ], fn ($value) => $value !== null), $this->position);
+            ], fn ($value) => $value !== null), $this->position, $this->startedAt);
         } catch (Throwable) {
             // Monitoring must never break the code it measures.
         }

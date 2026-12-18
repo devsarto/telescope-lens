@@ -5,7 +5,6 @@ namespace DevSarto\TelescopeLens;
 use Closure;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Capturer;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Scope;
-use DevSarto\TelescopeLens\Services\Tracing\Span;
 use Throwable;
 
 /**

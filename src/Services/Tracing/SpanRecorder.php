@@ -36,22 +36,28 @@ final class SpanRecorder extends Telescope
         return count(static::$entriesQueue);
     }
 
-    /** @param  array<string, mixed>  $content */
-    public static function recordSpan(array $content, int $startedAt): void
+    /**
+     * @param  array<string, mixed>  $content
+     * @param  int  $position  Where the span began in the queue (position()).
+     * @param  \DateTimeInterface  $startedAt  When it began: its time on the timeline.
+     */
+    public static function recordSpan(array $content, int $position, \DateTimeInterface $startedAt): void
     {
-        $queue = static::$entriesQueue;
         // The queue is emptied when Telescope stores it (a long command, a queue worker
         // between jobs): then nothing queued before the span is left in it.
-        $from = $startedAt <= count($queue) ? $startedAt : 0;
+        $from = $position <= count(static::$entriesQueue) ? $position : 0;
 
+        // Read in place: a copy of the queue per span would make spans in a loop quadratic.
         $children = [];
-        foreach (array_slice($queue, $from, self::MAX_CHILDREN) as $queued) {
+        foreach (array_slice(static::$entriesQueue, $from, self::MAX_CHILDREN) as $queued) {
             if ($queued instanceof IncomingEntry) {
                 $children[] = $queued->uuid;
             }
         }
 
         $entry = IncomingEntry::make($content + ['children' => $children]);
+        // Telescope stamps an entry when it is made; a span is made when it ends.
+        $entry->recordedAt = \Illuminate\Support\Carbon::instance($startedAt);
         static::record(self::TYPE, $entry);
 
         // record() appends the entry when the application's filters keep it.

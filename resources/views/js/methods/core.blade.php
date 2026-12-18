@@ -42,7 +42,7 @@
         expandedTimelineRows:[],
         collapsedSpans:      [],
         pendingJumpUuid:     null,
-        pendingTimelineUuid: null,   // open this entry's timeline once the search lands (Performance → request)
+        pendingTimeline:     null,   // { uuid, token }: open this entry's timeline when that search lands (Performance → request)
         perfPanelOpen:       false,
         aiExplain:           null,
         aiExplainLoading:    false,

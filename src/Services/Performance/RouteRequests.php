@@ -21,6 +21,9 @@ class RouteRequests
     /** Most recent requests of the route looked at to pick the slowest or failed ones. */
     public const SCAN = 2000;
 
+    /** Rows read at a time while scanning: request rows carry headers and bodies. */
+    private const CHUNK = 200;
+
     /**
      * @return array{requests: list<array>, matched: int, scanned_all: bool}
      */
@@ -28,51 +31,68 @@ class RouteRequests
     {
         $order = in_array($order, self::ORDERS, true) ? $order : 'slowest';
         $limit = max(1, min($limit, 100));
-
-        $rows = $this->telescopeQuery()
+        $query = fn () => $this->telescopeQuery()
             ->where('type', 'request')
             ->where('created_at', '>=', now()->subHours(max(1, $hours))->toDateTimeString())
             ->whereIn('uuid', $this->telescopeQuery('telescope_entries_tags')
                 ->where('tag', RouteTag::for($method, $route))
-                ->select('entry_uuid'))
-            ->orderByDesc('sequence')
-            ->limit(self::SCAN + 1)
-            ->get(['uuid', 'batch_id', 'content', 'created_at']);
+                ->select('entry_uuid'));
 
-        $scannedAll = $rows->count() <= self::SCAN;
-
-        $requests = $rows->take(self::SCAN)->map(function ($row) {
-            $content = json_decode((string) $row->content, true) ?: [];
+        // The latest: only the rows shown are read.
+        if ($order === 'recent') {
+            $rows = $query()->orderByDesc('sequence')->limit($limit)->get(['uuid', 'batch_id', 'content', 'created_at']);
 
             return [
-                'uuid'       => $row->uuid,
-                'batch_id'   => $row->batch_id,
-                'created_at' => Timestamp::iso($row->created_at),
-                'method'     => $content['method'] ?? null,
-                'uri'        => isset($content['uri']) ? (string) strtok((string) $content['uri'], '?') : null,
-                'status'     => isset($content['response_status']) ? (int) $content['response_status'] : null,
-                'duration'   => isset($content['duration']) ? (float) $content['duration'] : null,
-                'memory_mb'  => isset($content['memory']) ? (float) $content['memory'] : null,
-                'user_id'    => $content['user']['id'] ?? null,
+                'requests'    => $this->withQueryCounts($rows->map(fn ($row) => $this->summary($row))->all()),
+                'matched'     => $query()->count(),
+                'scanned_all' => true,
             ];
-        });
-
-        if ($order === 'errors') {
-            $requests = $requests->filter(fn ($r) => ($r['status'] ?? 0) >= 500);
         }
-        $matched = $requests->count();
+
+        // The slowest or the failed: the latest SCAN requests are read a chunk at a time,
+        // and only their summaries are kept.
+        $kept    = [];
+        $scanned = 0;
+        $scannedAll = true;
+        foreach ($query()->select(['sequence', 'uuid', 'batch_id', 'content', 'created_at'])->lazyByIdDesc(self::CHUNK, 'sequence') as $row) {
+            if (++$scanned > self::SCAN) {
+                $scannedAll = false;
+                break;
+            }
+            $summary = $this->summary($row);
+            if ($order === 'errors' && ($summary['status'] ?? 0) < 500) {
+                continue;
+            }
+            $kept[] = $summary;
+        }
 
         if ($order === 'slowest') {
-            // A request without a duration sorts last, not first.
-            $requests = $requests->sortByDesc(fn ($r) => $r['duration'] ?? -1);
+            // Stable, and a request without a duration sorts last, not first.
+            usort($kept, fn ($a, $b) => ($b['duration'] ?? -1) <=> ($a['duration'] ?? -1));
         }
 
-        $requests = $requests->take($limit)->values()->all();
+        return [
+            'requests'    => $this->withQueryCounts(array_slice($kept, 0, $limit)),
+            'matched'     => count($kept),
+            'scanned_all' => $scannedAll,
+        ];
+    }
+
+    /** What the list shows of a request; the query string is left out, it carries tokens. */
+    private function summary(object $row): array
+    {
+        $content = json_decode((string) $row->content, true) ?: [];
 
         return [
-            'requests'    => $this->withQueryCounts($requests),
-            'matched'     => $matched,
-            'scanned_all' => $scannedAll,
+            'uuid'       => $row->uuid,
+            'batch_id'   => $row->batch_id,
+            'created_at' => Timestamp::iso($row->created_at),
+            'method'     => $content['method'] ?? null,
+            'uri'        => isset($content['uri']) ? (string) strtok((string) $content['uri'], '?') : null,
+            'status'     => isset($content['response_status']) ? (int) $content['response_status'] : null,
+            'duration'   => isset($content['duration']) ? (float) $content['duration'] : null,
+            'memory_mb'  => isset($content['memory']) ? (float) $content['memory'] : null,
+            'user_id'    => $content['user']['id'] ?? null,
         ];
     }
 
