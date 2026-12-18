@@ -275,6 +275,9 @@ class CaptureRegistrar
         $events   = $this->app['events'];
         $recorder = fn () => $this->app->make(\DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder::class);
 
+        // So a route's numbers on the Performance tab lead to the requests behind them.
+        \DevSarto\TelescopeLens\Services\Performance\RouteTag::register();
+
         $events->listen(QueryExecuted::class, fn ($event) => $this->quietly(
             fn () => $recorder()->query($event->sql, (float) $event->time, $event->connectionName)
         ));

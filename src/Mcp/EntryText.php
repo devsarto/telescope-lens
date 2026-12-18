@@ -44,6 +44,9 @@ class EntryText
             'command' => ($content['command'] ?? '') . '  exit:' . ($content['exit_code'] ?? '?'),
             'mail' => 'To: ' . implode(', ', array_column($content['to'] ?? [], 'address')) . '  Subject: ' . ($content['subject'] ?? ''),
             'notification' => ($content['notifiable'] ?? '') . '  ' . ($content['notification'] ?? ''),
+            'span' => 'span ' . ($content['name'] ?? '') . '  (' . ($content['duration'] ?? '?') . 'ms'
+                . (($content['status'] ?? 'ok') === 'error' ? ', failed: ' . ($content['exception'] ?? 'error') : '')
+                . ', ' . count((array) ($content['children'] ?? [])) . ' inside)',
             default => '',
         };
     }

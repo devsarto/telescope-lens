@@ -47,12 +47,28 @@
                     this.resultType = d.type || '';
                     this.loading    = false;
                     this._updatePagination(d);
+                    this._openPendingTimeline(token);
                 })
                 .catch(message => {
                     if (token !== this.searchToken) return;
                     this.loading     = false;
                     this.searchError = message;
+                    if (this.pendingTimeline?.token === token) this.pendingTimeline = null;
                 });
+        },
+
+        /**
+         * Coming from a request on the Performance tab: select it and show its timeline —
+         * only for the search that was made for it, and only when that request is listed.
+         */
+        _openPendingTimeline(token) {
+            const pending = this.pendingTimeline;
+            if (!pending || pending.token !== token) return;
+            this.pendingTimeline = null;
+            const entry = this.entries.find(e => e.uuid === pending.uuid);
+            if (!entry) return;
+            this.selectEntry(entry);
+            this.loadTimeline();
         },
 
         loadMore() {

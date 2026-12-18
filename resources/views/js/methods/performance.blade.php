@@ -7,6 +7,8 @@
         perfSeriesRequest: null,
         perfSeries:  { step_hours: 1, points: [] },
         perfRoute:   null,
+        perfRequests: { order: 'slowest', items: [], matched: 0, scanned_all: true, loading: false, error: '' },
+        perfRequestsRequest: null,
         perfHover:   { chart: '', i: -1 },
         perfSlowMs:  {{ (int) config('telescope-lens.performance.slow_request_ms', 3000) ?: 3000 }},
         perfColumns: [
@@ -40,6 +42,7 @@
                 await series;
                 if (!request.signal.aborted) this.perfLoading = false;
             }
+            if (!request.signal.aborted && this.perfRoute) this.loadPerfRequests();
         },
 
         async loadPerfSeries() {
@@ -62,6 +65,68 @@
             this.perfRoute = r && !(this.perfRoute && this.perfRoute.method === r.method && this.perfRoute.route === r.route)
                 ? { method: r.method, route: r.route } : null;
             this.loadPerfSeries();
+            this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
+            if (this.perfRoute) this.loadPerfRequests();
+        },
+
+        // ─── The requests behind a route's numbers ─────────
+        async loadPerfRequests() {
+            this.perfRequestsRequest?.abort();
+            if (!this.perfRoute) return;
+            const request = new AbortController();
+            this.perfRequestsRequest = request;
+            const route = this.perfRoute;
+            this.perfRequests.loading = true;
+            this.perfRequests.error   = '';
+            const params = new URLSearchParams({ method: route.method, route: route.route, hours: this.perfHours, order: this.perfRequests.order, limit: 20 });
+            try {
+                const res  = await fetch(`${LENS_PREFIX}/performance/requests?${params}`, { signal: request.signal, headers: { Accept: 'application/json' } });
+                const data = await res.json().catch(() => ({}));
+                if (request.signal.aborted) return;
+                if (!res.ok) {
+                    this.perfRequests = { ...this.perfRequests, items: [], loading: false, error: data.error || `Could not load the requests (HTTP ${res.status}).` };
+                    return;
+                }
+                this.perfRequests = { ...this.perfRequests, items: data.requests || [], matched: data.matched || 0, scanned_all: data.scanned_all !== false, loading: false };
+            } catch (e) {
+                if (request.signal.aborted) return;
+                this.perfRequests = { ...this.perfRequests, items: [], loading: false, error: 'Could not reach the server. Check your connection and try again.' };
+            }
+        },
+
+        setPerfRequestOrder(order) {
+            if (this.perfRequests.order === order) return;
+            this.perfRequests.order = order;
+            this.loadPerfRequests();
+        },
+
+        /** Says what the list is: a sample Telescope kept, not every request the chart counted. */
+        perfRequestsNote() {
+            const r = this.perfRequests;
+            if (!r.items.length) return '';
+            const kind  = r.order === 'errors' ? 'failed requests' : 'requests';
+            const first = { slowest: 'slowest first', recent: 'latest first', errors: 'latest first' }[r.order];
+            const pool  = r.scanned_all ? `${r.matched} ${kind}` : `the latest ${r.matched} ${kind}`;
+            return r.items.length === r.matched && r.scanned_all
+                ? `All ${pool} Telescope kept in this period, ${first}.`
+                : `${r.items.length} of ${pool} Telescope kept in this period, ${first}.`;
+        },
+
+        perfRequestsEmpty() {
+            if (this.perfRequests.order === 'errors') return 'No failed (5xx) request on this route in this period.';
+            return 'Telescope holds no request of this route in this period. Its filters may leave successful requests out, '
+                + 'requests recorded before this version are not linked to a route, and it prunes old entries.';
+        },
+
+        /** Open the request in Explore, on its timeline. */
+        openPerfRequest(r) {
+            if (!r || !r.batch_id) return;
+            this.view  = 'explore';
+            this.query = '';
+            for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
+            this.filters.batch_id = r.batch_id;
+            this.search();
+            this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
         },
 
         isPerfRoute(r) {

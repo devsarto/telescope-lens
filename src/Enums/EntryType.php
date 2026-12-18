@@ -30,12 +30,13 @@ enum EntryType: string
     case Redis  = 'redis';
     case View   = 'view';
     case Dump   = 'dump';
+    case Span   = 'span';   // TelescopeLens::span(): a timed section inside a request, job or command
 
     public function isHidden(): bool
     {
         return match ($this) {
             self::Query, self::Log, self::Gate, self::Model,
-            self::Cache, self::Redis, self::View, self::Dump => true,
+            self::Cache, self::Redis, self::View, self::Dump, self::Span => true,
             default => false,
         };
     }

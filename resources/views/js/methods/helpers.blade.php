@@ -18,6 +18,7 @@
                 case 'redis':          return c.command || 'Redis';
                 case 'client_request': return `${c.method || '?'} ${c.uri || c.url || ''}`;
                 case 'view':           return c.name || c.view || 'View';
+                case 'span':           return c.name || 'Span';
                 default:               return entry.type;
             }
         },
@@ -72,9 +73,19 @@
                     return c.channel || '';
                 case 'view':
                     return c.name || '';
+                case 'span':
+                    return this.spanSub(c);
                 default:
                     return '';
             }
+        },
+
+        /** "420ms · failed: StripeException" — what ran inside is on the timeline toggle. */
+        spanSub(c) {
+            return [
+                c.duration != null ? fmtMs(c.duration) : null,
+                c.status === 'error' ? `failed: ${String(c.exception || 'error').split('\\').pop()}` : null,
+            ].filter(Boolean).join(' · ');
         },
 
         // ─── Batch card helpers ────────────────────────────────
@@ -144,6 +155,8 @@
                     return c.level ? c.level.toUpperCase() : '';
                 case 'exception':
                     return c.line ? `line ${c.line}` : '';
+                case 'span':
+                    return [c.status === 'error' ? 'FAILED' : null, c.duration != null ? fmtMs(c.duration) : null].filter(Boolean).join(' ');
                 default:
                     return '';
             }
@@ -233,9 +246,10 @@
             return fmtMs(ms);
         },
 
+        /** The entry in Telescope's own dashboard; null for types it has no page for (spans). */
         telescopeDetailUrl(entry) {
-            const route = TYPE_ROUTES[entry.type] || entry.type + 's';
-            return `${TELESCOPE_PATH}/${route}/${entry.uuid}`;
+            const route = TYPE_ROUTES[entry.type];
+            return route ? `${TELESCOPE_PATH}/${route}/${entry.uuid}` : null;
         },
 
         typeColor(type) {

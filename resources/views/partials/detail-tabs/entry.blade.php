@@ -4,7 +4,7 @@
                                         <span class="ts-badge" :style="typeBadgeStyle(selectedEntry.type)" x-text="selectedEntry.type"></span>
                                         <span x-show="selectedEntry.content && selectedEntry.content.response_status" class="ts-status" :class="statusClass(selectedEntry.content.response_status)" x-text="selectedEntry.content.response_status" style="margin-left:.375rem"></span>
                                     </div>
-                                    <a :href="telescopeDetailUrl(selectedEntry)" target="_blank" class="ts-detail-link">
+                                    <a x-show="telescopeDetailUrl(selectedEntry)" :href="telescopeDetailUrl(selectedEntry)" target="_blank" class="ts-detail-link">
                                         Open in Telescope ↗
                                     </a>
                                 </div>

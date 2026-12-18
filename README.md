@@ -40,7 +40,8 @@ run it on a second server as well, so it keeps working when your application can
   every error, or everything), assigned to whoever you name.
 - **Performance** (off by default) — requests and response-time charts, and p50 / p95 /
   p99, error rate and queries per request for every route; slow requests, slow queries
-  and N+1 queries become issues.
+  and N+1 queries become issues. Pick a route to list its slowest, latest or failed
+  requests, and open any of them on its timeline.
 - **Scheduled tasks** — every task in your schedule watched: last run, duration,
   failures, runs that never started, and a strip of the last 50 runs.
 - **AI root cause** — one click sends the stack and surrounding source (secrets masked)
@@ -48,6 +49,8 @@ run it on a second server as well, so it keeps working when your application can
   Anthropic, Gemini, Groq, OpenRouter, Hugging Face or a local Ollama.
 - **Explore** — batch tree, waterfall timeline, N+1 and slow-query detection, keyword
   or natural-language search over everything Telescope recorded.
+- **Custom spans** — time your own code with `TelescopeLens::span()`; the timeline shows
+  it with the queries, HTTP calls and jobs that ran inside it nested underneath.
 - **Failing test from an issue** — `telescope-lens:issues:test 42` (or the
   `write_failing_test` MCP tool) writes a Pest test that replays the recorded request or
   artisan command and lists the SQL it ran, so you know what to seed. It fails while the
@@ -153,6 +156,43 @@ server: [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md).
 📖 **[`docs/ISSUES_AND_ALERTS.md`](docs/ISSUES_AND_ALERTS.md)** — production checklist,
 grouping rules, webhook payload and signature, custom channels, privacy, and what this
 package does not do.
+
+### Time your own code (spans)
+
+Telescope records every query, but not what your code was doing between them. Wrap a
+section in a span and the request's timeline in Explore shows it, with whatever ran inside
+it nested underneath:
+
+```php
+use DevSarto\TelescopeLens\Span;
+use DevSarto\TelescopeLens\TelescopeLens;
+
+$total = TelescopeLens::span('pricing.calculate', fn () => $pricing->for($cart));
+
+// With values to show alongside it (keep secrets out):
+TelescopeLens::span('import.rows', function (Span $span) use ($rows) {
+    $span->attribute('rows', count($rows));
+    // ...
+}, ['file' => $name]);
+
+// Or around code you cannot wrap in a closure:
+$span = TelescopeLens::startSpan('stripe.charge', ['order' => $order->id]);
+// ...
+$span->finish();
+```
+
+A span returns what its callback returns and rethrows what it throws, marked **failed** in
+the timeline. Spans nest. They are stored as Telescope entries of type `span`, so your
+Telescope filters apply to them and `telescope:prune` removes them with the rest; a span
+never finished is not recorded. When Telescope is not recording, the code just runs.
+
+### Find the slow requests behind a route
+
+On **Performance**, click a route: below its charts, **Requests** lists the slowest, the
+latest or the failed (5xx) requests Telescope still holds for it, with duration, queries,
+memory and user. Click one to open it in Explore, on its timeline. Lens tags each request
+Telescope records with its route (`route:GET /orders/{order}`) while performance recording
+is on; requests recorded before that, or left out by Telescope's own filters, are not listed.
 
 ### Add AI (optional)
 
@@ -319,7 +359,7 @@ Default prefix: `/telescope-lens`
 | `GET` | `/search` | Semantic search (falls back to SQL on any AI failure) |
 | `GET` | `/search/similar` | Batches similar to `?batch_id=…` (requires AI) |
 | `GET` | `/batch-tree` | Grouped batch lifecycle |
-| `GET` | `/sequence` | Timeline with `delta_ms`, `memory_kb`, `traceparent` |
+| `GET` | `/sequence` | Timeline of a batch, in running order: `delta_ms`, `duration_own_ms`, `memory_kb`, `traceparent`, and for entries inside a span `span_uuid` and `depth` |
 | `GET` | `/batches/{batchId}/explain` | N+1, slow queries, memory peak, severity |
 | `GET` | `/types` | Entry-type counts |
 | `GET` | `/tags` | Tag counts |
@@ -337,10 +377,11 @@ Default prefix: `/telescope-lens`
 | `POST` | `/issues/{id}/ticket` | `{"target": "github" \| "jira"}` — create a ticket and link it |
 | `GET` | `/performance` | Per-route p50 / p95 / p99 and scheduled tasks (with their last runs) — `hours`, `sort`, `environment` |
 | `GET` | `/performance/series` | Requests, errors and p50 / p95 / p99 over time — `hours`, `method`, `route` |
+| `GET` | `/performance/requests` | The requests behind one route — `method`, `route` (the pattern, e.g. `/orders/{order}`), `hours`, `order` (`slowest` \| `recent` \| `errors`), `limit` (≤ 100) |
 | `GET` | `/releases` | Releases with their new issues and regressions |
 | `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
 | `POST` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
-| `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) |
+| `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) — see [`docs/INGEST_API.md`](docs/INGEST_API.md) |
 
 Changes (`POST` / `DELETE` on issues) and the AI calls (`analyse`, `ai-explain`) go through the `authorization.manage_gate` gate when one is set.
 
@@ -351,6 +392,7 @@ GET /telescope-lens/entries?type=exception&time_range=1h&limit=50
 GET /telescope-lens/entries?type=query&slow=true&time_range=24h
 GET /telescope-lens/search?q=payment+retries+timing+out+after+deploy
 GET /telescope-lens/sequence?batch_id=<uuid>
+GET /telescope-lens/performance/requests?method=GET&route=/orders/{order}&order=slowest&hours=24
 GET /telescope-lens/batches/<uuid>/explain
 GET /telescope-lens/search/similar?batch_id=<uuid>&limit=5
 ```
@@ -461,6 +503,7 @@ This command exists in the demo app only; it is not part of the package.
 
 - [`docs/ISSUES_AND_ALERTS.md`](docs/ISSUES_AND_ALERTS.md) — issues, alerts, rules, performance, scheduled tasks, privacy, limits
 - [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md) — what happens when the database, PHP or the server fails; setting up a monitor server
+- [`docs/INGEST_API.md`](docs/INGEST_API.md) — the monitor's ingest API: authentication, event schema, responses, limits, retries
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — flow diagrams, class diagram, failure semantics, security boundaries
 - [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — MCP tool reference, prompt examples, power patterns
 - [`docs/mcp/SETUP.md`](docs/mcp/SETUP.md) — manual MCP wiring per client

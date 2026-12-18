@@ -6,6 +6,22 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Custom spans.** `TelescopeLens::span('name', fn () => …)` and `TelescopeLens::startSpan()`
+  time a section of your own code. The request's timeline in Explore shows each span with
+  the queries, HTTP calls and jobs that ran inside it nested under it, a fold toggle, and
+  a FAILED mark when the code threw. Spans are Telescope entries of type `span`: the
+  application's Telescope filters apply, and they are pruned with everything else. MCP
+  tools describe them too.
+- **The requests behind a route.** On Performance, picking a route lists its slowest,
+  latest or failed requests that Telescope holds, with duration, queries, memory and user;
+  one click opens a request on its timeline. Requests are found by a `route:METHOD /pattern`
+  tag that Lens adds while performance recording is on.
+- **Ingest API reference** (`docs/INGEST_API.md`): authentication, the event schema with
+  every field's limit, responses, limits and safe retries for the monitor's `/ingest` and
+  `/heartbeat`, so non-Laravel senders can report to a monitor. A test posts its example.
+
 ### Fixed
 
 - **Explore showed 3 exceptions where the type menu said 120.** Telescope keeps only the

@@ -188,6 +188,21 @@ describe('monitor', function () {
         })->call(app()->getProvider(DevSarto\TelescopeLens\TelescopeLensServiceProvider::class));
     });
 
+    it('accepts the example payload in docs/INGEST_API.md exactly as written', function () {
+        $doc = file_get_contents(__DIR__ . '/../../../docs/INGEST_API.md');
+        preg_match('/## `POST \/ingest`\s+```json\n(.*?)\n```/s', $doc, $m);
+        $payload = json_decode($m[1] ?? '', true);
+        expect($payload)->toBeArray();
+
+        $this->postJson('/telescope-lens/ingest', $payload, ['Authorization' => 'Bearer ' . LENS_TOKEN])
+            ->assertStatus(202)->assertJson(['accepted' => 1, 'rejected' => 0]);
+
+        $issue = lensIssues()->first();
+        expect($issue->exception_class)->toBe('App\\Exceptions\\PaymentFailed')
+            ->and($issue->app)->toBe('shop')
+            ->and($issue->last_release)->toBe('v2.4.1');
+    });
+
     it('accepts events from a known application and files them under its name', function () {
         $event = ['app' => 'someone-else', 'entry_uuid' => 'e-1'] + lensEvent('Stripe refused');
 
