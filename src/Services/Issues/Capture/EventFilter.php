@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Services\Issues\Capture;
 
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\TelescopeLens;
+use Illuminate\Database\QueryException;
 
 /**
  * The one place an event passes before it is stored, spooled or sent anywhere:
@@ -21,6 +22,10 @@ class EventFilter
     public function accepts(array $event): bool
     {
         $class = (string) ($event['class'] ?? '');
+
+        if ($this->isOwnStorageFailure($class, (string) ($event['message'] ?? ''))) {
+            return false;
+        }
 
         if (($event['type'] ?? 'exception') !== 'log') {
             foreach ((array) config('telescope-lens.issues.ignore_exceptions', []) as $ignored) {
@@ -113,6 +118,20 @@ class EventFilter
         });
 
         return $data;
+    }
+
+    /**
+     * A query on Telescope's or this package's own tables failed — typically Telescope
+     * writing before its migrations ran (during `composer require`), or the telemetry
+     * database being down. That is the monitoring failing, not the application: it stays
+     * in the Laravel log, `telescope-lens:status` reports the storage, and it is not
+     * turned into an issue in the application's backlog.
+     */
+    private function isOwnStorageFailure(string $class, string $message): bool
+    {
+        return $class !== ''
+            && is_a($class, QueryException::class, true)
+            && preg_match('/\btelescope_(entries|entries_tags|monitoring|vectors|lens_\w+)\b/i', $message) === 1;
     }
 
     /** A pattern is a regular expression when it is delimited like one, otherwise a case-insensitive substring. */
