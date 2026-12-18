@@ -190,8 +190,9 @@ class FailingTestWriter
     {
         $queries = [];
         foreach ($entries as $entry) {
-            if (($entry['type'] ?? null) === 'query') {
-                $queries[] = $this->redactor->redact((string) ($this->content($entry)['sql'] ?? ''));
+            $sql = (string) ($this->content($entry)['sql'] ?? '');
+            if (($entry['type'] ?? null) === 'query' && ! $this->isBookkeeping($sql)) {
+                $queries[] = $this->redactor->redact($sql);
             }
         }
         if ($queries === []) {
@@ -208,6 +209,25 @@ class FailingTestWriter
         $lines[] = '';
 
         return $lines;
+    }
+
+    /**
+     * The framework's own bookkeeping — sessions, cache, queue and Telescope tables — is
+     * not data the test has to seed, and a session query carries the visitor's session id.
+     */
+    private function isBookkeeping(string $sql): bool
+    {
+        $tables = array_filter([
+            config('session.table', 'sessions'),
+            config('cache.stores.database.table', 'cache'),
+            config('cache.stores.database.lock_table', 'cache_locks'),
+            config('queue.connections.database.table', 'jobs'),
+            config('queue.batching.table', 'job_batches'),
+            config('queue.failed.table', 'failed_jobs'),
+        ], fn ($table) => is_string($table) && $table !== '');
+        $names = implode('|', array_map(fn (string $table) => preg_quote($table, '/'), $tables));
+
+        return preg_match('/\b(?:from|into|update|join)\s+[`"\[]?(?:' . $names . '|telescope_\w+)[`"\]]?(?:\s|$|\()/i', $sql) === 1;
     }
 
     private function test(string $description, array $lines): string

@@ -193,6 +193,19 @@ it('ignores by request path and user agent', function () {
     expect($filter->accepts($event('/orders', 'UptimeRobot/2.0')))->toBeFalse();
 });
 
+it('does not turn a failure of Telescope\'s own storage into an issue', function () {
+    $queryError = fn (string $sql, string $why) => new Illuminate\Database\QueryException('sqlite', $sql, [], new PDOException($why));
+
+    // Telescope writing before its migrations ran, e.g. during `composer require`.
+    expect(TelescopeLens::captureException($queryError('insert into "telescope_entries" ("uuid") values (?)', 'no such table: telescope_entries')))->toBeFalse();
+    expect(TelescopeLens::captureException($queryError('select * from "telescope_lens_issues"', 'database is locked')))->toBeFalse();
+    // The application's own query failures still count.
+    expect(TelescopeLens::captureException($queryError('select * from "orders"', 'no such table: orders')))->toBeTrue();
+    expect(TelescopeLens::captureException(new RuntimeException('telescope_entries is mentioned, but not a query')))->toBeTrue();
+
+    expect(lensIssues()->count())->toBe(2);
+});
+
 it('scrubs what is stored when asked to, and by default only for an agent', function () {
     $throw = fn () => TelescopeLens::captureException(new RuntimeException('Mail to jane@example.com failed, token=abc12345'));
 

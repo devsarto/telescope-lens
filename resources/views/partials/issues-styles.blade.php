@@ -214,7 +214,7 @@
 
         @media (max-width: 1100px) {
             .ts-issue-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .ts-spark { display: none; }
+            .ts-spark, .ts-issue-legend { display: none; }
         }
         @media (max-width: 768px) {
             .ts-issues-toolbar { flex-wrap: wrap; }

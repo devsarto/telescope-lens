@@ -48,6 +48,15 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   at 1440 px and in two columns on phones.
 - **Dark mode.** The issue Context and Failing test text was near-black on a dark background.
 - **The failing-test header** said "Seen 1 times by 1 users".
+- **A fresh install showed an issue from Telescope itself.** During `composer require`,
+  Telescope writes before its tables exist; that `QueryException` became the first issue
+  in the backlog. Query failures on Telescope's and the package's own tables are no
+  longer turned into issues; they stay in the Laravel log, and `telescope-lens:status`
+  reports the storage.
+- **The failing test listed the session query, with the visitor's session id.** Queries on
+  the session, cache, queue and Telescope tables are left out of "Seed the rows they read".
+- **The "occurrences per hour" caption** stayed on the issue list when the narrow layout
+  hid the sparklines.
 
 ---
 

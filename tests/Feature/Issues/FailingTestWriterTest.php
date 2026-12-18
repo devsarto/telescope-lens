@@ -58,6 +58,25 @@ it('replays the recorded request, with the queries to seed', function () {
         ->not->toContain('secret-session');
 });
 
+it('leaves the framework\'s session, cache, queue and Telescope queries out of the list', function () {
+    $issue = issueWithBatch([
+        ['request', ['method' => 'GET', 'uri' => '/boom', 'payload' => [], 'response_status' => 500]],
+        ['query', ['sql' => 'select * from "sessions" where "id" = \'ZA4tRccNrmhgCg2s4WmiGqfPbcdes4eXvTQO532H\' limit 1', 'time' => 1]],
+        ['query', ['sql' => 'insert into "sessions" ("payload", "id") values (\'eyJfdG9rZW4i\', \'ZA4t\')', 'time' => 1]],
+        ['query', ['sql' => 'select * from `cache` where `key` in (\'laravel-cache-x\')', 'time' => 1]],
+        ['query', ['sql' => 'insert into telescope_entries (uuid) values (1)', 'time' => 1]],
+        ['query', ['sql' => 'select * from orders join sessions_log on sessions_log.order_id = orders.id', 'time' => 1]],
+    ]);
+
+    $source = app(FailingTestWriter::class)->write($issue->id);
+
+    expect($source)->toContain('//   select * from orders join sessions_log')
+        ->not->toContain('ZA4tRccNrmhgCg2s4WmiGqfPbcdes4eXvTQO532H')
+        ->not->toContain('eyJfdG9rZW4i')
+        ->not->toContain('laravel-cache-x')
+        ->not->toContain('telescope_entries');
+});
+
 it('writes valid PHP whatever the recorded request holds', function () {
     $hostile = [
         "quote'd"     => "it's \\' ?> <?php system('id'); /* */ \n// next line",
