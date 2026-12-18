@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Crect width='20' height='20' rx='5' fill='%234f46e5'/%3E%3Ccircle cx='10' cy='10' r='5.8' stroke='white' stroke-width='1.5'/%3E%3Ccircle cx='10' cy='10' r='2.4' fill='white'/%3E%3C/svg%3E">
     <title>Telescope Lens{{ config('app.name') ? ' - ' . config('app.name') : '' }}</title>
 
     <link rel="preconnect" href="https://fonts.bunny.net">

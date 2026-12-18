@@ -9,6 +9,7 @@
                                         <div class="ts-tl-header">
                                             <div class="ts-tl-header-left">
                                                 <span class="ts-tl-event-count" x-text="timeline.total + ' events'"></span>
+                                                <span class="ts-tl-truncated" title="Telescope stores times to the second, so bars follow the order entries were recorded and how long each took.">bars: recorded order × duration</span>
                                                 <span class="ts-tl-truncated" x-show="timeline.truncated" x-text="`(showing first ${timeline.limit})`"></span>
                                             </div>
                                             <div class="ts-tl-header-right">
@@ -46,7 +47,6 @@
                                                                         <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
                                                                             <span class="ts-badge" :style="typeBadgeStyle(item.type)" x-text="item.type"></span>
                                                                             <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
-                                                                            <a x-show="telescopeDetailUrl(item)" :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
                                                                         </div>
                                                                         <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
                                                                         <template x-if="item.type === 'log' && item.content?.level">
@@ -84,12 +84,12 @@
                                                     <div>
                                                         <div class="ts-timeline-item" @click="toggleTimelineRow(item.uuid)">
                                                             <div class="ts-timeline-delta">
-                                                                <div x-text="item.delta_ms > 0 ? `+${item.delta_ms}ms` : '0ms'" style="color:#9ca3af"></div>
+                                                                <div x-text="`+${fmtMs(wfLayout().map[item.uuid]?.start || 0)}`" style="color:#9ca3af" title="Offset from the start of the request, from recorded order and durations"></div>
                                                                 <template x-if="item.duration_own_ms != null">
                                                                     <div x-text="formatDuration(item.duration_own_ms)" class="ts-timeline-dur"></div>
                                                                 </template>
                                                             </div>
-                                                            <div style="flex:1;min-width:0" :class="{ 'ts-tl-nested': item.depth > 0 }"
+                                                            <div class="ts-tl-content" :class="{ 'ts-tl-nested': item.depth > 0 }"
                                                                 :style="item.depth > 0 ? `margin-left:${Math.min(item.depth, 6) * 1.1}rem` : ''">
                                                                 <div style="display:flex;gap:0;border-radius:.375rem;overflow:hidden">
                                                                     <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
@@ -108,7 +108,6 @@
                                                                             <template x-if="!item.is_n_plus_one && item.duplicate_count > 1">
                                                                                 <span class="ts-badge-dup" x-text="`DUP×${item.duplicate_count}`"></span>
                                                                             </template>
-                                                                            <a x-show="telescopeDetailUrl(item)" :href="telescopeDetailUrl(item)" target="_blank" class="ts-detail-link ts-btn-sm" @click.stop>↗</a>
                                                                         </div>
                                                                         <div class="ts-timeline-summary" x-text="entryTitle(item)"></div>
                                                                         <template x-if="item.type === 'log' && item.content?.level">
@@ -139,7 +138,10 @@
                                                                                 <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
                                                                             </template>
                                                                         </div>
-                                                                        {{-- Waterfall lives in the dedicated lane (3rd column of .ts-timeline-item) --}}
+                                                                        <div class="ts-wf" aria-hidden="true">
+                                                                            <span class="ts-wf-bar" :class="[item.type, { failed: item.type === 'span' && item.content?.status === 'error' }]"
+                                                                                :style="`left:${waterfallPos(item).left}%;width:${waterfallPos(item).width}%;--wf:${typeColor(item.type)}`"></span>
+                                                                        </div>
                                                                         {{-- Pretty stack trace --}}
                                                                         <template x-if="item.stack && item.stack.length > 0">
                                                                             <div class="ts-stack-wrap" style="margin-top:.375rem" @click.stop>

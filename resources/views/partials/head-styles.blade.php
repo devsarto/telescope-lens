@@ -736,6 +736,17 @@
         }
         /* Utility classes to replace hardcoded inline colors — keep for compat */
         .ts-origin-primary { display: none; }
+        /* Not an inline style: Alpine's :style (nesting indent) would replace it. */
+        .ts-tl-content { flex: 1 1 0%; min-width: 0; }
+        .ts-perf-summary .ts-perf-tile { background: var(--ts-card, #fff); border-color: var(--ts-border, #e2e8f0); padding: .8rem .95rem; }
+        .ts-perf-summary .ts-perf-tile-value { font-size: 1.45rem; letter-spacing: -.01em; }
+        .ts-route-link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; color: #4f46e5; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 6px; padding: .2rem .55rem; cursor: pointer; }
+        .ts-route-link:hover { background: #e0e7ff; }
+        /* Waterfall lane under each timeline entry */
+        .ts-wf { position: relative; height: 6px; margin: .4rem 0 .15rem; border-radius: 3px; background: rgba(100, 116, 139, .12); }
+        .ts-wf-bar { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; background: var(--wf, #6366f1); }
+        .ts-wf-bar.span { opacity: .55; }
+        .ts-wf-bar.failed { background: #dc2626; opacity: 1; }
         .ts-timeline-item {
             display: flex;
             gap: 0.85rem;

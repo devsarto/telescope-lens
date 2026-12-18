@@ -229,16 +229,48 @@
         },
 
         // ─── Waterfall helpers ─────────────────────────────
+        /**
+         * Where each entry's bar sits. Telescope stores times to the second, so a fast request has
+         * no real start offsets: bars are laid out from the order entries were recorded and their
+         * durations, a span holding what ran inside it. Close in shape, not exact to the millisecond.
+         */
+        wfLayout() {
+            const t = this.timeline;
+            if (!t) return { map: {}, total: 0 };
+            // Cached outside the component's reactive state: writing to it while rendering would re-render forever.
+            const cache = (window.__lensWaterfall ||= new WeakMap()), raw = window.Alpine?.raw ? window.Alpine.raw(t) : t;
+            if (cache.has(raw)) return cache.get(raw);
+
+            const map = {}, open = [];
+            let cursor = 0;
+            const close = (span) => {
+                cursor = Math.max(cursor, span.start + span.dur);
+                map[span.uuid].dur = Math.max(span.dur, cursor - span.start);
+            };
+
+            for (const e of t.entries || []) {
+                if (e.uuid === t.primary_uuid) continue;
+                const depth = e.depth || 0;
+                while (open.length && open[open.length - 1].depth >= depth) close(open.pop());
+
+                const dur = Math.max(0, Number(e.duration_own_ms) || 0);
+                map[e.uuid] = { start: cursor, dur };
+                if (e.type === 'span') open.push({ uuid: e.uuid, depth, start: cursor, dur });
+                else cursor += dur;
+            }
+            while (open.length) close(open.pop());
+
+            const layout = { map, total: Math.max(cursor, Number(t.duration_ms) || 0, 0.01) };
+            cache.set(raw, layout);
+            return layout;
+        },
+
         waterfallPos(item) {
-            const total = (this.timeline && this.timeline.duration_ms) || 0;
-            if (!total) return { left: 0, width: 100 };
-            const start = Math.max(0, Math.min(total, item.delta_ms || 0));
-            const dur   = Math.max(0, item.duration_own_ms || 0);
-            const left  = (start / total) * 100;
-            // Always reserve a couple of px so zero-duration events remain visible
-            const widthPct = Math.max(0.6, (dur / total) * 100);
-            const right = Math.min(100, left + widthPct);
-            return { left: Number(left.toFixed(2)), width: Number((right - left).toFixed(2)) };
+            const { map, total } = this.wfLayout();
+            const at = map[item.uuid] || { start: 0, dur: 0 };
+            const left = Math.min(99.4, at.start / total * 100);
+            // A hairline minimum, so an event that took no time is still seen.
+            return { left: Number(left.toFixed(2)), width: Number(Math.max(0.6, Math.min(100 - left, at.dur / total * 100)).toFixed(2)) };
         },
 
         waterfallTicks() {

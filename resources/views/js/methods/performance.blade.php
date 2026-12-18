@@ -13,7 +13,7 @@
         perfSlowMs:  {{ (int) config('telescope-lens.performance.slow_request_ms', 3000) ?: 3000 }},
         perfColumns: [
             ['count', 'Requests', 'Requests in the period'],
-            ['rpm', 'Per min', 'Requests per minute'],
+            ['rpm', 'Rate', 'Requests per minute (per hour when under one a minute)'],
             ['error_rate', 'Errors', 'Share of 5xx responses'],
             ['p50', 'p50', 'Half the requests were faster than this'],
             ['p95', 'p95', '95% of requests were faster than this'],
@@ -129,6 +129,15 @@
             this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
         },
 
+        /** From a request's own Performance tab to its route's numbers: the charts and requests of that route. */
+        openPerfRoute(route) {
+            if (!route) return;
+            this.perfRoute    = { method: route.method, route: route.route };
+            this.filters.batch_id = '';
+            this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
+            this.setView('performance');
+        },
+
         isPerfRoute(r) {
             return !!this.perfRoute && this.perfRoute.method === r.method && this.perfRoute.route === r.route;
         },
@@ -212,6 +221,28 @@
         _sortPerf() {
             const col = this.perfSort;
             this.perf.routes = [...this.perf.routes].sort((a, b) => (b[col] ?? 0) - (a[col] ?? 0));
+        },
+
+        /** Throughput: "12/min", or "3/h" when a route is hit less than once a minute. */
+        perfRate(rpm) {
+            if (!rpm) return '—';
+            if (rpm >= 1) return `${rpm >= 10 ? Math.round(rpm) : rpm.toFixed(1)}/min`;
+            const perHour = rpm * 60;
+            return perHour >= 1 ? `${Math.round(perHour)}/h` : '<1/h';
+        },
+
+        /** The whole application over the period, from the per-route rows (percentiles weighted by requests). */
+        perfSummary() {
+            const routes = this.perf.routes, count = routes.reduce((s, r) => s + r.count, 0) || 0;
+            const errors = routes.reduce((s, r) => s + Math.round(r.count * r.error_rate / 100), 0);
+            const weighted = (key) => count ? routes.reduce((s, r) => s + (r[key] || 0) * r.count, 0) / count : 0;
+            const rpm = count / (this.perfHours * 60);
+            return {
+                count, errors, errorRate: count ? errors / count * 100 : 0,
+                p50: count ? weighted('p50') : null, queries: weighted('queries_per_request'),
+                rate: this.perfRate(rpm),
+                slowest: routes.reduce((top, r) => (!top || r.p95 > top.p95) ? r : top, null),
+            };
         },
 
         perfBarWidth(value) {

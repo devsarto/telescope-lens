@@ -30,9 +30,9 @@ it('page contains links back to native telescope pages', function () {
     $response = $this->get('/telescope-lens');
 
     // Assert
-    // Sidebar links back to telescope
+    // Lens is its own app: no "Back to Telescope" link in the header.
     $response->assertSee('telescope', false);
-    $response->assertSee('Back to Telescope', false);
+    $response->assertDontSee('Back to Telescope', false);
 });
 
 it('page contains batch tree and timeline UI markers', function () {

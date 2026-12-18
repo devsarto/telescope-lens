@@ -8,6 +8,15 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Added
 
+- **Waterfall in the timeline.** Every entry has a bar showing where it ran in the request
+  and how long it took, spans holding what ran inside them, failed spans in red. Telescope
+  stores times to the second, so bars follow recorded order and duration; the header says so.
+- **Request → route.** A request's Performance tab links to its route on the Performance page
+  (charts and the requests behind it).
+- **Performance summary.** The Performance page opens with the application's totals: requests,
+  failure rate, typical response, slowest route, queries per request.
+- **Vue errors.** `app.use(window.Lens.vue)` reports errors Vue catches in components,
+  which never reach `window.onerror`.
 - **Browser errors (Ingest v1).** `@lensErrors` in a layout reports JavaScript errors —
   `error`, `unhandledrejection`, Inertia failures — to `POST /api/v1/ingest/errors`, with a
   public key per application, a list of allowed origins, a limit per IP address and per key,
@@ -31,6 +40,11 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Fixed
 
+- **Timeline rows were squeezed to the width of their text** (Alpine's `:style` replaced the
+  row's `flex:1`), and every offset read `0ms` because Telescope stores times to the second.
+- The Performance page's "Per min" read `<0.01` on every route; it is now a rate (`3/h`, `12/min`).
+- **Lens no longer points back at Telescope.** New logo and favicon; the "Back to Telescope",
+  "Open in Telescope" and `↗` links are gone from the header, entries, timeline and batch tree.
 - **Explore showed 3 exceptions where the type menu said 120.** Telescope keeps only the
   latest occurrence of a repeated exception on its index, and the dashboard's `index_only`
   flag was applied as a filter, so picking a type or searching listed one row per exception.

@@ -1,10 +1,11 @@
     <header class="ts-app-header">
         <div class="ts-app-header-inner">
-            <a href="{{ $telescope_path }}" class="ts-brand">
+            <a href="{{ request()->url() }}" class="ts-brand">
                 <span class="ts-brand-mark" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor">
-                        <path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z"/>
-                        <path fill-rule="evenodd" d="M.664 10.59a1.651 1.651 0 010-1.186A10.004 10.004 0 0110 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0110 17c-4.257 0-7.893-2.66-9.336-6.41zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/>
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                        <circle cx="10" cy="10" r="7.25" stroke="currentColor" stroke-width="1.6"/>
+                        <circle cx="10" cy="10" r="3.2" fill="currentColor"/>
+                        <path d="M5.9 6.1A5.9 5.9 0 0 1 9.4 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".55"/>
                     </svg>
                 </span>
                 <span class="ts-brand-copy">
@@ -12,7 +13,7 @@
                         Telescope Lens
                         <span class="ts-version-pill">v{{ $lens_version }}</span>
                     </span>
-                    <span class="ts-brand-subtitle">Issues, alerts, search and tracing on top of Telescope</span>
+                    <span class="ts-brand-subtitle">Errors, performance, search and tracing for your Laravel app</span>
                 </span>
             </a>
 
@@ -36,7 +37,6 @@
                     </template>
                     <span x-text="darkMode ? 'Light' : 'Dark'"></span>
                 </button>
-                <a href="{{ $telescope_path }}" class="ts-back-link">Back to Telescope</a>
             </div>
         </div>
     </header>
