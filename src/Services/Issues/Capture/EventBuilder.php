@@ -2,6 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Services\Issues\Capture;
 
+use DevSarto\TelescopeLens\Support\MessageTemplate;
+
 use Carbon\Carbon;
 use DevSarto\TelescopeLens\Services\Issues\IssueFingerprinter;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
@@ -100,7 +102,7 @@ class EventBuilder
             'class'       => 'log.' . $level,
             'message'     => mb_substr($message, 0, 2000),
             // Same wording with different numbers, ids or quoted values is the same problem.
-            'fingerprint' => sha1("log\n{$level}\n" . $this->messageTemplate($message)),
+            'fingerprint' => sha1("log\n{$level}\n" . MessageTemplate::of($message)),
             'frames'      => [],
             'occurred_at' => $this->timestamp($at),
             'context'     => $context === [] ? null : $this->boundedContext($context),
@@ -384,19 +386,6 @@ class EventBuilder
         }
 
         return strlen($encoded) > 4000 ? mb_substr($encoded, 0, 4000) . '…' : json_decode($encoded, true);
-    }
-
-    /** "Order 4812 failed for a@b.c" and "Order 77 failed for x@y.z" → one template. */
-    private function messageTemplate(string $message): string
-    {
-        $message = mb_substr($message, 0, 500);
-        $message = preg_replace('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', '<uuid>', $message) ?? $message;
-        $message = preg_replace('/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/', '<email>', $message) ?? $message;
-        $message = preg_replace('/"[^"]*"|\'[^\']*\'/', '<str>', $message) ?? $message;
-        $message = preg_replace('/\b[0-9a-f]{12,}\b/i', '<hex>', $message) ?? $message;
-        $message = preg_replace('/\d+/', '<n>', $message) ?? $message;
-
-        return trim(preg_replace('/\s+/', ' ', $message) ?? $message);
     }
 
     private function userKey(array $content): ?string

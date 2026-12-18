@@ -381,6 +381,7 @@ Default prefix: `/telescope-lens`
 | `GET` | `/releases` | Releases with their new issues and regressions |
 | `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
 | `POST` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
+| `POST` | `/api/v1/ingest/errors` | Browser errors from `@lensErrors` (public key + allowed origins) — see [`docs/INGEST_API.md`](docs/INGEST_API.md) |
 | `POST` | `/ingest`, `/heartbeat` | Monitor mode only: where agents send errors and heartbeats (bearer token) — see [`docs/INGEST_API.md`](docs/INGEST_API.md) |
 
 Changes (`POST` / `DELETE` on issues) and the AI calls (`analyse`, `ai-explain`) go through the `authorization.manage_gate` gate when one is set.

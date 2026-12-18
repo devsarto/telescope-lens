@@ -8,6 +8,13 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Added
 
+- **Browser errors (Ingest v1).** `@lensErrors` in a layout reports JavaScript errors —
+  `error`, `unhandledrejection`, Inertia failures — to `POST /api/v1/ingest/errors`, with a
+  public key per application, a list of allowed origins, a limit per IP address and per key,
+  and the existing body cap. Answers 202 and records on the queue. The script is
+  dependency-free, cleans URLs, tokens and messages before sending, and the server does it
+  again. A request id printed by the directive ties each error to the Telescope timeline of
+  the page that was loading. Documented in `docs/INGEST_API.md`.
 - **Custom spans.** `TelescopeLens::span('name', fn () => …)` and `TelescopeLens::startSpan()`
   time a section of your own code. The request's timeline in Explore shows each span with
   the queries, HTTP calls and jobs that ran inside it nested under it, a fold toggle, and

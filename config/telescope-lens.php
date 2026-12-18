@@ -241,6 +241,8 @@ return [
         // Events accepted per application per minute.
         'rate_limit'     => (int) env('TELESCOPE_LENS_MONITOR_RATE_LIMIT', 600),
         'max_payload_kb' => 512,
+        // Per application, for the browser endpoint (`public_key` is safe to print in a page):
+        //   'shop' => ['token' => '…', 'public_key' => 'lens_pk_…', 'allowed_origins' => ['https://shop.example.com', 'https://*.shop.example.com']],
 
         // No heartbeat for this long = the application is reported as silent.
         'silent_after_minutes' => (int) env('TELESCOPE_LENS_SILENT_AFTER', 5),
@@ -248,6 +250,26 @@ return [
         'check_timeout'  => 5,
         // Run `telescope-lens:monitor:check` every minute from the scheduler.
         'schedule'       => filter_var(env('TELESCOPE_LENS_SCHEDULE_MONITOR', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Browser errors
+    |--------------------------------------------------------------------------
+    | `@lensErrors` in a layout loads a small script that reports JavaScript errors to
+    | POST /api/v1/ingest/errors. The public key is not a secret: it names the application,
+    | and only the listed origins may use it. In monitor mode keys and origins are set per
+    | application in `monitor.apps`; here they are for this application (standalone), or for
+    | the one this agent reports as (agent: set `endpoint` to the monitor's URL).
+    */
+    'browser' => [
+        'public_key'      => env('TELESCOPE_LENS_BROWSER_KEY'),
+        'allowed_origins' => array_filter(array_map('trim', explode(',', (string) env('TELESCOPE_LENS_BROWSER_ORIGINS', '')))),
+        'endpoint'        => env('TELESCOPE_LENS_BROWSER_ENDPOINT'),
+        // Requests per minute from one IP address, and events per minute for one key.
+        'rate_limit_ip'   => (int) env('TELESCOPE_LENS_BROWSER_RATE_IP', 60),
+        'rate_limit_key'  => (int) env('TELESCOPE_LENS_BROWSER_RATE_KEY', 600),
+        'max_events'      => 20,
     ],
 
     /*

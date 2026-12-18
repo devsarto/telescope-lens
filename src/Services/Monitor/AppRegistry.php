@@ -2,6 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Services\Monitor;
 
+use DevSarto\TelescopeLens\TelescopeLens;
+
 /**
  * The applications allowed to report to this monitor.
  *
@@ -15,7 +17,7 @@ namespace DevSarto\TelescopeLens\Services\Monitor;
  */
 class AppRegistry
 {
-    /** @return array<string, array{token: string, health_url: ?string, url: ?string, alerts: bool}> */
+    /** @return array<string, array{token: string, health_url: ?string, url: ?string, alerts: bool, public_key: ?string, allowed_origins: list<string>}> */
     public function all(): array
     {
         $apps = [];
@@ -39,8 +41,13 @@ class AppRegistry
                 continue;
             }
 
+            // The public key is printed in pages. Were it the token, the token would leak.
+            $public = is_array($app) ? trim((string) ($app['public_key'] ?? '')) : '';
+
             $apps[$name] = [
                 'token'      => $token,
+                'public_key' => strlen($public) >= 16 && ! hash_equals($token, $public) ? $public : null,
+                'allowed_origins' => is_array($app) ? array_values(array_filter(array_map('strval', (array) ($app['allowed_origins'] ?? [])))) : [],
                 'alerts'     => ! is_array($app) || ($app['alerts'] ?? true),
                 'health_url' => is_array($app) ? (($app['health_url'] ?? null) ?: null) : null,
                 'url'        => is_array($app) ? (($app['url'] ?? null) ?: null) : null,
@@ -60,6 +67,57 @@ class AppRegistry
         $found = null;
         foreach ($this->all() as $name => $app) {
             if (hash_equals($app['token'], $token)) {
+                $found = $name;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * The applications a browser may report as, by name: on a monitor those of `monitor.apps`
+     * that have a public key, otherwise this application alone (named '', as its own issues are).
+     * An agent has none: its browsers report to the monitor.
+     *
+     * @return array<string, array{public_key: string, allowed_origins: list<string>, alerts: bool}>
+     */
+    public function browserApps(): array
+    {
+        $mode = TelescopeLens::mode();
+
+        if ($mode === 'monitor') {
+            $found = [];
+            foreach ($this->all() as $name => $app) {
+                if ($app['public_key'] !== null) {
+                    $found[$name] = ['public_key' => $app['public_key'], 'allowed_origins' => $app['allowed_origins'], 'alerts' => $app['alerts']];
+                }
+            }
+
+            return $found;
+        }
+
+        $key = trim((string) config('telescope-lens.browser.public_key', ''));
+        if ($mode === 'agent' || strlen($key) < 16) {
+            return [];
+        }
+
+        return ['' => [
+            'public_key'      => $key,
+            'allowed_origins' => array_values(array_filter(array_map('strval', (array) config('telescope-lens.browser.allowed_origins', [])))),
+            'alerts'          => true,
+        ]];
+    }
+
+    /** The application a public key belongs to (null when none), in constant time. */
+    public function byPublicKey(?string $key): ?string
+    {
+        if ($key === null || $key === '') {
+            return null;
+        }
+
+        $found = null;
+        foreach ($this->browserApps() as $name => $app) {
+            if (hash_equals($app['public_key'], $key)) {
                 $found = $name;
             }
         }
