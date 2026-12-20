@@ -73,7 +73,7 @@ final class JobTracer
 
         $events->listen(JobProcessing::class, fn (JobProcessing $event) => $this->quietly(fn () => $this->started($event)));
         $events->listen(JobExceptionOccurred::class, fn (JobExceptionOccurred $event) => $this->quietly(fn () => $this->threw($event->job, $event->exception)));
-        $events->listen(JobReleasedAfterException::class, fn (JobReleasedAfterException $event) => $this->quietly(fn () => $this->released($event->job, $event->backoff, $event->connectionName)));
+        $events->listen(JobReleasedAfterException::class, fn (JobReleasedAfterException $event) => $this->quietly(fn () => $this->released($event->job, $this->backoff($event), $event->connectionName)));
         $events->listen([JobProcessed::class, JobFailed::class], fn (JobProcessed|JobFailed $event) => $this->quietly(fn () => $this->ended($event)));
         // Returning nothing: the worker pauses when a Looping listener returns false.
         $events->listen([Looping::class, WorkerStopping::class], function () {
@@ -247,6 +247,27 @@ final class JobTracer
         $uuid = $this->ask(fn () => $job->payload()['telescope_uuid'] ?? null, null);
 
         return is_string($uuid) && $uuid !== '' ? $uuid : null;
+    }
+
+    /**
+     * The backoff the attempt was released with. Laravel 12 puts it on the event; Laravel 11
+     * does not, so it is worked out from the job's own backoff as the worker does. A worker's
+     * --backoff option is not visible here: then it is not known.
+     */
+    private function backoff(JobReleasedAfterException $event): ?int
+    {
+        if (isset($event->backoff)) {
+            return (int) $event->backoff;
+        }
+
+        $backoff = $this->ask(fn () => $event->job->backoff(), null);
+        if ($backoff === null || $backoff === '') {
+            return null;
+        }
+        $steps   = explode(',', (string) $backoff);
+        $attempt = max(1, (int) $this->ask(fn () => $event->job->attempts(), 1));
+
+        return (int) ($steps[$attempt - 1] ?? end($steps));
     }
 
     /** A job's delay in seconds, as the queue reads it; null for what it cannot read. */
