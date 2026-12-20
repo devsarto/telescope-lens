@@ -54,16 +54,8 @@ final class JobCorrelation
     /** The job, and the attempt, whose run this batch is; null when the batch is no job's run. */
     public function runIn(string $batchId, ?string $dispatchBatchId = null): ?JobRun
     {
-        $tag = $this->tags()
-            ->where('telescope_entries.batch_id', $batchId)
-            ->where('telescope_entries_tags.tag', 'like', JobTag::PREFIX . '%')
-            ->value('telescope_entries_tags.tag');
-
-        [$uuid, $attempt] = (is_string($tag) ? JobTag::parse($tag) : null) ?? [null, null];
-        if ($uuid !== null) {
-            $job = $this->job($uuid);
-
-            return $job !== null ? new JobRun($job, $attempt) : null;
+        if (($run = $this->runsIn([$batchId])[$batchId] ?? null) !== null) {
+            return $run;
         }
 
         // Stored before the tag: one batch's job entries, read only when that batch is known.
@@ -78,6 +70,49 @@ final class JobCorrelation
             ->first(fn ($job) => (json_decode((string) $job->content, true)['updated_batch_id'] ?? null) === $batchId);
 
         return $job !== null ? new JobRun($job, null) : null;
+    }
+
+    /**
+     * The batches among these that are a job's run, with the job and attempt: two indexed
+     * queries for any number of batches (a page of the Explore list).
+     *
+     * @param  list<string|null>  $batchIds
+     * @return array<string, JobRun>  batch_id → its run
+     */
+    public function runsIn(array $batchIds): array
+    {
+        $batchIds = array_values(array_unique(array_filter($batchIds, fn ($id) => is_string($id) && $id !== '')));
+        if ($batchIds === []) {
+            return [];
+        }
+
+        $tagged = [];
+        foreach ($this->tags()
+            ->whereIn('telescope_entries.batch_id', $batchIds)
+            ->where('telescope_entries_tags.tag', 'like', JobTag::PREFIX . '%')
+            ->get(['telescope_entries.batch_id', 'telescope_entries_tags.tag']) as $row) {
+            if (($parsed = JobTag::parse((string) $row->tag)) !== null) {
+                $tagged[$row->batch_id] ??= $parsed;
+            }
+        }
+        if ($tagged === []) {
+            return [];
+        }
+
+        $jobs = $this->telescopeQuery()
+            ->whereIn('uuid', array_values(array_unique(array_column($tagged, 0))))
+            ->where('type', 'job')
+            ->get()
+            ->keyBy('uuid');
+
+        $runs = [];
+        foreach ($tagged as $batchId => [$uuid, $attempt]) {
+            if (isset($jobs[$uuid])) {
+                $runs[$batchId] = new JobRun($jobs[$uuid], $attempt);
+            }
+        }
+
+        return $runs;
     }
 
     /**
@@ -97,6 +132,36 @@ final class JobCorrelation
             }
         }
         ksort($runs);
+
+        return $runs;
+    }
+
+    /**
+     * Where each attempt of these jobs ran: one indexed lookup of the exact tags.
+     *
+     * @param  array<string, int>  $attemptsByJob  job entry uuid → how many attempts it had
+     * @return array<string, array<int, string>>  job entry uuid → attempt → batch_id
+     */
+    public function runsOfMany(array $attemptsByJob): array
+    {
+        $tags = [];
+        foreach ($attemptsByJob as $uuid => $attempts) {
+            for ($n = 1; $n <= min(max(1, (int) $attempts), \DevSarto\TelescopeLens\Support\JobContent::MAX_ATTEMPTS); $n++) {
+                $tags[] = JobTag::for((string) $uuid, $n);
+            }
+        }
+        if ($tags === []) {
+            return [];
+        }
+
+        $runs = [];
+        foreach ($this->tags()
+            ->whereIn('telescope_entries_tags.tag', $tags)
+            ->get(['telescope_entries_tags.tag', 'telescope_entries.batch_id']) as $row) {
+            if (($parsed = JobTag::parse((string) $row->tag)) !== null) {
+                $runs[$parsed[0]][$parsed[1]] = $row->batch_id;
+            }
+        }
 
         return $runs;
     }

@@ -277,6 +277,10 @@ class CaptureRegistrar
 
         // So a route's numbers on the Performance tab lead to the requests behind them.
         \DevSarto\TelescopeLens\Services\Performance\RouteTag::register();
+        // And a host's numbers on Outbound HTTP lead to its calls.
+        \DevSarto\TelescopeLens\Services\Performance\HostTag::register();
+        // And a query pattern on Queries leads to its statements.
+        \DevSarto\TelescopeLens\Services\Performance\QueryFamily::register();
 
         $events->listen(QueryExecuted::class, fn ($event) => $this->quietly(
             fn () => $recorder()->query($event->sql, (float) $event->time, $event->connectionName)
@@ -304,10 +308,25 @@ class CaptureRegistrar
             );
         }));
 
-        // A worker's jobs are not requests: each starts clean, so memory stays flat. A job on the
-        // sync queue runs inside whoever dispatched it (often a web request) and is part of its time.
+        // Outgoing HTTP calls, per host: the Outbound HTTP page.
+        $events->listen(ResponseReceived::class, fn ($event) => $this->quietly(function () use ($event, $recorder) {
+            $time = $event->response->transferStats?->getTransferTime();
+            $recorder()->http(\DevSarto\TelescopeLens\Services\Performance\HostTag::hostOf($event->request->url()), $event->response->status(), $time !== null ? $time * 1000 : null);
+        }));
+        $events->listen(ConnectionFailed::class, fn ($event) => $this->quietly(
+            fn () => $recorder()->http(\DevSarto\TelescopeLens\Services\Performance\HostTag::hostOf($event->request->url()), null, null)
+        ));
+
+        // A worker's jobs are not requests: each starts clean, so memory stays flat, and writes
+        // its queries and HTTP calls when it ends. A job on the sync queue runs inside whoever
+        // dispatched it (often a web request) and is part of its work.
         $events->listen(JobProcessing::class, fn ($event) => $event->connectionName === 'sync' ? null
             : $this->quietly(fn () => $recorder()->reset()));
+        $ended = fn ($event) => $event->connectionName === 'sync' ? null
+            : $this->quietly(fn () => $recorder()->flushWork());
+        $events->listen(JobProcessed::class, $ended);
+        $events->listen(JobFailed::class, $ended);
+        $events->listen(\Illuminate\Queue\Events\JobReleasedAfterException::class, $ended);
 
         // Before the issue flush, which clears the breadcrumbs these issues carry.
         $this->app->booted(fn () => $this->app->terminating(fn () => $this->quietly(fn () => $recorder()->flush())));

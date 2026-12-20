@@ -8,6 +8,7 @@ use DevSarto\TelescopeLens\Dtos\JobRun;
 use DevSarto\TelescopeLens\Enums\EntryType;
 use DevSarto\TelescopeLens\Services\Performance\RouteTag;
 use DevSarto\TelescopeLens\Services\Tracing\JobCorrelation;
+use DevSarto\TelescopeLens\Services\Tracing\JobTag;
 use DevSarto\TelescopeLens\Services\Tracing\SpanRecorder;
 use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
@@ -33,9 +34,6 @@ class BatchViewService
      */
     public function getRecentEntries(array $filters = [], int $limit = 50): array
     {
-        $builder = $this->telescopeQuery()->orderBy('sequence', 'desc');
-        $builder = $this->filterBuilder->applyFiltersToBuilder($builder, $filters);
-
         $hasActiveFilter = !empty($filters['type'])
             || !empty($filters['tag'])
             || !empty($filters['user_id'])
@@ -46,9 +44,28 @@ class BatchViewService
             || !empty($filters['level'])
             || !empty($filters['date_range']);
 
+        // One row per batch (Explore): which entries can stand for a batch is decided below, so
+        // the index_only filter's own "on the index" condition must not drop a job's run.
+        $batchRoots = !empty($filters['index_only']) && !$hasActiveFilter;
+        $builder    = $this->filterBuilder->applyFiltersToBuilder(
+            $this->telescopeQuery()->orderBy('sequence', 'desc'),
+            $batchRoots ? array_diff_key($filters, ['index_only' => true]) : $filters,
+        );
+
         if (!$hasActiveFilter) {
-            $builder->where('should_display_on_index', 1)
-                    ->whereNotIn('type', EntryType::hiddenValues());
+            $listed = fn ($q) => $q->where('should_display_on_index', 1)->whereNotIn('type', EntryType::hiddenValues());
+
+            // One row per batch (Explore): a queued job's run counts by its tagged entry, which
+            // may be of a hidden type (a query) or an exception Telescope took off the index
+            // when it happened again; asJobRuns() shows it as the job that ran.
+            if ($batchRoots) {
+                $builder->where(fn ($q) => $q->where($listed)
+                    ->orWhereExists(fn ($tags) => $tags->from('telescope_entries_tags')
+                        ->whereColumn('telescope_entries_tags.entry_uuid', 'telescope_entries.uuid')
+                        ->where('telescope_entries_tags.tag', 'like', JobTag::PREFIX . '%')));
+            } else {
+                $builder->where($listed);
+            }
         }
 
         return $builder->limit($limit)
@@ -160,7 +177,52 @@ class BatchViewService
             }
         }
 
-        return [$this->attachBatchStats($result), $hasMore];
+        return [$this->attachBatchStats($this->asJobRuns($result)), $hasMore];
+    }
+
+    /**
+     * Shows a row that stands for a queued job's run as that job. Telescope stores a job's entry
+     * in the batch that queued it, so the worker's batch has no entry of its own for the job that
+     * ran there, and its row would be whatever else it holds: a job it queued, an exception, a
+     * query. The row keeps its place in the list (sequence, time, cursor) and gains the run:
+     * `run_batch_id` (the attempt's batch, which the timeline opens) and `run_attempt`.
+     *
+     * @param  list<array<string, mixed>>  $rows  formatted entries
+     * @param  \Closure(array<string, mixed>): bool|null  $standsForBatch  which rows stand for their batch (all when null)
+     * @return list<array<string, mixed>>
+     */
+    public function asJobRuns(array $rows, ?\Closure $standsForBatch = null): array
+    {
+        $runs = $this->correlation->runsIn(array_column($rows, 'batch_id'));
+        if ($runs === []) {
+            return $rows;
+        }
+
+        return array_map(function (array $row) use ($runs, $standsForBatch) {
+            $run = $runs[$row['batch_id'] ?? ''] ?? null;
+            if ($run === null || ($standsForBatch !== null && ! $standsForBatch($row))) {
+                return $row;
+            }
+
+            return $this->runRow($run->job, $row['batch_id'], $run->attempt, array_intersect_key($row, array_flip([
+                'sequence', '_batch_cursor', 'created_at', 'search_text', 'batch_stats',
+            ])));
+        }, $rows);
+    }
+
+    /**
+     * A job's entry shown as one of its runs: the job, with the attempt's batch (`run_batch_id`,
+     * which the timeline opens) and number (`run_attempt`).
+     *
+     * @param  array<string, mixed>  $keep  fields of the row it stands in for
+     * @return array<string, mixed>
+     */
+    public function runRow(object $job, string $runBatchId, ?int $attempt, array $keep = []): array
+    {
+        return array_merge($this->formatter->formatEntry($job), $keep, [
+            'run_batch_id' => $runBatchId,
+            'run_attempt'  => $attempt,
+        ]);
     }
 
     /**
@@ -168,7 +230,9 @@ class BatchViewService
      */
     public function attachBatchStats(array $entries): array
     {
-        $batchIds = array_values(array_unique(array_filter(array_column($entries, 'batch_id'))));
+        // A job's run counts the run's batch, not the batch that queued the job.
+        $batchOf  = fn (array $entry) => $entry['run_batch_id'] ?? $entry['batch_id'] ?? null;
+        $batchIds = array_values(array_unique(array_filter(array_map($batchOf, $entries))));
 
         if (empty($batchIds)) {
             return $entries;
@@ -185,9 +249,9 @@ class BatchViewService
             $lookup[$row->batch_id][$row->type] = (int) $row->cnt;
         }
 
-        return array_map(function (array $entry) use ($lookup) {
-            if ($entry['batch_id'] && isset($lookup[$entry['batch_id']])) {
-                $entry['batch_stats'] = $lookup[$entry['batch_id']];
+        return array_map(function (array $entry) use ($lookup, $batchOf) {
+            if (($batch = $batchOf($entry)) && isset($lookup[$batch])) {
+                $entry['batch_stats'] = $lookup[$batch];
             }
             return $entry;
         }, $entries);

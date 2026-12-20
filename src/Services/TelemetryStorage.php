@@ -113,7 +113,7 @@ final class TelemetryStorage
             'telescope_lens_issues', 'telescope_lens_issue_events', 'telescope_lens_issue_users',
             'telescope_lens_issue_stats', 'telescope_lens_issue_tags', 'telescope_lens_issue_activity',
             'telescope_lens_seen_events', 'telescope_lens_merged_fingerprints', 'telescope_lens_releases',
-            'telescope_lens_apps', 'telescope_lens_alert_log', 'telescope_lens_perf', 'telescope_lens_cron',
+            'telescope_lens_apps', 'telescope_lens_alert_log', 'telescope_lens_perf', 'telescope_lens_jobs', 'telescope_lens_http', 'telescope_lens_queries', 'telescope_lens_alerts_sent', 'telescope_lens_cron',
             'telescope_lens_cron_runs', 'telescope_lens_ticket_deliveries',
         ]);
         $missing = array_filter($required, fn ($table) => ! $schema->hasTable($table));

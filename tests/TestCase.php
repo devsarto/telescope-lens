@@ -130,6 +130,10 @@ class TestCase extends OrchestraTestCase
         $perf     = require __DIR__ . '/../database/migrations/2024_01_01_000006_create_telescope_lens_performance_tables.php';
         $cronRuns = require __DIR__ . '/../database/migrations/2024_01_01_000007_create_telescope_lens_cron_runs_table.php';
         $delivery = require __DIR__ . '/../database/migrations/2024_01_01_000008_track_ticket_deliveries_and_cron_state.php';
+        $jobs     = require __DIR__ . '/../database/migrations/2024_01_01_000009_create_telescope_lens_jobs_table.php';
+        $work     = require __DIR__ . '/../database/migrations/2024_01_01_000010_create_telescope_lens_http_queries_and_alerts_tables.php';
+        $work->down();
+        $jobs->down();
         $delivery->down();
         $cronRuns->down();
         $perf->down();
@@ -142,5 +146,7 @@ class TestCase extends OrchestraTestCase
         $perf->up();
         $cronRuns->up();
         $delivery->up();
+        $jobs->up();
+        $work->up();
     }
 }

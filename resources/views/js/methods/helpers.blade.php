@@ -1,4 +1,20 @@
         // ─── Helpers ───────────────────────────────────────
+        // A mail entry's addresses: Telescope writes each field as { address: name }; older
+        // shapes listed { address, name } or plain addresses. withNames gives "Name <address>".
+        mailAddresses(field, withNames = false) {
+            if (!field) return [];
+            if (typeof field === 'string') return [field];
+            const pairs = Array.isArray(field)
+                ? field.map(f => typeof f === 'string' ? [f, null] : [f.address, f.name])
+                : Object.entries(field);
+            return pairs.filter(([a]) => a).map(([a, n]) => withNames && n ? `${n} <${a}>` : a);
+        },
+
+        // A job with several attempts has a row per run, all with the job's uuid.
+        rowKey(entry) {
+            return entry.run_batch_id ? `${entry.uuid}@${entry.run_batch_id}` : entry.uuid;
+        },
+
         entryTitle(entry) {
             const c = entry.content || {};
             switch (entry.type) {
@@ -67,8 +83,7 @@
                 case 'client_request':
                     return [c.response_status || null, c.duration != null ? fmtMs(c.duration) : null].filter(Boolean).join(' · ');
                 case 'mail':
-                    if (!c.to) return '';
-                    return (Array.isArray(c.to) ? c.to.map(t => t.address || t).join(', ') : String(c.to)).substring(0, 60);
+                    return this.mailAddresses(c.to).join(', ').substring(0, 60);
                 case 'notification':
                     return c.channel || '';
                 case 'view':
@@ -89,6 +104,14 @@
         },
 
         // ─── Batch card helpers ────────────────────────────────
+        /** A job row's outcome: of the attempt it stands for, or of the job. Null when not a job. */
+        jobOutcome(entry) {
+            if (entry.type !== 'job') return null;
+            const c = entry.content || {};
+            const outcome = (entry.run_attempt ? c[`lens_attempt_${entry.run_attempt}`]?.outcome : null) || c.status;
+            return outcome ? { key: outcome === 'pending' ? 'running' : outcome, label: this.jobOutcomeLabel(outcome === 'pending' ? null : outcome) } : null;
+        },
+
         batchCardSub(entry) {
             const c = entry.content || {};
             switch (entry.type) {
@@ -100,12 +123,14 @@
                     ].filter(Boolean).join(' · ');
                 case 'exception':
                     return (c.message || '').substring(0, 80);
-                case 'job':
+                case 'job': {
+                    // How the attempt ended is its pill (jobOutcome); here, where it ran and which try it was.
+                    const attempt = entry.run_attempt ?? c.attempt;
                     return [
-                        c.status ? c.status.toUpperCase() : null,
-                        c.queue ? `queue:${c.queue}` : null,
-                        c.tries != null ? `attempt ${c.tries}` : null,
+                        c.connection === 'sync' ? 'sync' : [c.connection, c.queue || 'default'].filter(Boolean).join(' · '),
+                        attempt != null ? `attempt ${attempt}${c.tries ? ` of ${c.tries}` : ''}` : null,
                     ].filter(Boolean).join(' · ');
+                }
                 case 'command':
                     return c.exit_code != null ? `exit: ${c.exit_code}` : '';
                 case 'log': {

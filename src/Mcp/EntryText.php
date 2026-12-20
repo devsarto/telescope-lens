@@ -3,6 +3,7 @@
 namespace DevSarto\TelescopeLens\Mcp;
 
 use DevSarto\TelescopeLens\Support\JobContent;
+use DevSarto\TelescopeLens\Support\MailContent;
 
 /** Telescope entries as the short text the MCP tools return. */
 class EntryText
@@ -44,7 +45,7 @@ class EntryText
             'log' => '[' . strtoupper($content['level'] ?? '?') . '] ' . substr($content['message'] ?? '', 0, 120),
             'job' => ($content['status'] ?? '') . '  ' . (JobContent::name($content) ?? ''),
             'command' => ($content['command'] ?? '') . '  exit:' . ($content['exit_code'] ?? '?'),
-            'mail' => 'To: ' . implode(', ', array_column($content['to'] ?? [], 'address')) . '  Subject: ' . ($content['subject'] ?? ''),
+            'mail' => 'To: ' . implode(', ', MailContent::addresses($content)) . '  Subject: ' . ($content['subject'] ?? ''),
             'notification' => ($content['notifiable'] ?? '') . '  ' . ($content['notification'] ?? ''),
             'span' => 'span ' . ($content['name'] ?? '') . '  (' . ($content['duration'] ?? '?') . 'ms'
                 . (($content['status'] ?? 'ok') === 'error' ? ', failed: ' . ($content['exception'] ?? 'error') : '')

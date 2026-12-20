@@ -1,6 +1,7 @@
 <?php
 
 use DevSarto\TelescopeLens\Services\Tracing\AttemptUpdate;
+use DevSarto\TelescopeLens\Services\Tracing\JobTracer;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessing;
@@ -39,7 +40,37 @@ it('works out the backoff of a release whose event does not carry it, as on Lara
     'steps, past the last' => ['10,20', 3, 20],
 ]);
 
-it('leaves the backoff unknown when the job has none of its own', function () {
+it('reads the worker\'s --backoff from its command line', function (array $argv, ?string $expected) {
+    expect(JobTracer::workerBackoff($argv))->toBe($expected);
+})->with([
+    'queue:work, --backoff=10'      => [['artisan', 'queue:work', 'redis', '--backoff=10'], '10'],
+    'queue:work, --backoff 5,15'    => [['artisan', 'queue:work', '--backoff', '5,15'], '5,15'],
+    'queue:work, not given'         => [['artisan', 'queue:work', '--tries=3'], '0'],
+    'horizon:work'                  => [['artisan', 'horizon:work', 'redis', '--backoff=7'], '7'],
+    'not a worker'                  => [['vendor/bin/pest', '--backoff=10'], null],
+]);
+
+it('takes the worker\'s --backoff on Laravel 11 when the job has none of its own', function () {
+    $argv            = $_SERVER['argv'] ?? null;
+    $_SERVER['argv'] = ['artisan', 'queue:work', 'database', '--backoff=10,45'];
+
+    try {
+        $job = Mockery::mock(Job::class);
+        $job->shouldReceive('payload')->andReturn(['telescope_uuid' => 'job-entry-uuid']);
+        $job->shouldReceive('attempts')->andReturn(2);
+        $job->shouldReceive('backoff')->andReturn(null);
+
+        event(new JobProcessing('database', $job));
+        event(new JobReleasedAfterException('database', $job));
+    } finally {
+        $_SERVER['argv'] = $argv;
+    }
+
+    $update = collect(Telescope::$updatesQueue)->first(fn ($u) => $u instanceof AttemptUpdate);
+    expect($update->changes['lens_attempt_2'])->toHaveKey('backoff_s', 45);
+});
+
+it('leaves the backoff unknown outside a worker when the job has none of its own', function () {
     $job = Mockery::mock(Job::class);
     $job->shouldReceive('payload')->andReturn(['telescope_uuid' => 'job-entry-uuid']);
     $job->shouldReceive('attempts')->andReturn(1);

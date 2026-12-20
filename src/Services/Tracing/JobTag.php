@@ -2,16 +2,49 @@
 
 namespace DevSarto\TelescopeLens\Services\Tracing;
 
+use DevSarto\TelescopeLens\Support\JobContent;
+use Laravel\Telescope\EntryType;
+use Laravel\Telescope\IncomingEntry;
+use Laravel\Telescope\Telescope;
+
 /**
  * Marks the batch an attempt of a queued job ran in: `lens:job:<job entry uuid>:<attempt>`,
  * put on one entry of the worker's batch when it is stored (JobTracer). Telescope keeps the
  * link the other way only, as `updated_batch_id` inside the job's JSON content, and for the
  * last run only; the tag makes "which job, which attempt ran in this batch" and "where did
  * each attempt of this job run" indexed lookups instead of scans of job entries.
+ *
+ * The job's own entry is tagged with its class when it is queued, `lens:job-class:<class>`,
+ * so the Jobs page lists a job's recent runs by index, as Performance does a route's requests.
  */
 final class JobTag
 {
     public const PREFIX = 'lens:job:';
+
+    public const CLASS_PREFIX = 'lens:job-class:';
+
+    private static bool $registered = false;
+
+    /** The tag of a job class, within Telescope's 255-character tag column. */
+    public static function forClass(string $name): string
+    {
+        return mb_substr(self::CLASS_PREFIX . $name, 0, 255);
+    }
+
+    /** Once per process: Telescope's tag callbacks are static and survive app rebuilds in tests. */
+    public static function register(): void
+    {
+        if (self::$registered) {
+            return;
+        }
+        self::$registered = true;
+
+        Telescope::tag(static function (IncomingEntry $entry): array {
+            $name = $entry->type === EntryType::JOB ? JobContent::name($entry->content) : null;
+
+            return $name !== null ? [self::forClass($name)] : [];
+        });
+    }
 
     public static function for(string $jobUuid, int $attempt): string
     {

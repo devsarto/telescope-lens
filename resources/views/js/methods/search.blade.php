@@ -16,6 +16,7 @@
                 method:         'method',
                 log_level:      'log_level',
                 batch_id:       'batch_id',
+                family_hash:    'family_hash',
             };
             for (const [k, param] of Object.entries(filterMap)) {
                 if (this.filters[k]) params.set(param, this.filters[k]);
@@ -28,6 +29,7 @@
         search() {
             // Only the latest search may fill the list: an older, slower response is dropped.
             const token = ++this.searchToken;
+            this._checkExploreContext();
             this.loadTypes();
             this.loading       = true;
             this.loadingMore   = false;
@@ -65,7 +67,8 @@
             const pending = this.pendingTimeline;
             if (!pending || pending.token !== token) return;
             this.pendingTimeline = null;
-            const entry = this.entries.find(e => e.uuid === pending.uuid);
+            // A job's run is given whole: its batch lists the run's entries, not the job's own.
+            const entry = pending.entry || this.entries.find(e => e.uuid === pending.uuid);
             if (!entry) return;
             this.selectEntry(entry);
             this.loadTimeline();
@@ -132,8 +135,23 @@
         _resetAccordion() {},
 
         // ─── URL state sync ────────────────────────────────
-        _pushUrl() {
+        /** Writes the page's state to the URL; `push` makes it a step Back returns from. */
+        _pushUrl(push = false) {
             const params = new URLSearchParams();
+            if (this.reportViews.includes(this.view)) {
+                params.set('view', this.view);
+                const hours = this.pageHours[this.view];
+                if (hours && hours !== this.pageDefaultHours[this.view]) params.set('hours', hours);
+                const sort = this.pageSort[this.view];
+                if (sort && (sort[0] !== this.pageDefaultSort[this.view] || sort[1] !== 'desc')) params.set('sort', sort[0] + (sort[1] === 'asc' ? ':asc' : ''));
+                if (this.view === 'jobs' && this.jobsSelected) {
+                    params.set('job', this.jobsSelected.name);
+                    if (this.jobsSelected.connection) params.set('connection', this.jobsSelected.connection);
+                    if (this.jobsSelected.queue) params.set('queue', this.jobsSelected.queue);
+                }
+                if (this.view === 'alerts' && this.alertsFailedOnly) params.set('failed', '1');
+            }
+            if (this.view === 'explore' && this.issuesEnabled) params.set('view', 'explore');
             if (this.view === 'performance') {
                 params.set('view', 'performance');
                 if (this.perfRoute) {
@@ -146,6 +164,7 @@
                 if (this.issueStatus !== 'unresolved') params.set('issue_status', this.issueStatus);
                 if (this.selectedIssue) params.set('issue', this.selectedIssue.id);
             }
+            // Explore's search rides along on every page, so Back to Explore finds it as it was.
             if (this.query) params.set('q', this.query);
             if (this.semanticMode) params.set('ai', '1');
             for (const [k, v] of Object.entries(this.filters)) {
@@ -153,12 +172,31 @@
             }
             const qs = params.toString();
             const url = qs ? `?${qs}` : window.location.pathname;
-            window.history.replaceState({}, '', url);
+            if (url === window.location.search || (!qs && !window.location.search)) return;
+            window.history[push ? 'pushState' : 'replaceState']({}, '', url);
         },
 
         _restoreFromUrl() {
             const params = new URLSearchParams(window.location.search);
-            this.view = (['issues', 'performance'].includes(params.get('view')) && this.issuesEnabled) ? params.get('view') : 'explore';
+            // No page named: the Overview, unless the link carries a search (an older Explore link).
+            const searched = params.has('q') || Object.keys(this.filters).some(k => k !== 'limit' && params.has(k));
+            const named    = params.get('view');
+            const pages    = ['overview', 'issues', 'explore', 'releases', 'performance', ...this.reportViews];
+            this.view = !this.issuesEnabled ? 'explore'
+                : pages.includes(named) ? named
+                : searched ? 'explore' : 'overview';
+            if (this.reportViews.includes(this.view)) {
+                const hours = parseInt(params.get('hours') || '', 10);
+                if (this.view in this.pageHours) this.pageHours[this.view] = [1, 24, 168, 720].includes(hours) ? hours : this.pageDefaultHours[this.view];
+                const [col, dir] = (params.get('sort') || '').split(':');
+                if (this.view in this.pageSort) this.pageSort[this.view] = /^[a-z_0-9]{1,30}$/.test(col || '') ? [col, dir === 'asc' ? 'asc' : 'desc'] : [this.pageDefaultSort[this.view], 'desc'];
+            }
+            // The job open on Jobs: only what a class name, connection and queue can look like is taken from a link.
+            const word = (v, max) => new RegExp(`^[\\w\\\\@:.-]{1,${max}}$`).test(v || '');
+            this.jobsSelected = this.view === 'jobs' && word(params.get('job'), 255)
+                ? { name: params.get('job'), connection: word(params.get('connection'), 50) ? params.get('connection') : '', queue: word(params.get('queue'), 100) ? params.get('queue') : '' }
+                : null;
+            this.alertsFailedOnly = this.view === 'alerts' && params.get('failed') === '1';
             if (['unresolved', 'resolved', 'ignored', 'all'].includes(params.get('issue_status'))) this.issueStatus = params.get('issue_status');
             // The route selected on Performance: only what a route can look like is taken from a link.
             const perfMethod = params.get('perf_method') || '', perfRoute = params.get('perf_route') || '';
@@ -168,10 +206,11 @@
                 this.pendingIssueId = parseInt(params.get('issue'), 10);
                 if (!params.has('issue_status')) this.issueStatus = 'all';
             }
-            if (params.has('q'))           this.query = params.get('q');
-            if (params.get('ai') === '1')  this.semanticMode = true;
+            // The URL is the whole search: what it does not name is cleared (Back from a drill-down).
+            this.query        = params.get('q') || '';
+            this.semanticMode = params.get('ai') === '1';
             for (const k of Object.keys(this.filters)) {
-                if (params.has(k)) this.filters[k] = params.get(k);
+                this.filters[k] = params.has(k) ? params.get(k) : (k === 'limit' ? '50' : '');
             }
             // A shared link can carry what the panel no longer allows: apply the same rules.
             this.dropUnmatchableFilters();

@@ -290,12 +290,14 @@ class TelescopeEntryFactory
         ];
     }
 
+    /** As Telescope's EventWatcher writes it: listeners as {name: Class@method, queued}. */
     protected function eventContent(): array
     {
         return [
             'name'      => 'App\\Events\\OrderCreated',
             'payload'   => ['order_id' => 42],
-            'listeners' => ['App\\Listeners\\SendOrderConfirmation'],
+            'listeners' => [['name' => 'App\\Listeners\\SendOrderConfirmation@handle', 'queued' => false]],
+            'broadcast' => false,
         ];
     }
 
@@ -304,8 +306,9 @@ class TelescopeEntryFactory
         return [
             'mailable' => 'App\\Mail\\OrderConfirmation',
             'subject'  => 'Your order has been confirmed',
-            'from'     => [['address' => 'noreply@app.com', 'name' => 'App']],
-            'to'       => [['address' => 'user@example.com', 'name' => 'User']],
+            // As Telescope's MailWatcher writes them: address => name.
+            'from'     => ['noreply@app.com' => 'App'],
+            'to'       => ['user@example.com' => 'User'],
             'queued'   => false,
         ];
     }

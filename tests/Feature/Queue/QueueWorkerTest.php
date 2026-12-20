@@ -12,6 +12,10 @@ use DevSarto\TelescopeLens\Tests\Fixtures\Jobs\ParentJob;
 use DevSarto\TelescopeLens\Tests\Fixtures\Jobs\ReleasingParentJob;
 use DevSarto\TelescopeLens\Tests\Fixtures\Jobs\ReportingParentJob;
 use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Events\WorkerStopping;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -203,10 +207,14 @@ it('files an issue from a released attempt under the job, linked to that attempt
 it('records a job that failed for good, and indexes why from the entry Telescope stored', function () {
     queueFromApp(fn () => FailingJob::dispatch()->onConnection('database'));
 
-    workOnce();
+    workUntilEmpty();
 
     $failed = storedJob(FailingJob::class);
-    expect($failed->content['status'])->toBe('failed')
+    $run    = $failed->content['updated_batch_id'];
+
+    // The exception the worker reported after the failure is stored with the failed run.
+    expect(storedEntries('exception')->where('batch_id', $run)->pluck('content.message')->all())->toBe(['Card processor unreachable'])
+        ->and($failed->content['status'])->toBe('failed')
         ->and($failed->content['exception']['message'])->toBe('Card processor unreachable')
         ->and($failed->content['attempt'])->toBe(1)
         ->and($failed->content['lens_attempt_1'])->toMatchArray(['outcome' => 'failed', 'exception' => RuntimeException::class])
@@ -240,4 +248,46 @@ it('files an issue reported in a worker under the job that ran, live and when re
 
     expect(storedJob(ChildJob::class)->batch_id)->toBe(storedEntries('exception')->sole()->batch_id)
         ->and(lensIssues()->where('message', 'Stock sync skipped 3 items')->sole()->culprit)->toBe(ReportingParentJob::class);
+});
+
+/*
+ * A timeout ends with the worker killing its own process (SIGKILL), which would end the test
+ * run too. So a real job is taken off the database queue and given the events the worker's
+ * timeout handler gives it, in its order; Telescope's listeners and storage are the real ones.
+ */
+function timeOut(bool $failsForGood): object
+{
+    queueFromApp(fn () => ChildJob::dispatch()->onConnection('database'));
+    $job = app('queue')->connection('database')->pop();
+
+    event(new JobProcessing('database', $job));
+    DB::connection('testing')->select("select 'slow carrier call'");
+    if ($failsForGood) {
+        $job->fail(new TimeoutExceededException('ChildJob has timed out.'));   // fires JobFailed
+    }
+    event(new JobTimedOut('database', $job));
+    event(new WorkerStopping(12));                                            // kill()
+
+    return storedJob(ChildJob::class);
+}
+
+it('stores an attempt that timed out, which the worker kills itself after', function () {
+    $job = timeOut(failsForGood: false);
+    $run = taggedBatches($job->uuid)[1] ?? null;
+
+    expect($run)->not->toBeNull()
+        ->and(storedEntries('query')->where('batch_id', $run)->pluck('content.sql')->implode(' '))->toContain('slow carrier call')
+        ->and($job->content['lens_attempt_1'])->toMatchArray(['outcome' => 'timed_out', 'exception' => TimeoutExceededException::class])
+        ->and($job->content)->not->toHaveKey('updated_batch_id')   // it will be tried again
+        ->and(Telescope::isRecording())->toBeFalse();
+});
+
+it('stores a final timeout as the failed run, with what the attempt recorded', function () {
+    $job = timeOut(failsForGood: true);
+    $run = $job->content['updated_batch_id'];
+
+    expect(taggedBatches($job->uuid))->toBe([1 => $run])
+        ->and(storedEntries('query')->where('batch_id', $run)->pluck('content.sql')->implode(' '))->toContain('slow carrier call')
+        ->and($job->content['status'])->toBe('failed')
+        ->and($job->content['lens_attempt_1'])->toMatchArray(['outcome' => 'failed', 'exception' => TimeoutExceededException::class]);
 });

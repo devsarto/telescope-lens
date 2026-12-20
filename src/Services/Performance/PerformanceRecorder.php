@@ -5,15 +5,20 @@ namespace DevSarto\TelescopeLens\Services\Performance;
 use DevSarto\TelescopeLens\Services\Issues\Capture\Capturer;
 use DevSarto\TelescopeLens\Services\Issues\Capture\EventBuilder;
 use DevSarto\TelescopeLens\Services\Issues\IssueFingerprinter;
+// Imported by full name, though they share this namespace: a test runs a copy of this file from another.
+use DevSarto\TelescopeLens\Services\Performance\HourlyRollup;
+use DevSarto\TelescopeLens\Services\Performance\WorkRollup;
 use DevSarto\TelescopeLens\TelescopeLens;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Times each web request and watches its queries, in memory, then at the end:
+ * Times each web request and watches its queries and outgoing HTTP calls, in memory, then at
+ * the end:
  *
  *   • adds the request to its route's hourly rollup (count, errors, time histogram);
+ *   • adds its costliest query patterns and its HTTP calls per host to their rollups (as a
+ *     queued job does at its end, see flushWork());
  *   • records a performance issue when the request was slow, a query was slow, or the
  *     same query ran many times over (N+1).
  *
@@ -29,8 +34,11 @@ class PerformanceRecorder
 
     private ?float $startedAt = null;
 
-    /** @var array<string, array{sql: string, count: int, ms: float, where: ?array}> */
+    /** @var array<string, array{sql: string, connection: string, family_hash: string, count: int, ms: float, max: float, h: list<int>, where: ?array}> */
     private array $queries = [];
+
+    /** @var array<string, array{calls: int, responses: int, server_errors: int, client_errors: int, connection_errors: int, ms: float, max: float, h: list<int>}> */
+    private array $hosts = [];
 
     private int $queryCount = 0;
 
@@ -38,6 +46,20 @@ class PerformanceRecorder
     private array $slowQueries = [];
 
     private ?array $response = null;
+
+    /** Lens's own outgoing calls (alerts, tickets) are not the application's traffic. */
+    private static int $paused = 0;
+
+    /** Runs Lens's own work without counting its outgoing calls. */
+    public static function outside(\Closure $work): mixed
+    {
+        self::$paused++;
+        try {
+            return $work();
+        } finally {
+            self::$paused--;
+        }
+    }
 
     public static function enabled(): bool
     {
@@ -58,22 +80,57 @@ class PerformanceRecorder
             if (count($this->queries) >= 500) {
                 return;
             }
-            $this->queries[$key] = ['sql' => $key, 'count' => 0, 'ms' => 0.0, 'where' => null];
+            $this->queries[$key] = ['sql' => $key, 'connection' => (string) $connection, 'family_hash' => md5($sql), 'count' => 0, 'ms' => 0.0, 'max' => 0.0, 'h' => array_fill(0, 16, 0), 'where' => null];
         }
 
         $entry = &$this->queries[$key];
         $entry['count']++;
         $entry['ms'] += $ms;
+        $entry['max'] = max($entry['max'], $ms);
+        $entry['h'][HourlyRollup::bucket((int) round($ms))]++;
 
-        // The call site is looked up once, when the pattern first looks like N+1: a backtrace
-        // per query would cost more than the query.
-        if ($entry['count'] === $this->nPlusOneThreshold()) {
+        // The call site is looked up once per pattern, for the first patterns of a run (shown on
+        // Queries) or when it first looks like N+1: a backtrace per query would cost more than it.
+        if ($entry['where'] === null && ($entry['count'] === 1 ? count($this->queries) <= 50 : $entry['count'] === $this->nPlusOneThreshold())) {
             $entry['where'] = $this->callSite();
         }
 
         $slow = (int) config('telescope-lens.performance.slow_query_ms', 1000);
         if ($slow > 0 && $ms >= $slow && count($this->slowQueries) < 5) {
             $this->slowQueries[] = ['sql' => $key, 'ms' => $ms, 'where' => $this->callSite()];
+        }
+    }
+
+    /**
+     * An outgoing HTTP call: its status, or null when no response came (connection refused,
+     * timed out); its time when the client measured it.
+     */
+    public function http(string $host, ?int $status, ?float $ms): void
+    {
+        if (self::$paused > 0) {
+            return;
+        }
+        if (! isset($this->hosts[$host])) {
+            if (count($this->hosts) >= 100) {
+                return;
+            }
+            $this->hosts[$host] = ['calls' => 0, 'responses' => 0, 'server_errors' => 0, 'client_errors' => 0, 'connection_errors' => 0, 'ms' => 0.0, 'max' => 0.0, 'h' => array_fill(0, 16, 0)];
+        }
+
+        $entry = &$this->hosts[$host];
+        $entry['calls']++;
+        if ($status === null) {
+            $entry['connection_errors']++;
+
+            return;
+        }
+        $entry['responses']++;
+        $entry['server_errors'] += $status >= 500 ? 1 : 0;
+        $entry['client_errors'] += $status >= 400 && $status < 500 ? 1 : 0;
+        if ($ms !== null) {
+            $entry['ms'] += $ms;
+            $entry['max'] = max($entry['max'], $ms);
+            $entry['h'][HourlyRollup::bucket((int) round($ms))]++;
         }
     }
 
@@ -102,6 +159,7 @@ class PerformanceRecorder
         try {
             if (TelescopeLens::mode() !== 'agent' && $this->sampled()) {
                 $this->rollup($ms);
+                $this->rollupWork();
             }
         } catch (\Throwable) {
             // A missing table or a lost connection costs the sample, nothing else.
@@ -117,10 +175,24 @@ class PerformanceRecorder
         $this->reset();
     }
 
+    /** End of a queued job's attempt: its queries and HTTP calls, as for a request. Never throws. */
+    public function flushWork(): void
+    {
+        try {
+            if (TelescopeLens::mode() !== 'agent' && ($this->queries || $this->hosts) && $this->sampled()) {
+                $this->rollupWork();
+            }
+        } catch (\Throwable) {
+        }
+
+        $this->reset();
+    }
+
     public function reset(): void
     {
         $this->startedAt   = null;
         $this->queries     = [];
+        $this->hosts       = [];
         $this->queryCount  = 0;
         $this->slowQueries = [];
         $this->response    = null;
@@ -128,37 +200,33 @@ class PerformanceRecorder
 
     private function rollup(int $ms): void
     {
-        $bucket = 'h' . $this->bucketIndex($ms);
-        $key    = [
+        $weight = $this->weight();
+        $error  = $this->response['status'] >= 500 ? 1 : 0;
+
+        app(HourlyRollup::class)->add('telescope_lens_perf', [
             'app'         => '',
             'environment' => mb_substr((string) app()->environment(), 0, 50),
             'method'      => mb_substr((string) $this->response['method'], 0, 10),
             'route'       => mb_substr((string) $this->response['route'], 0, 255),
             'bucket'      => now()->startOfHour()->toDateTimeString(),
-        ];
-        $error = $this->response['status'] >= 500 ? 1 : 0;
+        ], [
+            'count'                         => $weight,
+            'errors'                        => $error * $weight,
+            'total_ms'                      => $ms * $weight,
+            'queries'                       => $this->queryCount * $weight,
+            'h' . HourlyRollup::bucket($ms) => $weight,
+        ], ['max_ms' => $ms]);
+    }
 
-        // Sampled requests stand for the ones that were not: each counts 1 / rate.
-        $weight = max(1, (int) round(1 / max(0.001, $this->rate())));
+    private function rollupWork(): void
+    {
+        app(WorkRollup::class)->write($this->queries, $this->hosts, $this->nPlusOneThreshold(), $this->weight());
+    }
 
-        $inserted = $this->telescopeQuery('telescope_lens_perf')->insertOrIgnore($key + [
-            'count' => $weight, 'errors' => $error * $weight, 'total_ms' => $ms * $weight, 'max_ms' => $ms,
-            'queries' => $this->queryCount * $weight, $bucket => $weight,
-        ]);
-
-        if ($inserted !== 1) {
-            $grammar = $this->telescopeQuery('telescope_lens_perf')->getGrammar();
-            $col     = fn (string $c) => $grammar->wrap('telescope_lens_perf.' . $c);
-
-            $this->telescopeQuery('telescope_lens_perf')->where($key)->update([
-                'count'    => DB::raw($col('count') . ' + ' . $weight),
-                'errors'   => DB::raw($col('errors') . ' + ' . ($error * $weight)),
-                'total_ms' => DB::raw($col('total_ms') . ' + ' . ($ms * $weight)),
-                'queries'  => DB::raw($col('queries') . ' + ' . ($this->queryCount * $weight)),
-                'max_ms'   => DB::raw('CASE WHEN ' . $col('max_ms') . ' < ' . $ms . ' THEN ' . $ms . ' ELSE ' . $col('max_ms') . ' END'),
-                $bucket    => DB::raw($col($bucket) . ' + ' . $weight),
-            ]);
-        }
+    /** Sampled runs stand for the ones that were not: each counts 1 / rate. */
+    private function weight(): int
+    {
+        return max(1, (int) round(1 / max(0.001, $this->rate())));
     }
 
     private function raiseIssues(int $ms): void
@@ -260,16 +328,5 @@ class PerformanceRecorder
         $rate = $this->rate();
 
         return $rate >= 1.0 || ($rate > 0 && mt_rand() / mt_getrandmax() < $rate);
-    }
-
-    private function bucketIndex(int $ms): int
-    {
-        foreach (self::BUCKETS as $i => $bound) {
-            if ($ms <= $bound) {
-                return $i;
-            }
-        }
-
-        return 15;
     }
 }

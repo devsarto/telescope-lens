@@ -39,7 +39,7 @@
                                             <div class="ts-perf-tile">
                                                 <div class="ts-perf-tile-label">Duration</div>
                                                 <div class="ts-perf-tile-value" :class="(timeline.duration_ms||0) > 2000 ? 'danger' : ((timeline.duration_ms||0) > 800 ? 'warn' : '')" x-text="(timeline.duration_measured ? '' : '≈') + fmtMs(timeline.duration_ms || 0)"></div>
-                                                <div class="ts-perf-tile-sub" x-text="`${timeline.total} events`"></div>
+                                                <div class="ts-perf-tile-sub" x-text="`${timeline.total} ${timeline.total === 1 ? 'event' : 'events'}`"></div>
                                             </div>
                                             <div class="ts-perf-tile">
                                                 <div class="ts-perf-tile-label">DB time</div>

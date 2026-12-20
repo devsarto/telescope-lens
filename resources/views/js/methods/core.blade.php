@@ -25,6 +25,7 @@
             method:         '',
             log_level:      '',
             batch_id:       '',
+            family_hash:    '',
             limit:          '50',
         },
 
@@ -42,7 +43,7 @@
         expandedTimelineRows:[],
         collapsedSpans:      [],
         pendingJumpUuid:     null,
-        pendingTimeline:     null,   // { uuid, token }: open this entry's timeline when that search lands (Performance → request)
+        pendingTimeline:     null,   // { uuid or entry, token }: open its timeline when that search lands (Performance → request, Jobs → run)
         perfPanelOpen:       false,
         aiExplain:           null,
         aiExplainLoading:    false,
@@ -66,7 +67,8 @@
             this._restoreFromUrl();
             this.search();   // loads the type counts too
             if (this.view === 'issues') this.loadIssues(); else this.loadIssueCounts();
-            if (this.view === 'performance') this.loadPerfView();
+            if (this.view !== 'issues') this.loadView(this.view);
+            if (this.issuesEnabled) this.loadBadges();
             this.startIssuePolling();
             this.$nextTick(() => this.$refs.searchInput && this.$refs.searchInput.focus());
 
@@ -84,6 +86,13 @@
                     e.preventDefault();
                     const input = this.view === 'issues' ? this.$refs.issueSearchInput : this.$refs.searchInput;
                     input && input.focus();
+                }
+                // On a report page: j / k move between rows, Enter opens one, Esc closes what is open.
+                if (this.reportViews.includes(this.view)) {
+                    if (isInput || e.metaKey || e.ctrlKey || e.altKey) { if (e.key === 'Escape' && isInput) e.target.blur(); return; }
+                    if (e.key === 'Escape') this.closePageRow(this.view);
+                    if (e.key === 'j' || e.key === 'k') { e.preventDefault(); this.moveRowFocus(e.key === 'j' ? 1 : -1); }
+                    return;
                 }
                 // Escape — close detail / blur search
                 if (e.key === 'Escape') {
@@ -119,10 +128,10 @@
 
             // Restore URL state on browser back/forward
             window.addEventListener('popstate', () => {
+                this.exploreContext = null;
                 this._restoreFromUrl();
                 this.search();
-                if (this.view === 'issues') this.loadIssues();
-                if (this.view === 'performance') this.loadPerfView();
+                if (this.view === 'issues') this.loadIssues(); else this.loadView(this.view);
             });
         },
 

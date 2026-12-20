@@ -17,14 +17,26 @@
                 </span>
             </a>
 
-            <nav class="ts-view-switch" aria-label="View" x-show="issuesEnabled" x-cloak>
-                <button type="button" class="ts-view-btn" :class="{ active: view === 'explore' }" @click="setView('explore')">Explore</button>
-                <button type="button" class="ts-view-btn" :class="{ active: view === 'issues' }" @click="setView('issues')">
+            <nav class="ts-view-switch" aria-label="Pages" x-show="issuesEnabled" x-cloak>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'overview' }" :aria-current="view === 'overview' ? 'page' : null" @click="setView('overview')">Overview</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'issues' }" :aria-current="view === 'issues' ? 'page' : null" @click="setView('issues')">
                     Issues
                     <span class="ts-view-count" :class="{ zero: !issueCounts.unresolved }" x-text="compactNumber(issueCounts.unresolved || 0)"
                         :title="`${issueCounts.unresolved || 0} unresolved`"></span>
                 </button>
-                <button type="button" class="ts-view-btn" :class="{ active: view === 'performance' }" @click="setView('performance')">Performance</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'explore' }" :aria-current="view === 'explore' ? 'page' : null" @click="setView('explore')">Explore</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'releases' }" :aria-current="view === 'releases' ? 'page' : null" @click="setView('releases')">Releases</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'performance' }" :aria-current="view === 'performance' ? 'page' : null" @click="setView('performance')">Performance</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'jobs' }" :aria-current="view === 'jobs' ? 'page' : null" @click="setView('jobs')">
+                    Jobs
+                    <span class="ts-view-count" x-show="badges.jobs" x-text="badges.jobs" :title="`${badges.jobs} job classes failed in the last 24 hours`"></span>
+                </button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'http' }" :aria-current="view === 'http' ? 'page' : null" @click="setView('http')">HTTP</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'queries' }" :aria-current="view === 'queries' ? 'page' : null" @click="setView('queries')">Queries</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'alerts' }" :aria-current="view === 'alerts' ? 'page' : null" @click="setView('alerts')">
+                    Alerts
+                    <span class="ts-view-count" x-show="badges.alerts" x-text="badges.alerts" :title="`${badges.alerts} alerts did not get through in the last 24 hours`"></span>
+                </button>
             </nav>
 
             <div class="ts-header-actions">

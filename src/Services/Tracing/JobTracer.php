@@ -4,6 +4,8 @@ namespace DevSarto\TelescopeLens\Services\Tracing;
 
 use DateInterval;
 use DateTimeInterface;
+use DevSarto\TelescopeLens\Services\Performance\JobRollup;
+use DevSarto\TelescopeLens\Span;
 use DevSarto\TelescopeLens\Support\JobContent;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -13,9 +15,11 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobReleasedAfterException;
+use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Events\WorkerStopping;
 use Illuminate\Queue\Queue;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Carbon;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
@@ -39,29 +43,40 @@ use Throwable;
  * `lens:job:<uuid>:<attempt>` (JobTag), so the batch leads back to its job and attempt, and a
  * job queued inside it leads back to the job that queued it.
  *
- * Each attempt is stored as its own batch, as Sentry closes each attempt's transaction.
- * Telescope stores a worker's batch when a job finishes or fails for good, but not when an
- * attempt is released to be tried again: what it recorded would be stored with whatever the
- * worker stores next, often another job's run. So a released attempt is stored here, once the
- * worker has reported its exception: at the worker's next loop, or when it stops. (A worker
- * run with --once ends there, and Telescope stores what is left when the process ends.)
+ * Each attempt is stored as its own batch, as Sentry closes each attempt's transaction, with
+ * the exception the worker reported for it. Telescope stores a worker's batch when a job
+ * finishes, but not when an attempt is released (what it recorded would be stored with
+ * whatever the worker stores next, often another job's run) nor once it times out (the worker
+ * kills itself), and when a job fails for good it stores before the worker has reported the
+ * exception, which is then not recorded. So those attempts are stored here, after the report:
+ * at the worker's next loop, or when it stops (a timeout stops it). For a final failure,
+ * Telescope's own store is held back by counting one more job in progress, which it counts
+ * down on the failure. (A worker run with --once ends there, and Telescope stores what is
+ * left when the process ends.)
  *
  * The listeners are added in the service provider's register(), before Telescope's boot()
  * adds the ones that store the worker's batch, so what is written here is stored with it.
+ * A sync job runs inside whatever dispatched it, and its entries are stored in that batch: it
+ * gets no batch of its own. It gets a span instead (as Sentry nests it in the caller's trace):
+ * the caller's timeline shows the job, with what it ran under it.
+ *
  * None of them ever throws: monitoring must not break the job it watches.
  */
 final class JobTracer
 {
     public const PAYLOAD_KEY = 'telescope_lens';
 
-    /** @var array<string, array{clock: float, started_at: string, attempt: int, wait_ms: float|null}> job entry uuid → its attempt running now */
+    /** @var array<string, array{clock: float, started_at: string, attempt: int, wait_ms: float|null, name: string, queue: string, connection: string}> job entry uuid → its attempt running now */
     private array $running = [];
+
+    /** @var array<string, Span> job entry uuid → the span around its sync run */
+    private array $spans = [];
 
     /** @var array<string, string> job entry uuid → the exception class that ended its attempt */
     private array $thrown = [];
 
-    /** @var array{0: string, 1: int}|null the released attempt whose batch is still to be stored: [job uuid, attempt] */
-    private ?array $released = null;
+    /** @var array{0: string, 1: int}|null the attempt whose batch is still to be stored: [job uuid, attempt] */
+    private ?array $pending = null;
 
     public function __construct(private readonly Container $container) {}
 
@@ -70,14 +85,16 @@ final class JobTracer
         // Once per application, like Telescope's own hook. An application built again in the
         // same process (tests) adds another: they compute the same value under the same key.
         Queue::createPayloadUsing(static fn ($connection, $queue, array $payload) => self::stamp($payload));
+        JobTag::register();
 
         $events->listen(JobProcessing::class, fn (JobProcessing $event) => $this->quietly(fn () => $this->started($event)));
         $events->listen(JobExceptionOccurred::class, fn (JobExceptionOccurred $event) => $this->quietly(fn () => $this->threw($event->job, $event->exception)));
         $events->listen(JobReleasedAfterException::class, fn (JobReleasedAfterException $event) => $this->quietly(fn () => $this->released($event->job, $this->backoff($event), $event->connectionName)));
         $events->listen([JobProcessed::class, JobFailed::class], fn (JobProcessed|JobFailed $event) => $this->quietly(fn () => $this->ended($event)));
+        $events->listen(JobTimedOut::class, fn (JobTimedOut $event) => $this->quietly(fn () => $this->timedOut($event->job, $event->connectionName)));
         // Returning nothing: the worker pauses when a Looping listener returns false.
         $events->listen([Looping::class, WorkerStopping::class], function () {
-            $this->quietly(fn () => $this->storeReleased());
+            $this->quietly(fn () => $this->storePending());
         });
     }
 
@@ -109,10 +126,11 @@ final class JobTracer
     {
         if ($event->connectionName !== 'sync') {
             // Normally stored at the loop already; a worker that skipped it must not mix two attempts.
-            $this->storeReleased();
+            $this->storePending();
             // A worker runs one queued job at a time: anything left ended without an event (a timeout).
             $this->running = [];
             $this->thrown  = [];
+            $this->spans   = [];
         }
 
         $uuid = $this->entryUuid($event->job);
@@ -127,8 +145,16 @@ final class JobTracer
             'clock'      => microtime(true),
             'started_at' => $now->format('Y-m-d\TH:i:s.uP'),
             'attempt'    => $attempt,
-            'wait_ms'    => $attempt === 1 ? $this->firstWait($event->job, $now) : null,
+            // A sync job runs in its caller, without waiting on a queue.
+            'wait_ms'    => $attempt === 1 && $event->connectionName !== 'sync' ? $this->firstWait($event->job, $now) : null,
+            'name'       => (string) $this->ask(fn () => $event->job->resolveName(), 'UnknownJob'),
+            'queue'      => (string) $this->ask(fn () => $event->job->getQueue(), ''),
+            'connection' => (string) $event->connectionName,
         ];
+
+        if ($event->connectionName === 'sync') {
+            $this->spans[$uuid] = Span::start($this->running[$uuid]['name'], ['job' => 'sync', 'job_uuid' => $uuid]);
+        }
     }
 
     private function threw(Job $job, Throwable $exception): void
@@ -141,7 +167,7 @@ final class JobTracer
 
     /**
      * The attempt threw and goes back on the queue. Its record goes with its own batch, stored
-     * once the worker has reported the exception (storeReleased()); the job's link to the run
+     * once the worker has reported the exception (storePending()); the job's link to the run
      * that finished it is left alone (AttemptUpdate): this run is found by its tag.
      */
     private function released(Job $job, ?int $backoff, ?string $connection): void
@@ -152,29 +178,58 @@ final class JobTracer
             return;
         }
 
-        $change = JobContent::attemptChange($run['attempt'], $this->record($run, 'released', $this->thrown[$uuid] ?? null) + array_filter(['backoff_s' => $backoff], fn ($value) => $value !== null));
+        $record = $this->record($run, 'released', $this->thrown[$uuid] ?? null);
+        $change = JobContent::attemptChange($run['attempt'], $record + array_filter(['backoff_s' => $backoff], fn ($value) => $value !== null));
         unset($this->running[$uuid], $this->thrown[$uuid]);
 
         if ($change !== []) {
             Telescope::recordUpdate(AttemptUpdate::make($uuid, EntryType::JOB, $change));
         }
         if ($connection !== 'sync') {
-            $this->released = [$uuid, $run['attempt']];
+            $this->pending = [$uuid, $run['attempt']];
         }
+        $this->rollup($run, $record);
     }
 
-    /** Stores the released attempt's batch, and stops recording until the next job, as Telescope does after one. */
-    private function storeReleased(): void
+    /**
+     * The worker gave up on the attempt: it ran past its timeout. The worker kills itself next,
+     * so its batch is stored when it stops. Had the timeout failed the job for good, the failure
+     * has recorded the attempt already (ended()).
+     */
+    private function timedOut(Job $job, ?string $connection): void
     {
-        if ($this->released === null) {
+        $uuid = $this->entryUuid($job);
+        $run  = $uuid !== null ? $this->running[$uuid] ?? null : null;
+        if ($run === null) {
             return;
         }
-        [$uuid, $attempt] = $this->released;
-        $this->released   = null;
+
+        $record = $this->record($run, 'timed_out', TimeoutExceededException::class);
+        $change = JobContent::attemptChange($run['attempt'], $record);
+        unset($this->running[$uuid], $this->thrown[$uuid]);
+
+        if ($change !== []) {
+            Telescope::recordUpdate(AttemptUpdate::make($uuid, EntryType::JOB, $change));
+        }
+        if ($connection !== 'sync') {
+            $this->pending = [$uuid, $run['attempt']];
+        }
+        $this->rollup($run, $record);
+    }
+
+    /** Stores the pending attempt's batch, and stops recording until the next job, as Telescope does after one. */
+    private function storePending(): void
+    {
+        if ($this->pending === null) {
+            return;
+        }
+        [$uuid, $attempt] = $this->pending;
+        $this->pending    = null;
 
         $this->tagWorkerBatch($uuid, $attempt);
         Telescope::store($this->container->make(EntriesRepository::class));
         Telescope::stopRecording();
+        self::telescopeJobsInProgress(fn () => []);
     }
 
     /** The attempt finished (or released itself) or failed for good: Telescope stores the batch next. */
@@ -193,6 +248,11 @@ final class JobTracer
         $record = $this->record($run, $outcome, $exception ?? $this->thrown[$uuid] ?? null);
         unset($this->running[$uuid], $this->thrown[$uuid]);
 
+        if (isset($this->spans[$uuid])) {
+            $this->spans[$uuid]->finish($event instanceof JobFailed ? $event->exception : null);
+            unset($this->spans[$uuid]);
+        }
+
         Telescope::recordUpdate(EntryUpdate::make($uuid, EntryType::JOB, [
             'duration' => $record['duration_ms'],
             'attempt'  => $run['attempt'],
@@ -200,7 +260,41 @@ final class JobTracer
 
         if ($event->connectionName !== 'sync') {
             $this->tagWorkerBatch($uuid, $run['attempt']);
+
+            if ($event instanceof JobFailed) {
+                // The worker reports the exception after this: hold Telescope's store until then.
+                self::telescopeJobsInProgress(fn (array $jobs) => [...$jobs, true]);
+                $this->pending = [$uuid, $run['attempt']];
+            }
         }
+        $this->rollup($run, $record);
+    }
+
+    /**
+     * The attempt, counted in its job's hourly numbers (the Jobs page). Last, and on its own:
+     * a rollup that cannot be written must not undo what was recorded above.
+     *
+     * @param  array{name: string, queue: string, connection: string, wait_ms: float|null}  $run
+     * @param  array{outcome: string, duration_ms: float}  $record
+     */
+    private function rollup(array $run, array $record): void
+    {
+        $this->quietly(fn () => $this->container->make(JobRollup::class)->record(
+            $run['name'], $run['queue'], $run['connection'], $record['outcome'], $record['duration_ms'], $run['wait_ms'],
+        ));
+    }
+
+    /**
+     * Changes the jobs Telescope counts as in progress in this worker: it stores the worker's
+     * batch when the count reaches none. Left alone if a Telescope version keeps no count.
+     */
+    private static function telescopeJobsInProgress(\Closure $change): void
+    {
+        \Closure::bind(static function () use ($change) {
+            if (property_exists(Telescope::class, 'processingJobs') && is_array(static::$processingJobs)) {
+                static::$processingJobs = $change(static::$processingJobs);
+            }
+        }, null, Telescope::class)();
     }
 
     /** One entry of the batch about to be stored names the job and attempt; a sync job shares its caller's batch. */
@@ -251,8 +345,8 @@ final class JobTracer
 
     /**
      * The backoff the attempt was released with. Laravel 12 puts it on the event; Laravel 11
-     * does not, so it is worked out from the job's own backoff as the worker does. A worker's
-     * --backoff option is not visible here: then it is not known.
+     * does not, so it is worked out as the worker does: from the job's own backoff, else from
+     * the worker's --backoff, read from its command line. Not known when neither can be read.
      */
     private function backoff(JobReleasedAfterException $event): ?int
     {
@@ -262,12 +356,36 @@ final class JobTracer
 
         $backoff = $this->ask(fn () => $event->job->backoff(), null);
         if ($backoff === null || $backoff === '') {
+            $backoff = self::workerBackoff($_SERVER['argv'] ?? null);
+        }
+        if ($backoff === null || $backoff === '') {
             return null;
         }
         $steps   = explode(',', (string) $backoff);
         $attempt = max(1, (int) $this->ask(fn () => $event->job->attempts(), 1));
 
         return (int) ($steps[$attempt - 1] ?? end($steps));
+    }
+
+    /**
+     * The --backoff a queue worker was started with ("0", its default, when not given); null
+     * when the process is not a queue worker (Horizon's and queue:listen's workers included).
+     */
+    public static function workerBackoff(mixed $argv): ?string
+    {
+        if (! is_array($argv) || ! in_array($argv[1] ?? null, ['queue:work', 'horizon:work'], true)) {
+            return null;
+        }
+        foreach ($argv as $i => $arg) {
+            if (is_string($arg) && str_starts_with($arg, '--backoff=')) {
+                return substr($arg, strlen('--backoff='));
+            }
+            if ($arg === '--backoff') {
+                return is_string($argv[$i + 1] ?? null) ? $argv[$i + 1] : null;
+            }
+        }
+
+        return '0';
     }
 
     /** A job's delay in seconds, as the queue reads it; null for what it cannot read. */

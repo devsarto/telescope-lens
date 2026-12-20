@@ -16,13 +16,14 @@
     <style>
         @include('telescope-lens::partials.head-styles')
         @include('telescope-lens::partials.issues-styles')
+        @include('telescope-lens::partials.pages-styles')
     </style>
 </head>
 <body>
 
 {{-- Alpine.data() is the v3 best-practice pattern for named reusable components.   --}}
-{{-- x-data references the registered name (no () call); x-init still runs init().  --}}
-<div class="ts-page" x-data="telescopeLensPage" x-init="init()" :class="{ 'ts-dark': darkMode }">
+{{-- x-data references the registered name (no () call). Alpine runs its init() itself: an x-init="init()" here would run it twice (every listener, fetch and poll doubled). --}}
+<div class="ts-page" x-data="telescopeLensPage" :class="{ 'ts-dark': darkMode }">
 
     @include('telescope-lens::partials.header')
 
@@ -49,8 +50,14 @@
             </div>
         </div>
 
+        @include('telescope-lens::partials.overview-view')
         @include('telescope-lens::partials.issues-view')
+        @include('telescope-lens::partials.releases-view')
         @include('telescope-lens::partials.performance-view')
+        @include('telescope-lens::partials.jobs-view')
+        @include('telescope-lens::partials.http-view')
+        @include('telescope-lens::partials.queries-view')
+        @include('telescope-lens::partials.alerts-view')
 
         </div>
     </div>
@@ -68,6 +75,9 @@ document.addEventListener('alpine:init', () => {
         @include('telescope-lens::js.methods.search')
         @include('telescope-lens::js.methods.issues')
         @include('telescope-lens::js.methods.performance')
+        @include('telescope-lens::js.methods.pages')
+        @include('telescope-lens::js.methods.jobs')
+        @include('telescope-lens::js.methods.overview')
         @include('telescope-lens::js.methods.detail')
         @include('telescope-lens::js.methods.helpers')
         @include('telescope-lens::js.methods.entry-view')

@@ -31,6 +31,7 @@ function bootRealQueue(\Illuminate\Foundation\Application $app): void
             Watchers\ExceptionWatcher::class => true,
             Watchers\RequestWatcher::class   => ['enabled' => true, 'size_limit' => 64],
             Watchers\QueryWatcher::class     => ['enabled' => true, 'slow' => 1000],
+            Watchers\ClientRequestWatcher::class => true,
         ],
     ]);
 

@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use DevSarto\TelescopeLens\Http\Controllers\IssueController;
+use DevSarto\TelescopeLens\Http\Controllers\JobsController;
+use DevSarto\TelescopeLens\Http\Controllers\PagesController;
 use DevSarto\TelescopeLens\Http\Controllers\SearchController;
 use DevSarto\TelescopeLens\Http\Controllers\LensPageController;
 
@@ -22,6 +24,14 @@ Route::get('/releases',              [IssueController::class, 'releases']);
 Route::get('/performance',           [IssueController::class, 'performance']);
 Route::get('/performance/series',    [IssueController::class, 'performanceSeries']);
 Route::get('/performance/requests',  [IssueController::class, 'performanceRequests']);
+Route::get('/jobs',                  [JobsController::class, 'index']);
+Route::get('/jobs/runs',             [JobsController::class, 'runs']);
+Route::get('/overview',              [PagesController::class, 'overview']);
+Route::get('/badges',                [PagesController::class, 'badges']);
+Route::get('/releases/issues',       [PagesController::class, 'releaseIssues']);
+Route::get('/http',                  [PagesController::class, 'http']);
+Route::get('/queries',               [PagesController::class, 'queries']);
+Route::get('/alerts',                [PagesController::class, 'alerts']);
 Route::get('/apps',                  [IssueController::class, 'apps']);
 Route::get('/issues',                [IssueController::class, 'index']);
 Route::get('/issues/overview',     [IssueController::class, 'overview']);

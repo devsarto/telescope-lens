@@ -3,6 +3,8 @@
 namespace DevSarto\TelescopeLens\Traits;
 
 use DevSarto\TelescopeLens\Support\JobContent;
+use DevSarto\TelescopeLens\Support\EventContent;
+use DevSarto\TelescopeLens\Support\MailContent;
 
 /**
  * GeneratesSearchText — per-type search text composers.
@@ -243,8 +245,8 @@ trait GeneratesSearchText
         $name      = $content['name'] ?? '';
         $shortName = $this->expandCamelCase(class_basename($name));
         $listeners = implode(' ', array_map(
-            fn ($l) => $this->expandCamelCase(class_basename($l)),
-            (array) ($content['listeners'] ?? [])
+            fn (string $l) => $this->expandCamelCase(class_basename(strtok($l, '@'))),
+            EventContent::listeners($content)
         ));
 
         return implode(' ', array_filter([$shortName, $name, $listeners]));
@@ -257,9 +259,7 @@ trait GeneratesSearchText
         $subject       = $this->safeSubstr($content['subject'] ?? null, 200);
         $queued        = !empty($content['queued']) ? 'queued' : '';
 
-        $to = collect($content['to'] ?? [])
-            ->pluck('address')
-            ->implode(' ');
+        $to = implode(' ', MailContent::addresses($content));
 
         return implode(' ', array_filter([$shortMailable, $subject, $queued, $to, $mailable]));
     }
