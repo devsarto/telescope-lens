@@ -2,6 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Mcp;
 
+use DevSarto\TelescopeLens\Support\JobContent;
+
 /** Telescope entries as the short text the MCP tools return. */
 class EntryText
 {
@@ -40,7 +42,7 @@ class EntryText
             'request' => ($content['method'] ?? '') . ' ' . ($content['uri'] ?? '') . '  ->  ' . ($content['response_status'] ?? ''),
             'query' => substr($content['sql'] ?? '', 0, 120) . '  (' . ($content['time'] ?? '?') . 'ms)',
             'log' => '[' . strtoupper($content['level'] ?? '?') . '] ' . substr($content['message'] ?? '', 0, 120),
-            'job' => ($content['status'] ?? '') . '  ' . ($content['displayName'] ?? $content['jobName'] ?? ''),
+            'job' => ($content['status'] ?? '') . '  ' . (JobContent::name($content) ?? ''),
             'command' => ($content['command'] ?? '') . '  exit:' . ($content['exit_code'] ?? '?'),
             'mail' => 'To: ' . implode(', ', array_column($content['to'] ?? [], 'address')) . '  Subject: ' . ($content['subject'] ?? ''),
             'notification' => ($content['notifiable'] ?? '') . '  ' . ($content['notification'] ?? ''),
@@ -49,5 +51,46 @@ class EntryText
                 . ', ' . count((array) ($content['children'] ?? [])) . ' inside)',
             default => '',
         };
+    }
+
+    /**
+     * Where a job ran and how its attempts went, from its entry's content (JobTracer).
+     *
+     * @return list<string>
+     */
+    public static function jobRun(array $content, ?string $dispatchBatchId): array
+    {
+        $lines = [];
+        $ranIn = $content['updated_batch_id'] ?? null;
+        if (is_string($ranIn) && $ranIn !== '' && $ranIn !== $dispatchBatchId) {
+            $lines[] = "Ran in:  {$ranIn}  (the worker's batch: pass it to get_sequence)";
+        }
+        if (isset($content['attempt'])) {
+            $lines[] = 'Attempt: ' . $content['attempt'];
+        }
+        if (($wait = JobContent::queueWaitMs($content)) !== null) {
+            $lines[] = "Queued:  waited {$wait}ms";
+        }
+
+        return [...$lines, ...self::attemptLines(JobContent::attempts($content))];
+    }
+
+    /**
+     * One line per recorded attempt (JobContent::attempts()).
+     *
+     * @param  list<array<string, mixed>>  $attempts
+     * @return list<string>
+     */
+    public static function attemptLines(array $attempts): array
+    {
+        return array_map(fn (array $attempt) => sprintf(
+            '  #%d %s after %sms%s%s%s',
+            $attempt['attempt'] ?? 0,
+            $attempt['outcome'] ?? '?',
+            $attempt['duration_ms'] ?? '?',
+            isset($attempt['exception']) ? " ({$attempt['exception']})" : '',
+            isset($attempt['backoff_s']) ? ", retry in {$attempt['backoff_s']}s" : '',
+            isset($attempt['wait_ms']) ? ", had waited {$attempt['wait_ms']}ms" : '',
+        ), $attempts);
     }
 }

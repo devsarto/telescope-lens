@@ -6,6 +6,7 @@ use DevSarto\TelescopeLens\Support\MessageTemplate;
 
 use Carbon\Carbon;
 use DevSarto\TelescopeLens\Services\Issues\IssueFingerprinter;
+use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
 use Illuminate\Support\Str;
 use Throwable;
@@ -139,7 +140,7 @@ class EventBuilder
 
             $culprit = match ($type) {
                 'request'  => trim(($c['method'] ?? '') . ' ' . ($c['uri'] ?? '')),
-                'job'      => (string) ($c['name'] ?? $c['displayName'] ?? $c['job'] ?? ''),
+                'job'      => (string) JobContent::name($c),
                 'command'  => 'artisan ' . ($c['command'] ?? ''),
                 'schedule' => 'schedule: ' . ($c['command'] ?? $c['description'] ?? ''),
             };
@@ -227,7 +228,11 @@ class EventBuilder
 
         $runtime = $this->liveContext();
 
-        $event['culprit']  ??= $runtime['culprit'];
+        // In a queue worker the job running now is the culprit: a job entry in the batch is one
+        // it queued, since Telescope stores a job's entry where it was queued, not where it ran.
+        $event['culprit'] = ($runtime['tags']['runtime'] ?? null) === 'queue' && $runtime['culprit'] !== null
+            ? $runtime['culprit']
+            : $event['culprit'] ?? $runtime['culprit'];
         $event['request']  ??= $runtime['request'];
         if (is_array($event['request']) && is_array($runtime['request'])) {
             // The batch knows the request; the live request adds what Telescope does not keep.

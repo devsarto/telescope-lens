@@ -2,6 +2,8 @@
 
 namespace DevSarto\TelescopeLens\Traits;
 
+use DevSarto\TelescopeLens\Support\JobContent;
+
 /**
  * GeneratesSearchText — per-type search text composers.
  *
@@ -160,12 +162,13 @@ trait GeneratesSearchText
 
     private function searchTextForJob(array $content): string
     {
-        $name       = $content['displayName'] ?? $content['job'] ?? 'UnknownJob';
+        $name       = JobContent::name($content) ?? 'UnknownJob';
         $shortName  = $this->expandCamelCase(class_basename($name));
         $status     = $content['status'] ?? '';
         $queue      = $content['queue'] ?? '';
         $connection = $content['connection'] ?? '';
-        $exception  = isset($content['exception']) ? 'exception=' . $this->safeSubstr($content['exception'], 150) : '';
+        $failure    = JobContent::failureMessage($content);
+        $exception  = $failure !== null ? 'exception=' . $this->safeSubstr($failure, 150) : '';
         $tries      = isset($content['tries']) ? 'tries=' . $content['tries'] : '';
 
         return implode(' ', array_filter([$shortName, $name, $status, $queue, $connection, $tries, $exception]));

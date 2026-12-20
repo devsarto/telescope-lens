@@ -5,6 +5,7 @@ namespace DevSarto\TelescopeLens\Services;
 use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Contracts\LLMProvider;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
+use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Support\LlmAvailability;
 
 /** Structured and AI-powered performance analysis for a Telescope batch sequence result. */
@@ -120,7 +121,7 @@ class BatchAnalysisService
         $c       = is_array($entry['content'] ?? null) ? $entry['content'] : (json_decode($entry['content'] ?? '{}', true) ?? []);
         $summary = match ($entry['type'] ?? '') {
             'request'   => ($c['method'] ?? '') . ' ' . ($c['uri'] ?? '') . ' → ' . ($c['response_status'] ?? '?'),
-            'job'       => ($c['displayName'] ?? $c['job'] ?? 'Job') . ' [' . ($c['status'] ?? '?') . ']',
+            'job'       => (JobContent::name($c) ?? 'Job') . ' [' . ($c['status'] ?? '?') . ']',
             'command'   => ($c['command'] ?? 'artisan') . ' exit:' . ($c['exit_code'] ?? '?'),
             'exception' => ($c['class'] ?? 'Exception') . ': ' . substr($c['message'] ?? '', 0, 100),
             default     => ($entry['type'] ?? ''),
@@ -147,7 +148,7 @@ class BatchAnalysisService
             $c             = is_array($primaryEntry['content'] ?? null) ? $primaryEntry['content'] : [];
             $primaryDigest = match ($primaryEntry['type'] ?? '') {
                 'request'   => ['kind' => 'request', 'method' => $c['method'] ?? null, 'uri' => $c['uri'] ?? null, 'status' => $c['response_status'] ?? null, 'duration_ms' => $primaryEntry['duration_own_ms'] ?? null],
-                'job'       => ['kind' => 'job', 'name' => $c['displayName'] ?? $c['job'] ?? null, 'status' => $c['status'] ?? null, 'connection' => $c['connection'] ?? null, 'queue' => $c['queue'] ?? null],
+                'job'       => ['kind' => 'job', 'name' => JobContent::name($c), 'status' => $c['status'] ?? null, 'connection' => $c['connection'] ?? null, 'queue' => $c['queue'] ?? null],
                 'command'   => ['kind' => 'command', 'command' => $c['command'] ?? null, 'exit_code' => $c['exit_code'] ?? null],
                 'exception' => ['kind' => 'exception', 'class' => $c['class'] ?? null, 'message' => mb_substr((string) ($c['message'] ?? ''), 0, 200)],
                 default     => ['kind' => $primaryEntry['type'] ?? 'unknown'],
@@ -178,6 +179,7 @@ class BatchAnalysisService
 
         return [
             'primary'          => $primaryDigest,
+            'job'              => $this->jobDigest($result),
             'duration_ms'      => $result['duration_ms'] ?? null,
             'total_entries'    => $result['total'] ?? count($entries),
             'performance'      => [
@@ -190,6 +192,31 @@ class BatchAnalysisService
             ],
             'top_slow_queries' => $topSlow,
             'exceptions'       => $exceptions,
+        ];
+    }
+
+    /**
+     * The queued job whose run this is (BatchViewService::buildSequence): its attempts and
+     * queue wait, so a slow or failing job can be told apart from a slow or failing request.
+     * Exception classes only, no messages.
+     */
+    private function jobDigest(array $result): ?array
+    {
+        $job = $result['job'] ?? null;
+        if (! is_array($job)) {
+            return null;
+        }
+
+        return [
+            'name'          => $job['name'] ?? null,
+            'status'        => $job['status'] ?? null,
+            'queue'         => $job['queue'] ?? null,
+            'connection'    => $job['connection'] ?? null,
+            'attempt'       => $job['attempt'] ?? null,
+            'duration_ms'   => $job['duration_ms'] ?? null,
+            'queue_wait_ms' => $job['queue_wait_ms'] ?? null,
+            'attempts'      => array_map(fn (array $a) => array_intersect_key($a, array_flip(['attempt', 'outcome', 'duration_ms', 'wait_ms', 'exception'])), (array) ($job['attempts'] ?? [])),
+            'queued_by'     => array_column((array) ($result['parent_jobs'] ?? []), 'name'),
         ];
     }
 }

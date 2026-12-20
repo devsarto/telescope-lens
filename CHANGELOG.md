@@ -8,6 +8,16 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Added
 
+- **Queued jobs across workers.** Each attempt of a queued job is recorded on its Telescope entry:
+  `attempt`, and per attempt (at most 10, `lens_attempt_<n>`) its outcome (processed, released,
+  failed), start, run time, exception class, release backoff and queue wait. The first attempt waits
+  from when it was queued (a `telescope_lens` stamp in the job payload, to the microsecond) less its
+  delay; a retry from its release plus the backoff. Each attempt's batch is tagged
+  `lens:job:<uuid>:<attempt>`, so every run of a job, the job that queued it and the request at the
+  top are found by index, not by reading JSON. The timeline, batch tree, explain and AI explain recognise a job's run from its
+  batch id alone (`dispatch_batch_id` still accepted), and `/sequence` gains `job` and
+  `parent_jobs`. MCP `get_sequence` accepts `job_uuid` and names the job, its attempts and what
+  queued it; `get_telescope_entry` shows where a job ran and its attempts.
 - **Durations in the timeline.** Every entry has a bar for how long it took, on one scale
   (the request's measured time), failed spans in red; an entry with no measured duration has no
   bar, one measured as zero has a hairline. Telescope stores times to the second, so when each
@@ -48,6 +58,19 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Fixed
 
+- **Job names and failures.** Search text, the AI digest and MCP lists read the job's name from
+  `name`, where Telescope stores it (they read `displayName`, so jobs were indexed as
+  "UnknownJob"), and index a failed job's message from the exception array Telescope stores.
+- **Released attempts are stored as their own batch**, as Sentry closes each attempt. Telescope
+  stored a released attempt's queries and exception with whatever the worker stored next, often
+  another job's run; Lens now stores them at the worker's next loop (or when it stops), after the
+  worker has reported the exception, and stops recording until the next job, as Telescope does after
+  a finished one. A worker run with `--once` is stored by Telescope when the process ends, as before.
+  The job's `updated_batch_id` still names the run that finished it.
+- **Issues from a worker** are filed under the job that ran, not under a job it queued: live (an
+  exception in a released attempt that had queued a job) and in `telescope-lens:issues:backfill`.
+- Queue wait in the timeline (`queue_wait_ms`) is the wait JobTracer records; it read a
+  `queued_at` field that nothing writes.
 - **Event times from agents with an offset.** `…10:00Z` and `…12:00+02:00` are one instant; they are now
   stored in the application's timezone, as every other time is, instead of as the sender's wall clock.
   Rows stored before this keep the value they were stored with.

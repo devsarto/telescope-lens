@@ -8,7 +8,6 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use DevSarto\TelescopeLens\Contracts\EmbedderContract;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
-use DevSarto\TelescopeLens\Dtos\BatchContext;
 use DevSarto\TelescopeLens\Http\Concerns\EnforcesRateLimit;
 use DevSarto\TelescopeLens\Services\BatchAnalysisService;
 use DevSarto\TelescopeLens\Services\BatchExpander;
@@ -16,6 +15,7 @@ use DevSarto\TelescopeLens\Services\BatchViewService;
 use DevSarto\TelescopeLens\Services\EntryQueryService;
 use DevSarto\TelescopeLens\Services\FilterBuilder;
 use DevSarto\TelescopeLens\Services\QueryProcessorService;
+use DevSarto\TelescopeLens\Services\Tracing\JobCorrelation;
 
 class SearchController extends Controller
 {
@@ -30,6 +30,7 @@ class SearchController extends Controller
         private readonly EmbedderContract     $embedder,
         private readonly VectorStore          $vectorStore,
         private readonly QueryProcessorService $processor,
+        private readonly JobCorrelation       $correlation,
     ) {}
 
     /**
@@ -200,11 +201,9 @@ class SearchController extends Controller
             return response()->json(['error' => 'Missing batch_id'], 400);
         }
 
-        // batch_id = execution batch (SPA convention); dispatch_batch_id is optional.
-        $dispatchBatchId = $request->query('dispatch_batch_id') ?: null;
-        $context = $dispatchBatchId
-            ? BatchContext::fromIds($dispatchBatchId, $batchId)
-            : BatchContext::fromIds($batchId);
+        // batch_id = execution batch (SPA convention); dispatch_batch_id is optional: a job's
+        // run is recognised by its batch alone.
+        $context = $this->correlation->forBatch($batchId, $request->query('dispatch_batch_id') ?: null);
 
         $limit  = max(1, min((int) $request->query('limit', 200), 500));
         $result = $this->batchViewService->buildBatchTree($context, $limit);
@@ -231,11 +230,9 @@ class SearchController extends Controller
             return response()->json(['error' => 'Missing batch_id'], 400);
         }
 
-        // batch_id = execution batch (SPA convention); dispatch_batch_id is optional.
-        $dispatchBatchId = $request->query('dispatch_batch_id') ?: null;
-        $context = $dispatchBatchId
-            ? BatchContext::fromIds($dispatchBatchId, $batchId)
-            : BatchContext::fromIds($batchId);
+        // batch_id = execution batch (SPA convention); dispatch_batch_id is optional: a job's
+        // run is recognised by its batch alone.
+        $context = $this->correlation->forBatch($batchId, $request->query('dispatch_batch_id') ?: null);
 
         $limit  = max(1, min((int) $request->query('limit', 200), 500));
         $result = $this->batchViewService->buildSequence($context, $limit);
@@ -254,7 +251,8 @@ class SearchController extends Controller
             return $limited;
         }
 
-        $result = $this->batchViewService->buildSequence(BatchContext::fromIds($batchId), 500);
+        $context = $this->correlation->forBatch($batchId, $request->query('dispatch_batch_id') ?: null);
+        $result  = $this->batchViewService->buildSequence($context, 500);
         if ($result === null) {
             return response()->json(['error' => 'Batch not found'], 404);
         }
@@ -272,7 +270,8 @@ class SearchController extends Controller
             return $limited;
         }
 
-        $result = $this->batchViewService->buildSequence(BatchContext::fromIds($batchId), 500);
+        $context = $this->correlation->forBatch($batchId, $request->query('dispatch_batch_id') ?: null);
+        $result  = $this->batchViewService->buildSequence($context, 500);
         if ($result === null) {
             return response()->json(['error' => 'Batch not found'], 404);
         }

@@ -76,7 +76,7 @@ The MCP server exposes 12 tools. Tool descriptions are written for the LLM, so i
 | `get_recent_exceptions`    | Latest exceptions, filterable by class / user / time.                       |
 | `list_entry_types`         | Counts per entry type — discovery helper.                                   |
 | `get_batch`                | Everything that happened in one request/job (by `batch_id`).                |
-| `get_sequence`             | Same batch ordered with `delta_ms`, **N+1 detection**, slow flags, totals.  |
+| `get_sequence`             | Same batch ordered with `delta_ms`, **N+1 detection**, slow flags, totals. For a queued job's run (its worker `batch_id`, or `job_uuid`): the job, its attempts and queue wait, and the request or jobs that queued it. |
 | `get_slow_queries`         | Slowest queries with `min_ms` threshold + time range.                       |
 | `find_similar_batches`     | Semantic similarity over batches — finds recurring patterns.                |
 | `list_issues`              | Issues (grouped exceptions) with counts, users affected, status, location.  |

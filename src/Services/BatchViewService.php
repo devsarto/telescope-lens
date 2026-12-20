@@ -4,9 +4,12 @@ namespace DevSarto\TelescopeLens\Services;
 
 use DateTime;
 use DevSarto\TelescopeLens\Dtos\BatchContext;
+use DevSarto\TelescopeLens\Dtos\JobRun;
 use DevSarto\TelescopeLens\Enums\EntryType;
 use DevSarto\TelescopeLens\Services\Performance\RouteTag;
+use DevSarto\TelescopeLens\Services\Tracing\JobCorrelation;
 use DevSarto\TelescopeLens\Services\Tracing\SpanRecorder;
+use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
@@ -22,6 +25,7 @@ class BatchViewService
     public function __construct(
         private EntryFormatterService $formatter,
         private FilterBuilder         $filterBuilder,
+        private JobCorrelation        $correlation,
     ) {}
 
     /**
@@ -214,17 +218,13 @@ class BatchViewService
             ->get();
 
         // Primary entry resolution:
-        // - Async job: fetch the root trigger (request/schedule/command) from the DISPATCH batch.
-        //   This gives the user context about what triggered this job run.
+        // - Async job: the root trigger (request/schedule/command) that started the run, up
+        //   through any jobs that queued it (JobCorrelation).
         // - Otherwise: find the highest-sequence primary-type entry in the work batch.
         $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
 
         if ($context->isAsync()) {
-            $primary = $this->telescopeQuery()
-                ->where('batch_id', $context->dispatchBatchId)
-                ->whereIn('type', $primaryTypes)
-                ->orderByDesc('sequence')
-                ->first();
+            [$primary] = $this->correlation->origin($context);
         }
 
         // Fallback for async (e.g. dispatch batch was pruned) or standard sync path.
@@ -322,18 +322,13 @@ class BatchViewService
             }
         }
 
-        // Primary: for async jobs fetch root trigger from dispatch batch; otherwise highest-seq
-        // primary-type entry from work batch.
+        // Primary: for async jobs the root trigger that started the run, up through the jobs
+        // that queued it; otherwise highest-seq primary-type entry from work batch.
         $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
-        $rootTrigger  = null;
-
-        if ($context->isAsync()) {
-            $rootTrigger = $this->telescopeQuery()
-                ->where('batch_id', $context->dispatchBatchId)
-                ->whereIn('type', $primaryTypes)
-                ->orderByDesc('sequence')
-                ->first();
-        }
+        [$rootTrigger, $parentJobs] = $context->isAsync() ? $this->correlation->origin($context) : [null, []];
+        $run = $context->isAsync()
+            ? $this->correlation->runIn($context->workBatchId(), $context->dispatchBatchId)
+            : null;
 
         $primary = $rootTrigger
             ?? $entries->filter(fn ($e) => in_array($e->type, $primaryTypes))
@@ -363,13 +358,9 @@ class BatchViewService
                 'depth'           => $depthOf[$entry->uuid] ?? 0,
             ];
 
-            if ($entry->type === 'job' && isset($content['queued_at'])) {
-                try {
-                    $queuedUs = (float) $parseTs($content['queued_at'])->format('U.u');
-                    $extra['queue_wait_ms'] = max(0, round(($firstUs - $queuedUs) * 1000, 1));
-                } catch (\Throwable) {
-                    $extra['queue_wait_ms'] = null;
-                }
+            if ($entry->type === 'job') {
+                // How long the job itself waited on the queue, as JobTracer recorded it.
+                $extra['queue_wait_ms'] = JobContent::queueWaitMs($content);
             }
 
             if ($entry->type === 'query') {
@@ -391,14 +382,15 @@ class BatchViewService
 
         // Telescope stores created_at to the second, so the span between entries reads 0 or
         // 1000 ms for any short run. The request, command or job behind the batch carries its
-        // own measured time (Lens adds it for commands and jobs: EntryDurations).
+        // own measured time (Lens adds it for commands and jobs: EntryDurations, JobTracer).
         $spanMs = max(0, round(($lastUs - $firstUs) * 1000, 1));
+        $jobSummary = $run ? $this->jobSummary($run) : null;
         $timed = $context->isAsync()
-            ? $this->executedJob($context)
+            ? null
             : ($entries->firstWhere('type', 'request') ?? $entries->firstWhere('type', 'command'));
-        $measuredMs = $timed
-            ? $this->formatter->extractOwnDuration($timed->type, json_decode($timed->content, true) ?? [])
-            : null;
+        $measuredMs = $context->isAsync()
+            ? $jobSummary['run_duration_ms'] ?? null
+            : ($timed ? $this->formatter->extractOwnDuration($timed->type, json_decode($timed->content, true) ?? []) : null);
 
         $totalDbMs = 0;
         $slowCount = 0;
@@ -427,6 +419,11 @@ class BatchViewService
             'route'            => $this->routeOf($primaryUuid),
             'duration_ms'      => $measuredMs ?? $spanMs,
             'duration_measured'=> $measuredMs !== null,
+            'job'              => $jobSummary,
+            'parent_jobs'      => array_map(fn ($job) => [
+                'uuid' => $job->uuid,
+                'name' => JobContent::name(json_decode((string) $job->content, true) ?? []),
+            ], $parentJobs),
             'entries'          => $formatted,
             'summary'          => [
                 'total_queries'    => $entries->where('type', 'query')->count(),
@@ -516,14 +513,38 @@ class BatchViewService
         return [collect($order), $spanOf, $depthOf];
     }
 
-    /** The job entry, stored in the dispatching batch, whose run is this execution batch. */
-    private function executedJob(BatchContext $context): ?object
+    /**
+     * The job whose run the timeline shows: what it is, how its attempts went and where each
+     * ran, how long this run waited and took. The failure message stays out: it is in the job
+     * entry itself.
+     */
+    private function jobSummary(JobRun $run): array
     {
-        return $this->telescopeQuery()
-            ->where('batch_id', $context->dispatchBatchId)
-            ->where('type', 'job')
-            ->get(['type', 'content'])
-            ->first(fn ($job) => (json_decode($job->content, true)['updated_batch_id'] ?? null) === $context->executionBatchId);
+        $job      = $run->job;
+        $content  = json_decode((string) $job->content, true) ?? [];
+        $ranIn    = $this->correlation->runsOf($job->uuid);
+        $attempts = array_map(fn (array $attempt) => $attempt + ['batch_id' => $ranIn[$attempt['attempt']] ?? null], JobContent::attempts($content));
+        // This batch's attempt; an untagged (older) run is the one that finished the job.
+        $thisRun  = $run->attempt !== null
+            ? collect($attempts)->firstWhere('attempt', $run->attempt)
+            : null;
+        $duration = isset($content['duration']) ? (float) $content['duration'] : null;
+
+        return [
+            'run_attempt'     => $run->attempt ?? $content['attempt'] ?? null,
+            'run_duration_ms' => $thisRun !== null ? ($thisRun['duration_ms'] ?? null) : $duration,
+            'run_wait_ms'     => $thisRun !== null ? ($thisRun['wait_ms'] ?? null) : JobContent::queueWaitMs($content),
+
+            'uuid'          => $job->uuid,
+            'name'          => JobContent::name($content),
+            'status'        => $content['status'] ?? null,
+            'connection'    => $content['connection'] ?? null,
+            'queue'         => $content['queue'] ?? null,
+            'attempt'       => $content['attempt'] ?? null,
+            'duration_ms'   => $duration,
+            'queue_wait_ms' => JobContent::queueWaitMs($content),
+            'attempts'      => $attempts,
+        ];
     }
 
     /**

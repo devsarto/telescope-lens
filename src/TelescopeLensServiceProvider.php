@@ -32,6 +32,7 @@ use DevSarto\TelescopeLens\Services\Transport\LocalTransport;
 use DevSarto\TelescopeLens\Services\Transport\Spool;
 use DevSarto\TelescopeLens\Services\Transport\SpoolFlusher;
 use DevSarto\TelescopeLens\Services\Timing\EntryDurations;
+use DevSarto\TelescopeLens\Services\Tracing\JobTracer;
 use DevSarto\TelescopeLens\Services\Issues\IssueFingerprinter;
 use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
 use DevSarto\TelescopeLens\Services\ReleaseResolver;
@@ -57,6 +58,8 @@ class TelescopeLensServiceProvider extends ServiceProvider
         if (class_exists(\Laravel\Telescope\Telescope::class)) {
             $this->app->singleton(EntryDurations::class);
             $this->app->make(EntryDurations::class)->register($this->app['events']);
+            $this->app->singleton(JobTracer::class);
+            $this->app->make(JobTracer::class)->register($this->app['events']);
         }
 
         $this->app->singleton(VectorStore::class, function ($app) {

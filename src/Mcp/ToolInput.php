@@ -2,6 +2,7 @@
 
 namespace DevSarto\TelescopeLens\Mcp;
 
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /** Checks the arguments several MCP tools share. Each throws InvalidArgumentException. */
@@ -32,6 +33,23 @@ class ToolInput
         }
 
         return (int) $id;
+    }
+
+    /** A Telescope entry uuid under $key; required unless $optional, then null when absent. */
+    public static function uuid(array $input, string $key, string $toolName, bool $optional = false): ?string
+    {
+        $uuid = trim((string) ($input[$key] ?? ''));
+        if ($uuid === '') {
+            if ($optional) {
+                return null;
+            }
+            throw new InvalidArgumentException("{$key} is required for {$toolName}.");
+        }
+        if (strlen($uuid) > 36 || ! Str::isUuid($uuid)) {
+            throw new InvalidArgumentException("{$key} must be a valid UUID (e.g. 550e8400-e29b-41d4-a716-446655440000).");
+        }
+
+        return $uuid;
     }
 
     public static function batchId(array $input, string $toolName): string

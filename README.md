@@ -246,7 +246,7 @@ Then in your AI CLI:
 | `get_recent_exceptions` | Latest exceptions, filterable by class / user / time. |
 | `list_entry_types` | Counts per entry type — discovery helper. |
 | `get_batch` | Everything that happened in one request/job (by `batch_id`). |
-| `get_sequence` | Full timeline with `delta_ms`, N+1 detection, slow flags, memory totals. |
+| `get_sequence` | Full timeline with `delta_ms`, N+1 detection, slow flags, memory totals. By `batch_id` or a job's `job_uuid`; a queued job's run also names the job, its attempts, queue wait and what queued it. |
 | `get_slow_queries` | Slowest queries with `min_ms` threshold + time range. |
 | `find_similar_batches` | Semantic similarity over batches — finds recurring patterns. |
 | `list_issues` | Open issues with counts, users affected and location. Filter by status / text. |
@@ -359,7 +359,7 @@ Default prefix: `/telescope-lens`
 | `GET` | `/search` | Semantic search (falls back to SQL on any AI failure) |
 | `GET` | `/search/similar` | Batches similar to `?batch_id=…` (requires AI) |
 | `GET` | `/batch-tree` | Grouped batch lifecycle |
-| `GET` | `/sequence` | Timeline of a batch, in running order: `delta_ms`, `duration_own_ms`, `memory_kb`, `traceparent`, and for entries inside a span `span_uuid` and `depth` |
+| `GET` | `/sequence` | Timeline of a batch, in running order: `delta_ms`, `duration_own_ms`, `memory_kb`, `traceparent`, and for entries inside a span `span_uuid` and `depth`. For a queued job's worker batch (recognised from the batch alone; `dispatch_batch_id` optional): `job` (attempt, attempts, `queue_wait_ms`, duration) and `parent_jobs`, led by the request, command or schedule that started it |
 | `GET` | `/batches/{batchId}/explain` | N+1, slow queries, memory peak, severity |
 | `GET` | `/types` | Entry-type counts |
 | `GET` | `/tags` | Tag counts |
