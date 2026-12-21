@@ -84,5 +84,22 @@ it('keeps listing a run whose tagged entry Telescope took off the index', functi
     DB::connection('testing')->table('telescope_entries')->where('batch_id', $run)->update(['should_display_on_index' => 0]);
 
     expect($tagged)->not->toBeNull()
+        // The entry that names the job and attempt also says, in one exact tag, that it is a run.
+        ->and(tagsOf($tagged))->toContain('lens:job-run')
         ->and(exploreRows('index_only=1'))->toContain('job:FailingJob #1@' . $run);
+});
+
+it('finds the runs of a page by one exact tag, not by a tag prefix', function () {
+    DB::connection('testing')->flushQueryLog();
+    DB::connection('testing')->enableQueryLog();
+    $this->getJson('/telescope-lens/entries?index_only=1')->assertOk();
+    DB::connection('testing')->disableQueryLog();
+
+    // The listing and its paging cursor: a `like 'lens:job:%'` there is a scan of every tag, on every page.
+    $listing = collect(DB::connection('testing')->getQueryLog())
+        ->filter(fn ($query) => str_contains($query['query'], 'exists') && str_contains($query['query'], 'telescope_entries_tags'));
+
+    expect($listing)->not->toBeEmpty()
+        ->and($listing->pluck('query')->implode(' '))->not->toContain(' like ')
+        ->and($listing->flatMap(fn ($query) => $query['bindings'])->all())->toContain('lens:job-run');
 });

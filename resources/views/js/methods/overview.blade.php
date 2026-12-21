@@ -79,11 +79,21 @@
             return r ? `${r.app}|${r.environment}|${r.version}` : '';
         },
 
-        async toggleRelease(r) {
-            this.releaseOpen   = r && this.releaseKey(r) !== this.releaseOpen ? this.releaseKey(r) : null;
-            this.releaseIssues = { new: [], regressed: [], loading: !!this.releaseOpen, error: '' };
-            if (!this.releaseOpen) return;
+        /** Click a release to list what it brought under it; click it again (or Esc) to put it away. */
+        toggleRelease(r) {
+            this.releaseOpen = r && this.releaseKey(r) !== this.releaseOpen ? this.releaseKey(r) : null;
+            this.loadReleaseIssues();
+            this._pushUrl(true);
+        },
+
+        /** The open release's issues. The release is looked up in the page's list, so a link's `release` names one of them or nothing. */
+        async loadReleaseIssues() {
             const key = this.releaseOpen;
+            const r   = key ? (this.pages.releases.data?.releases || []).find(x => this.releaseKey(x) === key) : null;
+            this.releaseIssues = { new: [], regressed: [], loading: !!r, error: '' };
+            // A link to a release the page no longer lists opens none.
+            if (key && !r && this.pages.releases.data) this.releaseOpen = null;
+            if (!r) return;
             try {
                 const params = new URLSearchParams({ version: r.version, app: r.app || '', environment: r.environment || '' });
                 const res = await fetch(`${LENS_PREFIX}/releases/issues?${params}`, { headers: { Accept: 'application/json' } });
@@ -96,8 +106,8 @@
         },
 
         openRelease(r) {
+            this.releaseOpen = this.releaseKey(r);
             this.setView('releases');
-            this.$nextTick(() => this.toggleRelease(r));
         },
 
         // ─── Outbound HTTP and Queries: a row opens its entries in Explore ──

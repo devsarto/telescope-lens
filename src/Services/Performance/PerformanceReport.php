@@ -24,9 +24,9 @@ class PerformanceReport
      */
     public function overview(int $hours = 24, string $sort = 'p95', ?string $environment = null, ?string $app = null): array
     {
-        $hours = max(1, min($hours, 24 * 30));
+        $hours = Period::hours($hours);
         $rows  = $this->telescopeQuery('telescope_lens_perf')
-            ->where('bucket', '>=', now()->startOfHour()->subHours($hours - 1)->toDateTimeString())
+            ->where('bucket', '>=', Period::since($hours)->toDateTimeString())
             ->when($environment, fn ($q) => $q->where('environment', $environment))
             ->when($app !== null && $app !== '', fn ($q) => $q->where('app', $app))
             ->get();

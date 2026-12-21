@@ -59,10 +59,7 @@ class BatchViewService
             // may be of a hidden type (a query) or an exception Telescope took off the index
             // when it happened again; asJobRuns() shows it as the job that ran.
             if ($batchRoots) {
-                $builder->where(fn ($q) => $q->where($listed)
-                    ->orWhereExists(fn ($tags) => $tags->from('telescope_entries_tags')
-                        ->whereColumn('telescope_entries_tags.entry_uuid', 'telescope_entries.uuid')
-                        ->where('telescope_entries_tags.tag', 'like', JobTag::PREFIX . '%')));
+                $builder->where(fn ($q) => $q->where($listed)->orWhereExists($this->taggedAsJobRun()));
             } else {
                 $builder->where($listed);
             }
@@ -155,10 +152,12 @@ class BatchViewService
             $minSeq        = null;
 
             if (!empty($shownBatchIds)) {
+                // Every entry that can stand for a shown batch, as getRecentEntries() lists them: a
+                // run's tagged entry may be off the index, and the next page must start below it too.
                 $dbMin  = $this->telescopeQuery()
                     ->selectRaw('MIN(sequence) as min_seq')
                     ->whereIn('batch_id', $shownBatchIds)
-                    ->where('should_display_on_index', 1)
+                    ->where(fn ($q) => $q->where('should_display_on_index', 1)->orWhereExists($this->taggedAsJobRun()))
                     ->value('min_seq');
                 $minSeq = $dbMin !== null ? (int) $dbMin : null;
             }
@@ -178,6 +177,14 @@ class BatchViewService
         }
 
         return [$this->attachBatchStats($this->asJobRuns($result)), $hasMore];
+    }
+
+    /** The entry stands for a job's run (JobTag::RUN): one exact tag, which every database finds by an index. */
+    private function taggedAsJobRun(): \Closure
+    {
+        return fn ($tags) => $tags->from('telescope_entries_tags')
+            ->whereColumn('telescope_entries_tags.entry_uuid', 'telescope_entries.uuid')
+            ->where('telescope_entries_tags.tag', JobTag::RUN);
     }
 
     /**
@@ -586,8 +593,9 @@ class BatchViewService
     {
         $job      = $run->job;
         $content  = json_decode((string) $job->content, true) ?? [];
-        $ranIn    = $this->correlation->runsOf($job->uuid);
-        $attempts = array_map(fn (array $attempt) => $attempt + ['batch_id' => $ranIn[$attempt['attempt']] ?? null], JobContent::attempts($content));
+        $recorded = JobContent::attempts($content);
+        $ranIn    = $this->correlation->runsOf($job->uuid, array_column($recorded, 'attempt'));
+        $attempts = array_map(fn (array $attempt) => $attempt + ['batch_id' => $ranIn[$attempt['attempt']] ?? null], $recorded);
         // This batch's attempt; an untagged (older) run is the one that finished the job.
         $thisRun  = $run->attempt !== null
             ? collect($attempts)->firstWhere('attempt', $run->attempt)

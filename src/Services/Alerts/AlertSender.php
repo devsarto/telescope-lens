@@ -49,10 +49,10 @@ class AlertSender
                 };
                 $results[$name] = true;
             } catch (\Throwable $e) {
-                $results[$name] = $e->getMessage();
+                $results[$name] = $this->failure($e);
                 LensLog::warning("{$name} alert failed", [
                     'issue_id'  => $issue->id ?? null,
-                    'exception' => $e->getMessage(),
+                    'exception' => $results[$name],
                 ]);
             }
         }
@@ -132,8 +132,8 @@ class AlertSender
                 };
                 $results[$name] = true;
             } catch (\Throwable $e) {
-                $results[$name] = $e->getMessage();
-                LensLog::warning("{$name} notice failed", ['exception' => $e->getMessage()]);
+                $results[$name] = $this->failure($e);
+                LensLog::warning("{$name} notice failed", ['exception' => $results[$name]]);
             }
         }
 
@@ -177,9 +177,7 @@ class AlertSender
 
         // Exception text leaves the server here (inboxes, Slack, third-party webhooks), and a
         // QueryException message carries the SQL with its bound values.
-        $scrub = fn (?string $text): ?string => $text !== null && config('telescope-lens.privacy.redact_alerts', true)
-            ? app(Redactor::class)->mask($text)
-            : $text;
+        $scrub = fn (?string $text): ?string => $this->scrub($text);
         $shortClass = $this->shortClass((string) ($issue->exception_class ?? 'Exception'));
 
         $headline = match ($reason) {
@@ -222,6 +220,25 @@ class AlertSender
                 'assignee'              => $issue->assignee ?? null,
             ],
         ];
+    }
+
+    private function scrub(?string $text): ?string
+    {
+        return $text !== null && config('telescope-lens.privacy.redact_alerts', true)
+            ? app(Redactor::class)->mask($text)
+            : $text;
+    }
+
+    /**
+     * Why a delivery failed, safe to keep (the alert history, the log) and to show: an HTTP
+     * client's error names the URL it called, and a webhook's URL is its secret. Every URL is cut
+     * down to its scheme and host (no credentials, path or query), and the rest is masked like any text that leaves the server.
+     */
+    private function failure(\Throwable $e): string
+    {
+        $message = preg_replace('~\b(https?://)(?:[^/\s@]+@)?([^/\s?#)]+)[^\s)]*~i', '$1$2', $e->getMessage()) ?? '';
+
+        return (string) $this->scrub($message);
     }
 
     public function issueUrl(int $issueId): string

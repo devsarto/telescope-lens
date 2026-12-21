@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Schema;
  *   • telescope_lens_queries: query patterns per hour (executions, time histogram, N+1 hits);
  *   • telescope_lens_alerts_sent: one row per alert or notice sent to a channel, and whether
  *     it got there.
+ *
+ * And one column on telescope_lens_issues, `regressed_in_release`: the release an issue came
+ * back in, which the Releases page lists it under (`last_release` moves on with every event).
  */
 return new class extends Migration
 {
@@ -62,7 +65,8 @@ return new class extends Migration
                 $table->unsignedInteger('executions')->default(0);
                 $table->unsignedInteger('runs')->default(0);
                 $table->unsignedInteger('n_plus_one')->default(0);
-                $table->unsignedBigInteger('total_ms')->default(0);
+                // Microseconds: most queries take under a millisecond.
+                $table->unsignedBigInteger('total_us')->default(0);
                 $table->unsignedInteger('max_ms')->default(0);
                 for ($i = 0; $i < 16; $i++) {
                     $table->unsignedInteger('h' . $i)->default(0);
@@ -87,6 +91,10 @@ return new class extends Migration
                 $table->index('issue_id', 'tl_alerts_sent_issue_index');
             });
         }
+
+        if ($schema->hasTable('telescope_lens_issues') && ! $schema->hasColumn('telescope_lens_issues', 'regressed_in_release')) {
+            $schema->table('telescope_lens_issues', fn (Blueprint $table) => $table->string('regressed_in_release', 100)->nullable());
+        }
     }
 
     public function down(): void
@@ -94,6 +102,9 @@ return new class extends Migration
         $schema = Schema::connection($this->getConnection() ?: config('database.default'));
         foreach (['telescope_lens_http', 'telescope_lens_queries', 'telescope_lens_alerts_sent'] as $table) {
             $schema->dropIfExists($table);
+        }
+        if ($schema->hasTable('telescope_lens_issues') && $schema->hasColumn('telescope_lens_issues', 'regressed_in_release')) {
+            $schema->table('telescope_lens_issues', fn (Blueprint $table) => $table->dropColumn('regressed_in_release'));
         }
     }
 };

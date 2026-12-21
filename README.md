@@ -203,8 +203,10 @@ On **Jobs**, each job class has its attempts, how many failed for good or were r
 delay, to its first attempt's start. Click a job: **Runs** lists each attempt of its latest
 jobs, newest first, with how it ended, how long it ran and waited, and why it failed. Click
 one to open that attempt on its timeline: the request or job that queued it, then what ran.
-The numbers are recorded with Performance (`TELESCOPE_LENS_PERFORMANCE=true`), one write per
-attempt; every run is in Explore either way, listed as the job that ran.
+Tick **Failed for good only** to list the failures themselves, however many jobs ran since.
+A job retried with `queue:retry` keeps its earlier attempts, and the retry is numbered on from
+them. The numbers are recorded with Performance (`TELESCOPE_LENS_PERFORMANCE=true`), one
+statement per attempt; every run is in Explore either way, listed as the job that ran.
 
 ### Find the slow requests behind a route
 
@@ -403,9 +405,9 @@ Default prefix: `/telescope-lens`
 | `GET` | `/overview` | What needs attention in a period, the latest release and a health line — `hours` |
 | `GET` | `/badges` | Job classes with a failure and alert deliveries that failed, in the last 24 hours |
 | `GET` | `/jobs` | Per job class (and connection and queue): attempts, failed, retried, run time and queue wait — `hours`, `sort` (default `attention`), `environment` |
-| `GET` | `/jobs/runs` | A job class's latest attempts, with outcome, times and issue — `name` (required), `hours`, `limit`, `connection`, `queue` |
+| `GET` | `/jobs/runs` | A job class's latest attempts in the period, with outcome, times and issue — `name` (required), `hours`, `limit`, `connection`, `queue`, `outcome` (`failed`: only the attempts that failed for good) |
 | `GET` | `/http` | Outgoing calls per host: calls, failed, 4xx, answer time p50 / p95 / slowest — `hours`, `sort` (default `failed`), `environment` |
-| `GET` | `/queries` | Query patterns: total time, executions, per run, N+1, p95, call site, `family_hash` — `hours`, `sort` (default `total_ms`), `environment` |
+| `GET` | `/queries` | The first 100 query patterns in the order asked for: total time, executions, per run, N+1, p95, call site, `family_hash`; `summary.patterns` is how many there are — `hours`, `sort` (default `total_ms`), `dir` (`asc`; default `desc`), `environment` |
 | `GET` | `/alerts` | Alert history with per-channel counts — `hours` (default 168), `channel`, `delivered` (`0` or `1`) |
 | `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
 | `POST` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |

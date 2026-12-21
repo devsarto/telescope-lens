@@ -2,10 +2,12 @@
 
 namespace DevSarto\TelescopeLens\Http\Controllers;
 
+use DevSarto\TelescopeLens\Http\Concerns\ReadsQueryParameters;
 use DevSarto\TelescopeLens\Services\Alerts\AlertHistory;
 use DevSarto\TelescopeLens\Services\Issues\ReleaseTracker;
 use DevSarto\TelescopeLens\Services\OverviewReport;
 use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
+use DevSarto\TelescopeLens\Services\Performance\Period;
 use DevSarto\TelescopeLens\Services\Performance\WorkReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +16,8 @@ use Illuminate\Routing\Controller;
 /** The read-only pages: Overview, Releases, Outbound HTTP, Queries and Alerts. */
 class PagesController extends Controller
 {
+    use ReadsQueryParameters;
+
     public function overview(Request $request, OverviewReport $report): JsonResponse
     {
         return response()->json($report->build($this->hours($request)));
@@ -27,12 +31,12 @@ class PagesController extends Controller
 
     public function releaseIssues(Request $request, ReleaseTracker $releases): JsonResponse
     {
-        $version = (string) $request->query('version', '');
+        $version = $this->text($request, 'version');
         if ($version === '' || mb_strlen($version) > 100) {
             return response()->json(['error' => 'Give the release\'s version, as the Releases tab lists it.'], 422);
         }
 
-        return response()->json($releases->issues((string) $request->query('app', ''), (string) $request->query('environment', ''), $version));
+        return response()->json($releases->issues($this->text($request, 'app'), $this->text($request, 'environment'), $version));
     }
 
     public function http(Request $request, WorkReport $report): JsonResponse
@@ -40,7 +44,7 @@ class PagesController extends Controller
         $hours = $this->hours($request);
 
         return response()->json(['enabled' => PerformanceRecorder::enabled(), 'hours' => $hours]
-            + $report->hosts($hours, (string) $request->query('sort', 'failed'), $request->query('environment') ?: null));
+            + $report->hosts($hours, $this->text($request, 'sort', 'failed'), $this->filter($request, 'environment')));
     }
 
     public function queries(Request $request, WorkReport $report): JsonResponse
@@ -48,24 +52,24 @@ class PagesController extends Controller
         $hours = $this->hours($request);
 
         return response()->json(['enabled' => PerformanceRecorder::enabled(), 'hours' => $hours]
-            + $report->queries($hours, (string) $request->query('sort', 'total_ms'), $request->query('environment') ?: null));
+            + $report->queries($hours, $this->text($request, 'sort', 'total_ms'), $this->filter($request, 'environment'), 100, $this->text($request, 'dir') === 'asc'));
     }
 
     public function alerts(Request $request, AlertHistory $history): JsonResponse
     {
-        $hours     = max(1, min((int) $request->query('hours', 168), 24 * 90));
-        $delivered = match ($request->query('delivered')) {
+        $hours     = $this->whole($request, 'hours', 168, 1, 24 * 90);
+        $delivered = match ($this->text($request, 'delivered')) {
             '1', 'true'  => true,
             '0', 'false' => false,
             default      => null,
         };
 
         return response()->json(['hours' => $hours, 'enabled' => (bool) config('telescope-lens.alerts.enabled', true)]
-            + $history->recent($hours, $request->query('channel') ?: null, $delivered));
+            + $history->recent($hours, $this->filter($request, 'channel'), $delivered));
     }
 
     private function hours(Request $request): int
     {
-        return max(1, min((int) $request->query('hours', 24), 720));
+        return $this->whole($request, 'hours', 24, 1, Period::MAX_HOURS);
     }
 }

@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Which releases have been seen, and what each one brought: issues that first
- * appeared in it, and issues still open that were last seen in it.
+ * appeared in it, issues that came back in it, and issues still open that were last seen in it.
  */
 class ReleaseTracker
 {
@@ -75,7 +75,9 @@ class ReleaseTracker
 
     /**
      * What a release brought: the issues first seen in it, and those that came back in it
-     * (resolved, then seen again with this release last), each with its counts.
+     * (resolved, then seen again while this release ran: `regressed_in_release`), each with its
+     * counts. An issue that came back stays under the release it came back in, whichever
+     * releases see it afterwards.
      *
      * @return array{new: list<array<string, mixed>>, regressed: list<array<string, mixed>>}
      */
@@ -101,9 +103,19 @@ class ReleaseTracker
 
         return [
             'new'       => $base()->where('first_release', $version)->orderByDesc('occurrences')->limit($limit)->get($columns)->map($row)->all(),
-            'regressed' => $base()->where('last_release', $version)->where('first_release', '!=', $version)->whereNotNull('regressed_at')
-                ->orderByDesc('regressed_at')->limit($limit)->get($columns)->map($row)->all(),
+            'regressed' => $this->orNone(fn () => $base()->where('regressed_in_release', $version)
+                ->orderByDesc('regressed_at')->limit($limit)->get($columns)->map($row)->all()),
         ];
+    }
+
+    /** A list that needs a column of a later migration: none until it has run. */
+    private function orNone(\Closure $read): array
+    {
+        try {
+            return $read();
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     private function upsert(string $app, string $environment, string $version, string $at): void

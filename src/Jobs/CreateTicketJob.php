@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Jobs;
 
 use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Services\Integrations\TicketCreator;
+use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -35,11 +36,10 @@ class CreateTicketJob implements ShouldQueue
     public function handle(TicketCreator $tickets): void
     {
         try {
-            if ($this->action === 'regression') {
-                $tickets->commentRegression($this->issueId, $this->target, $this->regression ?? null);
-            } else {
-                $tickets->createIfMissing($this->issueId, $this->target, 'auto');
-            }
+            // The call to the tracker is Lens's own, not the application's traffic on Outbound HTTP.
+            PerformanceRecorder::outside(fn () => $this->action === 'regression'
+                ? $tickets->commentRegression($this->issueId, $this->target, $this->regression ?? null)
+                : $tickets->createIfMissing($this->issueId, $this->target, 'auto'));
         } catch (\Throwable $e) {
             // Jira having a bad minute must not mean this issue never gets its bug.
             if ($this->attempt < self::MAX_ATTEMPTS && $this->runsOnRealQueue()) {

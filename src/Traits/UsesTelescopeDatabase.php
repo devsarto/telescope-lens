@@ -22,4 +22,16 @@ trait UsesTelescopeDatabase
         return DB::connection($this->getTelescopeConnection())
             ->table($table);
     }
+
+    /**
+     * A write whose failure the caller swallows. Inside a transaction (Lens's own, or one the
+     * application has open around a sync job) it runs in a savepoint: on PostgreSQL a failed
+     * statement otherwise leaves the whole transaction aborted, and the caller's next query fails.
+     */
+    protected function bestEffort(\Closure $write): void
+    {
+        $connection = DB::connection($this->getTelescopeConnection());
+
+        $connection->transactionLevel() > 0 ? $connection->transaction($write) : $write();
+    }
 }

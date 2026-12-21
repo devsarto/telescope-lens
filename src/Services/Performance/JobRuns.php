@@ -10,13 +10,18 @@ use DevSarto\TelescopeLens\Support\Timestamp;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
 /**
- * The runs behind a job's numbers on the Jobs page: each attempt of the latest jobs of that
- * class Telescope still holds, newest first, each one a link to its own timeline in Explore.
+ * The runs behind a job's numbers on the Jobs page: each attempt, in the period, of the latest
+ * jobs of that class Telescope still holds, newest first, each one a link to its own timeline
+ * in Explore. Asked for the failures, it lists the jobs that failed for good instead of the
+ * latest ones, so the Failed count leads to the runs it counts however busy the job is.
  *
- * Jobs are found by their class tag (JobTag::forClass), and each attempt's batch by its run
- * tag: indexed lookups, a handful of queries whatever the number of jobs. A run that threw
- * carries the issue its exception was grouped into. Jobs queued before the tag existed are not
- * listed; their runs are still in Explore.
+ * Jobs are found by their class tag (JobTag::forClass), the failed ones by the tag Telescope
+ * adds to them (JobTag::FAILED), and each attempt's batch by its run tag: indexed lookups, a
+ * handful of queries whatever the number of jobs. The period is the rollup's (Period), and
+ * goes by when an attempt ran, not when its job was queued: a job queued days ago that failed
+ * today is counted today, and listed today. A run that threw carries the issue its exception
+ * was grouped into. Jobs queued before the class tag existed are not listed; their runs are
+ * still in Explore.
  */
 class JobRuns
 {
@@ -30,31 +35,38 @@ class JobRuns
     /**
      * @return array{runs: list<array<string, mixed>>, jobs: int}
      */
-    public function find(string $name, int $hours, int $limit = 30, ?string $connection = null, ?string $queue = null): array
+    public function find(string $name, int $hours, int $limit = 30, ?string $connection = null, ?string $queue = null, bool $failedOnly = false): array
     {
         $limit    = max(1, min($limit, 100));
         $narrowed = $connection !== null || $queue !== null;
+        $tagged   = fn (string $tag) => $this->telescopeQuery('telescope_entries_tags')->where('tag', $tag)->select('entry_uuid');
+        $since    = Period::since($hours)->getTimestamp();
+        // Asked for the failures: the attempts that failed for good, not the releases before them.
+        $inPeriod = fn (array $attempt) => isset($attempt['started_at']) && strtotime((string) $attempt['started_at']) >= $since
+            && (! $failedOnly || ($attempt['outcome'] ?? null) === 'failed');
+
+        $attempts = [];
         $jobs     = $this->telescopeQuery()
             ->where('type', 'job')
-            ->where('created_at', '>=', now()->subHours(max(1, $hours))->toDateTimeString())
-            ->whereIn('uuid', $this->telescopeQuery('telescope_entries_tags')
-                ->where('tag', JobTag::forClass($name))
-                ->select('entry_uuid'))
+            ->whereIn('uuid', $tagged(JobTag::forClass($name)))
+            ->when($failedOnly, fn ($q) => $q->whereIn('uuid', $tagged(JobTag::FAILED)))
             ->orderByDesc('sequence')
             // One class on several queues: its jobs are told apart by their content, so read more.
             ->limit($narrowed ? 100 : $limit)
             ->get()
             ->each(fn ($job) => $job->decoded = json_decode((string) $job->content, true) ?: [])
             ->filter(fn ($job) => ($connection === null || ($job->decoded['connection'] ?? null) === $connection)
-                && ($queue === null || ($job->decoded['queue'] ?? 'default') === $queue))
+                && ($queue === null || JobContent::queueName($job->decoded['queue'] ?? 'default') === $queue))
+            // The job's attempts that ran in the period; a job with none is not one of the period's.
+            ->filter(function ($job) use (&$attempts, $inPeriod) {
+                $attempts[$job->uuid] = array_values(array_filter(JobContent::attempts($job->decoded), $inPeriod));
+
+                return $attempts[$job->uuid] !== [];
+            })
             ->take($limit)
             ->values();
 
-        $attempts = [];
-        foreach ($jobs as $job) {
-            $attempts[$job->uuid] = JobContent::attempts($job->decoded);
-        }
-        $batches = $this->correlation->runsOfMany(array_map(fn (array $list) => count($list) ?: 1, $attempts));
+        $batches = $this->correlation->runsOfMany(array_map(fn (array $list) => array_column($list, 'attempt'), $attempts));
 
         $runs = [];
         foreach ($jobs as $job) {

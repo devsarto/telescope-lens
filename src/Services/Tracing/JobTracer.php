@@ -9,12 +9,14 @@ use DevSarto\TelescopeLens\Span;
 use DevSarto\TelescopeLens\Support\JobContent;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobReleasedAfterException;
+use Illuminate\Queue\Events\JobRetryRequested;
 use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Events\WorkerStopping;
@@ -49,10 +51,13 @@ use Throwable;
  * whatever the worker stores next, often another job's run) nor once it times out (the worker
  * kills itself), and when a job fails for good it stores before the worker has reported the
  * exception, which is then not recorded. So those attempts are stored here, after the report:
- * at the worker's next loop, or when it stops (a timeout stops it). For a final failure,
- * Telescope's own store is held back by counting one more job in progress, which it counts
- * down on the failure. (A worker run with --once ends there, and Telescope stores what is
- * left when the process ends.)
+ * at the worker's next loop, when it stops (a timeout stops it), or when the process ends (a
+ * worker run with --once, as `queue:listen` runs each job, has no next loop). For a final
+ * failure, Telescope's own store is held back by counting one more job in progress, which it
+ * counts down on the failure.
+ *
+ * A job retried with `queue:retry` keeps its entry: RetryStamp renews its stamp with the
+ * attempts it has made, and its attempts are numbered on from there.
  *
  * The listeners are added in the service provider's register(), before Telescope's boot()
  * adds the ones that store the worker's batch, so what is written here is stored with it.
@@ -92,10 +97,16 @@ final class JobTracer
         $events->listen(JobReleasedAfterException::class, fn (JobReleasedAfterException $event) => $this->quietly(fn () => $this->released($event->job, $this->backoff($event), $event->connectionName)));
         $events->listen([JobProcessed::class, JobFailed::class], fn (JobProcessed|JobFailed $event) => $this->quietly(fn () => $this->ended($event)));
         $events->listen(JobTimedOut::class, fn (JobTimedOut $event) => $this->quietly(fn () => $this->timedOut($event->job, $event->connectionName)));
+        $events->listen(JobRetryRequested::class, fn (JobRetryRequested $event) => $this->quietly(fn () => $this->container->make(RetryStamp::class)->apply($event)));
         // Returning nothing: the worker pauses when a Looping listener returns false.
         $events->listen([Looping::class, WorkerStopping::class], function () {
             $this->quietly(fn () => $this->storePending());
         });
+        // A worker run with --once has no next loop: its process ends. Added here, in register(),
+        // so it runs before the callback Telescope's boot() adds to store what is left.
+        if ($this->container instanceof Application) {
+            $this->container->terminating(fn () => $this->quietly(fn () => $this->storePending()));
+        }
     }
 
     /**
@@ -138,17 +149,19 @@ final class JobTracer
             return;
         }
 
-        $now     = Carbon::now();
-        $attempt = max(1, (int) $this->ask(fn () => $event->job->attempts(), 1));
+        $now   = Carbon::now();
+        $stamp = $this->stampOf($event->job);
+        // The queue counts from 1 again after `queue:retry`; the stamp carries what came before.
+        $try   = max(1, (int) $this->ask(fn () => $event->job->attempts(), 1));
 
         $this->running[$uuid] = [
             'clock'      => microtime(true),
             'started_at' => $now->format('Y-m-d\TH:i:s.uP'),
-            'attempt'    => $attempt,
+            'attempt'    => $try + max(0, (int) ($stamp['attempts'] ?? 0)),
             // A sync job runs in its caller, without waiting on a queue.
-            'wait_ms'    => $attempt === 1 && $event->connectionName !== 'sync' ? $this->firstWait($event->job, $now) : null,
+            'wait_ms'    => $try === 1 && $event->connectionName !== 'sync' ? $this->firstWait($event->job, $stamp, $now) : null,
             'name'       => (string) $this->ask(fn () => $event->job->resolveName(), 'UnknownJob'),
-            'queue'      => (string) $this->ask(fn () => $event->job->getQueue(), ''),
+            'queue'      => JobContent::queueName((string) $this->ask(fn () => $event->job->getQueue(), '')),
             'connection' => (string) $event->connectionName,
         ];
 
@@ -302,7 +315,7 @@ final class JobTracer
     {
         foreach (Telescope::$entriesQueue as $entry) {
             if ($entry instanceof IncomingEntry) {
-                $entry->tags([JobTag::for($uuid, $attempt)]);
+                $entry->tags(JobTag::forRun($uuid, $attempt));
 
                 return;
             }
@@ -321,19 +334,36 @@ final class JobTracer
         ], fn ($value) => $value !== null);
     }
 
-    /** From when the job was queued, less the delay it was queued with, to now. */
-    private function firstWait(Job $job, Carbon $now): ?float
+    /**
+     * From when the job was queued (or queued again by a retry), less the delay it was queued
+     * with, to now.
+     *
+     * @param  array<string, mixed>  $stamp
+     */
+    private function firstWait(Job $job, array $stamp, Carbon $now): ?float
     {
-        $payload  = $this->ask(fn () => $job->payload(), []);
-        $stamp    = is_array($payload[self::PAYLOAD_KEY] ?? null) ? $payload[self::PAYLOAD_KEY] : [];
         $queuedAt = $stamp['queued_at'] ?? null;
         if (! is_numeric($queuedAt)) {
             return null;
         }
-        // The queue's own record of the delay when it keeps one (Laravel 12), else the job's.
-        $delay = is_numeric($payload['delay'] ?? null) ? (int) $payload['delay'] : (int) ($stamp['delay'] ?? 0);
+        // A retry is pushed with no delay, whatever the first dispatch had. Else the queue's own
+        // record of the delay when it keeps one (Laravel 12), or the job's.
+        $payload = $this->ask(fn () => $job->payload(), []);
+        $delay   = match (true) {
+            isset($stamp['attempts'])                => 0,
+            is_numeric($payload['delay'] ?? null)    => (int) $payload['delay'],
+            default                                  => (int) ($stamp['delay'] ?? 0),
+        };
 
         return max(0.0, round(((float) $now->format('U.u') - (float) $queuedAt - $delay) * 1000, 1));
+    }
+
+    /** @return array<string, mixed> what stamp() or RetryStamp put in the job's payload */
+    private function stampOf(Job $job): array
+    {
+        $stamp = $this->ask(fn () => $job->payload()[self::PAYLOAD_KEY] ?? null, null);
+
+        return is_array($stamp) ? $stamp : [];
     }
 
     private function entryUuid(Job $job): ?string

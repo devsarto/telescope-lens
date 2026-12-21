@@ -12,8 +12,10 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   hourly numbers. `telescope-lens:status` reports it missing until then.
 - Migration `000010` adds three more tables: `telescope_lens_http` (outgoing calls per host
   and hour), `telescope_lens_queries` (query patterns per hour) and `telescope_lens_alerts_sent`
-  (alert history). The same `php artisan migrate` runs it. Without them the HTTP, Queries
-  and Alerts pages stay empty and nothing else changes.
+  (alert history), and one column, `telescope_lens_issues.regressed_in_release` (the release
+  an issue came back in). The same `php artisan migrate` runs it. Until then the HTTP, Queries
+  and Alerts pages stay empty and Releases lists no issue as having come back; nothing else
+  changes. An issue that came back before this version is not listed under a release.
 - Lens now opens on the **Overview**. A link with no `view` but with a search or filter still
   opens Explore, as before. Pass `?view=explore` to open Explore with nothing in it.
 
@@ -23,27 +25,35 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   new issues and issues that came back, failing jobs and scheduled tasks, routes answering 5xx
   or slower than `slow_request_ms`, failing outgoing hosts, and alerts that did not get
   through. Each group shows at most 5 rows and links to the page with the rest. It also shows
-  the latest release and a 24-hour footer. What is fine stays off the page.
+  the latest release and a footer with the period's totals. What is fine stays off the page.
 - **Releases page.** Every release reported (`TELESCOPE_LENS_RELEASE`, the git commit, or
   `telescope-lens:release`) with when it was deployed. Open one to see the issues first seen
-  in it and the resolved issues that came back in it (`GET /releases/issues?version=`).
+  in it and the resolved issues that came back in it (`GET /releases/issues?version=`). An
+  issue stays under the release it came back in, whichever releases see it afterwards.
 - **Outbound HTTP page.** Calls your application made, per host: calls, failed (a 5xx or no
   answer), 4xx, when it last failed, and p50 / p95 / slowest answer time. Failing hosts come
   first. Click a host to see its calls in Explore: each outgoing call is tagged
-  `host:<host>`. Lens's own alert deliveries are not counted.
+  `host:<host>`. Lens's own calls (alert deliveries, tickets, embeddings, the vector store,
+  events sent to a monitor) are not counted, or tagged.
 - **Queries page.** Query patterns: total time, executions, per run, how many runs hit them
-  as an N+1, p95 and slowest, with the call site. Up to 10 patterns per request or job
-  attempt, the costliest. Click one to list its statements in Explore. Queries now set
-  Telescope's `family_hash` column (the md5 of the SQL), so this lookup uses its index, and
-  Explore gains a `family_hash` filter.
+  as an N+1 (a `select` run at least `n_plus_one_threshold` times, as for the N+1 issue), p95
+  and slowest, with the call site. A pattern holds no value: values written into the SQL
+  (`where email = 'a@b.c'`, `where id = 42`) are stored as `?`, like bound ones, and lists and
+  multi-row inserts of any length are one pattern. Up to 10 patterns per request or job
+  attempt, the costliest, and at most 2,000 new patterns an hour. Time is kept in
+  microseconds, so queries under a millisecond add up. The queue worker's own statements (on
+  the `jobs`, `failed_jobs` and `job_batches` tables) are left out. The page lists the first 100 patterns in the order you sort by
+  (`sort`, `dir`), and says so when there are more. Click one to list its statements in
+  Explore. Queries now set Telescope's `family_hash` column (the md5 of the SQL), so this
+  lookup uses its index, and Explore gains a `family_hash` filter.
 - **Alerts page.** Every alert and notice Lens sent: channel, why, what, and whether it got
   through (with the error when it did not). Per-channel counts sit on top, and a filter shows
   only the deliveries that failed. Kept `alerts.history_days` days
   (`TELESCOPE_LENS_ALERT_HISTORY_DAYS`, default 30).
 - **One tab per page.** Overview, Issues, Explore, Releases, Performance, Jobs, HTTP,
   Queries and Alerts. Jobs and Alerts carry a count of what failed in the last 24 hours. Each
-  page keeps its period, sort and open row in the URL. Back and Forward step through them, and a
-  link opens the same view.
+  page keeps its period, sort (from a column head or a summary figure) and open row (a job, a
+  release) in the URL. Back and Forward step through them, and a link opens the same view.
 - **Explore from a page.** Opening a job attempt, a host's calls or a query's statements shows
   a bar in Explore with what you are looking at, "Back to <page>" and "Show all entries".
   Leaving restores the search you had before. Job rows in Explore show how the attempt ended
@@ -54,17 +64,27 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 - **Jobs page.** Every queued job class with its attempts, failures for good, retries
   (released, timed out), run time and queue wait (p50 / p95, from a histogram per hour, as for
   routes), sync jobs included (they do not wait). Recorded with the performance numbers
-  (`TELESCOPE_LENS_PERFORMANCE=true`): one write per attempt, kept `performance.retention_days`,
-  skipped by agents. Click a job to list each attempt of its latest jobs, and one to open that
-  attempt's timeline. Jobs are tagged with their class when queued (`lens:job-class:<class>`)
-  so a job's runs are an indexed lookup; jobs queued before are only in Explore.
+  (`TELESCOPE_LENS_PERFORMANCE=true`): one statement per attempt (two for the first of an
+  hour), never recorded by Telescope and never able to abort a transaction of yours, kept
+  `performance.retention_days`, skipped by agents. Click a job to list each attempt of its
+  latest jobs in the period, or only the attempts that failed for good
+  (`GET /jobs/runs?outcome=failed`), and one to open that attempt's timeline. Runs are listed
+  by when they ran, like the counts, not by when the job was queued. A job not finished yet
+  is labelled Queued. Jobs are tagged with their class when queued
+  (`lens:job-class:<class>`) so a job's runs are an indexed lookup; jobs queued before are
+  only in Explore.
 - **Queued jobs across workers.** Each attempt of a queued job is recorded on its Telescope entry:
-  `attempt`, and per attempt (at most 10, `lens_attempt_<n>`) its outcome (processed, released,
+  `attempt`, and per attempt (the first 10 as `lens_attempt_<n>`, then only the latest, as
+  `lens_attempt_last`, so how the job ended is always kept) its outcome (processed, released,
   failed), start, run time, exception class, release backoff and queue wait. The first attempt waits
   from when it was queued (a `telescope_lens` stamp in the job payload, to the microsecond) less its
-  delay; a retry from its release plus the backoff. Each attempt's batch is tagged
-  `lens:job:<uuid>:<attempt>`, so every run of a job, the job that queued it and the request at the
-  top are found by index, not by reading JSON. The timeline, batch tree, explain and AI explain recognise a job's run from its
+  delay; a retry from its release plus the backoff. A job retried with `queue:retry` keeps its
+  attempts: the retry is numbered on from them and waits from the retry, not from the first
+  dispatch. A queue is recorded by its name where the worker is handed its URL (SQS). Each
+  attempt's batch is tagged `lens:job:<uuid>:<attempt>` and `lens:job-run`, also by a worker
+  that handles one job and exits (`queue:work --once`, `queue:listen`), so every run of a job,
+  the job that queued it and the request at the top are found by exact tags on the tag index,
+  on every database, not by reading JSON. The timeline, batch tree, explain and AI explain recognise a job's run from its
   batch id alone (`dispatch_batch_id` still accepted), and `/sequence` gains `job` and
   `parent_jobs`. MCP `get_sequence` accepts `job_uuid` and names the job, its attempts and what
   queued it; `get_telescope_entry` shows where a job ran and its attempts.

@@ -24,9 +24,8 @@ class JobsReport
      */
     public function overview(int $hours = 24, string $sort = 'attention', ?string $environment = null): array
     {
-        $hours = max(1, min($hours, 24 * 30));
-        $rows  = $this->telescopeQuery('telescope_lens_jobs')
-            ->where('bucket', '>=', now()->startOfHour()->subHours($hours - 1)->toDateTimeString())
+        $rows = $this->telescopeQuery('telescope_lens_jobs')
+            ->where('bucket', '>=', Period::since($hours)->toDateTimeString())
             ->when($environment, fn ($q) => $q->where('environment', $environment))
             ->get();
 
@@ -51,6 +50,17 @@ class JobsReport
             : fn ($a, $b) => ($b[$sort] ?? '') <=> ($a[$sort] ?? ''));
 
         return ['jobs' => $out, 'summary' => $this->numbers($total) + ['jobs' => count($jobs)]];
+    }
+
+    /** How many jobs (a class on a queue) failed for good in the period: the nav's count, without the histograms. */
+    public function failing(int $hours = 24): int
+    {
+        return $this->telescopeQuery('telescope_lens_jobs')
+            ->where('bucket', '>=', Period::since($hours)->toDateTimeString())
+            ->where('failed', '>', 0)
+            ->groupBy('name', 'queue', 'connection')
+            ->get(['name', 'queue', 'connection'])
+            ->count();
     }
 
     public function prune(int $days): int

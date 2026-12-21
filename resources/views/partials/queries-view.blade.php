@@ -12,22 +12,25 @@
                         <p class="ts-pg-empty" x-show="!pages.queries.data.queries.length">No query was counted in this period.</p>
 
                         <div class="ts-pg-summary" x-show="pages.queries.data.queries.length" :class="{ 'ts-stale': pages.queries.status === 'refreshing' }">
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.queries[0] === 'total_ms'" @click="pageSort.queries = ['total_ms', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.queries[0] === 'total_ms'" @click="setSort('queries', 'total_ms')">
                                 <span class="ts-pg-stat-label">Time in queries</span>
                                 <span class="ts-pg-stat-value" x-text="fastMs(pages.queries.data.summary.total_ms)"></span>
                                 <span class="ts-pg-stat-sub" x-text="plural(pages.queries.data.summary.patterns, 'pattern')"></span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.queries[0] === 'executions'" @click="pageSort.queries = ['executions', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.queries[0] === 'executions'" @click="setSort('queries', 'executions')">
                                 <span class="ts-pg-stat-label">Executions</span>
                                 <span class="ts-pg-stat-value" x-text="compactNumber(pages.queries.data.summary.executions)"></span>
                                 <span class="ts-pg-stat-sub">all patterns together</span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.queries[0] === 'n_plus_one'" @click="pageSort.queries = ['n_plus_one', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.queries[0] === 'n_plus_one'" @click="setSort('queries', 'n_plus_one')">
                                 <span class="ts-pg-stat-label">Ran as N+1</span>
                                 <span class="ts-pg-stat-value" :class="{ warn: pages.queries.data.summary.n_plus_one > 0 }" x-text="compactNumber(pages.queries.data.summary.n_plus_one)"></span>
                                 <span class="ts-pg-stat-sub">requests or jobs</span>
                             </button>
                         </div>
+
+                        <p class="ts-pg-empty" x-show="pageCut('queries')" aria-live="polite"
+                            x-text="`The first ${pages.queries.data.queries.length} of ${compactNumber(pages.queries.data.summary.patterns)} patterns in this order. Sort by another column to list its first ${pages.queries.data.queries.length}.`"></p>
 
                         <div class="ts-perf-table-wrap" x-show="pages.queries.data.queries.length" :class="{ 'ts-stale': pages.queries.status === 'refreshing' }">
                             <table class="ts-perf-table ts-pg-table">
@@ -64,9 +67,9 @@
                         <details class="ts-legend" x-show="pages.queries.data.queries.length">
                             <summary>How these are measured</summary>
                             <dl>
-                                <dt>Pattern</dt><dd>A query with its values as <code>?</code>; <code>in (?, ?, ?)</code> and <code>in (?, ?)</code> are one pattern. Telescope's and Lens's own queries are left out.</dd>
+                                <dt>Pattern</dt><dd>A query with its values as <code>?</code>, whether they were bound or written into the SQL; <code>in (?, ?, ?)</code> and <code>in (?, ?)</code> are one pattern, and so are inserts of several rows, however many. Telescope's and Lens's own queries are left out, and so are the queue worker's own (on the jobs, failed-jobs and job-batches tables).</dd>
                                 <dt>Counted</dt><dd>In requests and queued jobs. Each one counts its 10 costliest patterns, so a pattern that is never among a run's 10 costliest is not listed.</dd>
-                                <dt>N+1</dt><dd>Runs that executed it at least <code>performance.n_plus_one_threshold</code> times (10 by default).</dd>
+                                <dt>N+1</dt><dd>Runs that executed one <code>select</code> of the pattern at least <code>performance.n_plus_one_threshold</code> times (10 by default): the runs that raise an N+1 issue.</dd>
                                 <dt>Where</dt><dd>The first line of your code that ran it, as first seen in the hour.</dd>
                                 <dt>Explore</dt><dd>A pattern opens the statements Telescope still holds with the same SQL as its first one.</dd>
                             </dl>
