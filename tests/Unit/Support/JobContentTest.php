@@ -16,12 +16,37 @@ it('reads the failure message from the array Telescope stores, or an older strin
         ->and(JobContent::failureMessage([]))->toBeNull();
 });
 
-it('keeps each attempt under its own key, and no more than the cap', function () {
+it('keeps each attempt under its own key up to the cap, and after it only the latest', function () {
+    $past = JobContent::MAX_ATTEMPTS + 1;
+
     expect(JobContent::attemptChange(1, ['outcome' => 'processed']))
         ->toBe(['lens_attempt_1' => ['attempt' => 1, 'outcome' => 'processed']])
-        ->and(JobContent::attemptChange(JobContent::MAX_ATTEMPTS + 1, ['outcome' => 'released']))->toBe([])
+        ->and(JobContent::attemptChange($past, ['outcome' => 'released']))->toBe(['lens_attempt_last' => ['attempt' => $past, 'outcome' => 'released']])
+        ->and(JobContent::attemptChange($past + 1, ['outcome' => 'failed']))->toBe(['lens_attempt_last' => ['attempt' => $past + 1, 'outcome' => 'failed']])
         ->and(JobContent::attemptChange(0, ['outcome' => 'released']))->toBe([]);
 });
+
+it('lists the latest attempt past the cap after the ones kept, and knows the job\'s latest attempt', function () {
+    $content = [
+        'lens_attempt_1'    => ['attempt' => 1, 'outcome' => 'released'],
+        'lens_attempt_last' => ['attempt' => 14, 'outcome' => 'failed'],
+    ];
+
+    expect(array_column(JobContent::attempts($content), 'outcome', 'attempt'))->toBe([1 => 'released', 14 => 'failed'])
+        ->and(JobContent::lastAttempt($content))->toBe(14)
+        ->and(JobContent::lastAttempt(['attempt' => 3]))->toBe(3)
+        ->and(JobContent::lastAttempt([]))->toBe(0);
+});
+
+it('reads a queue\'s name from the URL an SQS worker is handed', function (string $given, string $name) {
+    expect(JobContent::queueName($given))->toBe($name);
+})->with([
+    'a name'            => ['orders', 'orders'],
+    'an SQS URL'        => ['https://sqs.eu-west-1.amazonaws.com/123456789012/orders', 'orders'],
+    'a FIFO queue'      => ['https://sqs.eu-west-1.amazonaws.com/123456789012/orders.fifo', 'orders.fifo'],
+    'a trailing slash'  => ['https://sqs.eu-west-1.amazonaws.com/123456789012/orders/', 'orders'],
+    'none'              => ['', ''],
+]);
 
 it('lists attempts in order and works out the wait after a release from its backoff', function () {
     $content = [

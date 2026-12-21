@@ -13,14 +13,19 @@ use Throwable;
  * It also reads the attempts Lens records on the entry (JobTracer). Telescope merges an
  * update into the content key by key, so each attempt is written under its own key,
  * `lens_attempt_<n>`: attempts recorded by different workers, in any order, never overwrite
- * each other, and no attempt needs the stored entry read first. At most MAX_ATTEMPTS are kept.
+ * each other, and no attempt needs the stored entry read first. The first MAX_ATTEMPTS are
+ * kept, and after them only the latest (`lens_attempt_last`): how a job that was tried many
+ * times ended is always on record.
  */
 final class JobContent
 {
     public const ATTEMPT_PREFIX = 'lens_attempt_';
 
-    /** Attempts kept per job; later ones still count in `attempt`, without their own record. */
+    /** Attempts kept per job under their own key; of the later ones, the latest is kept. */
     public const MAX_ATTEMPTS = 10;
+
+    /** The key of the latest attempt past MAX_ATTEMPTS: each one replaces the one before. */
+    public const LAST_ATTEMPT = self::ATTEMPT_PREFIX . 'last';
 
     /** The job class or display name. Older shapes (and other tools) used `displayName` or `job`. */
     public static function name(array $content): ?string
@@ -44,18 +49,37 @@ final class JobContent
     }
 
     /**
-     * The change that records one attempt, or none past MAX_ATTEMPTS.
+     * A queue's name as Telescope records it on the job's entry. SQS hands a worker the queue's
+     * URL (`https://sqs.…/123456789012/orders`): its name is the last part.
+     */
+    public static function queueName(?string $queue): string
+    {
+        $queue = (string) $queue;
+
+        return str_contains($queue, '://') ? (string) substr(strrchr(rtrim($queue, '/'), '/') ?: $queue, 1) : $queue;
+    }
+
+    /**
+     * The change that records one attempt: under its own key up to MAX_ATTEMPTS, then under
+     * LAST_ATTEMPT, where a later attempt replaces it.
      *
      * @param  array<string, mixed>  $record
      * @return array<string, array<string, mixed>>
      */
     public static function attemptChange(int $attempt, array $record): array
     {
-        if ($attempt < 1 || $attempt > self::MAX_ATTEMPTS) {
+        if ($attempt < 1) {
             return [];
         }
+        $key = $attempt <= self::MAX_ATTEMPTS ? self::ATTEMPT_PREFIX . $attempt : self::LAST_ATTEMPT;
 
-        return [self::ATTEMPT_PREFIX . $attempt => ['attempt' => $attempt] + $record];
+        return [$key => ['attempt' => $attempt] + $record];
+    }
+
+    /** The number of the job's latest attempt on record; 0 when it has not run. */
+    public static function lastAttempt(array $content): int
+    {
+        return max(0, (int) ($content['attempt'] ?? 0), ...array_column(self::attempts($content), 'attempt'));
     }
 
     /**

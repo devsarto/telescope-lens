@@ -115,6 +115,40 @@ it('reopens an issue resolved in the next release only when a different release 
     expect((int) lensIssues()->value('regressions'))->toBe(1);
 });
 
+it('keeps an issue under the release it came back in, whichever releases see it afterwards', function () {
+    $recorder = app(IssueRecorder::class);
+    $event    = fn () => workflowEvent('rel', ['fingerprint' => sha1('rel')]);
+    $cameBack = fn (string $version) => collect($this->getJson('/telescope-lens/releases/issues?' . http_build_query(['version' => $version, 'environment' => 'testing']))->json('regressed'))->pluck('id')->all();
+    release('v1');
+    $recorder->recordEvent($event());
+    $id = (int) lensIssues()->value('id');
+    $this->postJson("/telescope-lens/issues/{$id}/status", ['status' => 'resolved'])->assertOk();
+
+    release('v2');
+    $recorder->recordEvent($event());   // comes back in v2
+    release('v3');
+    $recorder->recordEvent($event());   // still open, seen again in v3
+
+    expect(lensIssues()->first())->toMatchArray(['regressed_in_release' => 'v2', 'last_release' => 'v3'])
+        ->and($cameBack('v2'))->toBe([$id])
+        ->and($cameBack('v3'))->toBe([]);
+});
+
+it('reopens an issue all the same when the column for its release is not migrated yet', function () {
+    $recorder = app(IssueRecorder::class);
+    release('v1');
+    $recorder->recordEvent(workflowEvent('rel', ['fingerprint' => sha1('rel')]));
+    $id = (int) lensIssues()->value('id');
+    $this->postJson("/telescope-lens/issues/{$id}/status", ['status' => 'resolved'])->assertOk();
+    Illuminate\Support\Facades\Schema::connection('testing')->table('telescope_lens_issues', fn ($table) => $table->dropColumn('regressed_in_release'));
+
+    release('v2');
+    $recorder->recordEvent(workflowEvent('rel', ['fingerprint' => sha1('rel')]));
+
+    expect(lensIssues()->first())->toMatchArray(['status' => 'unresolved', 'regressions' => 1])
+        ->and($this->getJson('/telescope-lens/releases/issues?version=v2&environment=testing')->assertOk()->json('regressed'))->toBe([]);
+});
+
 it('merges duplicates and counts later occurrences on the merged issue', function () {
     $recorder = app(IssueRecorder::class);
     $a = workflowEvent('first shape', ['fingerprint' => sha1('a'), 'user_key' => 'u1', 'tags' => ['tenant' => 'acme']]);

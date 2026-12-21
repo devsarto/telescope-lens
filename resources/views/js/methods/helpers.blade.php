@@ -108,8 +108,10 @@
         jobOutcome(entry) {
             if (entry.type !== 'job') return null;
             const c = entry.content || {};
-            const outcome = (entry.run_attempt ? c[`lens_attempt_${entry.run_attempt}`]?.outcome : null) || c.status;
-            return outcome ? { key: outcome === 'pending' ? 'running' : outcome, label: this.jobOutcomeLabel(outcome === 'pending' ? null : outcome) } : null;
+            // An attempt past the 10th is kept only while it is the latest (JobContent::LAST_ATTEMPT).
+            const last    = c.lens_attempt_last?.attempt === entry.run_attempt ? c.lens_attempt_last : null;
+            const outcome = (entry.run_attempt ? (c[`lens_attempt_${entry.run_attempt}`] || last)?.outcome : null) || c.status;
+            return outcome ? { key: outcome === 'pending' ? 'queued' : outcome, label: this.jobOutcomeLabel(outcome) } : null;
         },
 
         batchCardSub(entry) {

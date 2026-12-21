@@ -102,7 +102,7 @@ it('lists the runs behind a job\'s numbers, each opening its own attempt', funct
     workUntilEmpty();
 
     $flaky = storedJob(FlakyJob::class);
-    $runs  = app(\DevSarto\TelescopeLens\Services\Tracing\JobCorrelation::class)->runsOf($flaky->uuid);
+    $runs  = taggedRuns($flaky->uuid);
 
     expect(tagsOf($flaky->uuid))->toContain('lens:job-class:' . FlakyJob::class);
 
@@ -157,7 +157,8 @@ it('lists the runs of one queue of a job that runs on several', function () {
         ChildJob::dispatch()->onConnection('database')->onQueue('reports');
         ChildJob::dispatch()->onConnection('database');
     });
-    $this->artisan('queue:work', ['connection' => 'database', '--queue' => 'reports,default', '--stop-when-empty' => true]);
+    // --memory: a test process holds more than a worker's default 128 MB, which would stop it after one job.
+    $this->artisan('queue:work', ['connection' => 'database', '--queue' => 'reports,default', '--stop-when-empty' => true, '--sleep' => 0, '--memory' => 4096]);
 
     $runs = fn (string $queue) => $this->getJson('/telescope-lens/jobs/runs?' . http_build_query(['name' => ChildJob::class, 'connection' => 'database', 'queue' => $queue]))->json('jobs');
 

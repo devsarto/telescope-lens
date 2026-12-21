@@ -441,6 +441,7 @@ class IssueRecorder
             ]) === 1;
 
         if ($reopened) {
+            $this->regressedIn((int) $issue->id, $release);
             $this->activity((int) $issue->id, 'regressed', ['release' => $release], $occurredAt);
         }
 
@@ -560,13 +561,17 @@ class IssueRecorder
     }
 
     /**
-     * A write whose failure the caller swallows. In a savepoint, so that on PostgreSQL the failed
-     * statement cannot leave the surrounding transaction aborted (its commit would then be a silent
-     * rollback of the whole event).
+     * The release the issue came back in, for the Releases page. Its own write, never fatal: the
+     * column comes with a later migration than the issue's, and reopening must not wait for it.
      */
-    private function bestEffort(\Closure $write): void
+    private function regressedIn(int $issueId, ?string $release): void
     {
-        DB::connection($this->getTelescopeConnection())->transaction($write);
+        try {
+            $this->bestEffort(fn () => $this->telescopeQuery('telescope_lens_issues')
+                ->where('id', $issueId)->update(['regressed_in_release' => $release]));
+        } catch (\Throwable) {
+            // Not migrated yet: the issue is reopened all the same.
+        }
     }
 
     /** A line in the issue's history, written by the system. Never fatal. */

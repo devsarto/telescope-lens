@@ -23,12 +23,14 @@
 
         _pageUrl(name) {
             const h = this.pageHours[name];
+            // The server cuts a long list to its first rows, so it has to know the order asked for.
+            const [sort, dir] = this.pageSort[name] || [];
             return {
                 overview: `/overview?hours=${h}`,
                 releases: '/releases',
                 jobs:     `/jobs?hours=${h}`,
                 http:     `/http?hours=${h}`,
-                queries:  `/queries?hours=${h}`,
+                queries:  `/queries?hours=${h}&sort=${encodeURIComponent(sort)}&dir=${dir}`,
                 alerts:   `/alerts?hours=${h}${this.alertsFailedOnly ? '&delivered=0' : ''}`,
             }[name];
         },
@@ -50,6 +52,7 @@
                 page.status    = 'ok';
                 page.updatedAt = new Date();
                 if (name === 'jobs') this.loadJobRuns();
+                if (name === 'releases') this.loadReleaseIssues();
             } catch (e) {
                 if (request.signal.aborted) return;
                 page.status = 'error';
@@ -92,10 +95,24 @@
         },
 
         // ─── Sorting ──────────────────────────────────────
+        /** A column head: its column first, and the other way round when it is already. */
         sortBy(name, col) {
             const [current, dir] = this.pageSort[name];
-            this.pageSort[name]  = [col, current === col && dir === 'desc' ? 'asc' : 'desc'];
+            this.setSort(name, col, current === col && dir === 'desc' ? 'asc' : 'desc');
+        },
+
+        /** The one place a table's order changes (column heads, summary figures): kept in the URL. */
+        setSort(name, col, dir = 'desc') {
+            this.pageSort[name] = [col, dir];
             this._pushUrl();
+            // Only part of the list is here: the rows that come first in the new order are asked for.
+            if (this.pageCut(name)) this.loadPage(name);
+        },
+
+        /** Whether the server sent only the first rows of the list (Queries: 100 patterns). */
+        pageCut(name) {
+            const d = this.pages[name].data;
+            return name === 'queries' && !!d && d.summary.patterns > d.queries.length;
         },
 
         ariaSort(name, col) {
@@ -165,6 +182,13 @@
                 this.setView(ctx.back);
                 this.search();   // Explore as it was, for when they come back to it
             }
+        },
+
+        /** The bar belongs to its step in the browser's history: Back, Forward and a reload bring it back with the step. */
+        _restoreExploreContext(state) {
+            const ctx   = this.view === 'explore' ? state?.exploreContext : null;
+            const whole = ctx && typeof ctx.label === 'string' && typeof ctx.back === 'string' && ctx.saved && typeof ctx.saved.filters === 'object';
+            this.exploreContext = whole ? { ...ctx, applied: this._exploreKey() } : null;
         },
 
         _exploreKey() {

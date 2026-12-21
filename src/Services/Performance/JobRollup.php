@@ -3,13 +3,12 @@
 namespace DevSarto\TelescopeLens\Services\Performance;
 
 use DevSarto\TelescopeLens\TelescopeLens;
-use Laravel\Telescope\Telescope;
 
 /**
  * Adds each attempt of a queued job to its job's hourly rollup (`telescope_lens_jobs`): how it
  * ended, how long it ran, and how long it waited on the queue when that is known (a first
- * attempt queued while Telescope recorded; never a sync job, which does not wait). One write
- * per attempt, recorded by JobTracer when the attempt ends.
+ * attempt queued while Telescope recorded; never a sync job, which does not wait). One statement
+ * per attempt (two for the first of its hour), recorded by JobTracer when the attempt ends.
  *
  * On with the per-route rollups (`performance.enabled`); agents skip it, as they skip those.
  */
@@ -40,14 +39,13 @@ class JobRollup
             $max['max_wait_ms'] = $wait;
         }
 
-        // Not a query of the job's: Telescope would record it in the job's run.
-        Telescope::withoutRecording(fn () => $this->rollup->add('telescope_lens_jobs', [
+        $this->rollup->add('telescope_lens_jobs', [
             'app'         => '',
             'environment' => mb_substr((string) app()->environment(), 0, 50),
             'name'        => mb_substr($name, 0, 255),
             'queue'       => mb_substr($queue, 0, 100),
             'connection'  => mb_substr($connection, 0, 50),
             'bucket'      => now()->startOfHour()->toDateTimeString(),
-        ], $add, $max));
+        ], $add, $max);
     }
 }

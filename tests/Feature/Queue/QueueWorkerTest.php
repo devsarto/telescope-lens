@@ -49,7 +49,7 @@ function queueFromApp(Closure $dispatch): void
 /** The batches tagged as the job's runs, by attempt. @return array<int, string> */
 function taggedBatches(string $jobUuid): array
 {
-    return app(JobCorrelation::class)->runsOf($jobUuid);
+    return taggedRuns($jobUuid);
 }
 
 it('follows a request to its job and the job it queued, across workers, from the worker batch alone', function () {

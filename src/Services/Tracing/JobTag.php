@@ -14,6 +14,11 @@ use Laravel\Telescope\Telescope;
  * last run only; the tag makes "which job, which attempt ran in this batch" and "where did
  * each attempt of this job run" indexed lookups instead of scans of job entries.
  *
+ * The same entry also carries `lens:job-run`, the same for every run: "is this entry a job's
+ * run" is then a lookup of one exact tag. A `like 'lens:job:%'` cannot use the tag index on
+ * SQLite, or on PostgreSQL unless the database's collation is C, and Explore asks it of every
+ * page it lists.
+ *
  * The job's own entry is tagged with its class when it is queued, `lens:job-class:<class>`,
  * so the Jobs page lists a job's recent runs by index, as Performance does a route's requests.
  */
@@ -21,7 +26,13 @@ final class JobTag
 {
     public const PREFIX = 'lens:job:';
 
+    /** On the entry that carries a run's tag: every run's, whatever the job and attempt. */
+    public const RUN = 'lens:job-run';
+
     public const CLASS_PREFIX = 'lens:job-class:';
+
+    /** Telescope's own tag, which its JobWatcher adds to a job's entry when the job fails for good. */
+    public const FAILED = 'failed';
 
     private static bool $registered = false;
 
@@ -51,10 +62,10 @@ final class JobTag
         return self::PREFIX . $jobUuid . ':' . $attempt;
     }
 
-    /** What every tag of the job's runs starts with. */
-    public static function prefixFor(string $jobUuid): string
+    /** The tags that mark an entry as the run of this attempt. @return list<string> */
+    public static function forRun(string $jobUuid, int $attempt): array
     {
-        return self::PREFIX . $jobUuid . ':';
+        return [self::for($jobUuid, $attempt), self::RUN];
     }
 
     /** @return array{0: string, 1: int}|null  [job entry uuid, attempt] */

@@ -12,27 +12,27 @@
                         <p class="ts-pg-empty" x-show="!pages.jobs.data.jobs.length">No queued job ran in this period.</p>
 
                         <div class="ts-pg-summary" x-show="pages.jobs.data.jobs.length" :class="{ 'ts-stale': pages.jobs.status === 'refreshing' }">
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'attention'" @click="pageSort.jobs = ['attention', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'attention'" @click="setSort('jobs', 'attention')">
                                 <span class="ts-pg-stat-label">Failed for good</span>
                                 <span class="ts-pg-stat-value" :class="{ danger: pages.jobs.data.summary.failed > 0 }" x-text="compactNumber(pages.jobs.data.summary.failed)"></span>
                                 <span class="ts-pg-stat-sub" x-text="`${pct(pages.jobs.data.summary.failure_rate)} of ${compactNumber(pages.jobs.data.summary.processed + pages.jobs.data.summary.failed)} finished`"></span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'retried'" @click="pageSort.jobs = ['retried', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'retried'" @click="setSort('jobs', 'retried')">
                                 <span class="ts-pg-stat-label">Retried</span>
                                 <span class="ts-pg-stat-value" :class="{ warn: pages.jobs.data.summary.timed_out > 0 }" x-text="compactNumber(pages.jobs.data.summary.retried)"></span>
                                 <span class="ts-pg-stat-sub" x-text="`${compactNumber(pages.jobs.data.summary.released)} released · ${compactNumber(pages.jobs.data.summary.timed_out)} timed out`"></span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'wait_p95'" @click="pageSort.jobs = ['wait_p95', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'wait_p95'" @click="setSort('jobs', 'wait_p95')">
                                 <span class="ts-pg-stat-label">Queue wait p95</span>
                                 <span class="ts-pg-stat-value" x-text="waitMs(pages.jobs.data.summary.wait_p95)"></span>
                                 <span class="ts-pg-stat-sub" x-text="pages.jobs.data.summary.waits ? `p50 ${waitMs(pages.jobs.data.summary.wait_p50)}` : 'no wait measured'"></span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'p95'" @click="pageSort.jobs = ['p95', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'p95'" @click="setSort('jobs', 'p95')">
                                 <span class="ts-pg-stat-label">Run time p95</span>
                                 <span class="ts-pg-stat-value" x-text="perfMs(pages.jobs.data.summary.p95)"></span>
                                 <span class="ts-pg-stat-sub" x-text="`p50 ${perfMs(pages.jobs.data.summary.p50)} · slowest ${perfMs(pages.jobs.data.summary.max_ms)}`"></span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'attempts'" @click="pageSort.jobs = ['attempts', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.jobs[0] === 'attempts'" @click="setSort('jobs', 'attempts')">
                                 <span class="ts-pg-stat-label">Attempts</span>
                                 <span class="ts-pg-stat-value" x-text="compactNumber(pages.jobs.data.summary.attempts)"></span>
                                 <span class="ts-pg-stat-sub" x-text="plural(pages.jobs.data.summary.jobs, 'job class', 'job classes')"></span>
@@ -87,17 +87,19 @@
                                                 <td colspan="10">
                                                     <div class="ts-pg-detail-head">
                                                         <strong x-text="`Latest attempts of ${shortClass(j.name)}`"></strong>
-                                                        <span aria-live="polite" x-text="jobRuns.loading ? 'Loading…' : `${plural(jobRuns.items.length, 'attempt')} from its ${plural(jobRuns.jobs, 'latest dispatch', 'latest dispatches')}, newest first`"></span>
-                                                        <label class="ts-pg-toggle"><input type="checkbox" x-model="jobRunsFailedOnly"> Not done only</label>
+                                                        <span aria-live="polite" x-text="jobRuns.loading ? 'Loading…' : jobRunsFailedOnly
+                                                            ? `${plural(jobRuns.items.length, 'attempt')} that failed for good, newest first`
+                                                            : `${plural(jobRuns.items.length, 'attempt')} from its ${plural(jobRuns.jobs, 'latest dispatch', 'latest dispatches')}, newest first`"></span>
+                                                        <label class="ts-pg-toggle"><input type="checkbox" :checked="jobRunsFailedOnly" @change="setJobRunsFailedOnly($event.target.checked)"> Failed for good only</label>
                                                         <span class="ts-pg-dim">Click an attempt for its timeline.</span>
                                                     </div>
                                                     <div class="ts-pg-note error" role="alert" x-show="jobRuns.error">
                                                         <span x-text="`Couldn't load the attempts (${jobRuns.error}).`"></span>
                                                         <button type="button" @click="loadJobRuns()">Try again</button>
                                                     </div>
-                                                    <p class="ts-pg-empty" x-show="!jobRuns.loading && !jobRuns.error && !visibleJobRuns().length"
-                                                        x-text="jobRuns.items.length ? 'Every attempt listed is done.' : 'No attempt of this job is recorded in this period. Jobs queued before this version of Lens are found in Explore.'"></p>
-                                                    <div class="ts-perf-table-wrap" x-show="visibleJobRuns().length" :class="{ 'ts-stale': jobRuns.loading }">
+                                                    <p class="ts-pg-empty" x-show="!jobRuns.loading && !jobRuns.error && !jobRuns.items.length"
+                                                        x-text="jobRunsFailedOnly ? 'Telescope holds no attempt of this job that failed for good in this period.' : 'No attempt of this job is recorded in this period. Jobs queued before this version of Lens are found in Explore.'"></p>
+                                                    <div class="ts-perf-table-wrap" x-show="jobRuns.items.length" :class="{ 'ts-stale': jobRuns.loading }">
                                                         <table class="ts-perf-table">
                                                             <thead>
                                                                 <tr>
@@ -106,12 +108,12 @@
                                                                 </tr>
                                                             </thead>
                                                             <tbody>
-                                                                <template x-for="r in visibleJobRuns()" :key="r.job_uuid + '#' + r.attempt">
+                                                                <template x-for="r in jobRuns.items" :key="r.job_uuid + '#' + r.attempt">
                                                                     <tr class="ts-perf-row" tabindex="0" data-nav-row @click="openJobRun(r)" @keydown.enter="openJobRun(r)"
                                                                         :title="r.entry ? 'Open this attempt\'s timeline' : 'This attempt\'s batch is not stored'">
                                                                         <td class="left" :title="r.started_at ? relativeTime(r.started_at) : ''" x-text="clockTime(r.started_at)"></td>
                                                                         <td x-text="r.attempt"></td>
-                                                                        <td class="left"><span class="ts-outcome" :class="r.outcome || 'running'" x-text="jobOutcomeLabel(r.outcome)"></span></td>
+                                                                        <td class="left"><span class="ts-outcome" :class="r.outcome || 'queued'" x-text="jobOutcomeLabel(r.outcome)"></span></td>
                                                                         <td x-text="perfMs(r.duration_ms)"></td>
                                                                         <td x-text="waitMs(r.wait_ms, j.connection === 'sync')"></td>
                                                                         <td class="left">

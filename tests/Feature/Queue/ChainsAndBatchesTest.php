@@ -87,7 +87,7 @@ it('does not continue a chain past a link that is released, until it succeeds', 
 
     $flaky = storedJob(FlakyJob::class);
     $child = storedJob(ChildJob::class);
-    $runs  = app(\DevSarto\TelescopeLens\Services\Tracing\JobCorrelation::class)->runsOf($flaky->uuid);
+    $runs  = taggedRuns($flaky->uuid);
 
     // Queued by the attempt that succeeded, not the one released.
     expect($child->batch_id)->toBe($runs[2])

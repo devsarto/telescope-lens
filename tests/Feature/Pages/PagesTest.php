@@ -79,7 +79,8 @@ it('rolls query patterns up with their executions per run, call site and Telesco
     $repeated = $patterns['select ? as n'];
 
     expect($repeated)->toMatchArray(['executions' => 24, 'runs' => 2, 'per_run' => 12.0, 'n_plus_one' => 2, 'family_hash' => md5('select ? as n')])
-        ->and($repeated['location'])->toStartWith('tests/Feature/Pages/PagesTest.php:')
+        // This file, whatever the folder the package is checked out in is called.
+        ->and($repeated['location'])->toMatch('#(^|/)tests/Feature/Pages/PagesTest\.php:\d+$#')
         // Telescope's own tables are its work, not the application's.
         ->and($patterns->keys()->filter(fn ($sql) => str_contains($sql, 'telescope_')))->toBeEmpty();
 
@@ -103,20 +104,21 @@ it('tags each outgoing call with its host, so a host opens its calls', function 
 it('writes at most the costliest patterns of a run, whatever it did', function () {
     $recorder = app(PerformanceRecorder::class);
     foreach (range(1, WorkRollup::MAX_ROWS + 5) as $i) {
-        $recorder->query("select {$i}", $i);
+        $recorder->query("select * from t{$i}", $i);
     }
     $recorder->responded(200, 'GET', '/many', microtime(true));
     $recorder->flush();
 
     $sql = collect($this->getJson('/telescope-lens/queries')->json('queries'))->pluck('sql');
-    expect($sql)->toHaveCount(WorkRollup::MAX_ROWS)->and($sql->first())->toBe('select ' . (WorkRollup::MAX_ROWS + 5));
+    expect($sql)->toHaveCount(WorkRollup::MAX_ROWS)->and($sql->first())->toBe('select * from t' . (WorkRollup::MAX_ROWS + 5));
 });
 
 it('records a queued job\'s queries when its attempt ends', function () {
     pagesQueue(fn () => ChildJob::dispatch()->onConnection('database'));
     workUntilEmpty();
 
-    expect(collect($this->getJson('/telescope-lens/queries')->json('queries'))->pluck('sql'))->toContain("select 'child work'");
+    // The value written into the SQL is not kept: the pattern is.
+    expect(collect($this->getJson('/telescope-lens/queries')->json('queries'))->pluck('sql')->all())->toBe(['select ?']);
 });
 
 it('keeps a history of every alert sent, and why a delivery failed', function () {
@@ -195,7 +197,9 @@ it('lists on Overview only what needs attention, each with what it opens', funct
 
 it('shows on Releases the issues a release brought and those that came back in it', function () {
     lensIssue(['message' => 'Born in 2.0', 'first_release' => '2.0', 'last_release' => '2.0']);
-    lensIssue(['message' => 'From 1.9, back in 2.0', 'first_release' => '1.9', 'last_release' => '2.0', 'regressed_at' => now()->toDateTimeString()]);
+    lensIssue(['message' => 'From 1.9, back in 2.0', 'first_release' => '1.9', 'last_release' => '2.0', 'regressed_at' => now()->toDateTimeString(), 'regressed_in_release' => '2.0']);
+    // Came back in 1.9 and is still seen in 2.0: it stays under the release it came back in.
+    lensIssue(['message' => 'Back in 1.9, seen in 2.0', 'first_release' => '1.8', 'last_release' => '2.0', 'regressed_at' => now()->subDay()->toDateTimeString(), 'regressed_in_release' => '1.9']);
     lensIssue(['message' => 'Only 1.9', 'first_release' => '1.9', 'last_release' => '1.9']);
 
     $page = $this->getJson('/telescope-lens/releases/issues?' . http_build_query(['version' => '2.0', 'app' => '', 'environment' => 'testing']))->assertOk();

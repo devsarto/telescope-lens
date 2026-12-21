@@ -112,7 +112,7 @@
         .ts-outcome.processed { background: #dcfce7; color: #166534; }
         .ts-outcome.failed { background: #fee2e2; color: #991b1b; }
         .ts-outcome.released, .ts-outcome.timed_out { background: #fef3c7; color: #92400e; }
-        .ts-outcome.running { background: #f1f5f9; color: #475569; }
+        .ts-outcome.queued { background: #f1f5f9; color: #475569; }
         .ts-legend { font-size: 12.5px; color: var(--ts-text-muted, #64748b); max-width: 80ch; }
         .ts-legend summary { cursor: pointer; font-weight: 600; color: var(--ts-text, #0f172a); width: fit-content; }
         .ts-legend summary:focus-visible { outline: 2px solid var(--ts-accent-strong, #4f46e5); outline-offset: 2px; border-radius: 3px; }
@@ -170,7 +170,7 @@
         .ts-dark .ts-ichip { background: rgba(99,102,241,.22); color: #c7d2fe; }
         .ts-dark .ts-ichip.danger, .ts-dark .ts-outcome.failed, .ts-dark .ts-attn-count { background: rgba(239,68,68,.2); color: #fca5a5; }
         .ts-dark .ts-ichip.warn, .ts-dark .ts-outcome.released, .ts-dark .ts-outcome.timed_out, .ts-dark .ts-attn-group.warn .ts-attn-count { background: rgba(245,158,11,.18); color: #fcd34d; }
-        .ts-dark .ts-ichip.muted, .ts-dark .ts-outcome.running { background: var(--ts-bg-3); color: var(--ts-text-muted); }
+        .ts-dark .ts-ichip.muted, .ts-dark .ts-outcome.queued { background: var(--ts-bg-3); color: var(--ts-text-muted); }
         .ts-dark .ts-outcome.processed { background: rgba(34,197,94,.15); color: #86efac; }
         .ts-dark .ts-ov-status.quiet h3 { color: #86efac; }
         .ts-dark .ts-xctx { background: rgba(99,102,241,.14); border-color: rgba(129,140,248,.35); color: #c7d2fe; }

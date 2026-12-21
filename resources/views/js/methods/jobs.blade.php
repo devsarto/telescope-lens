@@ -3,7 +3,7 @@
         jobsSelected:   null,   // { name, connection, queue } of the open row
         jobRuns:        { items: [], jobs: 0, loading: false, error: '' },
         jobRunsRequest: null,
-        jobRunsFailedOnly: false,
+        jobRunsFailedOnly: false,   // list the job's failures for good, not its latest attempts
         jobsColumns: [
             // [key, label, what it means, group, wide-only]
             ['attempts',       'Attempts',    'Attempts in the period, retries included',                    '',     false],
@@ -45,6 +45,7 @@
             const params = new URLSearchParams({ name, hours: this.pageHours.jobs });
             if (connection) params.set('connection', connection);
             if (queue) params.set('queue', queue);
+            if (this.jobRunsFailedOnly) params.set('outcome', 'failed');
             try {
                 const res = await fetch(`${LENS_PREFIX}/jobs/runs?${params}`, { signal: request.signal, headers: { Accept: 'application/json' } });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -55,12 +56,16 @@
             }
         },
 
-        visibleJobRuns() {
-            return this.jobRunsFailedOnly ? this.jobRuns.items.filter(r => r.outcome !== 'processed') : this.jobRuns.items;
+        /** The Failed count leads here: the failures themselves, however many attempts came after. */
+        setJobRunsFailedOnly(on) {
+            this.jobRunsFailedOnly = on;
+            this.loadJobRuns();
+            this._pushUrl();
         },
 
+        /** `pending` is Telescope's word for a job that has not finished: queued, or queued again after a release. */
         jobOutcomeLabel(outcome) {
-            return { processed: 'Done', failed: 'Failed', released: 'Released', timed_out: 'Timed out' }[outcome] || 'Running';
+            return { processed: 'Done', failed: 'Failed', released: 'Released', timed_out: 'Timed out' }[outcome] || 'Queued';
         },
 
         /** The issue chip of a run that threw: new, came back, or known. */
