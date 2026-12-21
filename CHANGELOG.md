@@ -6,8 +6,68 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ## [Unreleased]
 
+### Upgrading
+
+- Run `php artisan migrate`: migration `000009` adds `telescope_lens_jobs`, the Jobs page's
+  hourly numbers. `telescope-lens:status` reports it missing until then.
+- Migration `000010` adds three more tables: `telescope_lens_http` (outgoing calls per host
+  and hour), `telescope_lens_queries` (query patterns per hour) and `telescope_lens_alerts_sent`
+  (alert history). The same `php artisan migrate` runs it. Without them the HTTP, Queries
+  and Alerts pages stay empty and nothing else changes.
+- Lens now opens on the **Overview**. A link with no `view` but with a search or filter still
+  opens Explore, as before. Pass `?view=explore` to open Explore with nothing in it.
+
 ### Added
 
+- **Overview.** The page Lens opens on lists only what needs attention in the chosen period:
+  new issues and issues that came back, failing jobs and scheduled tasks, routes answering 5xx
+  or slower than `slow_request_ms`, failing outgoing hosts, and alerts that did not get
+  through. Each group shows at most 5 rows and links to the page with the rest. It also shows
+  the latest release and a 24-hour footer. What is fine stays off the page.
+- **Releases page.** Every release reported (`TELESCOPE_LENS_RELEASE`, the git commit, or
+  `telescope-lens:release`) with when it was deployed. Open one to see the issues first seen
+  in it and the resolved issues that came back in it (`GET /releases/issues?version=`).
+- **Outbound HTTP page.** Calls your application made, per host: calls, failed (a 5xx or no
+  answer), 4xx, when it last failed, and p50 / p95 / slowest answer time. Failing hosts come
+  first. Click a host to see its calls in Explore: each outgoing call is tagged
+  `host:<host>`. Lens's own alert deliveries are not counted.
+- **Queries page.** Query patterns: total time, executions, per run, how many runs hit them
+  as an N+1, p95 and slowest, with the call site. Up to 10 patterns per request or job
+  attempt, the costliest. Click one to list its statements in Explore. Queries now set
+  Telescope's `family_hash` column (the md5 of the SQL), so this lookup uses its index, and
+  Explore gains a `family_hash` filter.
+- **Alerts page.** Every alert and notice Lens sent: channel, why, what, and whether it got
+  through (with the error when it did not). Per-channel counts sit on top, and a filter shows
+  only the deliveries that failed. Kept `alerts.history_days` days
+  (`TELESCOPE_LENS_ALERT_HISTORY_DAYS`, default 30).
+- **One tab per page.** Overview, Issues, Explore, Releases, Performance, Jobs, HTTP,
+  Queries and Alerts. Jobs and Alerts carry a count of what failed in the last 24 hours. Each
+  page keeps its period, sort and open row in the URL. Back and Forward step through them, and a
+  link opens the same view.
+- **Explore from a page.** Opening a job attempt, a host's calls or a query's statements shows
+  a bar in Explore with what you are looking at, "Back to <page>" and "Show all entries".
+  Leaving restores the search you had before. Job rows in Explore show how the attempt ended
+  as a coloured label.
+- **Sync jobs get a span.** A job run with `dispatchSync` (or on the `sync` connection) is
+  recorded as a span inside its caller, with its own queries under it and its status set to
+  error when it fails.
+- **Jobs page.** Every queued job class with its attempts, failures for good, retries
+  (released, timed out), run time and queue wait (p50 / p95, from a histogram per hour, as for
+  routes), sync jobs included (they do not wait). Recorded with the performance numbers
+  (`TELESCOPE_LENS_PERFORMANCE=true`): one write per attempt, kept `performance.retention_days`,
+  skipped by agents. Click a job to list each attempt of its latest jobs, and one to open that
+  attempt's timeline. Jobs are tagged with their class when queued (`lens:job-class:<class>`)
+  so a job's runs are an indexed lookup; jobs queued before are only in Explore.
+- **Queued jobs across workers.** Each attempt of a queued job is recorded on its Telescope entry:
+  `attempt`, and per attempt (at most 10, `lens_attempt_<n>`) its outcome (processed, released,
+  failed), start, run time, exception class, release backoff and queue wait. The first attempt waits
+  from when it was queued (a `telescope_lens` stamp in the job payload, to the microsecond) less its
+  delay; a retry from its release plus the backoff. Each attempt's batch is tagged
+  `lens:job:<uuid>:<attempt>`, so every run of a job, the job that queued it and the request at the
+  top are found by index, not by reading JSON. The timeline, batch tree, explain and AI explain recognise a job's run from its
+  batch id alone (`dispatch_batch_id` still accepted), and `/sequence` gains `job` and
+  `parent_jobs`. MCP `get_sequence` accepts `job_uuid` and names the job, its attempts and what
+  queued it; `get_telescope_entry` shows where a job ran and its attempts.
 - **Durations in the timeline.** Every entry has a bar for how long it took, on one scale
   (the request's measured time), failed spans in red; an entry with no measured duration has no
   bar, one measured as zero has a hairline. Telescope stores times to the second, so when each
@@ -48,6 +108,52 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Fixed
 
+- **The Lens page ran its setup twice.** Every first load fetched everything twice, and each
+  shortcut key was handled twice. Alpine already runs `init()`, and the page called it again.
+- **Jobs page:** failing jobs come first (the new default sort, `attention`). Each job gets a
+  "Last failed" column. A job's attempts open inline under its row, with the issue each failure
+  belongs to. Jobs with the same class on different queues stay apart. The summary tiles sort
+  the table. Loading, refreshing and failed loads each show. The page is keyboard-usable
+  (j / k / Enter / Esc) and fits a phone.
+
+- **Queued jobs in Explore.** Telescope stores a job's entry in the batch that queued it, so a
+  worker's batch has none for the job that ran there: Explore showed that run as whatever else it
+  held (the job it queued, its exception), or not at all when it ran only queries, and opening it
+  led to another job's timeline. Each run is now listed as the job that ran, with its attempt and
+  how that attempt ended, and opens that attempt's own timeline (`run_batch_id`, `run_attempt`).
+  A worker batch's search text starts with the job that ran, so searching a job's name finds its
+  runs. The job card showed the job's `tries` (its limit) as its attempt; it now shows "attempt
+  2 of 3".
+- **Event entries broke indexing.** Telescope stores an event's listeners as `{name, queued}`;
+  search text expected plain names and threw, so a batch with an event got no search text and no
+  embedding. Listeners are read in both shapes.
+- **Mail recipients.** Telescope stores `from`/`to`/`cc`/`bcc` as `address => name`; search text,
+  MCP summaries and the UI read a list of `{address, name}`, so recipients were missing (and the
+  card showed `[object Object]`). Both shapes are read.
+- **Entry details.** An event's payload (Telescope's `payload`, read as `data`) and a failed job's
+  error (an object, shown as `[object Object]`) now show.
+- **Job names and failures.** Search text, the AI digest and MCP lists read the job's name from
+  `name`, where Telescope stores it (they read `displayName`, so jobs were indexed as
+  "UnknownJob"), and index a failed job's message from the exception array Telescope stores.
+- **Released attempts are stored as their own batch**, as Sentry closes each attempt. Telescope
+  stored a released attempt's queries and exception with whatever the worker stored next, often
+  another job's run; Lens now stores them at the worker's next loop (or when it stops), after the
+  worker has reported the exception, and stops recording until the next job, as Telescope does after
+  a finished one. A worker run with `--once` is stored by Telescope when the process ends, as before.
+  The job's `updated_batch_id` still names the run that finished it.
+- **A job that fails for good keeps its exception.** Telescope stored the failed run before the
+  worker reported the exception, so the batch had none. Lens holds Telescope's store back until
+  the worker's next loop (or its stop), so the exception is stored with the failed run.
+- **Timed-out attempts are recorded.** An attempt the worker kills for running past its timeout
+  is recorded (`outcome: timed_out`) and its batch is stored as the worker stops; nothing of it
+  was stored before. The next attempt's queue wait is not known (it depends on `retry_after`).
+- **Laravel 11 backoff.** Laravel 11's release event carries no backoff: it is worked out from the
+  job's own backoff, else from the worker's `--backoff` (read from `queue:work` / `horizon:work`'s
+  command line).
+- **Issues from a worker** are filed under the job that ran, not under a job it queued: live (an
+  exception in a released attempt that had queued a job) and in `telescope-lens:issues:backfill`.
+- Queue wait in the timeline (`queue_wait_ms`) is the wait JobTracer records; it read a
+  `queued_at` field that nothing writes.
 - **Event times from agents with an offset.** `…10:00Z` and `…12:00+02:00` are one instant; they are now
   stored in the application's timezone, as every other time is, instead of as the sender's wall clock.
   Rows stored before this keep the value they were stored with.

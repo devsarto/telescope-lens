@@ -137,18 +137,19 @@
                         { key: 'Status',     val: c.status },
                         { key: 'Queue',      val: c.queue },
                         { key: 'Connection', val: c.connection },
+                        { key: 'Attempt',    val: c.attempt },
                         { key: 'Tries',      val: c.tries },
                         { key: 'Timeout',    val: c.timeout },
-                        { key: 'Max Tries',  val: c.maxTries },
                     ]);
-                    if (c.exception) kv('Failure', [{ key: 'Error', val: c.exception }]);
+                    // Telescope writes the failure as { message, trace, line, line_preview }.
+                    if (c.exception) kv('Failure', [{ key: 'Error', val: c.exception.message ?? c.exception }]);
                     if (c.data) code('Data', c.data);
                     break;
 
                 case 'event':
                     kv('Event', [{ key: 'Name', val: c.name }]);
-                    if (c.data != null)        code('Payload',   c.data);
-                    if (c.listeners?.length)   code('Listeners', c.listeners);
+                    if ((c.payload ?? c.data) != null) code('Payload', c.payload ?? c.data);
+                    if (c.listeners?.length)   code('Listeners', c.listeners.map(l => l?.name ? `${l.name}${l.queued ? ' (queued)' : ''}` : l));
                     break;
 
                 case 'cache':
@@ -194,8 +195,10 @@
                     kv('Mail', [
                         { key: 'Subject', val: c.subject },
                         { key: 'Mailer',  val: c.mailer },
-                        { key: 'From',    val: Array.isArray(c.from) ? c.from.map(f => f.name ? `${f.name} <${f.address}>` : f.address).join(', ') : c.from },
-                        { key: 'To',      val: Array.isArray(c.to)   ? c.to.map(f   => f.name ? `${f.name} <${f.address}>` : f.address).join(', ') : c.to },
+                        { key: 'From',    val: this.mailAddresses(c.from, true).join(', ') || null },
+                        { key: 'To',      val: this.mailAddresses(c.to, true).join(', ') || null },
+                        { key: 'Cc',      val: this.mailAddresses(c.cc, true).join(', ') || null },
+                        { key: 'Bcc',     val: this.mailAddresses(c.bcc, true).join(', ') || null },
                         { key: 'Queued',  val: c.queued != null ? (c.queued ? 'Yes' : 'No') : null },
                     ]);
                     if (c.html) code('Preview (HTML)', c.html);

@@ -197,17 +197,37 @@ class TelescopeEntryFactory
         ];
     }
 
+    /** As Telescope's JobWatcher records a queued job: the name under `name`, no `displayName`. */
     protected function jobContent(): array
     {
         return [
-            'status'      => 'pending',
-            'displayName' => 'App\\Jobs\\ProcessOrder',
-            'job'         => 'App\\Jobs\\ProcessOrder',
-            'connection'  => 'redis',
-            'queue'       => 'default',
-            'tries'       => 3,
-            'timeout'     => null,
-            'data'        => ['orderId' => 42],
+            'status'     => 'pending',
+            'connection' => 'redis',
+            'queue'      => 'default',
+            'name'       => 'App\\Jobs\\ProcessOrder',
+            'tries'      => 3,
+            'timeout'    => null,
+            'data'       => ['orderId' => 42],
+        ];
+    }
+
+    /** A job as Telescope leaves it after JobWatcher::recordFailedJob(): the exception is an array. */
+    public static function failedJobContent(string $name, string $message): array
+    {
+        return [
+            'status'     => 'failed',
+            'connection' => 'redis',
+            'queue'      => 'payments',
+            'name'       => $name,
+            'tries'      => 3,
+            'timeout'    => null,
+            'data'       => [],
+            'exception'  => [
+                'message'      => $message,
+                'trace'        => [['file' => '/app/app/Jobs/ProcessPayment.php', 'line' => 31]],
+                'line'         => 31,
+                'line_preview' => [31 => '        throw new GatewayTimeout($response);'],
+            ],
         ];
     }
 
@@ -270,12 +290,14 @@ class TelescopeEntryFactory
         ];
     }
 
+    /** As Telescope's EventWatcher writes it: listeners as {name: Class@method, queued}. */
     protected function eventContent(): array
     {
         return [
             'name'      => 'App\\Events\\OrderCreated',
             'payload'   => ['order_id' => 42],
-            'listeners' => ['App\\Listeners\\SendOrderConfirmation'],
+            'listeners' => [['name' => 'App\\Listeners\\SendOrderConfirmation@handle', 'queued' => false]],
+            'broadcast' => false,
         ];
     }
 
@@ -284,8 +306,9 @@ class TelescopeEntryFactory
         return [
             'mailable' => 'App\\Mail\\OrderConfirmation',
             'subject'  => 'Your order has been confirmed',
-            'from'     => [['address' => 'noreply@app.com', 'name' => 'App']],
-            'to'       => [['address' => 'user@example.com', 'name' => 'User']],
+            // As Telescope's MailWatcher writes them: address => name.
+            'from'     => ['noreply@app.com' => 'App'],
+            'to'       => ['user@example.com' => 'User'],
             'queued'   => false,
         ];
     }

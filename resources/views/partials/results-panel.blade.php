@@ -1,4 +1,12 @@
                 <section class="ts-results-panel" id="ts-results">
+                    {{-- Opened from a page (a job's attempt, a host's calls, a query's statements): what this is, and the way back --}}
+                    <div class="ts-xctx" x-show="exploreContext" x-cloak role="status">
+                        <span><strong x-text="exploreContext?.label"></strong> <span x-show="exploreContext?.detail" x-text="'· ' + exploreContext?.detail"></span></span>
+                        <span class="ts-xctx-actions">
+                            <button type="button" class="ts-link" @click="leaveExploreContext()" x-text="'← Back to ' + ({ jobs: 'Jobs', http: 'Outbound HTTP', queries: 'Queries', overview: 'Overview', releases: 'Releases', alerts: 'Alerts' }[exploreContext?.back] || 'the page')"></button>
+                            <button type="button" class="ts-link" @click="leaveExploreContext(true)">Show all entries</button>
+                        </span>
+                    </div>
                     <div class="ts-results-header">
                         <span x-text="loading ? 'Loading…' : resultsSummary()"></span>
                         <div style="display:flex;gap:.5rem;align-items:center">
@@ -28,10 +36,10 @@
                     </template>
 
                     {{-- ═══ BATCH CARDS ═══ --}}
-                    <template x-for="entry in entries" :key="entry.uuid">
+                    <template x-for="entry in entries" :key="rowKey(entry)">
                         <button
                             class="ts-entry-row ts-batch-card"
-                            :class="{ selected: selectedEntry && selectedEntry.uuid === entry.uuid }"
+                            :class="{ selected: selectedEntry && rowKey(selectedEntry) === rowKey(entry) }"
                             @click="selectEntry(entry)"
                         >
                              <div class="ts-acc-top">
@@ -42,7 +50,10 @@
                                 <span class="ts-acc-title" x-text="entryTitle(entry)"></span>
                                 <span class="ts-acc-time" x-text="relativeTime(entry.created_at)"></span>
                             </div>
-                            <div class="ts-acc-sub" x-text="batchCardSub(entry)"></div>
+                            <div class="ts-acc-sub">
+                                <span class="ts-outcome" x-show="jobOutcome(entry)" :class="jobOutcome(entry)?.key" x-text="jobOutcome(entry)?.label" style="margin-right: 6px"></span>
+                                <span x-text="batchCardSub(entry)"></span>
+                            </div>
                             <div class="ts-acc-chips" x-show="entry.batch_stats && Object.keys(entry.batch_stats).length > 0">
                                 <template x-for="[type, count] in sortedBatchStats(entry.batch_stats || {}, entry.type)" :key="type">
                                     <span class="ts-chip" :style="typeBadgeStyle(type)" x-text="chipLabel(type, count)"></span>

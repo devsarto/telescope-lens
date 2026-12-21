@@ -42,6 +42,16 @@ run it on a second server as well, so it keeps working when your application can
   p99, error rate and queries per request for every route; slow requests, slow queries
   and N+1 queries become issues. Pick a route to list its slowest, latest or failed
   requests, and open any of them on its timeline.
+- **Overview** — the page Lens opens on. It lists only what needs attention: new and
+  returning issues, failing jobs and tasks, failing or slow routes, failing outgoing hosts,
+  and alerts that did not get through, each linked to the page with the rest.
+- **Jobs** (with Performance) — every queued job's attempts, failures, retries, run time
+  and queue wait (p50 / p95), sync jobs included. Failing jobs come first. Pick a job to
+  list its latest attempts inline, each with how it ended and the issue it raised, and open
+  any of them on its own timeline.
+- **Releases, Outbound HTTP, Queries, Alerts** — the issues each release brought or brought
+  back. Outgoing calls per host (failures, answer times; with Performance). Query patterns by
+  time, count and N+1 (with Performance). Every alert Lens sent and whether it got through.
 - **Scheduled tasks** — every task in your schedule watched: last run, duration,
   failures, runs that never started, and a strip of the last 50 runs.
 - **AI root cause** — one click sends the stack and surrounding source (secrets masked)
@@ -186,6 +196,16 @@ the timeline. Spans nest. They are stored as Telescope entries of type `span`, s
 Telescope filters apply to them and `telescope:prune` removes them with the rest; a span
 never finished is not recorded. When Telescope is not recording, the code just runs.
 
+### See how your queued jobs are doing
+
+On **Jobs**, each job class has its attempts, how many failed for good or were retried
+(released, timed out), its run time and its queue wait: from when it was queued, less its
+delay, to its first attempt's start. Click a job: **Runs** lists each attempt of its latest
+jobs, newest first, with how it ended, how long it ran and waited, and why it failed. Click
+one to open that attempt on its timeline: the request or job that queued it, then what ran.
+The numbers are recorded with Performance (`TELESCOPE_LENS_PERFORMANCE=true`), one write per
+attempt; every run is in Explore either way, listed as the job that ran.
+
 ### Find the slow requests behind a route
 
 On **Performance**, click a route: below its charts, **Requests** lists the slowest, the
@@ -246,7 +266,7 @@ Then in your AI CLI:
 | `get_recent_exceptions` | Latest exceptions, filterable by class / user / time. |
 | `list_entry_types` | Counts per entry type — discovery helper. |
 | `get_batch` | Everything that happened in one request/job (by `batch_id`). |
-| `get_sequence` | Full timeline with `delta_ms`, N+1 detection, slow flags, memory totals. |
+| `get_sequence` | Full timeline with `delta_ms`, N+1 detection, slow flags, memory totals. By `batch_id` or a job's `job_uuid`; a queued job's run also names the job, its attempts, queue wait and what queued it. |
 | `get_slow_queries` | Slowest queries with `min_ms` threshold + time range. |
 | `find_similar_batches` | Semantic similarity over batches — finds recurring patterns. |
 | `list_issues` | Open issues with counts, users affected and location. Filter by status / text. |
@@ -359,7 +379,7 @@ Default prefix: `/telescope-lens`
 | `GET` | `/search` | Semantic search (falls back to SQL on any AI failure) |
 | `GET` | `/search/similar` | Batches similar to `?batch_id=…` (requires AI) |
 | `GET` | `/batch-tree` | Grouped batch lifecycle |
-| `GET` | `/sequence` | Timeline of a batch, in running order: `delta_ms`, `duration_own_ms`, `memory_kb`, `traceparent`, and for entries inside a span `span_uuid` and `depth` |
+| `GET` | `/sequence` | Timeline of a batch, in running order: `delta_ms`, `duration_own_ms`, `memory_kb`, `traceparent`, and for entries inside a span `span_uuid` and `depth`. For a queued job's worker batch (recognised from the batch alone; `dispatch_batch_id` optional): `job` (attempt, attempts, `queue_wait_ms`, duration) and `parent_jobs`, led by the request, command or schedule that started it |
 | `GET` | `/batches/{batchId}/explain` | N+1, slow queries, memory peak, severity |
 | `GET` | `/types` | Entry-type counts |
 | `GET` | `/tags` | Tag counts |
@@ -379,6 +399,14 @@ Default prefix: `/telescope-lens`
 | `GET` | `/performance/series` | Requests, errors and p50 / p95 / p99 over time — `hours`, `method`, `route` |
 | `GET` | `/performance/requests` | The requests behind one route — `method`, `route` (the pattern, e.g. `/orders/{order}`), `hours`, `order` (`slowest` \| `recent` \| `errors`), `limit` (≤ 100) |
 | `GET` | `/releases` | Releases with their new issues and regressions |
+| `GET` | `/releases/issues` | The issues first seen in a release (`new`) and those that came back in it (`regressed`) — `version` (required), `app`, `environment` |
+| `GET` | `/overview` | What needs attention in a period, the latest release and a health line — `hours` |
+| `GET` | `/badges` | Job classes with a failure and alert deliveries that failed, in the last 24 hours |
+| `GET` | `/jobs` | Per job class (and connection and queue): attempts, failed, retried, run time and queue wait — `hours`, `sort` (default `attention`), `environment` |
+| `GET` | `/jobs/runs` | A job class's latest attempts, with outcome, times and issue — `name` (required), `hours`, `limit`, `connection`, `queue` |
+| `GET` | `/http` | Outgoing calls per host: calls, failed, 4xx, answer time p50 / p95 / slowest — `hours`, `sort` (default `failed`), `environment` |
+| `GET` | `/queries` | Query patterns: total time, executions, per run, N+1, p95, call site, `family_hash` — `hours`, `sort` (default `total_ms`), `environment` |
+| `GET` | `/alerts` | Alert history with per-channel counts — `hours` (default 168), `channel`, `delivered` (`0` or `1`) |
 | `GET` | `/apps` | The mode, and on a monitor the applications reporting and their state |
 | `POST` | `/batches/{batchId}/ai-explain` | AI explanation of one request or job |
 | `POST` | `/api/v1/ingest/errors` | Browser errors from `@lensErrors` (public key + allowed origins) — see [`docs/INGEST_API.md`](docs/INGEST_API.md) |
@@ -409,6 +437,7 @@ TELESCOPE_LENS_ALERT_SLACK_WEBHOOK=https://hooks.slack.com/services/XXX/YYY/ZZZ
 TELESCOPE_LENS_ALERT_WEBHOOK_URL=                  # optional, signed JSON POST
 TELESCOPE_LENS_ALERT_WEBHOOK_SECRET=
 TELESCOPE_LENS_ALERT_SPIKE_THRESHOLD=50            # occurrences per hour; 0 disables
+TELESCOPE_LENS_ALERT_HISTORY_DAYS=30               # days the Alerts page keeps what was sent
 TELESCOPE_LENS_RELEASE=                            # e.g. $(git rev-parse --short HEAD)
 TELESCOPE_LENS_JIRA_AUTO=off                       # high | medium | all: open Jira bugs by themselves
 TELESCOPE_LENS_JIRA_ASSIGNEE=                      # Jira account ID for those bugs

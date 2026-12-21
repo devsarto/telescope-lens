@@ -18,14 +18,14 @@
             this.similarLoaded        = false;
         },
 
-        // Returns the execution batch_id: for async queued jobs this is content.updated_batch_id,
-        // for everything else (sync, requests, commands) it falls back to batch_id column.
+        // Returns the execution batch_id: a job's run row names its attempt's batch (run_batch_id);
+        // a job's own row, its last run (content.updated_batch_id); anything else, its batch_id.
         execBatchId() {
-            return this.selectedEntry?.content?.updated_batch_id || this.selectedEntry?.batch_id;
+            return this.selectedEntry?.run_batch_id || this.selectedEntry?.content?.updated_batch_id || this.selectedEntry?.batch_id;
         },
         // Returns true when the entry is an async job (has a different execution batch from dispatch).
         isAsyncJob() {
-            const u = this.selectedEntry?.content?.updated_batch_id;
+            const u = this.execBatchId();
             return !!(u && u !== this.selectedEntry?.batch_id);
         },
         // Returns the dispatch batch_id (the batch_id column — where the job entry itself lives).

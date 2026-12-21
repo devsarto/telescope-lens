@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Services\Alerts;
 
 use DevSarto\TelescopeLens\Support\LensLog;
 use DevSarto\TelescopeLens\Mail\IssueAlertMail;
+use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Facades\Http;
@@ -25,6 +26,12 @@ class AlertSender
      * @return array<string, true|string>    Channel → true on success, error message on failure.
      */
     public function send(object $issue, string $reason, ?array $channels = null, array $extra = [], ?int $regression = null): array
+    {
+        return PerformanceRecorder::outside(fn () => $this->sendNow($issue, $reason, $channels, $extra, $regression));
+    }
+
+    /** @return array<string, true|string> */
+    private function sendNow(object $issue, string $reason, ?array $channels, array $extra, ?int $regression): array
     {
         $payload = $this->payload($issue, $reason) + $extra;
         $results = [];
@@ -50,6 +57,13 @@ class AlertSender
             }
         }
 
+        app(AlertHistory::class)->record(
+            isset($issue->id) ? (int) $issue->id : null,
+            $reason,
+            "{$payload['headline']} · {$payload['issue']['short_class']}: {$payload['issue']['message']}",
+            $results,
+        );
+
         return $results;
     }
 
@@ -62,6 +76,12 @@ class AlertSender
      * @return array<string, true|string>
      */
     public function notice(array $notice, ?array $channels = null): array
+    {
+        return PerformanceRecorder::outside(fn () => $this->noticeNow($notice, $channels));
+    }
+
+    /** @return array<string, true|string> */
+    private function noticeNow(array $notice, ?array $channels): array
     {
         $app     = (string) config('app.name', 'Laravel');
         $env     = (string) app()->environment();
@@ -116,6 +136,8 @@ class AlertSender
                 LensLog::warning("{$name} notice failed", ['exception' => $e->getMessage()]);
             }
         }
+
+        app(AlertHistory::class)->record(null, (string) $notice['event'], (string) $notice['headline'], $results);
 
         return $results;
     }

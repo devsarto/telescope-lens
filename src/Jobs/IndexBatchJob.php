@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\VectorPoint;
 use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Services\Tracing\JobCorrelation;
 use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
 use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
@@ -79,7 +80,9 @@ class IndexBatchJob implements ShouldQueue
             $primaryTypes = ['request', 'job', 'command', 'schedule', 'exception'];
             $sorted = $entries->sortBy(fn ($e) => ($k = array_search($e->type, $primaryTypes)) !== false ? $k : 99);
 
-            $textParts = [];
+            // A queued job's run: the job that ran first, as its entry is stored where it was queued.
+            $run       = $this->isSynthetic ? null : app(JobCorrelation::class)->runIn($this->telescopeBatchId);
+            $textParts = $run !== null ? [$this->generateSearchText($run->job)] : [];
             foreach ($sorted as $entry) {
                 $textParts[] = $this->generateSearchText($entry);
             }

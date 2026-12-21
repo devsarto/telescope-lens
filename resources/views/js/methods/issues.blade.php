@@ -38,12 +38,13 @@
         _issuesPoll:          null,
 
         setView(view) {
-            if ((view === 'issues' || view === 'performance') && !this.issuesEnabled) return;
+            if (view !== 'explore' && !this.issuesEnabled) return;
+            const changed = view !== this.view;
             this.view = view;
-            if (view === 'issues' && this.issues.length === 0 && !this.issuesLoading) this.loadIssues();
-            if (view === 'performance') this.loadPerfView();
+            this.loadView(view);
             this.startIssuePolling();
-            this._pushUrl();
+            // A new page is a step Back returns from; the same page again is not.
+            this._pushUrl(changed);
         },
 
         /**
@@ -57,6 +58,7 @@
                 const quiet = this.view === 'issues' && this.issuesPage === 1 && this.selectedIssueIds.length === 0
                     && !this.issuesLoading && !this.issuesLoadingMore && !this.bulkBusy;
                 quiet ? this.loadIssues(true) : this.loadIssueCounts();
+                this.loadBadges();
             }, 30000);
         },
 

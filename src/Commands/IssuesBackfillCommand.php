@@ -4,8 +4,10 @@ namespace DevSarto\TelescopeLens\Commands;
 
 use DevSarto\TelescopeLens\Services\Issues\BackfillRun;
 use DevSarto\TelescopeLens\Services\Issues\IssueRecorder;
+use DevSarto\TelescopeLens\Services\Tracing\JobCorrelation;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 
 class IssuesBackfillCommand extends Command
 {
@@ -17,7 +19,7 @@ class IssuesBackfillCommand extends Command
 
     protected $description = 'Group exceptions already stored by Telescope into issues. Safe to run more than once; sends no alerts.';
 
-    public function handle(IssueRecorder $recorder): int
+    public function handle(IssueRecorder $recorder, JobCorrelation $correlation): int
     {
         if (! config('telescope-lens.issues.enabled', true)) {
             $this->components->error('Issue tracking is disabled (TELESCOPE_LENS_ISSUES=false).');
@@ -44,7 +46,7 @@ class IssuesBackfillCommand extends Command
         $bar->start();
 
         // Oldest first, so first_seen / last_seen and the "latest occurrence" sample end up right.
-        $query->orderBy('sequence')->chunk(max(10, (int) $this->option('chunk')), function ($exceptions) use ($recorder, $run, &$recorded, $bar) {
+        $query->orderBy('sequence')->chunk(max(10, (int) $this->option('chunk')), function ($exceptions) use ($recorder, $correlation, $run, &$recorded, $bar) {
             // Sibling request / job / command entries supply "where it happened" and the user.
             $batchIds = $exceptions->pluck('batch_id')->filter()->unique()->values();
             $siblings = $batchIds->isEmpty()
@@ -53,7 +55,8 @@ class IssuesBackfillCommand extends Command
                     ->whereIn('batch_id', $batchIds->all())
                     ->whereIn('type', ['request', 'job', 'command', 'schedule'])
                     ->get()
-                    ->groupBy('batch_id');
+                    ->groupBy('batch_id')
+                    ->map(fn ($entries, $batchId) => $this->ranIn((string) $batchId, $entries, $correlation));
 
             foreach ($exceptions as $exception) {
                 $batch     = $exception->batch_id ? ($siblings[$exception->batch_id] ?? collect())->all() : [];
@@ -68,5 +71,17 @@ class IssuesBackfillCommand extends Command
         $this->components->info("Recorded {$recorded} of {$total} exception(s). The rest were already counted or are ignored by config.");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * A queued job's run holds the entries of the jobs it queued, not its own: Telescope stores
+     * a job's entry where it was queued. There, the job that ran (JobCorrelation) stands in for
+     * them, so the exception is filed under that job rather than one it queued.
+     */
+    private function ranIn(string $batchId, Collection $entries, JobCorrelation $correlation): Collection
+    {
+        $ran = $correlation->runIn($batchId)?->job;
+
+        return $ran === null ? $entries : $entries->reject(fn ($entry) => $entry->type === 'job')->push($ran)->values();
     }
 }

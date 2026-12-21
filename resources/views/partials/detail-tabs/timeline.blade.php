@@ -8,7 +8,7 @@
                                         {{-- Header --}}
                                         <div class="ts-tl-header">
                                             <div class="ts-tl-header-left">
-                                                <span class="ts-tl-event-count" x-text="timeline.total + ' events'"></span>
+                                                <span class="ts-tl-event-count" x-text="timeline.total + (timeline.total === 1 ? ' event' : ' events')"></span>
                                                 <span class="ts-tl-truncated" title="Telescope stores times to the second, so start times are not known. Entries are in recorded order; each bar is how long that entry took, not when it ran.">bars: duration of each entry, not clock time</span>
                                                 <span class="ts-tl-truncated" x-show="timeline.truncated" x-text="`(showing first ${timeline.limit})`"></span>
                                             </div>
@@ -33,7 +33,7 @@
                                                 {{-- Root entry: pinned as "⚓ Root trigger" --}}
                                                 <template x-if="timeline.primary_uuid && item.uuid === timeline.primary_uuid">
                                                     <div class="ts-timeline-root-item">
-                                                        <div class="ts-timeline-root-label">⚓ Root trigger</div>
+                                                        <div class="ts-timeline-root-label" x-text="item.type === 'job' || !exploreContext || exploreContext.back !== 'jobs' ? '⚓ Root trigger' : '⚓ Queued by'"></div>
                                                         <div class="ts-timeline-item" @click="toggleTimelineRow(item.uuid)">
                                                             <div class="ts-timeline-delta">
                                                                 <template x-if="item.duration_own_ms != null">

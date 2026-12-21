@@ -409,6 +409,9 @@ return [
     'alerts' => [
         'enabled' => filter_var(env('TELESCOPE_LENS_ALERTS', true), FILTER_VALIDATE_BOOLEAN),
 
+        // Days the Alerts page keeps what was sent, to which channel, and whether it got there.
+        'history_days' => (int) env('TELESCOPE_LENS_ALERT_HISTORY_DAYS', 30),
+
         'on' => [
             'new'        => true,
             'regression' => true,

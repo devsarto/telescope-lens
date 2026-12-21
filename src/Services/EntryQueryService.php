@@ -143,7 +143,7 @@ class EntryQueryService
                 $q->whereIn('batch_id', $batchIds)
                   ->orWhereIn('uuid', $batchIds);
             })
-            ->whereNotIn('type', EntryType::hiddenValues())
+            ->where(fn ($q) => $this->listed($q))
             ->get();
 
         $ordered = [];
@@ -154,7 +154,7 @@ class EntryQueryService
             }
         }
 
-        return $this->batchViewService->attachBatchStats($ordered);
+        return $this->batchViewService->attachBatchStats($this->batchViewService->asJobRuns($ordered));
     }
 
     /**
@@ -164,7 +164,7 @@ class EntryQueryService
     public function fallbackSearch(string $query, array $filters = [], int $limit = 20): array
     {
         $builder = $this->telescopeQuery()
-            ->whereNotIn('type', EntryType::hiddenValues());
+            ->where(fn ($q) => $this->listed($q));
 
         $keywords = $this->extractSearchKeywords($query);
 
@@ -184,11 +184,23 @@ class EntryQueryService
         $builder = $this->filterBuilder->applyFiltersToBuilder($builder, $filters);
 
         // By sequence: created_at holds whole seconds, and Load more pages on before_sequence.
-        return $builder->limit($limit)
+        $rows = $builder->limit($limit)
             ->orderBy('sequence', 'desc')
             ->get()
             ->map(fn ($entry) => $this->formatter->formatEntry($entry))
             ->toArray();
+
+        // A row holding its batch's search text stands for the batch: for a worker's, the job's run.
+        return $this->batchViewService->asJobRuns($rows, fn (array $row) => ($row['search_text'] ?? null) !== null);
+    }
+
+    /**
+     * Rows a search lists: the visible types, and a hidden row holding its batch's search text,
+     * which stands for the batch (a queued job's run of queries only).
+     */
+    private function listed(\Illuminate\Database\Query\Builder $q): \Illuminate\Database\Query\Builder
+    {
+        return $q->whereNotIn('type', EntryType::hiddenValues())->orWhereNotNull('search_text');
     }
 
     /** Strips stop words and short tokens from a query, returning meaningful keywords. */

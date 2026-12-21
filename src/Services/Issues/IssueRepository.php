@@ -428,9 +428,17 @@ class IssueRepository
             }
         }
 
+        $performanceDays = max(1, (int) config('telescope-lens.performance.retention_days', 14));
+        foreach ([\DevSarto\TelescopeLens\Services\Performance\PerformanceReport::class, \DevSarto\TelescopeLens\Services\Performance\JobsReport::class, \DevSarto\TelescopeLens\Services\Performance\WorkReport::class] as $report) {
+            try {
+                app($report)->prune($performanceDays);
+            } catch (\Throwable) {
+                // Not migrated yet.
+            }
+        }
+
         try {
-            app(\DevSarto\TelescopeLens\Services\Performance\PerformanceReport::class)
-                ->prune(max(1, (int) config('telescope-lens.performance.retention_days', 14)));
+            app(\DevSarto\TelescopeLens\Services\Alerts\AlertHistory::class)->prune(max(1, (int) config('telescope-lens.alerts.history_days', 30)));
         } catch (\Throwable) {
             // Not migrated yet.
         }

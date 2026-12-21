@@ -2,10 +2,10 @@
 
 namespace DevSarto\TelescopeLens\Mcp\Tools;
 
+use DevSarto\TelescopeLens\Mcp\EntryText;
 use DevSarto\TelescopeLens\Mcp\Tool;
+use DevSarto\TelescopeLens\Mcp\ToolInput;
 use DevSarto\TelescopeLens\Services\EntryQueryService;
-use Illuminate\Support\Str;
-use InvalidArgumentException;
 
 class GetEntryTool implements Tool
 {
@@ -32,13 +32,7 @@ class GetEntryTool implements Tool
 
     public function handle(array $input): string
     {
-        $uuid = trim((string) ($input['uuid'] ?? ''));
-        if ($uuid === '') {
-            throw new InvalidArgumentException('uuid is required for get_telescope_entry.');
-        }
-        if (strlen($uuid) > 36 || !Str::isUuid($uuid)) {
-            throw new InvalidArgumentException('uuid must be a valid UUID (e.g. 550e8400-e29b-41d4-a716-446655440000).');
-        }
+        $uuid = ToolInput::uuid($input, 'uuid', 'get_telescope_entry');
 
         $entries = $this->queryService->fetchEntriesWithDetails([$uuid], 1);
         if (empty($entries)) {
@@ -54,6 +48,10 @@ class GetEntryTool implements Tool
 
         if (! empty($e['batch_id'])) {
             $lines[] = "Batch:   {$e['batch_id']}";
+        }
+
+        if (($e['type'] ?? null) === 'job' && is_array($e['content'] ?? null)) {
+            array_push($lines, ...EntryText::jobRun($e['content'], $e['batch_id'] ?? null));
         }
 
         $lines[] = '';
