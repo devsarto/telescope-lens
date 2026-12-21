@@ -79,7 +79,8 @@ it('rolls query patterns up with their executions per run, call site and Telesco
     $repeated = $patterns['select ? as n'];
 
     expect($repeated)->toMatchArray(['executions' => 24, 'runs' => 2, 'per_run' => 12.0, 'n_plus_one' => 2, 'family_hash' => md5('select ? as n')])
-        ->and($repeated['location'])->toStartWith('tests/Feature/Pages/PagesTest.php:')
+        // This file, whatever the folder the package is checked out in is called.
+        ->and($repeated['location'])->toMatch('#(^|/)tests/Feature/Pages/PagesTest\.php:\d+$#')
         // Telescope's own tables are its work, not the application's.
         ->and($patterns->keys()->filter(fn ($sql) => str_contains($sql, 'telescope_')))->toBeEmpty();
 

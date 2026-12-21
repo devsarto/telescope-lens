@@ -179,12 +179,21 @@ class BatchViewService
         return [$this->attachBatchStats($this->asJobRuns($result)), $hasMore];
     }
 
-    /** The entry stands for a job's run (JobTag::RUN): one exact tag, which every database finds by an index. */
+    /**
+     * The entry stands for a job's run (JobTag::RUN): one exact tag, looked up by the tags'
+     * primary key for each entry asked about.
+     *
+     * `limit 1 offset 0` changes no result. It keeps PostgreSQL from answering the other way
+     * round, by first collecting every run entry there is, which costs more with every job
+     * that has run, where the list only asks about the few entries of one page.
+     */
     private function taggedAsJobRun(): \Closure
     {
         return fn ($tags) => $tags->from('telescope_entries_tags')
             ->whereColumn('telescope_entries_tags.entry_uuid', 'telescope_entries.uuid')
-            ->where('telescope_entries_tags.tag', JobTag::RUN);
+            ->where('telescope_entries_tags.tag', JobTag::RUN)
+            ->limit(1)
+            ->offset(0);
     }
 
     /**

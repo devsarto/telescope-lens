@@ -10,6 +10,7 @@ use DevSarto\TelescopeLens\Tests\Fixtures\Jobs\StubbornJob;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\Telescope;
 
@@ -87,6 +88,75 @@ it('numbers on again when a job is retried a second time', function () {
 
     expect(array_column(JobContent::attempts(storedJob(FailingJob::class)->content), 'outcome', 'attempt'))
         ->toBe([1 => 'failed', 2 => 'failed', 3 => 'failed']);
+});
+
+/**
+ * Pushes the job that failed last back onto its queue as Horizon's Retry does (its
+ * RetryFailedJob and RedisQueue::pushRaw): the stored payload under a new id, counted from no
+ * attempts, marked with the failure it retries and with when it was pushed. No event is fired.
+ */
+function retryAsHorizonDoes(): void
+{
+    $failed  = DB::connection('testing')->table('failed_jobs')->orderByDesc('id')->first();
+    $id      = (string) Str::uuid();
+    $payload = array_merge(json_decode($failed->payload, true), [
+        'id'         => $id,
+        'uuid'       => $id,
+        'attempts'   => 0,
+        'retry_of'   => $failed->uuid,
+        'retryUntil' => null,
+        'pushedAt'   => now()->format('U.u'),   // Horizon reads the clock; the tests move Carbon's
+    ]);
+
+    app('queue')->connection($failed->connection)->pushRaw(json_encode($payload), $failed->queue);
+}
+
+it('numbers a job on when Horizon retries it, which fires no retry event', function () {
+    queueAttempts(fn () => FailingJob::dispatch()->onConnection('database'));
+    workUntilEmpty();
+
+    $job   = storedJob(FailingJob::class);
+    $first = $job->content['lens_attempt_1'];
+
+    $this->travel(2)->days();
+    retryAsHorizonDoes();
+    $this->travel(3)->seconds();
+    workUntilEmpty();
+    retryAsHorizonDoes();
+    workUntilEmpty();
+
+    $after = storedJob(FailingJob::class)->content;
+    $runs  = taggedRuns($job->uuid);
+
+    expect($after['lens_attempt_1'])->toBe($first)
+        ->and(array_column(JobContent::attempts($after), 'outcome', 'attempt'))->toBe([1 => 'failed', 2 => 'failed', 3 => 'failed'])
+        // Waited since Horizon pushed it, not since it was first dispatched two days before.
+        ->and($after['lens_attempt_2']['wait_ms'])->toBeGreaterThanOrEqual(3000)->toBeLessThan(10000)
+        ->and($runs)->toHaveKeys([1, 2, 3])
+        ->and(array_unique($runs))->toHaveCount(3)
+        ->and(jobRow(FailingJob::class, 72))->toMatchArray(['attempts' => 3, 'failed' => 3]);
+
+    // Reading the job's entry to number it is not one of the job's own queries.
+    $read = storedEntries('query')->filter(fn ($query) => str_contains($query->content['sql'] ?? '', 'telescope_entries'));
+    expect($read)->toBeEmpty();
+});
+
+it('numbers every attempt of a Horizon retry on, not only its first', function () {
+    queueAttempts(fn () => StubbornJob::dispatch()->onConnection('database'));
+    foreach (range(1, 12) as $attempt) {
+        workUntilEmpty();
+    }
+    retryAsHorizonDoes();
+    foreach (range(1, 12) as $attempt) {
+        workUntilEmpty();
+    }
+
+    $content = storedJob(StubbornJob::class)->content;
+
+    expect(JobContent::lastAttempt($content))->toBe(24)
+        ->and($content[JobContent::LAST_ATTEMPT])->toMatchArray(['attempt' => 24, 'outcome' => 'failed'])
+        ->and(array_column(JobContent::attempts($content), 'attempt'))->toBe([...range(1, JobContent::MAX_ATTEMPTS), 24])
+        ->and(jobRow(StubbornJob::class))->toMatchArray(['attempts' => 24, 'failed' => 2, 'retried' => 22]);
 });
 
 it('keeps how a job ended when it was tried more often than a job keeps attempts', function () {

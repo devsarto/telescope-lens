@@ -56,8 +56,8 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   release) in the URL. Back and Forward step through them, and a link opens the same view.
 - **Explore from a page.** Opening a job attempt, a host's calls or a query's statements shows
   a bar in Explore with what you are looking at, "Back to <page>" and "Show all entries".
-  Leaving restores the search you had before. Job rows in Explore show how the attempt ended
-  as a coloured label.
+  Leaving restores the search you had before, and the bar comes back with its step on Back,
+  Forward and a reload. Job rows in Explore show how the attempt ended as a coloured label.
 - **Sync jobs get a span.** A job run with `dispatchSync` (or on the `sync` connection) is
   recorded as a span inside its caller, with its own queries under it and its status set to
   error when it fails.
@@ -78,9 +78,9 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   `lens_attempt_last`, so how the job ended is always kept) its outcome (processed, released,
   failed), start, run time, exception class, release backoff and queue wait. The first attempt waits
   from when it was queued (a `telescope_lens` stamp in the job payload, to the microsecond) less its
-  delay; a retry from its release plus the backoff. A job retried with `queue:retry` keeps its
-  attempts: the retry is numbered on from them and waits from the retry, not from the first
-  dispatch. A queue is recorded by its name where the worker is handed its URL (SQS). Each
+  delay; a retry from its release plus the backoff. A job retried with `queue:retry` or
+  from Horizon keeps its attempts: the retry is numbered on from them and waits from the
+  retry, not from the first dispatch. A queue is recorded by its name where the worker is handed its URL (SQS). Each
   attempt's batch is tagged `lens:job:<uuid>:<attempt>` and `lens:job-run`, also by a worker
   that handles one job and exits (`queue:work --once`, `queue:listen`), so every run of a job,
   the job that queued it and the request at the top are found by exact tags on the tag index,

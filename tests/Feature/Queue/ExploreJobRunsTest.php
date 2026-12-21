@@ -101,5 +101,8 @@ it('finds the runs of a page by one exact tag, not by a tag prefix', function ()
 
     expect($listing)->not->toBeEmpty()
         ->and($listing->pluck('query')->implode(' '))->not->toContain(' like ')
-        ->and($listing->flatMap(fn ($query) => $query['bindings'])->all())->toContain('lens:job-run');
+        ->and($listing->flatMap(fn ($query) => $query['bindings'])->all())->toContain('lens:job-run')
+        // Asked per entry, by the tags' primary key: without the offset PostgreSQL first collects
+        // every run entry there is (measured: 73 ms a page with 200,000 runs, against 0.3 ms).
+        ->and($listing->every(fn ($query) => (bool) preg_match('/tag["`]? = \? limit 1 offset 0\)/', $query['query'])))->toBeTrue();
 });

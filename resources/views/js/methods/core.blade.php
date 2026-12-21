@@ -65,6 +65,7 @@
         init() {
             this.darkMode = localStorage.getItem('ts-dark-mode') === '1';
             this._restoreFromUrl();
+            this._restoreExploreContext(window.history.state);
             this.search();   // loads the type counts too
             if (this.view === 'issues') this.loadIssues(); else this.loadIssueCounts();
             if (this.view !== 'issues') this.loadView(this.view);
@@ -127,9 +128,9 @@
             });
 
             // Restore URL state on browser back/forward
-            window.addEventListener('popstate', () => {
-                this.exploreContext = null;
+            window.addEventListener('popstate', (e) => {
                 this._restoreFromUrl();
+                this._restoreExploreContext(e.state);
                 this.search();
                 if (this.view === 'issues') this.loadIssues(); else this.loadView(this.view);
             });

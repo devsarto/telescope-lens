@@ -174,8 +174,14 @@
             }
             const qs = params.toString();
             const url = qs ? `?${qs}` : window.location.pathname;
-            if (url === window.location.search || (!qs && !window.location.search)) return;
-            window.history[push ? 'pushState' : 'replaceState']({}, '', url);
+            // What a link does not carry rides on the step itself: the bar that says where Explore was opened from.
+            const state = { exploreContext: this.view === 'explore' && this.exploreContext ? JSON.parse(JSON.stringify(this.exploreContext)) : null };
+            if (url === window.location.search || (!qs && !window.location.search)) {
+                const kept = window.history.state?.exploreContext ?? null;
+                if (JSON.stringify(kept) !== JSON.stringify(state.exploreContext)) window.history.replaceState(state, '');
+                return;
+            }
+            window.history[push ? 'pushState' : 'replaceState'](state, '', url);
         },
 
         _restoreFromUrl() {

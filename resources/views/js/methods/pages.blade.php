@@ -184,6 +184,13 @@
             }
         },
 
+        /** The bar belongs to its step in the browser's history: Back, Forward and a reload bring it back with the step. */
+        _restoreExploreContext(state) {
+            const ctx   = this.view === 'explore' ? state?.exploreContext : null;
+            const whole = ctx && typeof ctx.label === 'string' && typeof ctx.back === 'string' && ctx.saved && typeof ctx.saved.filters === 'object';
+            this.exploreContext = whole ? { ...ctx, applied: this._exploreKey() } : null;
+        },
+
         _exploreKey() {
             return JSON.stringify([this.query, this.filters]);
         },

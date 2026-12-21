@@ -204,8 +204,8 @@ delay, to its first attempt's start. Click a job: **Runs** lists each attempt of
 jobs, newest first, with how it ended, how long it ran and waited, and why it failed. Click
 one to open that attempt on its timeline: the request or job that queued it, then what ran.
 Tick **Failed for good only** to list the failures themselves, however many jobs ran since.
-A job retried with `queue:retry` keeps its earlier attempts, and the retry is numbered on from
-them. The numbers are recorded with Performance (`TELESCOPE_LENS_PERFORMANCE=true`), one
+A job retried with `queue:retry` or from Horizon keeps its earlier attempts, and the retry is
+numbered on from them. The numbers are recorded with Performance (`TELESCOPE_LENS_PERFORMANCE=true`), one
 statement per attempt; every run is in Explore either way, listed as the job that ran.
 
 ### Find the slow requests behind a route

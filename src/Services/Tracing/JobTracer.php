@@ -56,8 +56,9 @@ use Throwable;
  * failure, Telescope's own store is held back by counting one more job in progress, which it
  * counts down on the failure.
  *
- * A job retried with `queue:retry` keeps its entry: RetryStamp renews its stamp with the
- * attempts it has made, and its attempts are numbered on from there.
+ * A retried job keeps its entry, and its attempts are numbered on from the ones it made:
+ * `queue:retry` has RetryStamp renew its stamp with them, and Horizon's Retry, which leaves no
+ * chance to, has them read from the entry when the job starts.
  *
  * The listeners are added in the service provider's register(), before Telescope's boot()
  * adds the ones that store the worker's batch, so what is written here is stored with it.
@@ -149,17 +150,24 @@ final class JobTracer
             return;
         }
 
-        $now   = Carbon::now();
-        $stamp = $this->stampOf($event->job);
-        // The queue counts from 1 again after `queue:retry`; the stamp carries what came before.
-        $try   = max(1, (int) $this->ask(fn () => $event->job->attempts(), 1));
+        $now     = Carbon::now();
+        $payload = (array) $this->ask(fn () => $event->job->payload(), []);
+        $stamp   = is_array($payload[self::PAYLOAD_KEY] ?? null) ? $payload[self::PAYLOAD_KEY] : [];
+        // The queue counts from 1 again after a retry; the stamp carries what came before.
+        $try     = max(1, (int) $this->ask(fn () => $event->job->attempts(), 1));
+        $attempt = $try + max(0, (int) ($stamp['attempts'] ?? 0));
+        // Horizon's Retry pushes the payload again with no event to stamp it at, and marks it
+        // `retry_of`: such a job is numbered on from its entry (one read, for these jobs only).
+        if (isset($payload['retry_of'])) {
+            $attempt = max($attempt, 1 + (int) $this->ask(fn () => $this->container->make(RetryStamp::class)->attemptsMade($uuid), 0));
+        }
 
         $this->running[$uuid] = [
             'clock'      => microtime(true),
             'started_at' => $now->format('Y-m-d\TH:i:s.uP'),
-            'attempt'    => $try + max(0, (int) ($stamp['attempts'] ?? 0)),
+            'attempt'    => $attempt,
             // A sync job runs in its caller, without waiting on a queue.
-            'wait_ms'    => $try === 1 && $event->connectionName !== 'sync' ? $this->firstWait($event->job, $stamp, $now) : null,
+            'wait_ms'    => $try === 1 && $event->connectionName !== 'sync' ? $this->firstWait($payload, $stamp, $now) : null,
             'name'       => (string) $this->ask(fn () => $event->job->resolveName(), 'UnknownJob'),
             'queue'      => JobContent::queueName((string) $this->ask(fn () => $event->job->getQueue(), '')),
             'connection' => (string) $event->connectionName,
@@ -338,32 +346,26 @@ final class JobTracer
      * From when the job was queued (or queued again by a retry), less the delay it was queued
      * with, to now.
      *
+     * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $stamp
      */
-    private function firstWait(Job $job, array $stamp, Carbon $now): ?float
+    private function firstWait(array $payload, array $stamp, Carbon $now): ?float
     {
-        $queuedAt = $stamp['queued_at'] ?? null;
+        // Horizon notes when it pushed a job; for its own Retry, that is when the job was queued again.
+        $horizonRetry = isset($payload['retry_of']) && is_numeric($payload['pushedAt'] ?? null);
+        $queuedAt     = $horizonRetry ? max((float) $payload['pushedAt'], (float) ($stamp['queued_at'] ?? 0)) : ($stamp['queued_at'] ?? null);
         if (! is_numeric($queuedAt)) {
             return null;
         }
         // A retry is pushed with no delay, whatever the first dispatch had. Else the queue's own
         // record of the delay when it keeps one (Laravel 12), or the job's.
-        $payload = $this->ask(fn () => $job->payload(), []);
-        $delay   = match (true) {
-            isset($stamp['attempts'])                => 0,
+        $delay = match (true) {
+            $horizonRetry, isset($stamp['attempts']) => 0,
             is_numeric($payload['delay'] ?? null)    => (int) $payload['delay'],
             default                                  => (int) ($stamp['delay'] ?? 0),
         };
 
         return max(0.0, round(((float) $now->format('U.u') - (float) $queuedAt - $delay) * 1000, 1));
-    }
-
-    /** @return array<string, mixed> what stamp() or RetryStamp put in the job's payload */
-    private function stampOf(Job $job): array
-    {
-        $stamp = $this->ask(fn () => $job->payload()[self::PAYLOAD_KEY] ?? null, null);
-
-        return is_array($stamp) ? $stamp : [];
     }
 
     private function entryUuid(Job $job): ?string

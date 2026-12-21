@@ -6,6 +6,7 @@ use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Queue\Events\JobRetryRequested;
 use Illuminate\Support\Carbon;
+use Laravel\Telescope\Telescope;
 
 /**
  * Stamps a failed job again when it is retried (`queue:retry`).
@@ -21,8 +22,8 @@ use Illuminate\Support\Carbon;
  *
  * Laravel dispatches JobRetryRequested with the failed job's record and then pushes that same
  * record's payload, so the change made here is the payload that is queued. Horizon's own
- * Retry button pushes the payload without that event: such a retry is not stamped, and its
- * attempts are numbered from 1 again.
+ * Retry pushes the payload without that event, marked `retry_of`: JobTracer asks here for the
+ * attempts made when such a job starts.
  */
 final class RetryStamp
 {
@@ -50,9 +51,11 @@ final class RetryStamp
     }
 
     /** The attempts the job's entry records so far; none when Telescope no longer holds it. */
-    private function attemptsMade(string $uuid): int
+    public function attemptsMade(string $uuid): int
     {
-        $content = $this->telescopeQuery()->where('uuid', $uuid)->where('type', 'job')->value('content');
+        $content = Telescope::withoutRecording(
+            fn () => $this->telescopeQuery()->where('uuid', $uuid)->where('type', 'job')->value('content')
+        );
 
         return JobContent::lastAttempt(json_decode((string) $content, true) ?: []);
     }
