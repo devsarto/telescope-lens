@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes a new Laravel application, installs this package as a user would, sends it real requests and reads
 # the messages with the core's own parser. Then it sends errors of many sorts, and lensd itself has to make the right
-# issues of them: run.sh 12 [port]. Needs Composer and Go.
+# issues of them, and to find a page's request and its error in the browser by their trace: run.sh 12 [port]. Needs Composer and Go.
 set -eu
 laravel=$1
 port=${2:-58100}
@@ -55,6 +55,18 @@ for what in $(php "$here/issues.php"); do
     get "/lens/issue/$what/1234"
 done
 (cd "$root/core" && go build -o "$work/lensd" ./cmd/lensd)
-"$work/lensd" -port 0 -inbox storage/lens/inbox -db "$work/lens.sqlite" 2> "$work/lensd.log" &
+key=0123456789abcdef0123456789abcdef
+"$work/lensd" -port 0 -http-address 127.0.0.1:0 -http-keys "$key" -http-origins "http://127.0.0.1:$port" -inbox storage/lens/inbox -db "$work/lens.sqlite" 2> "$work/lensd.log" &
 lensd=$!
 php "$here/issues.php" "$work/lens.sqlite" || { cat "$work/lensd.log"; exit 1; }
+
+# A page of Sentry's browser SDK: its request to the application, with the headers it adds, and then its own error.
+trace=7c1d5a0e93b84f6ab2d4e6f8091a3b5c
+curl --silent --output /dev/null --max-time 20 --header "sentry-trace: $trace-00f067aa0ba902b7-1" \
+    --header "baggage: sentry-environment=production,sentry-release=1.4.0,sentry-public_key=$key,sentry-trace_id=$trace,sentry-sampled=true,sentry-sample_rand=0.22805934863047794,sentry-sample_rate=1" \
+    "http://127.0.0.1:$port/lens/error"
+address=$(sed -n 's/.*listening for messages over HTTP" address=\([^ ]*\).*/\1/p' "$work/lensd.log")
+sed "s/\"trace_id\":\"[0-9a-f]*\"/\"trace_id\":\"$trace\"/g" "$root/core/internal/intake/sentry/testdata/browser-typeerror.envelope" > "$work/envelope"
+curl --silent --show-error --fail --output /dev/null --max-time 20 --header "Origin: http://127.0.0.1:$port" --data-binary "@$work/envelope" \
+    "http://$address/api/1/envelope/?sentry_version=7&sentry_key=$key"
+php "$here/trace.php" "$work/lens.sqlite" "$trace" || { cat "$work/lensd.log"; exit 1; }
