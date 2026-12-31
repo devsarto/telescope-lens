@@ -38,9 +38,32 @@ PHP
         test "$(stat -c %a:%G /$first/storage/lens /$first/storage/lens/inbox /$first/storage/lens/inbox/inbox.ndjson | tr "\n" " ")" = "770:www-data 770:www-data 660:www-data "
         refused put other /$first/storage/lens/inbox
     done
+    # As deploy tools make it: links of deploy, and a shared storage. Whoever is first, all three write.
+    for mode in 775 2775; do
+        for first in root www-data deploy; do
+            top=/tools-$mode-$first
+            mkdir -p $top/shared/storage $top/releases/12
+            ln -s ../../shared/storage $top/releases/12/storage && ln -s releases/12 $top/current
+            chown -hR deploy:deploy $top && chown deploy:www-data $top/shared/storage && chmod $mode $top/shared/storage
+            for path in $top/releases/12 $top/current; do
+                inbox=$path/storage/lens/inbox
+                for user in $first root www-data deploy; do
+                    if [ $user = root ]; then php /put.php $inbox root; else put $user $inbox; fi
+                done
+                test "$(grep -c . $inbox/inbox.ndjson)" = 4
+                test "$(stat -c %a:%G $inbox/inbox.ndjson)" = 660:www-data
+                rm -r $top/shared/storage/lens
+            done
+        done
+    done
+    # Root has its groups again.
+    php -r "require \"/tests/load.php\"; \$a = posix_getgroups(); (new Lens\Inbox(\$argv[1]))->put(\"{}\", false); \$b = posix_getgroups(); sort(\$a); sort(\$b); exit(\$a === \$b && count(\$a) > 1 ? 0 : 1);" $inbox
+    echo "Root, deploy and the web server share a storage behind links of deploy."
+
     # The group cannot write to storage: it cannot read the inbox either.
     mkdir -p /own/storage && chown deploy:www-data /own/storage && chmod 755 /own/storage
     put deploy /own/storage/lens/inbox && refused put www-data /own/storage/lens/inbox
+    put www-data /own/storage/lens/inbox 2>&1 | grep -q "^Lens writes nothing: user www-data cannot write to /own/storage/lens/inbox. /own/storage/lens belongs to deploy. "
     test "$(stat -c %a /own/storage/lens /own/storage/lens/inbox /own/storage/lens/inbox/inbox.ndjson | tr "\n" " ")" = "700 700 600 "
     echo "Two users of one group share it, and nobody else."
 
@@ -87,7 +110,7 @@ PHP
     for target in in out; do
         as_web "ln -s /home/deploy/$target /app/storage/lens"
         root_put $inbox 2> /told && exit 1
-        grep -q "Lens writes nothing: .* chown root /app/storage && chmod 755 /app/storage$" /told
+        grep -q "Lens writes nothing: .* /app/storage\\. .* sudo -u www-data php artisan" /told
         test -z "$(find /home/deploy -type f)" && test ! -e /home/deploy/out/inbox
         rm /app/storage/lens
     done

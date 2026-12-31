@@ -66,7 +66,7 @@ final class Inbox
                     return true;
                 }
 
-                return $this->append(self::DROPPED, $isError ? 'e' : 'm', self::DROPPED_LIMIT) ? false : null;
+                return $this->append(self::DROPPED, $isError ? 'e' : 'm', self::DROPPED_LIMIT) === null ? null : false;
             });
         } catch (Throwable) {
             return false;   // monitoring never becomes the application's problem
@@ -75,8 +75,12 @@ final class Inbox
         }
     }
 
-    /** Through no link, whether symbolic or hard: see Rights. */
-    private function append(string $name, string $bytes, int $limit): bool
+    /**
+     * Through no link, whether symbolic or hard: see Rights.
+     *
+     * @return ?bool false when there was no room or no end to the tries, null when the file cannot be used at all
+     */
+    private function append(string $name, string $bytes, int $limit): ?bool
     {
         $path = $this->folder . '/' . $name;
         for ($try = 0; $try < self::TRIES; $try++) {
@@ -84,14 +88,14 @@ final class Inbox
             $folder = $this->folder();
             $before = lstat($path);
             if ($folder === null || ($before !== false && self::isLink($before))) {
-                return false;
+                return null;
             }
             // "e": a program the application starts must not inherit the file, and with it the lock.
             // "n": a pipe someone puts in its place must not make this wait.
             $file = Rights::withMode(Rights::isShared($folder) ? 0660 : 0600, static fn () => fopen($path, 'aben'));
             if ($file === false) {
                 if ($try >= self::TRIES_TO_OPEN) {
-                    return false;
+                    return null;
                 }
                 continue;
             }
@@ -107,7 +111,7 @@ final class Inbox
                     continue;
                 }
                 if (self::isLink($stat)) {
-                    return false;
+                    return null;
                 }
                 if ($stat['size'] === 0) {
                     Rights::giveToGroup($path, $stat, $folder);

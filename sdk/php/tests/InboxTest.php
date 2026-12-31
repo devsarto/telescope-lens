@@ -160,6 +160,20 @@ final class InboxTest extends TestCase
         }
     }
 
+    public function test_it_says_once_that_it_cannot_write_and_never_that_it_is_full(): void
+    {
+        $code = 'require $argv[1]; $inbox = new Lens\Inbox($argv[2], (int) $argv[3]); $inbox->put("{}", false); $inbox->put("{}", false);';
+        $say  = static fn (string $folder): string => (string) shell_exec(implode(' ', array_map(
+            escapeshellarg(...),
+            [PHP_BINARY, '-d', 'error_log=', '-r', $code, __DIR__ . '/../../../vendor/autoload.php', $folder, '0'],
+        )) . ' 2>&1');
+        self::assertSame(1, substr_count($say(__FILE__ . '/inbox'), 'Lens writes nothing: '));
+        self::assertSame('', $say($this->folder));
+        self::assertSame('mm', file_get_contents($this->folder . '/' . Inbox::DROPPED));
+        file_put_contents($this->folder . '/' . Inbox::DROPPED, str_repeat('m', 1024 * 1024));
+        self::assertSame('', $say($this->folder));
+    }
+
     /** A limit on the size of files cuts a write short, as a full disk does, and needs no disk of its own. */
     public function test_a_write_that_is_cut_short_damages_no_other_message(): void
     {

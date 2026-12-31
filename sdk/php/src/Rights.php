@@ -26,6 +26,9 @@ final class Rights
     /** Root's group, while this process is another user. */
     private static ?int $group = null;
 
+    /** Whether the process has the other groups of that user too. */
+    private static bool $hasGroups = false;
+
     /** The application's, while a file is made. */
     private static ?int $umask = null;
 
@@ -38,11 +41,9 @@ final class Rights
     public static function forFolder(string $folder, Closure $work): bool
     {
         self::back();
-        if (! self::isRoot() || ($way = self::wayTo($folder)) === null) {
-            return $work() ?? false;
-        }
+        $way       = self::isRoot() ? self::wayTo($folder) : null;
         $isWritten = null;
-        if (self::become($way['owner'])) {
+        if ($way === null || self::become($way['owner'])) {
             try {
                 $isWritten = $work();
             } finally {
@@ -50,7 +51,7 @@ final class Rights
             }
         }
         if ($isWritten === null) {
-            self::tell($way['place'], $way['stat']);
+            self::tell($way === null ? self::whyNot($folder) : self::whyNotAsRoot($way));
         }
 
         return $isWritten ?? false;
@@ -179,9 +180,15 @@ final class Rights
             $isRegistered = true;
             register_shutdown_function(self::back(...));
         }
+        $user        = $isRoots ? self::NOBODY : $owner['uid'];
         self::$group = posix_getegid();
+        // With its groups it can share the inbox as that user would. Without a name, as often in containers, root's stay.
+        if (self::name($user) !== null && self::canGetGroupsBack()) {
+            self::$hasGroups = true;
+            posix_initgroups(self::name($user), $owner['gid']);
+        }
         // The group first: only root can change it.
-        if (posix_setegid($owner['gid']) && posix_seteuid($isRoots ? self::NOBODY : $owner['uid'])) {
+        if (posix_setegid($owner['gid']) && posix_seteuid($user)) {
             return true;
         }
         self::back();
@@ -198,21 +205,64 @@ final class Rights
         if (self::$group !== null) {
             posix_seteuid(0);
             posix_setegid(self::$group);
+            if (self::$hasGroups) {
+                posix_initgroups((string) self::name(0), self::$group);
+                self::$hasGroups = false;
+            }
             self::$group = null;
         }
     }
 
-    private static function tell(string $place, array $stat): void
+    /**
+     * PHP can give a process the groups a user has in the system, but no others. Root can have more, from
+     * "docker run --group-add": then its groups are left alone.
+     */
+    private static function canGetGroupsBack(): bool
     {
-        if (self::$isTold) {
-            return;
+        static $known = [];
+        if (! function_exists('posix_initgroups') || ! function_exists('posix_getgrgid') || ($root = self::name(0)) === null) {
+            return false;
         }
-        self::$isTold = true;
-        $remedy = match (true) {
-            ($stat['mode'] & self::TYPE) === self::IS_LINK => "run: chown -h root {$place}",
-            $stat['uid'] === 0 && ($stat['mode'] & 01000) !== 0 => "use a folder outside {$place}",   // /tmp has to stay as it is
-            default => "run: chown root {$place} && chmod 755 {$place}",
-        };
-        error_log("Lens writes nothing: this process is root, and another user can change {$place}. Run it as the application's own user, or {$remedy}");
+        $groups = posix_getgroups();
+
+        return $known[implode(',', $groups)] ??= array_filter($groups, static fn (int $group): bool => $group !== posix_getegid()
+            && ! in_array($root, posix_getgrgid($group)['members'] ?? [], true)) === [];
+    }
+
+    private static function name(int $user): ?string
+    {
+        static $names = [];
+        if (! array_key_exists($user, $names)) {
+            $names[$user] = function_exists('posix_getpwuid') ? (posix_getpwuid($user)['name'] ?? null) : null;
+        }
+
+        return $names[$user];
+    }
+
+    private static function whyNotAsRoot(array $way): string
+    {
+        $owner = ($way['owner']['uid'] ?? 0) ?: $way['stat']['uid'];
+        $name  = in_array($owner, [0, self::NOBODY], true) ? '<owner>' : self::name($owner) ?? "'#{$owner}'";
+
+        return "this process is root, and another user can change {$way['place']}. Run it as the user who owns the application, for example: sudo -u {$name} php artisan ...";
+    }
+
+    private static function whyNot(string $folder): string
+    {
+        clearstatcache();
+        for ($place = $folder; ($stat = stat($place)) === false && $place !== dirname($place); $place = dirname($place));
+        $me    = function_exists('posix_geteuid') ? 'user ' . (self::name(posix_geteuid()) ?? posix_geteuid()) : 'this user';
+        $owner = $stat === false ? 'another user' : self::name($stat['uid']) ?? $stat['uid'];
+
+        return "{$me} cannot write to {$folder}. {$place} belongs to {$owner}. Let this user write there, for example through a group that both are in, or run the whole application as one user.";
+    }
+
+    /** Once: a web request, or a process that serves many, does not fill the log. */
+    private static function tell(string $why): void
+    {
+        if (! self::$isTold) {
+            self::$isTold = true;
+            error_log("Lens writes nothing: {$why}");
+        }
     }
 }
