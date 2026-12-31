@@ -9,12 +9,15 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
+use Laravel\Telescope\Telescope;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\VectorPoint;
 use DevSarto\TelescopeLens\Services\Embedder;
 use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
 use DevSarto\TelescopeLens\Services\Tracing\JobCorrelation;
+use DevSarto\TelescopeLens\Services\VectorTable;
 use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
+use DevSarto\TelescopeLens\Support\Text;
 use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -63,7 +66,14 @@ class IndexBatchJob implements ShouldQueue
     {
         // Lens's own work: its entries are not recorded, and its calls to the embedding
         // provider and the vector store are not the application's traffic on Outbound HTTP.
-        PerformanceRecorder::outside(fn () => \Laravel\Telescope\Telescope::withoutRecording(fn () => $this->index($embedder, $vectorStore)));
+        PerformanceRecorder::outside(fn () => $this->index($embedder, $vectorStore));
+
+        // The worker still has to delete this job from its queue. Recorded, that query is a new
+        // batch, which queues another IndexBatchJob, for ever. Telescope starts recording again
+        // with the worker's next job.
+        if ($this->job !== null && $this->job->getConnectionName() !== 'sync') {
+            Telescope::stopRecording();
+        }
     }
 
     private function index(Embedder $embedder, VectorStore $vectorStore): void
@@ -91,10 +101,7 @@ class IndexBatchJob implements ShouldQueue
             }
 
             // Truncate to ~500 tokens (≈ 2000 chars) to avoid oversized embedding inputs.
-            $searchText = implode(' | ', $textParts);
-            if (strlen($searchText) > 2000) {
-                $searchText = substr($searchText, 0, 2000);
-            }
+            $searchText = Text::cut(implode(' | ', $textParts), 2000);
 
             $hash   = md5($searchText);
             $scope  = fn () => $this->telescopeQuery()
@@ -193,12 +200,6 @@ class IndexBatchJob implements ShouldQueue
         }
     }
 
-    /** Connection that holds the `telescope_vectors` checkpoint table. */
-    private function checkpointConnection(): string
-    {
-        return config('telescope-lens.pgvector.connection') ?: $this->getTelescopeConnection();
-    }
-
     /**
      * Hash of the text this batch was last embedded with: a string, null when it has never
      * been embedded, or false when the checkpoint table is not available.
@@ -206,8 +207,8 @@ class IndexBatchJob implements ShouldQueue
     private function checkpointHash(): string|null|false
     {
         try {
-            $row = DB::connection($this->checkpointConnection())
-                ->table('telescope_vectors')
+            $row = DB::connection(VectorTable::connectionName())
+                ->table(VectorTable::NAME)
                 ->where('uuid', $this->telescopeBatchId)
                 ->first(['content_hash', 'embedded_at']);
 
@@ -228,7 +229,7 @@ class IndexBatchJob implements ShouldQueue
         }
 
         try {
-            DB::connection($this->checkpointConnection())->table('telescope_vectors')->updateOrInsert(
+            DB::connection(VectorTable::connectionName())->table(VectorTable::NAME)->updateOrInsert(
                 ['uuid' => $this->telescopeBatchId],
                 [
                     'type'         => (string) ($type ?? 'unknown'),

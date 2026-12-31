@@ -83,6 +83,10 @@ class AlertSender
     /** @return array<string, true|string> */
     private function noticeNow(array $notice, ?array $channels): array
     {
+        // A failed task's error or an issue's message can be in it: scrubbed as an issue's alert is.
+        $notice['headline'] = (string) $this->scrub($notice['headline']);
+        $notice['text']     = (string) $this->scrub($notice['text']);
+
         $app     = (string) config('app.name', 'Laravel');
         $env     = (string) app()->environment();
         $url     = url(trim((string) config('telescope-lens.route.prefix', 'telescope-lens'), '/')) . '?view=issues';

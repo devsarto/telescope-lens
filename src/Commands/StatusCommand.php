@@ -7,7 +7,9 @@ use DevSarto\TelescopeLens\Services\TelemetryStorage;
 use DevSarto\TelescopeLens\Services\Transport\DeferredTransport;
 use DevSarto\TelescopeLens\Services\Transport\HttpTransport;
 use DevSarto\TelescopeLens\Services\Transport\Spool;
+use DevSarto\TelescopeLens\Services\VectorTable;
 use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
+use DevSarto\TelescopeLens\Support\EmbeddingModels;
 use DevSarto\TelescopeLens\Support\LlmAvailability;
 use DevSarto\TelescopeLens\Support\PublishedConfig;
 use Illuminate\Console\Command;
@@ -102,7 +104,7 @@ class StatusCommand extends Command
         $this->components->twoColumnDetail('Vector store', $embeddingsOn ? config('telescope-lens.vector_store.driver', 'qdrant') : '<fg=gray>not used</>');
         $this->components->twoColumnDetail(
             'Embedding',
-            $embeddingsOn ? config('telescope-lens.embedding.provider', '—') . ' / ' . config('telescope-lens.embedding.model', '—') : '<fg=gray>none — keyword search</>'
+            $embeddingsOn ? config('telescope-lens.embedding.provider', '—') . ' / ' . EmbeddingModels::modelFor(EmbeddingAvailability::provider()) : '<fg=gray>none — keyword search</>'
         );
         $llmDriver = config('telescope-lens.llm.driver', '—');
         $llmModel  = config("telescope-lens.llm.{$llmDriver}.model", '—');
@@ -139,7 +141,7 @@ class StatusCommand extends Command
                     : "<fg=red>✗ unreachable</>  {$qdrantUrl}"
             );
         } else {
-            $this->components->twoColumnDetail('pgvector', '<fg=green>✓ (uses app DB connection)</>');
+            $this->components->twoColumnDetail('pgvector', '<fg=gray>on the "' . VectorTable::connectionName() . '" connection</>');
         }
 
         $this->checkApiKey('OpenAI',      'telescope-lens.llm.openai.api_key');
@@ -237,7 +239,7 @@ class StatusCommand extends Command
             if (! \DevSarto\TelescopeLens\Support\EmbeddingAvailability::configured()) {
                 $this->components->twoColumnDetail('Vectors', '<fg=gray>not used — keyword search</>');
             } else try {
-                $conn       = $this->getTelescopeConnection();
+                $conn       = VectorTable::connectionName();
                 $vectorCount = \Illuminate\Support\Facades\DB::connection($conn)
                     ->table('telescope_vectors')
                     ->whereNotNull('embedded_at')

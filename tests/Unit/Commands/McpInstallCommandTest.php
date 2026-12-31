@@ -30,7 +30,8 @@ it('snippet returns the canonical mcp server shape (non-WSL)', function () {
         ->and($snippet['mcpServers'])->toHaveKey('telescope-lens');
 
     $entry = $snippet['mcpServers']['telescope-lens'];
-    expect($entry['args'])->toBe(['artisan', 'telescope-lens:mcp-server']);
+    // Absolute: Claude Code and Claude Desktop start the server in their own folder and ignore cwd.
+    expect($entry['args'])->toBe(['/abs/laravel/artisan', 'telescope-lens:mcp-server']);
     expect($entry['cwd'])->toBe('/abs/laravel');
     expect($entry['command'])->not->toBeEmpty();
 });
@@ -61,7 +62,7 @@ it('mergeIntoConfig creates a fresh JSON file when none exists', function () {
 
     $written = json_decode(file_get_contents($path), true);
     expect($written['mcpServers']['telescope-lens']['args'])
-        ->toBe(['artisan', 'telescope-lens:mcp-server']);
+        ->toBe(['/app/artisan', 'telescope-lens:mcp-server']);
 });
 
 it('mergeIntoConfig preserves existing servers and creates a backup', function () {
@@ -214,7 +215,7 @@ it('mergeIntoConfig preserves existing VS Code copilot config when adding telesc
     $tl = $written['servers']['telescope-lens'];
     expect($tl)->toHaveKeys(['command', 'args', 'cwd']);
     expect($tl)->not->toHaveKey('type');
-    expect($tl['args'])->toBe(['artisan', 'telescope-lens:mcp-server']);
+    expect($tl['args'])->toBe(['/app/artisan', 'telescope-lens:mcp-server']);
 });
 
 it('mergeIntoConfig copilot WSL uses wsl.exe command in workspace .vscode/mcp.json', function () {
@@ -327,6 +328,65 @@ it('mergeIntoConfig refuses to overwrite a non-object JSON file', function () {
     expect(fn () => $cmd->mergeIntoConfig($path, 'cursor', $cmd->snippet('/app')))
         ->toThrow(RuntimeException::class, 'is not a JSON object');
 });
+
+it('mergeIntoConfig leaves a file it cannot parse exactly as it was', function (string $raw) {
+    $cmd  = new McpInstallCommand();
+    $cmd->forceWsl(false);
+    $path = $this->tmp . '/mcp.json';
+    file_put_contents($path, $raw);
+
+    expect(fn () => $cmd->mergeIntoConfig($path, 'cursor', $cmd->snippet('/app')))
+        ->toThrow(RuntimeException::class, 'was not changed');
+    expect(file_get_contents($path))->toBe($raw)
+        ->and(glob($path . '.bak.*'))->toBe([]);
+})->with([
+    'comments'       => ["{\n  // my servers\n  \"mcpServers\": {\"github\": {\"command\": \"gh-mcp\"}}\n}"],
+    'trailing comma' => ['{"mcpServers": {"github": {"command": "gh-mcp"},}}'],
+    'half edited'    => ['{"mcpServers": {"github": {'],
+    'a servers list' => ['{"mcpServers": ["github"]}'],
+]);
+
+it('mergeIntoConfig keeps empty objects, numbers and text as they were', function (string $client) {
+    $cmd  = new McpInstallCommand();
+    $cmd->forceWsl(false);
+    $path = $this->tmp . '/settings.json';
+    file_put_contents($path, '{"projects":{},"list":[],"cost":1.0,"name":"مرحبا","mcpServers":{"a":{"env":{}}}}');
+
+    $cmd->mergeIntoConfig($path, $client, $cmd->snippet('/app'));
+
+    $written = json_decode(file_get_contents($path));
+    expect($written->projects)->toBeInstanceOf(stdClass::class)
+        ->and($written->list)->toBe([])
+        ->and($written->cost)->toBe(1.0)
+        ->and($written->mcpServers->a->env)->toBeInstanceOf(stdClass::class)
+        ->and(file_get_contents($path))->toContain('مرحبا');
+})->with(['claude-code', 'cursor', 'continue', 'opencode', 'copilot', 'copilot-cli']);
+
+it('mergeIntoConfig updates its own entry and keeps the env the user added to it', function () {
+    $cmd  = new McpInstallCommand();
+    $cmd->forceWsl(false);
+    $path = $this->tmp . '/.claude.json';
+    file_put_contents($path, '{"mcpServers":{"telescope-lens":{"command":"php","args":["artisan","telescope-lens:mcp-server","--old"],"env":{"APP_ENV":"local"}}}}');
+
+    $cmd->mergeIntoConfig($path, 'claude-code', $cmd->snippet('/app'));
+
+    $entry = json_decode(file_get_contents($path), true)['mcpServers']['telescope-lens'];
+    expect($entry['args'])->toBe(['/app/artisan', 'telescope-lens:mcp-server'])
+        ->and($entry['env'])->toBe(['APP_ENV' => 'local']);
+});
+
+it('backs up with the permissions of the original, which can hold API keys', function (string $file, string $client) {
+    $cmd  = new McpInstallCommand();
+    $cmd->forceWsl(false);
+    $path = $this->tmp . '/' . $file;
+    file_put_contents($path, $client === 'codex' ? "model = \"x\"\n" : '{}');
+    chmod($path, 0600);
+
+    $cmd->mergeIntoConfig($path, $client, $cmd->snippet('/app'));
+
+    expect(fileperms(glob($path . '.bak.*')[0]) & 0777)->toBe(0600)
+        ->and(fileperms($path) & 0777)->toBe(0600);
+})->with([['.claude.json', 'claude-code'], ['config.toml', 'codex']])->skipOnWindows();
 
 it('mergeIntoConfig writes codex TOML with native PHP path and absolute artisan', function () {
     $cmd  = new McpInstallCommand();

@@ -53,7 +53,7 @@ class ConfigureCommand extends Command
         }
 
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
-        $this->writeEnv();
+        $this->finishWizard();
 
         $this->newLine();
         $this->components->info('Configuration updated successfully!');

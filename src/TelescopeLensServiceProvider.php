@@ -66,18 +66,10 @@ class TelescopeLensServiceProvider extends ServiceProvider
             $driver = config('telescope-lens.vector_store.driver', 'qdrant');
 
             if ($driver === 'pgvector') {
-                // Same resolution as the migration: explicit connection, else Telescope's.
-                return new PgvectorService(
-                    config('telescope-lens.pgvector.connection')
-                        ?: config('telescope.storage.database.connection')
-                );
+                return new PgvectorService();
             }
 
-            $url    = parse_url(config('telescope-lens.qdrant.url', 'http://localhost:6333'));
-            $host   = $url['host'] ?? 'localhost';
-            $port   = $url['port'] ?? 6333;
-            $apiKey = config('telescope-lens.qdrant.api_key');
-            return new QdrantService($host, $port, $apiKey ?: null);
+            return QdrantService::fromConfig();
         });
 
         $this->app->singleton(Embedder::class, fn () => new Embedder(
@@ -348,18 +340,26 @@ class TelescopeLensServiceProvider extends ServiceProvider
             return;
         }
 
-        Gate::define($gateName, function ($user) {
+        // The application's own gate decides, when it defined one of this name first.
+        if (Gate::has($gateName)) {
+            return;
+        }
+
+        Gate::define($gateName, function ($user) use ($gateName) {
             $allowed = config('telescope-lens.authorization.allowed_emails', []);
 
             if (!empty($allowed)) {
                 return in_array($user->email, $allowed);
             }
 
-            if (Gate::has('viewTelescope')) {
+            // Not when this gate is `viewTelescope` itself: it would ask itself, without end.
+            if ($gateName !== 'viewTelescope' && Gate::has('viewTelescope')) {
                 return Gate::check('viewTelescope');
             }
 
-            return !app()->environment('production');
+            // Nobody was named, so nobody is let in. `local` and `testing` never ask this gate
+            // (AuthorizeTelescopeLens); a staging server is not one of them.
+            return false;
         });
     }
 

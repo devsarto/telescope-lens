@@ -22,7 +22,7 @@ Use this guide for desktop and CLI coding agents.
 Runtime requirements:
 
 1. `php` CLI must be available (or configure absolute PHP path).
-2. `cwd` must point to your Laravel app root (where `artisan` exists).
+2. The path to `artisan` must be absolute: some clients ignore `cwd` and start the server in their own folder.
 3. App env must access Telescope DB tables.
 4. Validate before client hookup:
 
@@ -40,8 +40,7 @@ Use this shape for clients that support stdio server config:
 {
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-lens:mcp-server"],
-  "cwd": "/absolute/path/to/laravel-app"
+  "args": ["/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"]
 }
 ```
 
@@ -58,8 +57,7 @@ Use this shape for clients that support stdio server config:
   "mcpServers": {
     "telescope-lens": {
       "command": "php",
-      "args": ["artisan", "telescope-lens:mcp-server"],
-      "cwd": "/absolute/path/to/laravel-app"
+      "args": ["/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"]
     }
   }
 }
@@ -76,8 +74,7 @@ Use the same stdio MCP block in Cursor MCP settings:
   "name": "telescope-lens",
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-lens:mcp-server"],
-  "cwd": "/absolute/path/to/laravel-app"
+  "args": ["/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"]
 }
 ```
 
@@ -91,8 +88,7 @@ Register a stdio MCP server using the same invocation:
 {
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-lens:mcp-server"],
-  "cwd": "/absolute/path/to/laravel-app"
+  "args": ["/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"]
 }
 ```
 
@@ -101,7 +97,7 @@ If your environment has multiple PHP binaries, use an absolute path:
 ```json
 {
   "command": "/usr/bin/php",
-  "args": ["artisan", "telescope-lens:mcp-server"]
+  "args": ["/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"]
 }
 ```
 
@@ -116,8 +112,7 @@ If your environment has multiple PHP binaries, use an absolute path:
   "mcp": {
     "telescope-lens": {
       "type": "local",
-      "command": ["php", "artisan", "telescope-lens:mcp-server"],
-      "cwd": "/absolute/path/to/laravel-app",
+      "command": ["php", "/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"],
       "enabled": true
     }
   }
@@ -147,8 +142,7 @@ Copilot CLI accepts the standard stdio MCP shape. In your Copilot MCP config
     "telescope-lens": {
       "type": "stdio",
       "command": "php",
-      "args": ["artisan", "telescope-lens:mcp-server"],
-      "cwd": "/absolute/path/to/laravel-app"
+      "args": ["/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"]
     }
   }
 }
@@ -171,8 +165,7 @@ Any CLI agent that speaks stdio MCP works with the same server definition:
 {
   "type": "stdio",
   "command": "php",
-  "args": ["artisan", "telescope-lens:mcp-server"],
-  "cwd": "/absolute/path/to/laravel-app"
+  "args": ["/absolute/path/to/laravel-app/artisan", "telescope-lens:mcp-server"]
 }
 ```
 
@@ -190,7 +183,7 @@ Expected outcome: all checks `OK` and `MCP server is ready.`
 
 ### 2. `artisan` not found
 
-- `cwd` is wrong. Point it to Laravel app root.
+- The path in `args` is relative or wrong. Give the absolute path of your app's `artisan`, or run `php artisan telescope-lens:mcp-install` again: versions before 1.4 wrote a relative one.
 
 ### 3. `php` not found
 

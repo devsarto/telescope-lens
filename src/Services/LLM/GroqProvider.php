@@ -15,7 +15,7 @@ class GroqProvider implements LLMProvider
     public function chat(string $system, string $user, int $maxTokens): string
     {
         $key   = $this->apiKey ?? config('telescope-lens.llm.groq.api_key');
-        $model = config('telescope-lens.llm.groq.model', 'llama3-8b-8192');
+        $model = config('telescope-lens.llm.groq.model', 'openai/gpt-oss-20b');
 
         $response = $this->http->post('https://api.groq.com/openai/v1/chat/completions', [
             'headers' => [

@@ -4,6 +4,7 @@ namespace DevSarto\TelescopeLens\Mcp;
 
 use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Support\MailContent;
+use DevSarto\TelescopeLens\Support\Text;
 
 /** Telescope entries as the short text the MCP tools return. */
 class EntryText
@@ -39,10 +40,10 @@ class EntryText
         }
 
         return match ($e['type'] ?? '') {
-            'exception' => ($content['class'] ?? '') . ': ' . substr($content['message'] ?? '', 0, 120),
+            'exception' => ($content['class'] ?? '') . ': ' . Text::cut((string) ($content['message'] ?? ''), 120),
             'request' => ($content['method'] ?? '') . ' ' . ($content['uri'] ?? '') . '  ->  ' . ($content['response_status'] ?? ''),
-            'query' => substr($content['sql'] ?? '', 0, 120) . '  (' . ($content['time'] ?? '?') . 'ms)',
-            'log' => '[' . strtoupper($content['level'] ?? '?') . '] ' . substr($content['message'] ?? '', 0, 120),
+            'query' => Text::cut((string) ($content['sql'] ?? ''), 120) . '  (' . ($content['time'] ?? '?') . 'ms)',
+            'log' => '[' . strtoupper($content['level'] ?? '?') . '] ' . Text::cut((string) ($content['message'] ?? ''), 120),
             'job' => ($content['status'] ?? '') . '  ' . (JobContent::name($content) ?? ''),
             'command' => ($content['command'] ?? '') . '  exit:' . ($content['exit_code'] ?? '?'),
             'mail' => 'To: ' . implode(', ', MailContent::addresses($content)) . '  Subject: ' . ($content['subject'] ?? ''),

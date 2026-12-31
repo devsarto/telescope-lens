@@ -32,10 +32,10 @@ return [
     | pgvector settings (only used when vector_store.driver = 'pgvector')
     |--------------------------------------------------------------------------
     | Requires: `CREATE EXTENSION IF NOT EXISTS vector;` on your Postgres DB.
-    | Run the pgvector migration: php artisan migrate
+    | The vector column is added by telescope-lens:configure and telescope-lens:sync-entries.
     */
     'pgvector' => [
-        'connection' => env('TELESCOPE_PGVECTOR_CONNECTION', null), // null = default DB connection
+        'connection' => env('TELESCOPE_PGVECTOR_CONNECTION', null), // null = the telemetry (Telescope) connection
     ],
 
     'embedding' => [
@@ -48,11 +48,12 @@ return [
         // Embedding and LLM use different model families and API endpoints — they CAN share a provider
         // (and API key) but need separate model configs.
         // Use TELESCOPE_LENS_PROVIDER=openai to default both embedding and LLM to the same provider at once.
-        'model'       => env('TELESCOPE_LENS_EMBED_MODEL', env('TELESCOPE_AI_EMBED_MODEL', env('TELESCOPE_AI_EMBEDDING_MODEL', 'all-MiniLM-L6-v2'))),
-        // Vector dimension of the chosen model. Must match the pgvector column size and Qdrant collection size.
-        // Common values: 384 (bge-small, MiniLM), 512 (voyage-3-lite), 768 (nomic-embed-text),
-        //                1024 (bge-m3, mistral-embed, jina-v3, cohere-v3), 1536 (text-embedding-3-small)
-        'dimensions'  => (int) env('TELESCOPE_LENS_EMBED_DIM', env('TELESCOPE_AI_EMBED_DIM', 384)),
+        // Empty: the provider's own default (OpenAI: text-embedding-3-small; the list is in Support\EmbeddingModels).
+        'model'       => env('TELESCOPE_LENS_EMBED_MODEL', env('TELESCOPE_AI_EMBED_MODEL', env('TELESCOPE_AI_EMBEDDING_MODEL'))),
+        // Vector dimension, for a model this package does not know. A known model's own dimension is
+        // used whatever is set here. The pgvector column or Qdrant collection is created for it; after
+        // changing to a model with another dimension: php artisan telescope-lens:sync-entries --reindex
+        'dimensions'  => (int) env('TELESCOPE_LENS_EMBED_DIM', env('TELESCOPE_AI_EMBED_DIM', 0)),
         // Circuit breaker: after this many consecutive failures, stop calling the provider
         // for `failure_cooldown` seconds so a provider outage does not slow every request.
         'failure_threshold' => (int) env('TELESCOPE_LENS_EMBED_FAILURE_THRESHOLD', env('TELESCOPE_AI_EMBED_FAILURE_THRESHOLD', 3)),
@@ -74,22 +75,23 @@ return [
         // Nothing set: none. TELESCOPE_LENS_API_KEY, the key given to this package alone, selects OpenAI;
         // an OPENAI_API_KEY the app holds for its own use does not.
         'driver'    => env('TELESCOPE_LENS_LLM_DRIVER', env('TELESCOPE_AI_LLM_DRIVER', env('TELESCOPE_LENS_PROVIDER', env('TELESCOPE_AI_PROVIDER', env('TELESCOPE_LENS_API_KEY', env('TELESCOPE_AI_API_KEY')) ? 'openai' : 'none')))),
+        // Providers retire models: set the *_LLM_MODEL variable to one your account can use.
         // drivers: 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'huggingface' | 'groq' | 'gemini' | 'mistral'
 
         'openai' => [
             'api_key'  => env('OPENAI_API_KEY', env('TELESCOPE_LENS_API_KEY', env('TELESCOPE_AI_API_KEY'))),
-            'model'    => env('OPENAI_LLM_MODEL', 'gpt-4o-mini'),
+            'model'    => env('OPENAI_LLM_MODEL', 'gpt-6-luna'),
             'base_url' => 'https://api.openai.com/v1',
         ],
 
         'anthropic' => [
             'api_key' => env('ANTHROPIC_API_KEY'),
-            'model'   => env('ANTHROPIC_LLM_MODEL', 'claude-3-5-haiku-20241022'),
+            'model'   => env('ANTHROPIC_LLM_MODEL', 'claude-haiku-5-5'),
         ],
 
         'openrouter' => [
             'api_key' => env('OPENROUTER_API_KEY'),
-            'model'   => env('OPENROUTER_LLM_MODEL', 'meta-llama/llama-3.1-8b-instruct:free'),
+            'model'   => env('OPENROUTER_LLM_MODEL', 'openrouter/free'),
         ],
 
         'ollama' => [
@@ -98,20 +100,20 @@ return [
         ],
 
         'huggingface' => [
-            'api_key' => env('HF_API_KEY'),
-            'model'   => env('HF_LLM_MODEL', 'mistralai/Mistral-7B-Instruct-v0.3'),
+            'api_key' => env('HF_TOKEN', env('HF_API_KEY')),
+            'model'   => env('HF_LLM_MODEL', 'meta-llama/Llama-3.1-8B-Instruct'),
         ],
 
         // Groq — ultra-fast inference, OpenAI-compatible API
         'groq' => [
             'api_key' => env('GROQ_API_KEY'),
-            'model'   => env('GROQ_LLM_MODEL', 'llama-3.1-8b-instant'),
+            'model'   => env('GROQ_LLM_MODEL', 'openai/gpt-oss-20b'),
         ],
 
         // Google Gemini
         'gemini' => [
             'api_key' => env('GEMINI_API_KEY'),
-            'model'   => env('GEMINI_LLM_MODEL', 'gemini-2.0-flash'),
+            'model'   => env('GEMINI_LLM_MODEL', 'gemini-3.5-flash-lite'),
         ],
 
         // Mistral AI — OpenAI-compatible with JSON mode

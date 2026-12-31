@@ -15,7 +15,7 @@ class OpenAIProvider implements LLMProvider
     public function chat(string $system, string $user, int $maxTokens): string
     {
         $key   = $this->apiKey ?? config('telescope-lens.llm.openai.api_key');
-        $model = config('telescope-lens.llm.openai.model', 'gpt-4o-mini');
+        $model = config('telescope-lens.llm.openai.model', 'gpt-6-luna');
 
         $response = $this->http->post('https://api.openai.com/v1/chat/completions', [
             'headers' => [
@@ -28,8 +28,8 @@ class OpenAIProvider implements LLMProvider
                     ['role' => 'system', 'content' => $system],
                     ['role' => 'user',   'content' => $user],
                 ],
-                'temperature' => 0.1,
-                'max_tokens'  => $maxTokens,
+                // Not `max_tokens` or `temperature`: reasoning models refuse both.
+                'max_completion_tokens' => $maxTokens,
             ],
         ]);
 

@@ -273,3 +273,17 @@ it('stores the exception family hash, not the request\'s, on the vector', functi
 
     (new IndexBatchJob('batch-fam'))->handle($embedder, $vectorStore);
 });
+
+it('stores valid UTF-8 wherever a long text is cut (Arabic, emoji)', function (int $offset) {
+    config()->set('telescope-lens.embedding.provider', 'none');
+    foreach (range(1, 12) as $i) {
+        TelescopeEntryFactory::new()->type('log')->batchId('batch-utf8')
+            ->content(['level' => 'error', 'message' => str_repeat('x', $offset) . str_repeat('خطأفيالدفع🚀', 30)])->create();
+    }
+
+    (new IndexBatchJob('batch-utf8'))->handle(Mockery::mock(Embedder::class), Mockery::mock(VectorStore::class));
+
+    $text = DB::connection('testing')->table('telescope_entries')->where('batch_id', 'batch-utf8')->whereNotNull('search_text')->value('search_text');
+    expect(mb_check_encoding($text, 'UTF-8'))->toBeTrue()->and(strlen($text))->toBeGreaterThan(1900)->toBeLessThanOrEqual(2000);
+    $this->getJson('/telescope-lens/entries')->assertOk();
+})->with([0, 1, 2, 3]);

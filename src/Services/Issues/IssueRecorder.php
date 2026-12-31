@@ -404,8 +404,9 @@ class IssueRecorder
      */
     private function findOrOpen(string $fingerprint, string $environment, array $columns): ?array
     {
-        $find = fn () => $this->telescopeQuery('telescope_lens_issues')
-            ->where('fingerprint', $fingerprint)->where('environment', $environment)->first();
+        $find = fn (bool $latest = false) => $this->telescopeQuery('telescope_lens_issues')
+            ->where('fingerprint', $fingerprint)->where('environment', $environment)
+            ->when($latest, fn ($query) => $query->lockForUpdate())->first();
 
         // Look first: the common case is an issue that already exists, and an ignored
         // INSERT would still consume an auto-increment id on MySQL and SQLite.
@@ -418,7 +419,10 @@ class IssueRecorder
         // an open Postgres transaction is never poisoned when two requests race here.
         $inserted = $this->telescopeQuery('telescope_lens_issues')->insertOrIgnore($columns);
 
-        $issue = $find();
+        // A locking read: inside a transaction MySQL answers a plain one from the snapshot the first
+        // look took, where an issue another process opened since does not exist, and this event
+        // would be dropped.
+        $issue = $find(latest: true);
 
         return $issue === null ? null : [$issue, $inserted === 1];
     }

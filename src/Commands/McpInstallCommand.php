@@ -126,12 +126,17 @@ class McpInstallCommand extends Command
                 );
                 $written++;
             } catch (\Throwable $e) {
-                $this->components->error("{$client}: {$e->getMessage()}");
+                $this->components->error("{$client}: " . rtrim($e->getMessage(), '.'));
                 $skipped++;
             }
         }
 
         $this->newLine();
+        if ($written === 0) {
+            $this->components->error("MCP server not wired: no settings file was changed ({$skipped} skipped).");
+
+            return self::FAILURE;
+        }
         $this->components->info("MCP wiring complete. Written: {$written}, skipped: {$skipped}.");
         $this->newLine();
         $this->line('  <fg=green>✓</> Your AI CLI will start the MCP server automatically — no manual startup needed.');
@@ -150,8 +155,9 @@ class McpInstallCommand extends Command
      */
     public function snippet(string $cwd): array
     {
+        $artisan = rtrim($cwd, '/') . '/artisan';
+
         if ($this->isWsl()) {
-            $artisan = rtrim($cwd, '/') . '/artisan';
             return [
                 'mcpServers' => [
                     'telescope-lens' => [
@@ -166,7 +172,9 @@ class McpInstallCommand extends Command
             'mcpServers' => [
                 'telescope-lens' => [
                     'command' => PHP_BINARY ?: 'php',
-                    'args'    => ['artisan', 'telescope-lens:mcp-server'],
+                    // Absolute: some clients (Claude Code, Claude Desktop) start the server in
+                    // their own folder and ignore `cwd`.
+                    'args'    => [$artisan, 'telescope-lens:mcp-server'],
                     'cwd'     => $cwd,
                 ],
             ],
@@ -250,123 +258,160 @@ class McpInstallCommand extends Command
         }
 
         if (str_ends_with($path, '.toml')) {
-            return $this->mergeIntoToml($path, $client, $snippet);
+            return $this->mergeIntoToml($path, $snippet);
         }
 
-        $existing = [];
-        $action   = 'created';
+        $exists = file_exists($path);
+        $config = $exists ? $this->readJsonObject($path) : new \stdClass();
 
-        if (file_exists($path)) {
-            $raw      = file_get_contents($path) ?: '';
-            $existing = $raw === '' ? [] : (json_decode($raw, true) ?: []);
-            if (! is_array($existing)) {
-                throw new \RuntimeException("{$path} is not a JSON object");
-            }
+        $this->mergeForClient($config, $client, $snippet['mcpServers']['telescope-lens']);
 
+        $json = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+            | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR) . "\n";
+
+        return $this->replaceFile($path, $json, $exists);
+    }
+
+    /**
+     * The client's settings, as objects: decoded to arrays, an empty `{}` would be written back
+     * as `[]`. A file that cannot be read exactly is never replaced: it may hold comments
+     * (which some clients allow) or be half edited, and it holds the user's other servers.
+     */
+    private function readJsonObject(string $path): \stdClass
+    {
+        $raw = file_get_contents($path);
+        if ($raw === false) {
+            throw new \RuntimeException("Cannot read {$path}");
+        }
+        if (trim($raw) === '') {
+            return new \stdClass();
+        }
+
+        $config = json_decode($raw);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            throw new \RuntimeException("{$path} is not plain JSON (" . json_last_error_msg() . '; comments and trailing commas are not supported here). '
+                . 'It was not changed. Add the server yourself: php artisan telescope-lens:mcp-install --print');
+        }
+        if (! $config instanceof \stdClass) {
+            throw new \RuntimeException("{$path} is not a JSON object. It was not changed.");
+        }
+
+        return $config;
+    }
+
+    /**
+     * Writes the new content after copying the old one to a timestamped backup. These files can
+     * hold API keys, so the backup is never readable by more people than the original.
+     */
+    private function replaceFile(string $path, string $content, bool $exists): string
+    {
+        if ($exists) {
             $backup = $path . '.bak.' . date('Ymd-His');
-            if (! @copy($path, $backup)) {
-                throw new \RuntimeException("Failed to back up {$path} to {$backup}");
+            $umask  = umask(0077);
+            try {
+                if (! @copy($path, $backup)) {
+                    throw new \RuntimeException("Failed to back up {$path} to {$backup}");
+                }
+            } finally {
+                umask($umask);
             }
-            $action = 'updated';
+            @chmod($backup, fileperms($path) & 0777);
         }
 
-        $merged = $this->mergeForClient($existing, $client, $snippet['mcpServers']);
-
-        $json = json_encode($merged, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
-        if (file_put_contents($path, $json, LOCK_EX) === false) {
+        if (file_put_contents($path, $content, LOCK_EX) === false) {
             throw new \RuntimeException("Failed to write {$path}");
         }
 
-        return $action;
+        return $exists ? 'updated' : 'created';
     }
 
     /**
      * Each client wraps the server map slightly differently.
+     *
+     * @param  array{command: string, args: list<string>, cwd?: string}  $server
      */
-    private function mergeForClient(array $existing, string $client, array $servers): array
+    private function mergeForClient(\stdClass $config, string $client, array $server): void
     {
-        $server = $servers['telescope-lens'];
+        [$php, $artisan] = $this->nativeCommand($server);
 
-        return match ($client) {
+        match ($client) {
             // Continue puts MCP servers under experimental.modelContextProtocolServer (single server).
-            // For multi-server users, fall back to the same `mcpServers` map under the root,
-            // which Continue's newer schema also accepts.
-            'continue' => array_replace_recursive($existing, [
-                'experimental' => [
-                    'modelContextProtocolServer' => [
-                        'transport' => array_filter([
-                            'type'    => 'stdio',
-                            'command' => $server['command'],
-                            'args'    => $server['args'],
-                            'cwd'     => $server['cwd'] ?? null,
-                        ], fn ($v) => $v !== null),
-                    ],
-                ],
-                'mcpServers' => $servers,
-            ]),
+            // Its newer schema also accepts the `mcpServers` map under the root: both are written.
+            'continue' => [
+                $this->put($config, ['experimental', 'modelContextProtocolServer', 'transport'], ['type' => 'stdio'] + $server),
+                $this->put($config, ['mcpServers', 'telescope-lens'], $server),
+            ],
 
             // opencode (https://opencode.ai) uses a top-level "mcp" key.
             // Schema (additionalProperties: false): only type, command, environment, enabled, timeout.
-            // No cwd support — always use absolute artisan path so the server boots correctly.
-            // In WSL the snippet already has an absolute artisan path in args[1].
-            // Outside WSL we reconstruct it from cwd.
             // Default timeout is 5 s which is too short for Laravel bootstrap; set 30 s.
-            // We completely replace the telescope-lens entry (not deep-merge) to strip stale keys
-            // from older installs (e.g. "args", "env") that fail opencode's strict schema.
-            'opencode' => array_merge($existing, [
-                'mcp' => array_merge($existing['mcp'] ?? [], [
-                    'telescope-lens' => [
-                        'type'    => 'local',
-                        'enabled' => true,
-                        'command' => $server['command'] === 'wsl.exe'
-                            // WSL snippet: args already contain [php, /abs/artisan, command]
-                            ? $server['args']
-                            // Non-WSL: build [php, /abs/artisan, command] from cwd
-                            : [
-                                $server['command'],
-                                realpath(($server['cwd'] ?? '') . '/artisan') ?: (($server['cwd'] ?? '') . '/artisan'),
-                                'telescope-lens:mcp-server',
-                            ],
-                        'timeout' => 30000,
-                    ],
-                ]),
-            ]),
+            // The entry is replaced, not merged, to strip keys older installs wrote (e.g. "args",
+            // "env") that fail opencode's strict schema.
+            'opencode' => $this->put($config, ['mcp', 'telescope-lens'], [
+                'type'    => 'local',
+                'enabled' => true,
+                'command' => [$php, $artisan, 'telescope-lens:mcp-server'],
+                'timeout' => 30000,
+            ], replace: true),
 
             // VS Code / GitHub Copilot — standard mcp.json "servers" format.
             // In WSL2 the command is wsl.exe (no cwd field); outside WSL cwd is used.
-            'copilot' => array_merge($existing, [
-                'servers' => array_merge($existing['servers'] ?? [], [
-                    'telescope-lens' => $server['command'] === 'wsl.exe'
-                        ? ['command' => 'wsl.exe', 'args' => $server['args']]
-                        : ['command' => $server['command'], 'args' => $server['args'], 'cwd' => $server['cwd']],
-                ]),
-            ]),
+            'copilot' => $this->put($config, ['servers', 'telescope-lens'], $server, replace: true),
 
             // GitHub Copilot CLI (terminal agent) — ~/.copilot/mcp-config.json.
             // Uses standard mcpServers format. Runs natively in Linux/WSL — no wsl.exe.
-            // Always use absolute artisan path since the CLI may be invoked from any cwd.
-            'copilot-cli' => array_replace_recursive($existing, [
-                'mcpServers' => [
-                    'telescope-lens' => [
-                        'command' => $server['command'] === 'wsl.exe'
-                            // Already absolute Linux PHP path in args[0]
-                            ? $server['args'][0]
-                            : $server['command'],
-                        'args' => $server['command'] === 'wsl.exe'
-                            // args[1] = /abs/artisan, args[2] = telescope-lens:mcp-server
-                            ? [$server['args'][1], $server['args'][2]]
-                            : [
-                                realpath(($server['cwd'] ?? '') . '/artisan') ?: (($server['cwd'] ?? '') . '/artisan'),
-                                'telescope-lens:mcp-server',
-                            ],
-                    ],
-                ],
+            'copilot-cli' => $this->put($config, ['mcpServers', 'telescope-lens'], [
+                'command' => $php,
+                'args'    => [$artisan, 'telescope-lens:mcp-server'],
             ]),
 
-            // All other clients (claude-desktop, claude-code, cursor, copilot-cli)
+            // All other clients (claude-desktop, claude-code, cursor)
             // use the standard top-level mcpServers map.
-            default => array_replace_recursive($existing, ['mcpServers' => $servers]),
+            default => $this->put($config, ['mcpServers', 'telescope-lens'], $server),
         };
+    }
+
+    /**
+     * Sets the values at `$path`, creating the objects on the way. What the user added to the
+     * entry (an `env`, say) stays, unless `$replace` is given.
+     *
+     * @param  list<string>  $path
+     * @param  array<string, mixed>  $values
+     */
+    private function put(\stdClass $config, array $path, array $values, bool $replace = false): void
+    {
+        $node = $config;
+        foreach ($path as $i => $key) {
+            $child = $node->{$key} ?? null;
+            // `[]` is what earlier versions of this command left of an empty `{}`.
+            if ($child === null || $child === []) {
+                $child = new \stdClass();
+            } elseif (! $child instanceof \stdClass) {
+                throw new \RuntimeException('"' . implode('.', array_slice($path, 0, $i + 1)) . '" is not a JSON object. The file was not changed.');
+            }
+            if ($replace && $i === count($path) - 1) {
+                $child = new \stdClass();
+            }
+            $node->{$key} = $child;
+            $node         = $child;
+        }
+
+        foreach ($values as $key => $value) {
+            $node->{$key} = $value;
+        }
+    }
+
+    /**
+     * The PHP binary and the absolute artisan path, for clients that run natively in Linux / WSL
+     * (never wsl.exe).
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function nativeCommand(array $server): array
+    {
+        return $server['command'] === 'wsl.exe'
+            ? [$server['args'][0], $server['args'][1]]
+            : [$server['command'], realpath($server['args'][0]) ?: $server['args'][0]];
     }
 
     /**
@@ -382,26 +427,14 @@ class McpInstallCommand extends Command
      * We do a surgical replacement: strip any existing [mcp_servers.telescope-lens] block,
      * then append the new block. No full TOML parser needed.
      */
-    private function mergeIntoToml(string $path, string $client, array $snippet): string
+    private function mergeIntoToml(string $path, array $snippet): string
     {
-        $server = $snippet['mcpServers']['telescope-lens'];
+        [$phpBin, $artisan] = $this->nativeCommand($snippet['mcpServers']['telescope-lens']);
 
-        // Build absolute PHP path and artisan path (never wsl.exe for native Linux tools)
-        $phpBin  = $server['command'] === 'wsl.exe' ? $server['args'][0] : $server['command'];
-        $artisan = $server['command'] === 'wsl.exe'
-            ? $server['args'][1]
-            : (realpath(($server['cwd'] ?? '') . '/artisan') ?: (($server['cwd'] ?? '') . '/artisan'));
-
-        $action   = 'created';
-        $existing = '';
-
-        if (file_exists($path)) {
-            $existing = file_get_contents($path) ?: '';
-            $backup   = $path . '.bak.' . date('Ymd-His');
-            if (! @copy($path, $backup)) {
-                throw new \RuntimeException("Failed to back up {$path} to {$backup}");
-            }
-            $action = 'updated';
+        $exists   = file_exists($path);
+        $existing = $exists ? file_get_contents($path) : '';
+        if ($existing === false) {
+            throw new \RuntimeException("Cannot read {$path}");
         }
 
         // Strip any existing [mcp_servers.telescope-lens] block (to the next section heading or EOF).
@@ -423,11 +456,7 @@ class McpInstallCommand extends Command
 
         $toml = ($existing === '' ? '' : $existing . "\n") . $block . "\n";
 
-        if (file_put_contents($path, $toml, LOCK_EX) === false) {
-            throw new \RuntimeException("Failed to write {$path}");
-        }
-
-        return $action;
+        return $this->replaceFile($path, $toml, $exists);
     }
 
     /** Encode a string value as a TOML double-quoted string. */

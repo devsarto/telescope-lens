@@ -5,6 +5,7 @@ namespace DevSarto\TelescopeLens\Traits;
 use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Support\EventContent;
 use DevSarto\TelescopeLens\Support\MailContent;
+use DevSarto\TelescopeLens\Support\Text;
 
 /**
  * GeneratesSearchText — per-type search text composers.
@@ -64,7 +65,7 @@ trait GeneratesSearchText
      */
     private function safeSubstr(mixed $value, int $length): string
     {
-        return is_string($value) ? substr($value, 0, $length) : '';
+        return is_string($value) ? Text::cut($value, $length) : '';
     }
 
     /**
@@ -182,8 +183,7 @@ trait GeneratesSearchText
         $message = $this->safeSubstr($content['message'] ?? null, 300);
         $context = '';
         if (isset($content['context']) && is_array($content['context'])) {
-            $encoded = json_encode($content['context']);
-            $context = strlen($encoded) < 400 ? $encoded : substr($encoded, 0, 400);
+            $context = Text::cut((string) json_encode($content['context']), 400);
         }
 
         return implode(' ', array_filter([$level, $message, $context]));

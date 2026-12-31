@@ -15,7 +15,7 @@ class OpenRouterProvider implements LLMProvider
     public function chat(string $system, string $user, int $maxTokens): string
     {
         $key   = $this->apiKey ?? config('telescope-lens.llm.openrouter.api_key');
-        $model = config('telescope-lens.llm.openrouter.model', 'mistralai/mistral-7b-instruct');
+        $model = config('telescope-lens.llm.openrouter.model', 'openrouter/free');
 
         $response = $this->http->post('https://openrouter.ai/api/v1/chat/completions', [
             'headers' => [

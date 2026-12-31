@@ -16,6 +16,16 @@ All notable changes to `devsarto/telescope-lens` are documented here.
   an issue came back in). The same `php artisan migrate` runs it. Until then the HTTP, Queries
   and Alerts pages stay empty and Releases lists no issue as having come back; nothing else
   changes. An issue that came back before this version is not listed under a release.
+- **Access outside `local`.** With no `allowed_emails` and no `viewTelescope` gate, any signed-in
+  user could open the dashboard in every environment not named `production`. Now nobody can: on
+  a staging server, set one of the two.
+- **MCP.** Run `php artisan telescope-lens:mcp-install` again. Earlier versions wrote a relative
+  path to `artisan`, which fails in clients that ignore `cwd`.
+- **Qdrant.** `QDRANT_COLLECTION` is now used; it was ignored, and everything went to
+  `telescope_entries`. If you had set another name, run `php artisan telescope-lens:sync-entries --fresh`.
+- **AI models.** The built-in LLM defaults changed, as most of the old ones were retired. A model you
+  named yourself, or a published config, is kept: check it against your provider's list. OpenAI
+  shuts `gpt-4o-mini` down on 14 January 2027.
 - Lens now opens on the **Overview**. A link with no `view` but with a search or filter still
   opens Explore, as before. Pass `?view=explore` to open Explore with nothing in it.
 
@@ -128,6 +138,24 @@ All notable changes to `devsarto/telescope-lens` are documented here.
 
 ### Fixed
 
+- **Indexing no longer queues itself for ever.** On a real queue, the worker's own deletion of an
+  index job was recorded by Telescope, which queued another index job, without end.
+- **Text in Arabic, Chinese or with emoji** could be cut in the middle of a character, after which
+  Explore and search answered 500 and the MCP server sent an empty line.
+- **`mcp-install` never damages a settings file.** One with comments was replaced by an almost empty
+  one, `{}` was written back as `[]`, and the backup could be read by every user of the machine.
+- **MCP server:** answers `ping`, accepts a message that arrives in parts, and no longer records
+  its own queries in Telescope.
+- **MySQL: the first events of a new error** arriving at the same moment were lost, all but one.
+- **AI setup.** The pgvector column is made for your model's dimension (it was always 384), when you
+  choose pgvector and not only when the migration runs; Qdrant works over HTTPS and is set up by
+  `telescope-lens:configure`; Hugging Face uses its current API and `HF_TOKEN`; a provider chosen
+  without a model gets one it has; reasoning models are asked in the form they accept; values with
+  `#`, `$` or quotes are written to `.env` so that they read back the same.
+- **Secrets.** Telescope no longer records Lens's own calls, whose URLs hold webhook secrets. The text
+  sent to an embedding provider is masked, as it was for an LLM. So are notices (a failed scheduled
+  task, the digest), and names such as `access_token`, `DB_PASSWORD` and `accessToken`.
+- `authorization.gate` set to `viewTelescope` without defining it ran out of memory.
 - **The Lens page ran its setup twice.** Every first load fetched everything twice, and each
   shortcut key was handled twice. Alpine already runs `init()`, and the page called it again.
 - **Jobs page:** failing jobs come first (the new default sort, `attention`). Each job gets a

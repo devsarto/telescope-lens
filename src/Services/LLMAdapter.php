@@ -12,6 +12,7 @@ use DevSarto\TelescopeLens\Services\LLM\MistralProvider;
 use DevSarto\TelescopeLens\Services\LLM\OllamaProvider;
 use DevSarto\TelescopeLens\Services\LLM\OpenAIProvider;
 use DevSarto\TelescopeLens\Services\LLM\OpenRouterProvider;
+use DevSarto\TelescopeLens\Support\Text;
 
 class LLMAdapter implements LLMProvider
 {
@@ -45,11 +46,14 @@ Allowed filter keys and their expected types:
 Do NOT invent filter keys. Respond ONLY with the JSON object, no explanation, no markdown.
 PROMPT;
 
+    /** Tokens allowed on top of the answer's own for what a reasoning model thinks first. A limit, not a cost. */
+    private const THINKING_ROOM = 2000;
+
     public function __construct(?string $driver = null, ?string $apiKey = null, ?Client $http = null)
     {
         $this->driver = $driver ?? config('telescope-lens.llm.driver', 'openai');
         $this->apiKey = $apiKey;
-        $this->http   = $http ?? new Client(['timeout' => 15.0]);
+        $this->http   = $http ?? new Client(['timeout' => 30.0]);
     }
 
     /** Parses a raw user query into structured search intent. */
@@ -70,7 +74,11 @@ PROMPT;
 
     private function dispatch(string $driver, string $system, string $user, int $maxTokens): string
     {
-        return $this->resolveProvider($driver)->chat($system, $user, $maxTokens);
+        // A model that thinks first spends the same limit on it, and with none left it answers
+        // nothing. Ollama counts what a local model writes, which has to be waited for.
+        $room = $driver === 'ollama' ? 0 : self::THINKING_ROOM;
+
+        return $this->resolveProvider($driver)->chat($system, $user, $maxTokens + $room);
     }
 
     private function resolveProvider(string $driver): LLMProvider
@@ -106,12 +114,12 @@ PROMPT;
 
         $json = $this->extractFirstJsonObject($clean);
         if ($json === null) {
-            throw new \RuntimeException('LLM returned non-JSON response: ' . substr($raw, 0, 200));
+            throw new \RuntimeException('LLM returned non-JSON response: ' . Text::cut($raw, 200));
         }
 
         $decoded = json_decode($json, true);
         if (!is_array($decoded)) {
-            throw new \RuntimeException('LLM returned invalid JSON: ' . substr($raw, 0, 200));
+            throw new \RuntimeException('LLM returned invalid JSON: ' . Text::cut($raw, 200));
         }
 
         return [

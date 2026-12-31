@@ -8,8 +8,8 @@ use DevSarto\TelescopeLens\Contracts\LLMProvider;
 /**
  * Mistral AI chat completions provider.
  *
- * Uses the OpenAI-compatible /v1/chat/completions endpoint with
- * response_format: {type: "json_object"} for reliable structured output.
+ * Uses the OpenAI-compatible /v1/chat/completions endpoint. No JSON mode: root-cause
+ * analysis asks for prose, and LLMAdapter finds the JSON object in a search answer.
  *
  * @see https://docs.mistral.ai/api/#tag/chat
  */
@@ -38,7 +38,6 @@ class MistralProvider implements LLMProvider
                 ],
                 'temperature'     => 0.1,
                 'max_tokens'      => $maxTokens,
-                'response_format' => ['type' => 'json_object'],
             ],
         ]);
 
