@@ -43,8 +43,9 @@ type Event struct {
 	Path  string         `json:"path"`
 	Input jsontext.Value `json:"input"` // a JSON object as it was sent, or nil
 
-	// DetailsDropped says that Queries, Timeline or Input had more than is kept here. The SDK sets it
-	// when it leaves them out, Check when they break a rule.
+	// DetailsDropped says that there was more than is kept here. The SDK sets it when it leaves out
+	// Timeline, Queries, Input or the errors after the first to fit the line, Check when it drops
+	// Queries, Timeline or Input because they break a rule.
 	DetailsDropped bool `json:"details_dropped"`
 }
 

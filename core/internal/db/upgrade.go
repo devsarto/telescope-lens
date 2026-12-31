@@ -43,7 +43,9 @@ func (h header) check(known int) error {
 	return nil
 }
 
-// upgrade runs the steps the database has not had yet. It writes nothing to a file it refuses.
+// upgrade runs the steps the database has not had yet. It changes nothing in a file it refuses.
+// SQLite itself may: after a crash in WAL mode, the first program to open the file finishes moving the
+// saved writes into it. No data is lost.
 func upgrade(db *sql.DB, steps []string) error {
 	h, err := scanHeader(db.QueryRow(readHeader))
 	if err != nil {

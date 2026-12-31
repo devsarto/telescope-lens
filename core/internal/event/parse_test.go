@@ -114,6 +114,7 @@ func TestInvalidExamples(t *testing.T) {
 func TestRepairedExamples(t *testing.T) {
 	checkReasons(t, "repaired", map[string]string{
 		"input-not-an-object":      "input: must",
+		"input-too-deep":           "input: more than 20 levels",
 		"input-too-long":           "input: 16385 bytes",
 		"queries-too-many":         "queries: 201 entries",
 		"query-ms-below-zero":      "queries[0].ms: ",
@@ -228,6 +229,17 @@ func TestOneErrorAtEveryLimitFits(t *testing.T) {
 	t.Logf("%d of %d bytes", len(line), MaxLine)
 	if _, err := Parse(line); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestSkippedTookNoTime(t *testing.T) {
+	line := strings.Replace(string(readExamples(t, "valid")["cron-skipped"]), `"ms":0`, `"ms":5`, 1)
+	e, err := Parse([]byte(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Ms != 0 {
+		t.Errorf("ms is %v", e.Ms)
 	}
 }
 

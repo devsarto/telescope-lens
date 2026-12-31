@@ -5,6 +5,9 @@
 // It must not import another package of ours, read files, or decide what a message means: grouping,
 // counting and alerting belong to the features.
 //
+// Store an event, never the line it came from: the line can hold unknown fields nested so deep that
+// SQLite cannot read them.
+//
 // To add a field:
 //   - protocol/README.md: its type, limit and meaning
 //   - event.go: the field in its struct

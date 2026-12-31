@@ -1,7 +1,10 @@
 package event
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -25,6 +28,7 @@ const (
 	maxStepText    = 1000
 	maxPath        = 1000
 	maxInput       = 16 << 10 // as JSON
+	maxInputDepth  = 20       // SQLite cannot read JSON deeper than 1,000 levels
 
 	// High enough for anything real, low enough that adding them up never overflows.
 	maxTimes    = 1_000_000_000
@@ -49,6 +53,9 @@ func (e *Event) Check() error {
 	}
 	if e.Kind != Request {
 		e.Status = 0
+	}
+	if e.Outcome == Skipped {
+		e.Ms = 0
 	}
 	if e.validateDetails() != nil {
 		e.Queries, e.Timeline, e.DetailsDropped = nil, nil, true
@@ -99,7 +106,24 @@ func (e *Event) validateInput() error {
 	if e.Input.Kind() != '{' {
 		return fmt.Errorf("input: must be an object")
 	}
-	return tooLong("input", string(e.Input), maxInput)
+	if err := tooLong("input", string(e.Input), maxInput); err != nil {
+		return err
+	}
+	return tooDeep(e.Input)
+}
+
+func tooDeep(input jsontext.Value) error {
+	tokens := jsontext.NewDecoder(bytes.NewReader(input))
+	for {
+		if _, err := tokens.ReadToken(); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("input: %w", err)
+		}
+		if tokens.StackDepth() > maxInputDepth {
+			return fmt.Errorf("input: more than %d levels deep", maxInputDepth)
+		}
+	}
 }
 
 // validateKind checks what depends on the kind.

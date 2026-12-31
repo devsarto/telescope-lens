@@ -1,5 +1,5 @@
 // Package lensd is the core of Lens: everything that happens after a message arrives.
-// This folder holds no code, only the test that keeps the folders below it apart.
+// This folder holds no code, only tests: that the folders below stay apart, and that they fit together.
 //
 // Imports point one way: cmd, then the features, then event and db. A feature must not import
 // another feature. There are two exceptions, for types that are shared: intake/* may import intake, and

@@ -28,7 +28,7 @@ this order, until it fits:
 3. `input`
 4. the `errors` after the first
 
-It sets `details_dropped` to `true` when it did 1, 2 or 3. What is left always fits: one error with
+It sets `details_dropped` to `true` when it did any of these. What is left always fits: one error with
 every value at its limit and every character escaped is under 1 MiB.
 
 ## Dropped details
@@ -36,11 +36,16 @@ every value at its limit and every character escaped is under 1 MiB.
 The core never loses an error because of a bad detail:
 
 - If anything in `queries` or `timeline` breaks a rule, the core drops both and keeps the rest.
-- If `input` is not an object or is too long, the core drops it and keeps the rest.
+- If `input` is not an object, is too long or is nested too deep, the core drops it and keeps the rest.
 
-Both set `details_dropped` on what is stored. A wrong JSON type, such as text where a number belongs,
-still refuses the whole message, in these fields too: that is a mistake in the SDK. Only `input` may
-be of another type without that.
+Both set `details_dropped` on what is stored.
+
+Some mistakes make the message unreadable, and still refuse all of it, in these fields too:
+
+- a wrong JSON type, such as text where a number belongs (only `input` may be of another type)
+- a number that does not fit its type, such as an `n` of 9223372036854775808 or an `ms` of 1e999
+- the same name twice in one object, inside `input` too
+- JSON nested more than 10,000 levels deep
 
 ## Message
 
@@ -58,11 +63,11 @@ be of another type without that.
 | `status` | integer | for `request` | 100 to 599 | The HTTP status |
 | `ms` | number | yes, except for `error` | 0 to 31,536,000,000 (a year) | How long it took, in milliseconds |
 | `user` | string | no | 200 | Id of the signed-in user |
-| `input` | object | no | 16,384 as JSON, as it is written in the message | What was sent to the application, already masked. Leave it out when empty: an empty list `[]` is not an object |
+| `input` | object | no | 16,384 as JSON, as it is written in the message, and 20 levels deep: `{"a":{"b":1}}` has 2 | What was sent to the application, already masked. Leave it out when empty: an empty list `[]` is not an object |
 | `errors` | list | for `error`, at least one | 10 | See below |
 | `queries` | list | no | 200 | See below |
 | `timeline` | list | no | 500 | See below |
-| `details_dropped` | boolean | no | | `true` when `timeline`, `queries` or `input` was left out because it did not fit |
+| `details_dropped` | boolean | no | | `true` when `timeline`, `queries`, `input` or some of the `errors` were left out because they did not fit |
 
 `outcome`, `status` and `ms` have no meaning for `error`, and `status` has none outside `request`.
 Do not send them there; the core does not use them.
