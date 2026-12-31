@@ -1,5 +1,5 @@
-// Command lensd is the core of Lens: it reads the messages an application leaves in a local folder and
-// stores them in its own SQLite file.
+// Command lensd is the core of Lens: it reads the messages an application leaves in a local folder,
+// and those browsers send when that is turned on, and stores them in its own SQLite file.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself:
 // its settings, its limits, its locks, its log and its status page.
@@ -18,7 +18,9 @@ import (
 
 	"lensd/internal/db"
 	"lensd/internal/intake"
+	"lensd/internal/intake/httpin"
 	"lensd/internal/intake/inbox"
+	"lensd/internal/intake/sentry"
 	"lensd/internal/pipeline"
 	"lensd/internal/trace"
 )
@@ -72,7 +74,8 @@ func run(s settings, log *slog.Logger) error {
 	traces := trace.New(store, log, s.keep)
 	pipe := pipeline.New(store, file, log, traces)
 	box := inbox.New(s.inbox, store, log)
-	sources := []intake.Source{box}
+	browser := httpin.New(s.browser, httpin.Format{Path: sentry.Path, Key: sentry.Key, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
+	sources := []intake.Source{box, browser}
 
 	// The limits are asked back from Go, to show what is really in use.
 	log.Info("lensd started", "version", version, "inbox", s.inbox, "db", s.database,
@@ -80,7 +83,7 @@ func run(s settings, log *slog.Logger) error {
 	var running sync.WaitGroup
 	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
 	running.Go(func() { traces.Run(ctx) })
-	running.Go(func() { serveStatus(ctx, s.port, log, pipe.Counts, box.Counts) })
+	running.Go(func() { serveStatus(ctx, s.port, log, pipe.Counts, box.Counts, browser.Counts) })
 	for _, source := range sources {
 		running.Go(func() {
 			if err := source.Run(ctx, pipe); err != nil {

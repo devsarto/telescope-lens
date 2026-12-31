@@ -41,6 +41,11 @@ jobs:
             run: |
               sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
               go test -race -count=1 ./...
+          # Sentry's own SDK in browsers that are part of the runner. It downloads the SDK from npm.
+          - name: Errors from real browsers
+            run: LENS_TEST_BROWSERS="google-chrome firefox" go test -count=1 -v -run TestRealBrowser ./cmd/lensd
+          - name: Fuzz the browser message
+            run: go test -run '^$' -fuzz FuzzRead -fuzztime 30s ./internal/intake/sentry
           - name: Build for linux/amd64
             run: |
               CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=ci" -o "$RUNNER_TEMP/lensd" ./cmd/lensd

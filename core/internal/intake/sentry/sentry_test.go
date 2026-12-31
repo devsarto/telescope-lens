@@ -1,0 +1,432 @@
+package sentry
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"math"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"lensd/internal/event"
+)
+
+const (
+	id    = "0123456789abcdef0123456789abcdef"
+	trace = "4bf92f3577b34da6a3ce929d0e0e4736"
+)
+
+var now = time.UnixMilli(1_798_740_000_000)
+
+func envelope(payload string) string {
+	return fmt.Sprintf("{\"event_id\":\"%s\"}\n{\"type\":\"event\",\"length\":%d}\n%s\n", id, len(payload), payload)
+}
+
+func read(t *testing.T, text string) event.Event {
+	t.Helper()
+	e, _, err := Read(strings.NewReader(text), now)
+	if err != nil || e == nil {
+		t.Fatalf("got %v, %v", e, err)
+	}
+	return *e
+}
+
+// The examples are what a real page sent, see browser_test.go in cmd/lensd. All data in them is made up.
+func TestRecordedEnvelopes(t *testing.T) {
+	for name, want := range map[string]struct {
+		classes  []string
+		message  string
+		function string
+		steps    int
+	}{
+		"typeerror":  {[]string{"TypeError"}, "Cannot read properties of undefined (reading 'total')", "xh", 4},
+		"rangeerror": {[]string{"RangeError"}, "no stock left for [email]", "", 5},
+		"error":      {[]string{"Error", "TypeError"}, "payment failed", "", 6},
+		"message":    {[]string{"Message"}, "the visitor left the checkout", "Yn", 7},
+	} {
+		data, err := os.ReadFile("testdata/browser-" + name + ".envelope")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := read(t, string(data))
+		var classes []string
+		for _, failure := range e.Errors {
+			classes = append(classes, failure.Class)
+		}
+		if !reflect.DeepEqual(classes, want.classes) || e.Errors[0].Message != want.message || len(e.Timeline) != want.steps {
+			t.Errorf("%s: %+v", name, e)
+		}
+		if frame := e.Errors[0].Frames[0]; frame.Function != want.function || frame.Line == 0 || frame.Column == 0 || !frame.InApp {
+			t.Errorf("%s: the deepest frame is %+v", name, frame)
+		}
+		if e.Kind != event.Failure || len(e.Trace) != 32 || e.Name != "/checkout" || e.Path != "/checkout" || e.User != "42" ||
+			e.App != (event.App{Release: "1.4.0", Environment: "production", SDK: event.SDK{Name: "sentry.javascript.browser", Version: "11.30.0"}}) {
+			t.Errorf("%s: %+v", name, e)
+		}
+		if text := fmt.Sprintf("%+v", e); strings.Contains(text, "made-up-secret") || strings.Contains(text, "ada") || strings.Contains(text, "203.0.113.7") {
+			t.Errorf("%s is not masked: %s", name, text)
+		}
+	}
+}
+
+func TestOtherItemsArePassedOver(t *testing.T) {
+	recorded, err := os.ReadFile("testdata/browser-skipped.envelope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := "{}\n{\"type\":\"attachment\",\"length\":5}\na\nb\nc\n{\"type\":\"session\"}\n{}\n" +
+		"{\"type\":\"event\"}\n{\"message\":\"x\"}\n{\"type\":\"unheard_of\",\"length\":0}\n\n{\"type\":\"client_report\"}\n{}"
+	for _, test := range []struct {
+		text    string
+		found   bool
+		skipped int
+	}{
+		{string(recorded), false, 1},
+		{mixed, true, 4},
+		{"{}", false, 0},
+		{"{}\n\n\n", false, 0},
+		{envelope(`{"message":"x"}`) + strings.TrimPrefix(envelope(`{"message":"second"}`), `{"event_id":"`+id+`"}`+"\n"), true, 1},
+		// Wrong after the event: the event is kept.
+		{envelope(`{"message":"x"}`) + "not json\n", true, 0},
+		{envelope(`{"message":"x"}`) + "{\"type\":\"attachment\",\"length\":50}\nabc", true, 1},
+		{"{}\n" + strings.Repeat("{}\n\n", 1000), false, maxItems},
+	} {
+		e, skipped, err := Read(strings.NewReader(test.text), now)
+		if err != nil || (e != nil) != test.found || skipped != test.skipped {
+			t.Errorf("%.60q: got %v, %d, %v", test.text, e, skipped, err)
+		}
+	}
+}
+
+func TestBrokenEnvelopesAreRefused(t *testing.T) {
+	for _, text := range []string{
+		"", "\n", "not json\n", "[]\n", "{}\nnot json\n",
+		"{}\n{\"type\":\"event\"}\n",
+		"{}\n{\"type\":\"event\"}\n{\"message\":\"cut of",
+		"{}\n{\"type\":\"event\",\"length\":100}\n{\"message\":\"x\"}\n",
+		"{}\n{\"type\":\"event\",\"length\":3}\n{\"message\":\"x\"}\n",
+		"{}\n{\"type\":\"event\",\"length\":-1}\n{\"message\":\"x\"}\n",
+		"{}\n{\"type\":\"session\",\"length\":-1}\n{}\n",
+		"{}\n{\"type\":\"session\",\"length\":9223372036854775807}\n{}\n",
+		"{}\n{\"type\":\"event\"}\n{}\n",
+		"{}\n{\"type\":\"event\"}\n{\"exception\":{\"values\":[]}}\n",
+	} {
+		if e, _, err := Read(strings.NewReader(text), now); err == nil || e != nil {
+			t.Errorf("%q: got %v, %v", text, e, err)
+		}
+	}
+	for _, text := range []string{
+		`{"a":"` + strings.Repeat("x", maxHeader) + `"}`,
+		envelope(`{"message":"` + strings.Repeat("x", maxEvent) + `"}`),
+		"{}\n{\"type\":\"event\"}\n{\"message\":\"" + strings.Repeat("x", maxEvent) + "\"}\n",
+	} {
+		if _, _, err := Read(strings.NewReader(text), now); !errors.Is(err, ErrTooLong) {
+			t.Errorf("%d bytes: got %v", len(text), err)
+		}
+	}
+}
+
+func TestOrderOfErrorsAndFrames(t *testing.T) {
+	e := read(t, envelope(`{"exception":{"values":[
+		{"type":"Cause","value":"why"},
+		{"type":"Thrown","value":"what","stacktrace":{"frames":[
+			{"filename":"https://a.example/lib.js","function":"outer","lineno":3,"colno":4,"in_app":false},
+			{"abs_path":"https://a.example/app.js","function":"?","lineno":1,"colno":2},
+			{"filename":"<anonymous>","function":"Array.map","in_app":true}]}}]}}`))
+	want := []event.Error{
+		{Class: "Thrown", Message: "what", Frames: []event.Frame{
+			{Function: "Array.map", InApp: true},
+			{File: "https://a.example/app.js", Line: 1, Column: 2, InApp: true}, // in_app is missing
+			{File: "https://a.example/lib.js", Line: 3, Column: 4, Function: "outer"},
+		}},
+		{Class: "Cause", Message: "why"},
+	}
+	if !reflect.DeepEqual(e.Errors, want) {
+		t.Errorf("got %+v", e.Errors)
+	}
+}
+
+func TestLongListsKeepWhatIsNearest(t *testing.T) {
+	var exceptions, frames, crumbs []string
+	for n := range 350 {
+		exceptions = append(exceptions, fmt.Sprintf(`{"type":"E%d"}`, n))
+		frames = append(frames, fmt.Sprintf(`{"function":"f%d"}`, n))
+		crumbs = append(crumbs, fmt.Sprintf(`{"message":"m%d"}`, n))
+	}
+	exceptions[349] = `{"type":"E349","stacktrace":{"frames":[` + strings.Join(frames, ",") + `]}}`
+	e := read(t, envelope(`{"exception":[`+strings.Join(exceptions, ",")+`],"breadcrumbs":[`+strings.Join(crumbs, ",")+`]}`))
+	deepest := e.Errors[0].Frames
+	if len(e.Errors) != 10 || e.Errors[0].Class != "E349" || e.Errors[9].Class != "E340" ||
+		len(deepest) != 100 || deepest[0].Function != "f349" || deepest[99].Function != "f250" ||
+		len(e.Timeline) != 100 || e.Timeline[0].Text != "m250" || e.Timeline[99].Text != "m349" || !e.DetailsDropped {
+		t.Errorf("got %+v", e)
+	}
+}
+
+func TestMessages(t *testing.T) {
+	for payload, want := range map[string]event.Error{
+		`{"message":"hello"}`:                                    {Class: "Message", Message: "hello"},
+		`{"logentry":{"message":"a %s","formatted":"a b"}}`:      {Class: "Message", Message: "a b"},
+		`{"message":{"message":"hello"}}`:                        {Class: "Message", Message: "hello"},
+		`{"exception":{"values":[{"value":"x"}]},"message":"x"}`: {Class: "Message", Message: "x"},
+		`{"exception":{"values":[{"value":"x"}]}}`:               {Class: "Error", Message: "x"},
+		`{"exception":[{"type":"E"}],"message":"x"}`:             {Class: "E"},
+	} {
+		if e := read(t, envelope(payload)); !reflect.DeepEqual(e.Errors, []event.Error{want}) {
+			t.Errorf("%s: got %+v", payload, e.Errors)
+		}
+	}
+}
+
+// Each value is wrong in its own way, and the error is kept.
+func TestOddValuesDoNotCostTheError(t *testing.T) {
+	for _, odd := range []string{
+		`null`, `true`, `17`, `-1`, `1e999`, `-1e300`, `1.5`, `"text"`, `""`, `[]`, `[1,null,[],{}]`, `{}`, `{"values":7}`, `{"values":{"values":[]}}`,
+		`{"values":[7,{"stacktrace":7},{"stacktrace":{"frames":[7,{"lineno":"x"}]}}]}`, "\"\xff\xfe\"", `"\ud800"`, `"\u0000"`,
+	} {
+		for _, field := range []string{
+			"event_id", "timestamp", "release", "environment", "transaction", "sdk", "message", "logentry", "breadcrumbs", "request", "user", "contexts", "extra",
+		} {
+			e := read(t, envelope(fmt.Sprintf(`{"exception":[{"type":"E","value":"kept"}],"%s":%s}`, field, odd)))
+			if e.Errors[0].Message != "kept" {
+				t.Errorf("%s %s: %+v", field, odd, e)
+			}
+		}
+		read(t, envelope(fmt.Sprintf(`{"message":"kept","exception":%s}`, odd)))
+		for _, field := range []string{"filename", "function", "lineno", "colno", "in_app"} {
+			read(t, envelope(fmt.Sprintf(`{"exception":[{"type":"E","stacktrace":{"frames":[{"%s":%s}]}}]}`, field, odd)))
+		}
+		for _, field := range []string{"timestamp", "type", "category", "level", "message", "data"} {
+			e := read(t, envelope(fmt.Sprintf(`{"message":"x","timestamp":1798740000,"breadcrumbs":[{"message":"kept","%s":%s}]}`, field, odd)))
+			if len(e.Timeline) != 1 || e.DetailsDropped {
+				t.Errorf("%s %s: the timeline is lost: %+v", field, odd, e)
+			}
+		}
+	}
+	read(t, envelope(`{"message":"twice","message":"twice"}`))
+}
+
+func TestLongAndBrokenText(t *testing.T) {
+	long := strings.Repeat("é€ ", 5000)
+	payload := strings.ReplaceAll(`{"event_id":"L","release":"L","environment":"L","transaction":"L","sdk":{"name":"L","version":"L"},"user":{"id":"L"},
+		"request":{"url":"https://a.example/L"},"exception":[{"type":"L","value":"L","stacktrace":{"frames":[{"filename":"L","function":"L"}]}}],
+		"breadcrumbs":[{"category":"L","message":"L"}]}`, "L", long)
+	e := read(t, envelope(payload))
+	if len(e.Errors[0].Message) < 1990 || len(e.Timeline) != 1 {
+		t.Errorf("too much was cut: %+v", e)
+	}
+	e = read(t, envelope("{\"message\":\"a\xffb\\ud83dc\"}"))
+	if got := e.Errors[0].Message; got != "a\uFFFDb\uFFFDc" || !utf8.ValidString(got) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestIDsAndTrace(t *testing.T) {
+	header := `{"event_id":"` + id + `","trace":{"trace_id":"` + trace + `"}}` + "\n{\"type\":\"event\"}\n"
+	other := strings.Repeat("ab", 16)
+	for payload, want := range map[string][2]string{
+		`{"message":"x"}`: {id, trace},
+		`{"message":"x","event_id":"ABABABAB-abab-abab-abab-abababababab","contexts":{"trace":{"trace_id":"` + other + `"}}}`: {other, other},
+	} {
+		if e := read(t, header+payload); e.ID != want[0] || e.Trace != want[1] {
+			t.Errorf("%s: got %s %s", payload, e.ID, e.Trace)
+		}
+	}
+	zeros := strings.Repeat("0", 32)
+	e := read(t, "{}\n{\"type\":\"event\"}\n"+`{"message":"x","event_id":"no","contexts":{"trace":{"trace_id":"`+zeros+`"}}}`)
+	if len(e.ID) != 32 || e.Trace != "" {
+		t.Errorf("got %q %q", e.ID, e.Trace)
+	}
+}
+
+func TestTime(t *testing.T) {
+	const minute = 60_000
+	at := now.UnixMilli()
+	seconds := func(ms int64) string { return fmt.Sprintf("%.3f", float64(ms)/1000) }
+	stamp := func(ms int64) string { return `"` + time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z") + `"` }
+	for name, test := range map[string]struct {
+		timestamp, sentAt string
+		want              int64
+	}{
+		"right clock":        {seconds(at - 500), stamp(at - 100), at - 500},
+		"as text":            {stamp(at - 500), stamp(at - 100), at - 500},
+		"an hour behind":     {seconds(at - 60*minute - 500), stamp(at - 60*minute), at - 500},
+		"a day ahead":        {seconds(at + 1440*minute - 500), stamp(at + 1440*minute), at - 500},
+		"kept while offline": {seconds(at - 90*minute), stamp(at), at - 90*minute},
+		"no sent_at":         {seconds(at - 500), `null`, at - 500},
+		"no time":            {`null`, stamp(at), at},
+		"far in the future":  {seconds(at * 2), `null`, at},
+		"a little ahead":     {seconds(at + 30_000), stamp(at + 30_000), at},
+		"a year ahead":       {seconds(at + 365*1440*minute), `null`, at},
+		"made up, both":      {seconds(at + 365*1440*minute), stamp(at - 365*1440*minute), at},
+		"six days old":       {seconds(at - 6*1440*minute), stamp(at), at - 6*1440*minute},
+		"eight days old":     {seconds(at - 8*1440*minute), stamp(at), at},
+		"1970":               {`12`, `null`, at},
+	} {
+		e := read(t, fmt.Sprintf("{\"sent_at\":%s}\n{\"type\":\"event\"}\n{\"message\":\"x\",\"timestamp\":%s}", test.sentAt, test.timestamp))
+		if math.Abs(float64(e.Time-test.want)) > 1 {
+			t.Errorf("%s: got %d, want %d", name, e.Time, test.want)
+		}
+	}
+}
+
+func TestBreadcrumbs(t *testing.T) {
+	for crumb, want := range map[string]event.Step{
+		`{"category":"fetch","type":"http","timestamp":1798739999.5,"data":{"method":"GET","url":"/api/orders?page=2","status_code":500}}`: {Type: "http", At: -500, Text: "GET /api/orders 500"},
+		`{"category":"xhr","data":{"method":"POST","url":"https://u:p@a.example/x#y"}}`:                                                    {Type: "http", Text: "POST https://a.example/x"},
+		`{"category":"navigation","data":{"from":"/a?token=1","to":"/b#c"}}`:                                                               {Type: "navigation", Text: "/a to /b"},
+		`{"category":"console","level":"error","message":"no"}`:                                                                            {Type: "log", Text: "error: no"},
+		`{"category":"ui.click","message":"button#pay"}`:                                                                                   {Type: "ui.click", Text: "button#pay"},
+		// These two refer to a list in our format; as they are they would cost the whole timeline.
+		`{"category":"query","message":"q"}`: {Type: "log", Text: "q"},
+		`{"type":"error","message":"e"}`:     {Type: "log", Text: "e"},
+		`{"timestamp":1}`:                    {Type: "log", At: -maxAt},
+	} {
+		e := read(t, envelope(`{"message":"x","timestamp":1798740000,"breadcrumbs":{"values":[`+crumb+`]}}`))
+		if e.DetailsDropped || len(e.Timeline) != 1 || e.Timeline[0] != want {
+			t.Errorf("%s: got %+v", crumb, e.Timeline)
+		}
+	}
+}
+
+func TestPage(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://shop.example.com/orders/7?token=x#y": "/orders/7",
+		"https://shop.example.com":                    "/",
+		"https://shop.example.com?a=/b":               "/",
+		"/orders?x":                                   "/orders",
+		"":                                            "",
+	} {
+		if e := read(t, envelope(`{"message":"x","request":{"url":"`+address+`"}}`)); e.Path != want || e.Name != want {
+			t.Errorf("%s: got %q %q", address, e.Path, e.Name)
+		}
+	}
+	e := read(t, envelope(`{"message":"x","transaction":"/orders/:id","request":{"url":"https://a.example/orders/7"}}`))
+	if e.Path != "/orders/7" || e.Name != "/orders/:id" {
+		t.Errorf("got %q %q", e.Path, e.Name)
+	}
+}
+
+func TestMask(t *testing.T) {
+	hex := strings.Repeat("3f9a", 10)
+	for text, want := range map[string]string{
+		"GET https://a.example/x?token=1&b=2 failed":    "GET https://a.example/x failed",
+		`a[href="/x?y=1"] > b`:                          `a[href="/x"] > b`,
+		"https://ada:pw@a.example/x":                    "https://a.example/x",
+		"https://a.example?email=ada@example.com":       "https://a.example",
+		"for ada.b+c@mail.example.com.":                 "for [email].",
+		"ada%40example.com":                             "[email]",
+		"/reset-password/" + hex:                        "/reset-password/[redacted]",
+		"key eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln": "key [jwt]",
+		"sk_live_" + strings.Repeat("a1", 10):           "[key]",
+		"Authorization: Bearer abcdefghijklmnop":        "Authorization: Bearer [redacted]",
+		`{"password":"hunter2","a":1}`:                  `{"password":"[redacted]","a":1}`,
+		"access_token=abc&x=1":                          "access_token=[redacted]&x=1",
+		"aB3" + strings.Repeat("xY7", 12):               "[redacted]",
+
+		// These say what went wrong, and stay.
+		"Unexpected token: identifier":                      "Unexpected token: identifier",
+		"Cannot read properties of undefined (reading 'x')": "Cannot read properties of undefined (reading 'x')",
+		"https://a.example/assets/app-DxY12a3b.js":          "https://a.example/assets/app-DxY12a3b.js",
+		"/orders/0b7e5a3c-1d2f-4a6b-8c9d-0e1f2a3b4c5d":      "/orders/0b7e5a3c-1d2f-4a6b-8c9d-0e1f2a3b4c5d",
+		"/orders/" + id:                                       "/orders/" + id,
+		"node_modules/pkg@1.2.3/index.js":                     "node_modules/pkg@1.2.3/index.js",
+		"aVeryLongNameOfAFunctionThatSomebodyWroteInAProject": "aVeryLongNameOfAFunctionThatSomebodyWroteInAProject",
+		"is it ok? yes":                                       "is it ok? yes",
+	} {
+		if got := mask(text); got != want {
+			t.Errorf("%s: got %s, want %s", text, got, want)
+		}
+	}
+}
+
+func TestSecretAcrossTheCutIsNotShown(t *testing.T) {
+	for n := maxLook - 60; n < maxLook; n++ {
+		if got := mask(strings.Repeat("x", n-1) + " " + strings.Repeat("3f9a", 20)); strings.Contains(got, "3f9a") {
+			t.Fatalf("at %d: %s", n, got[n:])
+		}
+	}
+}
+
+func TestKey(t *testing.T) {
+	r := httptest.NewRequest("POST", "/api/1/envelope/?sentry_version=7&sentry_key=abc", nil)
+	if got := Key(r); got != "abc" {
+		t.Errorf("query: got %q", got)
+	}
+	r = httptest.NewRequest("POST", "/api/1/envelope/", nil)
+	if got := Key(r); got != "" {
+		t.Errorf("none: got %q", got)
+	}
+	r.Header.Set("X-Sentry-Auth", "Sentry sentry_version=7, sentry_key=abc, sentry_client=x/1")
+	if got := Key(r); got != "abc" {
+		t.Errorf("header: got %q", got)
+	}
+}
+
+// FuzzRead: no input makes it panic, and every event it returns is valid, fits the inbox's rules for text
+// and can be written as JSON.
+func FuzzRead(f *testing.F) {
+	examples, err := filepath.Glob("testdata/*.envelope")
+	if err != nil || len(examples) == 0 {
+		f.Fatalf("no examples: %v", err)
+	}
+	for _, name := range examples {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(data)
+	}
+	f.Add([]byte("{}\n{\"type\":\"attachment\",\"length\":3}\nabc\n{\"type\":\"event\"}\n{\"message\":{\"formatted\":\"\xff\"},\"breadcrumbs\":[{\"category\":\"error\"}]}"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		e, skipped, err := Read(bytes.NewReader(data), now)
+		if skipped < 0 || err != nil && e != nil {
+			t.Fatalf("%v, %d, %v", e, skipped, err)
+		}
+		if e == nil {
+			return
+		}
+		before := fmt.Sprintf("%+v", e.Timeline)
+		if err := e.Check(); err != nil || before != fmt.Sprintf("%+v", e.Timeline) {
+			t.Fatalf("not valid: %v %+v", err, e)
+		}
+		if _, err := json.Marshal(e); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func BenchmarkRead(b *testing.B) {
+	data, err := os.ReadFile("testdata/browser-error.envelope")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(data)))
+	for b.Loop() {
+		if _, _, err := Read(bytes.NewReader(data), now); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// The slowest text that was found for the masks, in an event of the largest size.
+func BenchmarkReadSlowest(b *testing.B) {
+	for name, part := range map[string]string{"at": "a@", "slashes": "/a", "dots": "a.a@a.", "digits": "aB3aB3aB3"} {
+		crumbs := strings.Repeat(`{"message":"`+strings.Repeat(part, 9000/len(part))+`"},`, 100)
+		data := envelope(`{"message":"x","breadcrumbs":[` + strings.TrimSuffix(crumbs, ",") + `]}`)
+		b.Run(name, func(b *testing.B) {
+			for b.Loop() {
+				if _, _, err := Read(strings.NewReader(data), now); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

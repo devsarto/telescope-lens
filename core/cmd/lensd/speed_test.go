@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -25,6 +26,33 @@ func TestSpeed(t *testing.T) {
 		idle.ProcessState.UserTime(), idle.ProcessState.SystemTime(), memory)
 	t.Logf("20,000 waiting in one file: %s", measure(t, 20_000, 0))
 	t.Logf("3,000 written one by one:   %s", measure(t, 3_000, 5*time.Millisecond))
+	t.Logf("3,000 errors from browsers: %s", measureBrowsers(t, 3_000))
+}
+
+// measureBrowsers sends errors as a proxy does: over a few connections that stay open.
+func measureBrowsers(t *testing.T, count int) string {
+	t.Helper()
+	b := startForBrowsers(t, newPlace(t), "-browser-key-limit=1000000", "-browser-address-limit=1000000")
+	text := recordedError(t)
+	began := time.Now()
+	var senders sync.WaitGroup
+	for sender := range 4 {
+		senders.Go(func() {
+			for n := sender; n < count; n += 4 {
+				if status := b.post(t, withID(text, newID(0, n))); status != 200 {
+					t.Errorf("status %d", status)
+				}
+			}
+		})
+	}
+	senders.Wait()
+	took := time.Since(began)
+	b.waitFor(t, status{Stored: int64(count)})
+	memory := peakMemory(t, b.lensd)
+	b.stop(t)
+	thousands := time.Duration(count / 1000)
+	return fmt.Sprintf("%v for 1,000 of %d bytes; CPU per 1,000: %v user, %v system; %s at most",
+		took/thousands, len(text), b.ProcessState.UserTime()/thousands, b.ProcessState.SystemTime()/thousands, memory)
 }
 
 func measure(t *testing.T, count int, pause time.Duration) string {

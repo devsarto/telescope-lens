@@ -8,8 +8,8 @@ import (
 
 func TestBadSettingsAreRefused(t *testing.T) {
 	t.Parallel()
-	for _, bad := range []string{"-keep=0", "-keep=-1h", "-memory-mb=0", "-reserve-mb=-1"} {
-		l := start(t, newPlace(t), bad)
+	for _, bad := range []string{"-keep=0", "-keep=-1h", "-memory-mb=0", "-reserve-mb=-1", "-browser-address=127.0.0.1:0 -browser-keys=a -browser-origins=*"} {
+		l := start(t, newPlace(t), strings.Fields(bad)...)
 		if err := l.waitForEnd(t); err == nil || !strings.Contains(l.log.String(), "must be") {
 			t.Errorf("%s: got %v\n%s", bad, err, l.log)
 		}
