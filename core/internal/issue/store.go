@@ -7,14 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"lensd/internal/db"
 )
 
 var ErrNotFound = errors.New("no such issue")
 
 // In DO UPDATE a name alone is the value from before this statement. Messages can arrive late, so the text
 // changes only when this one is newer, and only one that began after the issue was resolved opens it again.
-const upsertIssue = `INSERT INTO issues (fingerprint, class, message, place, count, first_seen, last_seen)
-	VALUES (?, ?, ?, ?, ?, ?, ?)
+const upsertIssue = `INSERT INTO issues (fingerprint, spot, class, message, place, count, first_seen, last_seen)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
 		count      = count + excluded.count,
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
@@ -25,9 +27,21 @@ const upsertIssue = `INSERT INTO issues (fingerprint, class, message, place, cou
 		status     = iif(status = 'resolved' AND excluded.last_seen > resolved_at, 'open', status)
 	RETURNING id`
 
+// selectRoom is true when the issue is there already, or can be added.
+const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
+	OR (SELECT count(*) FROM issues WHERE spot = ?) < ?`
+
+func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error) {
+	if err := tx.QueryRowContext(ctx, selectRoom, g.fingerprint, g.spot, maxAtSpot).Scan(&ok); err != nil {
+		return false, fmt.Errorf("look for the issue of message %s: %w", g.last().in.ID, err)
+	}
+	return ok, nil
+}
+
 func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (id int64, err error) {
 	last := g.last()
-	err = tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, className(last.error.Class), last.error.Message, place(*last.error),
+	e := last.errors[0]
+	err = tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, e.Class, e.Message, place(e),
 		len(g.happenings), g.first().in.Time, last.in.Time).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
@@ -38,8 +52,7 @@ func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (id int64, err error) 
 func insertOccurrence(ctx context.Context, tx *sql.Tx, issue int64, h happening) error {
 	e := h.in
 	// Fields without a value are left out, as the message format does.
-	data, err := json.Marshal(Occurrence{Kind: e.Kind, Name: e.Name, Path: e.Path, User: e.User, App: e.App, Error: *h.error},
-		json.OmitZeroStructFields(true))
+	data, err := json.Marshal(h.occurrence(), json.OmitZeroStructFields(true))
 	if err != nil {
 		return fmt.Errorf("write an error of message %s as JSON: %w", e.ID, err)
 	}
@@ -51,14 +64,33 @@ func insertOccurrence(ctx context.Context, tx *sql.Tx, issue int64, h happening)
 	return nil
 }
 
-const deleteOld = `DELETE FROM events WHERE id IN
+const deleteOverLimit = `DELETE FROM events WHERE id IN
 	(SELECT id FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC LIMIT -1 OFFSET ?)`
 
-func deleteOldOccurrences(ctx context.Context, tx *sql.Tx, issue int64) error {
-	if _, err := tx.ExecContext(ctx, deleteOld, issue, keepOccurrences); err != nil {
+func deleteOccurrencesOverLimit(ctx context.Context, tx *sql.Tx, issue int64) error {
+	if _, err := tx.ExecContext(ctx, deleteOverLimit, issue, keepOccurrences); err != nil {
 		return fmt.Errorf("delete old occurrences of issue %d: %w", issue, err)
 	}
 	return nil
+}
+
+// The newest occurrence of an issue stays whatever its age, so that every issue can show one.
+const deleteOldOnes = `DELETE FROM events WHERE id IN
+	(SELECT id FROM events AS old WHERE kind = 'occurrence' AND time < ?
+		AND EXISTS (SELECT 1 FROM events AS newer WHERE newer.issue_id = old.issue_id AND (newer.time, newer.id) > (old.time, old.id))
+	LIMIT ?)`
+
+// deleteAtOnce keeps each transaction short, so that storing goes on between them.
+const deleteAtOnce = 100
+
+// DeleteOld deletes some of the occurrences that began before a time. It returns false when there are none left.
+func (i *Issues) DeleteOld(ctx context.Context, before time.Time) (some bool, err error) {
+	result, err := i.db.ExecContext(ctx, deleteOldOnes, before.UnixMilli(), deleteAtOnce)
+	if err != nil {
+		return false, fmt.Errorf("delete old occurrences: %w", err)
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 const (
@@ -89,20 +121,8 @@ func (i *Issues) Get(ctx context.Context, id int64) (Issue, error) {
 
 // List returns the issues with a status, the one that happened last first.
 func (i *Issues) List(ctx context.Context, status Status, limit int) ([]Issue, error) {
-	rows, err := i.db.QueryContext(ctx, selectIssues, status, limit)
+	list, err := db.ReadAll(ctx, i.db, func(rows *sql.Rows) (Issue, error) { return scanIssue(rows.Scan) }, selectIssues, status, limit)
 	if err != nil {
-		return nil, fmt.Errorf("read the %s issues: %w", status, err)
-	}
-	defer rows.Close()
-	var list []Issue
-	for rows.Next() {
-		one, err := scanIssue(rows.Scan)
-		if err != nil {
-			return nil, fmt.Errorf("read the %s issues: %w", status, err)
-		}
-		list = append(list, one)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read the %s issues: %w", status, err)
 	}
 	return list, nil
@@ -110,20 +130,8 @@ func (i *Issues) List(ctx context.Context, status Status, limit int) ([]Issue, e
 
 // Occurrences returns those that are kept, the newest first.
 func (i *Issues) Occurrences(ctx context.Context, issue int64) ([]Occurrence, error) {
-	rows, err := i.db.QueryContext(ctx, selectOccurrences, issue)
+	list, err := db.ReadAll(ctx, i.db, scanOccurrence, selectOccurrences, issue)
 	if err != nil {
-		return nil, fmt.Errorf("read the occurrences of issue %d: %w", issue, err)
-	}
-	defer rows.Close()
-	var list []Occurrence
-	for rows.Next() {
-		one, err := scanOccurrence(rows)
-		if err != nil {
-			return nil, fmt.Errorf("read the occurrences of issue %d: %w", issue, err)
-		}
-		list = append(list, one)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read the occurrences of issue %d: %w", issue, err)
 	}
 	return list, nil
@@ -136,7 +144,8 @@ func scanOccurrence(rows *sql.Rows) (o Occurrence, err error) {
 		return o, err
 	}
 	o.Time = time.UnixMilli(at)
-	return o, json.Unmarshal(data, &o)
+	err = json.Unmarshal(data, &o)
+	return o, err
 }
 
 // Resolve marks an issue as solved at a time. An occurrence that begins later opens it again.

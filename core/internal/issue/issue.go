@@ -10,8 +10,12 @@ import (
 	"lensd/internal/event"
 )
 
-// keepOccurrences is how many occurrences of one issue are kept, the newest.
-const keepOccurrences = 50
+const (
+	// keepOccurrences is how many occurrences of one issue are kept, the newest.
+	keepOccurrences = 50
+	// maxAtSpot is how many issues one function can have for one class. One more takes all the rest.
+	maxAtSpot = 20
+)
 
 type Status string
 
@@ -33,17 +37,20 @@ type Issue struct {
 }
 
 // Occurrence is one time an issue happened: what its page shows. The message it came from has more, but is
-// deleted sooner.
+// deleted sooner. An error that came on its own has no other page, so its timeline is here.
 type Occurrence struct {
-	MessageID string      `json:"-"` // these three have a column of their own
-	Trace     string      `json:"-"`
-	Time      time.Time   `json:"-"`
-	Kind      event.Kind  `json:"kind"`
-	Name      string      `json:"name"` // of the request, job, command or cron run
-	Path      string      `json:"path"`
-	User      string      `json:"user"`
-	App       event.App   `json:"app"`
-	Error     event.Error `json:"error"`
+	MessageID string     `json:"-"` // these three have a column of their own
+	Trace     string     `json:"-"`
+	Time      time.Time  `json:"-"`
+	Kind      event.Kind `json:"kind"`
+	Name      string     `json:"name"` // of the request, job, command or cron run
+	Path      string     `json:"path"`
+	User      string     `json:"user"`
+	App       event.App  `json:"app"`
+	// Errors begins with the error of the issue. Those that led to it follow.
+	Errors   []event.Error `json:"errors"`
+	Queries  []event.Query `json:"queries"` // what the timeline points to
+	Timeline []event.Step  `json:"timeline"`
 }
 
 type Issues struct{ db *sql.DB }
@@ -53,6 +60,9 @@ func New(db *sql.DB) *Issues { return &Issues{db: db} }
 // Process counts each error in the batch. An issue is written once, however many of its errors are there.
 func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {
 	for _, g := range group(batch) {
+		if err := g.stayWithinLimit(ctx, tx); err != nil {
+			return err
+		}
 		id, err := save(ctx, tx, g)
 		if err != nil {
 			return err
@@ -62,22 +72,62 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 				return err
 			}
 		}
-		if err := deleteOldOccurrences(ctx, tx, id); err != nil {
+		if err := deleteOccurrencesOverLimit(ctx, tx, id); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// happening is one error and the message it came in.
+// happening is one error, with those that led to it, and the message it came in.
 type happening struct {
-	in    *event.Event
-	error *event.Error
+	in     *event.Event
+	first  int // where the errors begin in the message
+	errors []event.Error
+}
+
+// happenings leaves the errors that led to another one with that one: they are the same problem.
+func happenings(e *event.Event) []happening {
+	var list []happening
+	for i := range e.Errors {
+		if i == 0 || !e.Errors[i].Cause {
+			list = append(list, happening{in: e, first: i})
+		}
+		h := &list[len(list)-1]
+		h.errors = e.Errors[h.first : i+1]
+	}
+	return list
+}
+
+func (h happening) occurrence() Occurrence {
+	e := h.in
+	o := Occurrence{Kind: e.Kind, Name: e.Name, Path: e.Path, User: e.User, App: e.App, Errors: h.errors}
+	if e.Kind == event.Failure {
+		o.Queries, o.Timeline = e.Queries, h.timeline()
+	}
+	return o
+}
+
+// timeline is the message's, without its other errors: they are not in this occurrence.
+func (h happening) timeline() []event.Step {
+	var steps []event.Step
+	for _, step := range h.in.Timeline {
+		if step.Type == event.StepError {
+			place := *step.Ref - h.first
+			if place < 0 || place >= len(h.errors) {
+				continue
+			}
+			step.Ref = &place
+		}
+		steps = append(steps, step)
+	}
+	return steps
 }
 
 // issueGroup is the errors of one issue in one batch.
 type issueGroup struct {
 	fingerprint string
+	spot        string
 	happenings  []happening // sorted by time
 }
 
@@ -86,13 +136,17 @@ type issueGroup struct {
 func group(batch []event.Event) []*issueGroup {
 	var groups []*issueGroup
 	known := map[string]*issueGroup{}
+	texts := map[string]string{} // by message: taking the values out is slow, and errors come many at a time
 	for i := range batch {
-		for j := range batch[i].Errors {
-			h := happening{&batch[i], &batch[i].Errors[j]}
-			key := fingerprint(*h.error)
+		for _, h := range happenings(&batch[i]) {
+			message := h.errors[0].Message
+			if _, done := texts[message]; !done {
+				texts[message] = withoutValues(message)
+			}
+			key, spot := fingerprint(h.errors[0], texts[message])
 			g := known[key]
 			if g == nil {
-				g = &issueGroup{fingerprint: key}
+				g = &issueGroup{fingerprint: key, spot: spot}
 				known[key] = g
 				groups = append(groups, g)
 			}
@@ -103,6 +157,16 @@ func group(batch []event.Event) []*issueGroup {
 		slices.SortStableFunc(g.happenings, func(a, b happening) int { return cmp.Compare(a.in.Time, b.in.Time) })
 	}
 	return groups
+}
+
+// stayWithinLimit turns a new issue of a function that has its number into the one for the rest: some values
+// in a message cannot be recognised, and would make an issue each.
+func (g *issueGroup) stayWithinLimit(ctx context.Context, tx *sql.Tx) error {
+	ok, err := hasRoom(ctx, tx, g)
+	if err == nil && !ok {
+		g.fingerprint = restOf(g.spot)
+	}
+	return err
 }
 
 func (g *issueGroup) first() happening { return g.happenings[0] }

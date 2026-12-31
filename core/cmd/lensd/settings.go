@@ -26,7 +26,7 @@ func readSettings() settings {
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is
 	// for deleting old data, which needs some room itself.
 	flag.Int64Var(&s.reserveMB, "reserve-mb", 200, "disk space to leave free, in MB: with less, storing waits; 0 turns this off")
-	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands and cron runs are kept")
+	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands, cron runs and errors are kept; issues and their newest error stay")
 	flag.BoolVar(&s.showVersion, "version", false, "print the version and stop")
 	flag.Parse()
 	return s

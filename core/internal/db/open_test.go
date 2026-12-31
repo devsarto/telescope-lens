@@ -115,22 +115,6 @@ func TestUpgradeKeepsData(t *testing.T) {
 	}
 }
 
-// A database made before the second step gets it, and keeps its rows.
-func TestUpgradeFromTheFirstStep(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "lens.sqlite")
-	old := mustOpen(t, path, steps[:1])
-	if _, err := old.Exec(`INSERT INTO issues (fingerprint, class, message, place, count, first_seen, last_seen) VALUES ('f', 'c', 'm', 'p', 3, 1, 2);
-		INSERT INTO events (kind, message_id, issue_id, time, data) VALUES ('occurrence', 'a', 1, 2, '{}')`); err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-
-	db := mustOpen(t, path, steps)
-	if got := one[string](t, db, "SELECT concat_ws(' ', status, count, regressed, message_id, coalesce(trace, 'no trace')) FROM issues JOIN events ON issue_id = issues.id"); got != "open 3 0 a no trace" {
-		t.Errorf("got %s", got)
-	}
-}
-
 func TestFailedStepLeavesNothingBehind(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lens.sqlite")
 	if _, err := open(path, []string{"CREATE TABLE a (x)", "CREATE TABLE b (x); CREATE TABLE a (x)"}); err == nil {

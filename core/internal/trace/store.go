@@ -6,15 +6,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"time"
 
+	"lensd/internal/db"
 	"lensd/internal/event"
 )
 
-// How much one step deletes and gives back.
-const (
-	stepMessages = 100
-	stepPages    = 1000 // of 4 KB
-)
+// deleteAtOnce keeps each transaction short, so that storing goes on between them.
+const deleteAtOnce = 100
 
 // The kinds this package stores. Another feature has rows of other kinds in the same table.
 const ours = "kind IN ('request', 'job', 'command', 'cron')"
@@ -57,61 +56,22 @@ func (t *Trace) Get(ctx context.Context, id string) ([]byte, error) {
 // ByTrace returns the messages of one trace as JSON, the first to begin first: the request behind an error
 // in a browser, and the jobs that request started. There is none when they were deleted because of their age.
 func (t *Trace) ByTrace(ctx context.Context, trace string, limit int) ([][]byte, error) {
-	rows, err := t.db.QueryContext(ctx, selectByTrace, trace, limit)
+	messages, err := db.ReadAll(ctx, t.db, func(rows *sql.Rows) (data []byte, err error) {
+		err = rows.Scan(&data)
+		return data, err
+	}, selectByTrace, trace, limit)
 	if err != nil {
-		return nil, fmt.Errorf("read trace %s: %w", trace, err)
-	}
-	defer rows.Close()
-	var messages [][]byte
-	for rows.Next() {
-		var data []byte
-		if err := rows.Scan(&data); err != nil {
-			return nil, fmt.Errorf("read trace %s: %w", trace, err)
-		}
-		messages = append(messages, data)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read trace %s: %w", trace, err)
 	}
 	return messages, nil
 }
 
-func deleteSome(ctx context.Context, db *sql.DB, before int64) (some bool, err error) {
-	result, err := db.ExecContext(ctx, "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE "+ours+" AND time < ? LIMIT ?)", before, stepMessages)
+// DeleteOld deletes some of the messages that began before a time. It returns false when there are none left.
+func (t *Trace) DeleteOld(ctx context.Context, before time.Time) (some bool, err error) {
+	result, err := t.db.ExecContext(ctx, "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE "+ours+" AND time < ? LIMIT ?)", before.UnixMilli(), deleteAtOnce)
 	if err != nil {
 		return false, fmt.Errorf("delete old messages: %w", err)
 	}
 	n, err := result.RowsAffected()
 	return n > 0, err
-}
-
-// freeSome makes the file smaller. SQLite keeps the space of deleted rows in the file until it is
-// asked to give it back. It returns false when there is nothing left to give back.
-func freeSome(ctx context.Context, db *sql.DB) (some bool, err error) {
-	before, err := freePages(ctx, db)
-	if err != nil || before == 0 {
-		return false, err
-	}
-	// PRAGMA takes no parameters.
-	if _, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", stepPages)); err != nil {
-		return false, fmt.Errorf("give back free space: %w", err)
-	}
-	after, err := freePages(ctx, db)
-	return after < before, err
-}
-
-func freePages(ctx context.Context, db *sql.DB) (n int, err error) {
-	if err := db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&n); err != nil {
-		return 0, fmt.Errorf("read the free space: %w", err)
-	}
-	return n, nil
-}
-
-// shrinkFiles moves what was done into the database's file. Until then the disk has no more room than
-// before, and when storing waits for room nothing else would do this.
-func shrinkFiles(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		return fmt.Errorf("make the database's files smaller: %w", err)
-	}
-	return nil
 }

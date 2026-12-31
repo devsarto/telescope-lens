@@ -92,8 +92,8 @@ func TestAnOccurrenceHasWhatItsPageShows(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	want := []Occurrence{
-		{MessageID: "a2", Time: time.UnixMilli(start + 1), Kind: event.Failure, App: app, Error: card},
-		{MessageID: "a1", Trace: "f1", Time: time.UnixMilli(start), Kind: event.Request, Name: "GET /orders/{id}", Path: "/orders/7", User: "42", App: app, Error: card},
+		{MessageID: "a2", Time: time.UnixMilli(start + 1), Kind: event.Failure, App: app, Errors: []event.Error{card}},
+		{MessageID: "a1", Trace: "f1", Time: time.UnixMilli(start), Kind: event.Request, Name: "GET /orders/{id}", Path: "/orders/7", User: "42", App: app, Errors: []event.Error{card}},
 	}
 	if got := occurrences(t, i, list[0].ID); !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%+v\nwant\n%+v", got, want)
@@ -102,11 +102,11 @@ func TestAnOccurrenceHasWhatItsPageShows(t *testing.T) {
 
 func TestOneMessageWithTheSameErrorTwice(t *testing.T) {
 	i, _ := setUp(t)
-	e := failure(1, "first")
-	e.Errors = append(e.Errors, failure(1, "second").Errors...)
+	e := failure(1, "try 1")
+	e.Errors = append(e.Errors, failure(1, "try 2").Errors...)
 	process(t, i, e)
 	got := only(t, i, Open)
-	if got.Count != 2 || got.Message != "second" || len(occurrences(t, i, got.ID)) != 2 {
+	if got.Count != 2 || got.Message != "try 2" || len(occurrences(t, i, got.ID)) != 2 {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -250,36 +250,175 @@ func TestKeepsTheNewestOccurrences(t *testing.T) {
 	}
 }
 
-func TestQueriesUseAnIndex(t *testing.T) {
-	_, store := setUp(t)
-	for query, want := range map[string]string{
-		selectIssue:       "SEARCH issues USING INTEGER PRIMARY KEY (rowid=?)",
-		selectIssues:      "SEARCH issues USING INDEX issues_status (status=?)",
-		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",
-		deleteOld:         "SEARCH events USING INTEGER PRIMARY KEY (rowid=?) | LIST SUBQUERY 1 | SEARCH events USING COVERING INDEX events_issue (issue_id=?)",
-	} {
-		if got := plan(t, store, query); got != want {
-			t.Errorf("%s\ngot  %s\nwant %s", query, got, want)
+// A batch can have more than are kept, and not all issues in it have as many.
+func TestKeepsEnoughOfOneBatch(t *testing.T) {
+	i, _ := setUp(t)
+	for _, count := range []int64{keepOccurrences - 1, keepOccurrences, keepOccurrences + 5} {
+		var batch []event.Event
+		for n := range count {
+			e := failure(n, "")
+			e.Errors[0].Class = fmt.Sprint("Failure ", count)
+			batch = append(batch, e)
+		}
+		process(t, i, batch...)
+		list, err := i.List(t.Context(), Open, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range list {
+			if one.Class != fmt.Sprint("Failure ", count) {
+				continue
+			}
+			got := occurrences(t, i, one.ID)
+			if want := min(count, keepOccurrences); int64(len(got)) != want || one.Count != count {
+				t.Errorf("%d in the batch: %d kept, want %d; %+v", count, len(got), want, one)
+			}
 		}
 	}
 }
 
-// plan is how SQLite says it will run a query. SCAN means that it reads all rows.
-func plan(t *testing.T, store *sql.DB, query string) string {
-	t.Helper()
-	rows, err := store.Query("EXPLAIN QUERY PLAN "+query, make([]any, strings.Count(query, "?"))...)
-	if err != nil {
-		t.Fatalf("%s: %v", query, err)
+// Of two in the same millisecond, the one that was stored last is the newest.
+func TestSameMoment(t *testing.T) {
+	i, _ := setUp(t)
+	for _, line := range []int{5, 6} {
+		e := failure(1, fmt.Sprintf("line \"%d\"", line))
+		e.Errors[0].Frames[0].Line = line
+		process(t, i, e)
 	}
-	defer rows.Close()
-	var steps []string
-	for rows.Next() {
-		var id, parent, unused int
-		var step string
-		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+	got := only(t, i, Open)
+	if got.Message != `line "6"` || got.Place != "src/a.x:6" || got.Count != 2 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestAnErrorAndWhatLedToIt(t *testing.T) {
+	i, _ := setUp(t)
+	named := func(class string, cause bool) event.Error { return event.Error{Class: class, Cause: cause} }
+	place := func(n int) *int { return &n }
+	e := event.Event{ID: "a", Kind: event.Failure, Time: start,
+		Errors:  []event.Error{named("A", false), named("B", false), named("B1", true), named("B2", true), named("C", false)},
+		Queries: []event.Query{{SQL: "select 1", N: 1}},
+		Timeline: []event.Step{{Type: "click", Text: "Pay"}, {Type: event.StepQuery, Ref: place(0)}, {Type: event.StepError, Ref: place(0)},
+			{Type: event.StepError, Ref: place(3)}, {Type: event.StepError, Ref: place(4)}},
+	}
+	process(t, i, e)
+	list, err := i.List(t.Context(), Open, 10)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("got %+v %v", list, err)
+	}
+	for _, one := range list {
+		if one.Class != "B" {
+			continue
+		}
+		want := []Occurrence{{MessageID: "a", Time: time.UnixMilli(start), Kind: event.Failure, Errors: e.Errors[1:4], Queries: e.Queries,
+			Timeline: []event.Step{{Type: "click", Text: "Pay"}, {Type: event.StepQuery, Ref: place(0)}, {Type: event.StepError, Ref: place(2)}}}}
+		if got := occurrences(t, i, one.ID); !reflect.DeepEqual(got, want) {
+			t.Errorf("got\n%+v\nwant\n%+v", got, want)
+		}
+	}
+	if *e.Timeline[3].Ref != 3 {
+		t.Error("the message itself was changed")
+	}
+
+	// The whole message of a request is kept by trace, so its timeline is not stored twice.
+	e.Kind, e.Errors = event.Request, []event.Error{named("D", false)}
+	process(t, i, e)
+	list, err = i.List(t.Context(), Open, 10)
+	if err != nil || len(list) != 4 {
+		t.Fatalf("got %+v %v", list, err)
+	}
+	for _, one := range list {
+		if got := occurrences(t, i, one.ID)[0]; one.Class == "D" && (got.Timeline != nil || got.Queries != nil) {
+			t.Errorf("got %+v", got)
+		}
+	}
+}
+
+// Slugs cannot be told from other words. They must not make an issue each, and none may be lost.
+func TestOneFunctionHasALimitedNumberOfIssues(t *testing.T) {
+	for _, size := range []int{1, 300} {
+		i, store := setUp(t)
+		letters := strings.NewReplacer("0", "a", "1", "b", "2", "c", "3", "d", "4", "e", "5", "f", "6", "g", "7", "h", "8", "i", "9", "j")
+		const slugs = 1000
+		var batch []event.Event
+		for n := range int64(slugs) {
+			batch = append(batch, failure(n, "no page "+letters.Replace(fmt.Sprintf("p%03d", n))))
+		}
+		for part := range slices.Chunk(batch, size) {
+			process(t, i, part...)
+		}
+		other := failure(1, "no page at all")
+		other.Errors[0].Frames[0].Function = "b"
+		process(t, i, other, failure(slugs, "no page paaa")) // another function has room, and a known message its issue
+
+		var issues, count int
+		if err := store.QueryRow("SELECT count(*), sum(count) FROM issues").Scan(&issues, &count); err != nil {
 			t.Fatal(err)
 		}
-		steps = append(steps, step)
+		if issues != maxAtSpot+2 || count != slugs+2 {
+			t.Errorf("batches of %d: %d issues that count %d, want %d and %d", size, issues, count, maxAtSpot+2, slugs+2)
+		}
+		list, err := i.List(t.Context(), Open, 2)
+		if err != nil || list[0].Message != "no page paaa" || list[0].Count != 2 || list[1].Count != slugs-maxAtSpot || list[1].Message != "no page pjjj" {
+			t.Errorf("batches of %d: got %+v %v", size, list, err)
+		}
+		if got := occurrences(t, i, list[1].ID); len(got) != keepOccurrences {
+			t.Errorf("batches of %d: %d occurrences of the rest", size, len(got))
+		}
 	}
-	return strings.Join(steps, " | ")
+}
+
+func TestDeleteOld(t *testing.T) {
+	i, store := setUp(t)
+	if _, err := store.Exec("INSERT INTO events (kind, message_id, time, data) VALUES ('request', 'r', 1, '{}')"); err != nil {
+		t.Fatal(err)
+	}
+	// Three issues: all old, some old, and all old in the same millisecond.
+	for class, times := range map[string][]int64{"all": {1, 2, 3}, "some": {4, 5, 100, 101}, "same": {7, 7, 7}} {
+		for _, at := range times {
+			e := failure(at, "")
+			e.Errors[0].Class = class
+			process(t, i, e)
+		}
+	}
+	for step, want := range []bool{true, false} {
+		if some, err := i.DeleteOld(t.Context(), time.UnixMilli(start+100)); err != nil || some != want {
+			t.Errorf("step %d: got %v %v", step, some, err)
+		}
+	}
+	list, err := i.List(t.Context(), Open, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := map[string][]int64{}
+	for _, one := range list {
+		for _, o := range occurrences(t, i, one.ID) {
+			left[one.Class] = append(left[one.Class], o.Time.UnixMilli()-start)
+		}
+	}
+	if want := map[string][]int64{"all": {3}, "some": {101, 100}, "same": {7}}; !reflect.DeepEqual(left, want) {
+		t.Errorf("left %v, want %v", left, want)
+	}
+	var requests int
+	if err := store.QueryRow("SELECT count(*) FROM events WHERE kind = 'request'").Scan(&requests); err != nil || requests != 1 {
+		t.Errorf("%d requests %v", requests, err)
+	}
+}
+
+func TestQueriesUseAnIndex(t *testing.T) {
+	_, store := setUp(t)
+	for query, want := range map[string]string{
+		selectIssue:  "SEARCH issues USING INTEGER PRIMARY KEY (rowid=?)",
+		selectIssues: "SEARCH issues USING INDEX issues_status (status=?)",
+		selectRoom: "SCAN CONSTANT ROW\nSCALAR SUBQUERY 1\nSEARCH issues USING COVERING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
+			"SCALAR SUBQUERY 2\nSEARCH issues USING COVERING INDEX issues_spot (spot=?)",
+		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",
+		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
+		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +
+			"SEARCH newer EXISTS USING COVERING INDEX events_issue (issue_id=? AND time>?)",
+	} {
+		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
+			t.Errorf("%s\ngot  %q %v\nwant %q", query, got, err, want)
+		}
+	}
 }

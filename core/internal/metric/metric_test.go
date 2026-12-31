@@ -188,30 +188,15 @@ func TestNamesAndHours(t *testing.T) {
 	}
 }
 
-// SCAN means reading all rows. hours is only the list of hours that is asked for.
 func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
+	const search = "SEARCH metrics USING PRIMARY KEY (kind=? AND hour>? AND hour<?)"
 	for query, want := range map[string]string{
-		selectNames: "SEARCH metrics USING PRIMARY KEY (kind=? AND hour>? AND hour<?) | USE TEMP B-TREE FOR GROUP BY | USE TEMP B-TREE FOR ORDER BY",
-		selectHours: "CO-ROUTINE hours | SETUP | SCAN CONSTANT ROW | RECURSIVE STEP | SCAN hours | SCAN hours | " +
-			"SEARCH metrics USING PRIMARY KEY (kind=? AND hour=? AND key=?) | USE TEMP B-TREE FOR ORDER BY",
+		selectNames: search + "\nUSE TEMP B-TREE FOR GROUP BY\nUSE TEMP B-TREE FOR ORDER BY",
+		selectHours: search,
 	} {
-		rows, err := store.Query("EXPLAIN QUERY PLAN "+query, 1, 2, 3, 4)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var steps []string
-		for rows.Next() {
-			var id, parent, unused int
-			var step string
-			if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
-				t.Fatal(err)
-			}
-			steps = append(steps, step)
-		}
-		rows.Close()
-		if got := strings.Join(steps, " | "); got != want {
-			t.Errorf("%s\ngot  %s\nwant %s", query, got, want)
+		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
+			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)
 		}
 	}
 }

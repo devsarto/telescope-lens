@@ -1,16 +1,21 @@
 // Package issue groups errors: one issue for each cause, with how often and when it happened, and its
-// newest occurrences. Issues stay; of the occurrences the newest 50 of each issue are kept.
+// newest occurrences. Issues stay. Of the occurrences the newest 50 of each issue are kept, and those only for
+// a time, except the newest one.
 //
-// What makes two errors the same cause, in fingerprint.go:
-//   - the class of the error, and the file and function of the first frame that is the application's own.
-//     Never the line: it moves when something above it is edited. Not the message either: it holds names
-//     and values. So two errors of one class in one function are one issue.
-//   - a function without a name of its own, such as a closure, says too little: a file with routes has
-//     many. Then the message counts too, with its numbers, ids and hashes taken out.
-//   - without a frame of the application, the first frame and the message, in the same way. Without any
-//     frame, the message.
+// Two errors belong to one issue when these are the same:
+//   - the class of the error
+//   - the file and function of the first frame that is the application's own, or else of the first frame.
+//     Never the line: it moves when something above it is edited.
+//   - the message without its values, such as numbers, ids, dates and text in quotes: see message.go
 //
-// A change to this rule makes every known error a new issue, once. So change it rarely.
+// Some values cannot be recognised, such as a name without quotes. So one class in one function has at most
+// 20 issues: every new message after that is counted in one more issue, for all the rest.
+//
+// An error that led to another one is no issue of its own. It is kept with the error it led to.
+//
+// What a change of this rule costs, once people use it: an error whose fingerprint changes starts as a new
+// issue that counts from 1. The old issue stays as it was and is never counted again, and an error that was
+// resolved comes back as a new one, not as a regression.
 //
 // A browser sends minified files, whose names and functions change with each build. Source maps must
 // therefore be applied before Process gets the message, so that the frames hold the real file and function,

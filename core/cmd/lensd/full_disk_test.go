@@ -2,11 +2,14 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // onSmallDisk runs the test with a disk of its own, given as a folder. Making one needs rights, so the test
@@ -65,7 +68,7 @@ func TestFullDisk(t *testing.T) {
 // Lens itself fills the disk. It must stop in time to be able to delete its old messages, and go on
 // when that has made room.
 func TestLensFillsTheDisk(t *testing.T) {
-	onSmallDisk(t, "24m", func(t *testing.T, disk string) {
+	onSmallDisk(t, "20m", func(t *testing.T, disk string) {
 		const count = 2400 // 20 MB, so not all of them fit
 		p := newPlace(t)
 		p.database = filepath.Join(disk, "lens.sqlite")
@@ -79,9 +82,31 @@ func TestLensFillsTheDisk(t *testing.T) {
 		}
 		l.stop(t)
 
-		// Started again so that the messages are old at once: cleaning up is done once a minute.
+		// Started again so that the messages are old at once.
 		l = start(t, p, "-reserve-mb", "6", "-keep", "1ms")
 		l.waitFor(t, status{Stored: count})
+		l.stop(t)
+	})
+}
+
+// The occurrences of many issues are more than the disk holds. They have to be deleted when they are old,
+// or storing would stop for good.
+func TestOccurrencesDoNotFillTheDisk(t *testing.T) {
+	onSmallDisk(t, "24m", func(t *testing.T, disk string) {
+		const issues, times = 60, 20 // 24 MB, and less than the number that is kept of each issue
+		p := newPlace(t)
+		p.database = filepath.Join(disk, "lens.sqlite")
+		frames := strings.Repeat(`{"file":"src/`+strings.Repeat("x", 170)+`"},`, 99) + `{"file":"src/main.x"}`
+		for n := range issues * times {
+			text := fmt.Sprintf(`{"v":1,"id":"%s","kind":"error","time":%d,"app":{"sdk":{"name":"lens-test","version":"1"}},"errors":[{"class":"Failure%d","frames":[%s]}]}`,
+				newID(0, n), time.Now().UnixMilli(), n%issues, frames)
+			if err := p.put(inboxFile, "\n"+text+"\n"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		l := start(t, p, "-reserve-mb", "10", "-keep", "1ms")
+		l.waitForLog(t, "disk is almost full")
+		l.waitFor(t, status{Stored: issues * times})
 		l.stop(t)
 	})
 }
