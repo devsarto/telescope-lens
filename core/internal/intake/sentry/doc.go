@@ -5,6 +5,10 @@
 // An envelope is a line with a header, then items. Each item is a line with its type and length, and
 // then its content. Only an item of the type event is used, and an envelope has at most one. All others
 // (transactions, sessions, replays, attachments, reports) are passed over and counted.
+// What comes after the 20th item is not read, not even an event: it is lost, the answer is 200 all the same, and
+// all of it counts as one more item passed over. The browser SDK sends an event as the first item.
+// Before SDKs for mobile apps are supported, check what they send against the 20 items and against the 16 KB a header
+// can have.
 //
 // What is kept of an error:
 //   - the exceptions, the one that was thrown first and then its causes, with their frames, the
@@ -28,9 +32,13 @@
 //	Sentry.init({
 //		dsn: 'https://<key>@lens.example.com/1',
 //		integrations: [Sentry.browserTracingIntegration()],
-//		tracesSampleRate: 1, // gives each page a trace, also after a pushState. The traces themselves are not used.
 //		tracePropagationTargets: ['https://api.example.com'], // gets sentry-trace and baggage, which its CORS must allow
 //	});
+//
+// An error has the same trace as the requests to those targets that were made on the same page. Loading a page begins a
+// trace, and so does each later change of its address (pushState): errors after it do not share the trace of a
+// request before it. Only a change within 1.5 seconds of loading, before any click or key, still belongs to the
+// page that was loaded.
 //
 // It must not answer requests, or decide who may send: the package httpin does.
 package sentry

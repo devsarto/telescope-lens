@@ -19,8 +19,9 @@ function payOrder(order) {
 
 async function visit() {
     console.warn('signed in as ada@example.com');
-    await fetch(`${api}/orders/7?token=made-up-secret`);
     history.pushState({}, '', '/checkout?coupon=made-up-secret');
+    // After pushState, which can begin a new trace: only what comes after it surely has the trace of the errors.
+    await fetch(`${api}/orders/7?token=made-up-secret`);
 
     const pay = document.querySelector('#pay');
     pay.addEventListener('click', () => payOrder({}));

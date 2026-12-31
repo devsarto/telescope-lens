@@ -50,8 +50,11 @@ func Read(body io.Reader, now time.Time) (found *event.Event, skipped int, err e
 	for n := 0; ; n++ {
 		var item itemHeader
 		err := readHeader(in, &item)
-		if err == io.EOF || n == maxItems {
+		if err == io.EOF {
 			return found, skipped, nil
+		}
+		if n == maxItems {
+			return found, skipped + 1, nil // the rest counts as one, as nobody reads how many there are
 		}
 		if err == nil && item.Type == "event" && found == nil {
 			found, err = readEvent(in, item.Length, head, now)

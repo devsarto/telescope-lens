@@ -9,9 +9,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +26,9 @@ import (
 )
 
 const browserKey = "0123456789abcdef0123456789abcdef"
+
+// visitor is the user's name, also in the e-mail address. As a whole word, because an id can have these letters.
+var visitor = regexp.MustCompile(`\bada\b`)
 
 // memory is a Sink that keeps the events.
 type memory struct {
@@ -89,11 +95,19 @@ func buildPage(t *testing.T) []byte {
 }
 
 func visit(t *testing.T, browser string, script []byte, record bool) {
+	seen := &output{} // what the browser asked for
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("the browser asked for:\n%s", seen)
+		}
+	})
+
 	// The page, the application's server and Lens are three origins, as they are for real users.
 	var traceHeaders sync.Map
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Headers", "sentry-trace, baggage")
+		fmt.Fprintln(seen, "the application:", r.Method, r.URL.Path)
 		if r.Method == http.MethodGet {
 			traceHeaders.Store(r.URL.Path, r.Header.Get("sentry-trace"))
 		}
@@ -106,11 +120,15 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 
 	var recorded recorder
 	out := &memory{}
-	lens := listen(t, page.URL, recorded.read, out)
-	pages.HandleFunc("/out.js", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(script) })
+	lens := throughProxy(t, listen(t, page.URL, recorded.read, out), seen)
+	pages.HandleFunc("/out.js", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(seen, "the script")
+		_, _ = w.Write(script)
+	})
 	opened := make(chan struct{})
 	markOpened := sync.OnceFunc(func() { close(opened) })
 	pages.HandleFunc("/shop", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(seen, "the page")
 		markOpened()
 		fmt.Fprintf(w, `<!doctype html><title>Shop</title><button id="pay">Pay</button>
 			<script>window.shop = {dsn: "http://%s@%s/1", api: %q}</script><script src="/out.js"></script>`, browserKey, lens, api.URL)
@@ -142,7 +160,7 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 		if ago := time.Since(time.UnixMilli(e.Time)); ago < 0 || ago > time.Minute {
 			t.Errorf("%s happened %v ago", class, ago)
 		}
-		if text := fmt.Sprintf("%+v", e); strings.Contains(text, "made-up-secret") || strings.Contains(text, "ada") || strings.Contains(text, "203.0.113.7") {
+		if text := fmt.Sprintf("%+v", e); strings.Contains(text, "made-up-secret") || visitor.MatchString(text) || strings.Contains(text, "203.0.113.7") {
 			t.Errorf("not masked: %s", text)
 		}
 	}
@@ -164,6 +182,22 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 			t.Errorf("%q is not in the timeline: %s", want, steps)
 		}
 	}
+}
+
+// throughProxy puts a proxy in front of Lens that notes each request and its answer, and returns its address.
+func throughProxy(t *testing.T, lens string, seen io.Writer) string {
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: lens})
+	proxy.ModifyResponse = func(r *http.Response) error {
+		fmt.Fprintln(seen, "Lens:", r.Request.Method, r.Request.URL.Path, r.Status)
+		return nil
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		fmt.Fprintln(seen, "Lens:", r.Method, r.URL.Path, "no answer:", err)
+		w.WriteHeader(http.StatusBadGateway)
+	}
+	server := httptest.NewServer(proxy)
+	t.Cleanup(server.Close)
+	return server.Listener.Addr().String()
 }
 
 // listen starts the package httpin alone and returns its address.
@@ -190,12 +224,16 @@ func listen(t *testing.T, origin string, read func(io.Reader, time.Time) (*event
 	return strings.Fields(address)[0]
 }
 
-func open(t *testing.T, browser, url string) {
+func open(t *testing.T, browser, address string) {
 	t.Helper()
 	profile := t.TempDir()
-	arguments := []string{"--headless", "--no-sandbox", "--no-first-run", "--disable-gpu", "--user-data-dir=" + profile, "--remote-debugging-port=0", url}
+	arguments := []string{"--headless", "--no-sandbox", "--no-first-run", "--disable-gpu", "--user-data-dir=" + profile, "--remote-debugging-port=0", "--enable-logging=stderr", address}
 	if strings.Contains(filepath.Base(browser), "firefox") {
-		arguments = []string{"--headless", "--no-remote", "--profile", profile, url}
+		arguments = []string{"--headless", "--no-remote", "--profile", profile, address}
+		console := []byte(`user_pref("devtools.console.stdout.content", true);` + "\n") // Chromium has --enable-logging for this
+		if err := os.WriteFile(filepath.Join(profile, "user.js"), console, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	said := &output{}
 	running := exec.Command(browser, arguments...)

@@ -31,6 +31,15 @@ var (
 	quoted  = regexp.MustCompile(`^"\w+"\.`)
 )
 
+const maxColumn = 150 // bytes of a value that are looked at for the name of a column
+
+// isColumn is false when the name could go on after what is looked at: then the value is masked.
+func isColumn(value string) bool {
+	head := value[:min(len(value), maxColumn)]
+	found := column.FindStringIndex(head)
+	return found != nil && (found[1] < len(head) || len(head) == len(value))
+}
+
 func maskNamed(s string) string {
 	var out strings.Builder
 	done := 0
@@ -224,7 +233,7 @@ func valueAt(s string, start int, name []string) (from, to int) {
 		return start, start + nested(rest)
 	case (last == "authorization" || last == "cookie") && first != '"' && first != '\'' && first != '\\':
 		return start, start + run(rest, "\r\n\"'\\") // the whole line: it can be a scheme and its value, or several cookies
-	case first == '"' && quoted.MatchString(rest):
+	case first == '"' && quoted.MatchString(rest[:min(len(rest), maxColumn)]):
 		return 0, 0 // "users"."token"
 	case first == '"' || first == '\'':
 		return start + 1, start + 1 + inQuotes(rest[1:], first)
@@ -234,7 +243,7 @@ func valueAt(s string, start int, name []string) (from, to int) {
 			return from, from + inEscapedQuotes(s[from:])
 		}
 	}
-	if noValue.MatchString(rest) || column.MatchString(rest) { // before run, which would read the rest again for each
+	if noValue.MatchString(rest[:min(len(rest), maxColumn)]) || isColumn(rest) { // before run, which would read the rest again for each
 		return 0, 0
 	}
 	end := run(rest, " \t\r\n\"'`,;&<>()[]{}")

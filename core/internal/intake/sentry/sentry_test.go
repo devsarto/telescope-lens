@@ -98,7 +98,10 @@ func TestOtherItemsArePassedOver(t *testing.T) {
 		// Wrong after the event: the event is kept.
 		{envelope(`{"message":"x"}`) + "not json\n", true, 0},
 		{envelope(`{"message":"x"}`) + "{\"type\":\"attachment\",\"length\":50}\nabc", true, 1},
-		{"{}\n" + strings.Repeat("{}\n\n", 1000), false, maxItems},
+		{"{}\n" + strings.Repeat("{}\n\n", 1000), false, maxItems + 1},
+		{"{}\n" + strings.Repeat("{}\n\n", maxItems), false, maxItems},
+		{"{}\n" + strings.Repeat("{}\n\n", maxItems-1) + "{\"type\":\"event\"}\n{\"message\":\"x\"}\n", true, maxItems - 1},
+		{"{}\n" + strings.Repeat("{}\n\n", maxItems) + "{\"type\":\"event\"}\n{\"message\":\"x\"}\n", false, maxItems + 1},
 	} {
 		e, skipped, err := Read(strings.NewReader(test.text), now)
 		if err != nil || (e != nil) != test.found || skipped != test.skipped {
@@ -506,10 +509,33 @@ func TestMaskingTakesTimeInProportion(t *testing.T) {
 				}
 				return least
 			}
-			if short, long := best(20_000), best(160_000); long > 30*short+5*time.Millisecond {
-				t.Errorf("%s of %q: %v, and %v for 8 times as much", name, part, short, long)
+			for try := 1; ; try++ { // a busy machine can spoil one try, and the square of the time spoils all
+				short, long := best(20_000), best(160_000)
+				if long <= 30*short+5*time.Millisecond {
+					break
+				}
+				if try == 5 {
+					t.Errorf("%s of %q: %v, and %v for 8 times as much", name, part, short, long)
+					break
+				}
 			}
 		}
+	}
+}
+
+// Only the beginning of a value is compared with the name of a column. A secret that is longer must not pass
+// for one, wherever that beginning ends.
+func TestLongSecretsAreMaskedWhole(t *testing.T) {
+	for length := 1; length < 2*maxColumn; length++ {
+		for _, middle := range []string{".token", ".key", ".x_password"} {
+			secret := strings.Repeat("a", length) + middle + strings.Repeat("b", 200)
+			if got := maskNamed("password=" + secret + " end"); got != "password=[redacted] end" {
+				t.Fatalf("%d letters and %s: %s", length, middle, got)
+			}
+		}
+	}
+	if column := "password=users.token end"; maskNamed(column) != column {
+		t.Error("the name of a column was masked")
 	}
 }
 
