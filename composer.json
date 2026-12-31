@@ -1,6 +1,6 @@
 {
     "name": "devsarto/telescope-lens",
-    "description": "Error tracking, mail / Slack alerts, AI root-cause analysis, search and MCP tools on top of Laravel Telescope",
+    "description": "Error tracking and monitoring for Laravel, on your own server. Version 2.0 is in development.",
     "type": "library",
     "license": "MIT",
     "authors": [
@@ -11,18 +11,12 @@
     ],
     "keywords": [
         "laravel",
-        "telescope",
         "error-tracking",
         "exception-tracking",
         "monitoring",
         "alerts",
-        "slack",
-        "ai",
-        "semantic-search",
-        "mcp",
-        "debugging",
-        "qdrant",
-        "pgvector"
+        "self-hosted",
+        "debugging"
     ],
     "homepage": "https://github.com/devsarto/telescope-lens",
     "support": {
@@ -30,58 +24,6 @@
         "source": "https://github.com/devsarto/telescope-lens"
     },
     "require": {
-        "php": "^8.2",
-        "ext-json": "*",
-        "illuminate/console": "^11.0|^12.0|^13.0",
-        "illuminate/database": "^11.0|^12.0|^13.0",
-        "illuminate/http": "^11.0|^12.0|^13.0",
-        "illuminate/mail": "^11.0|^12.0|^13.0",
-        "illuminate/routing": "^11.0|^12.0|^13.0",
-        "illuminate/support": "^11.0|^12.0|^13.0",
-        "laravel/telescope": "^5.0",
-        "guzzlehttp/guzzle": "^7.0|^8.0"
-    },
-    "require-dev": {
-        "mockery/mockery": "^1.6",
-        "orchestra/testbench": "^9.0|^10.0|^11.0",
-        "pestphp/pest": "^3.0|^4.0",
-        "pestphp/pest-plugin-laravel": "^3.0|^4.0"
-    },
-    "autoload": {
-        "psr-4": {
-            "DevSarto\\TelescopeLens\\": "src/"
-        }
-    },
-    "autoload-dev": {
-        "psr-4": {
-            "DevSarto\\TelescopeLens\\Tests\\": "tests/",
-            "Workbench\\App\\": "workbench/app/"
-        }
-    },
-    "scripts": {
-        "test": "pest --no-coverage",
-        "serve": [
-            "Composer\\Config::disableProcessTimeout",
-            "@php vendor/bin/testbench workbench:build --ansi",
-            "@php vendor/bin/testbench serve --ansi"
-        ]
-    },
-    "scripts-descriptions": {
-        "test": "Run the test suite.",
-        "serve": "Run the workbench demo app at http://127.0.0.1:8000/telescope-lens"
-    },
-    "extra": {
-        "laravel": {
-            "providers": [
-                "DevSarto\\TelescopeLens\\TelescopeLensServiceProvider"
-            ]
-        }
-    },
-    "config": {
-        "allow-plugins": {
-            "pestphp/pest-plugin": true
-        }
-    },
-    "minimum-stability": "stable",
-    "prefer-stable": true
+        "php": "^8.2"
+    }
 }
