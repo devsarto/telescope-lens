@@ -2,8 +2,6 @@ package main
 
 import (
 	"encoding/json/v2"
-	"errors"
-	"io/fs"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -37,9 +35,7 @@ func TestWithThePHPInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(class); errors.Is(err, fs.ErrNotExist) {
-		t.Skip("the PHP SDK is not in this repository yet")
-	}
+	// In CI it must run: without php it fails there.
 	if _, err := exec.LookPath("php"); err != nil && os.Getenv("CI") == "" {
 		t.Skip("php is not installed")
 	}

@@ -13,6 +13,10 @@
 // What is kept of an error:
 //   - the exceptions, the one that was thrown first and then its causes, with their frames, the
 //     deepest first. Sentry sends both the other way round.
+//   - all errors of an event are one problem, so each after the first is marked as a cause. For the errors in an
+//     AggregateError that is not exact: each led to the first one, and not to the one before it. But as issues
+//     of their own they would count one failure several times.
+//   - when the first error has no frames, as that of Promise.any in Chromium, it gets those of the next one
 //   - a frame without in_app counts as the application's own: Sentry's browser SDK marks all of them so,
 //     because in a browser nothing tells a library from the rest before source maps are used.
 //   - a message an application sends by itself, as an error of the class Message

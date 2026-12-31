@@ -22,6 +22,10 @@ type settings struct {
 	showVersion bool
 }
 
+// minReserveMB: with the largest messages, one batch can take 10 MB before the next check of the free space. With
+// nothing left even deleting fails.
+const minReserveMB = 16
+
 func readSettings() settings {
 	var s settings
 	flag.StringVar(&s.inbox, "inbox", "storage/lens/inbox", "folder the application writes to; run lensd as the same user")
@@ -30,8 +34,8 @@ func readSettings() settings {
 	flag.Int64Var(&s.memoryMB, "memory-mb", 64, "memory to stay under, in MB; a soft limit")
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is
 	// for deleting old data, which needs some room itself.
-	flag.Int64Var(&s.reserveMB, "reserve-mb", 200, "disk space to leave free, in MB: with less, storing waits; 0 turns this off")
-	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands and cron runs are kept")
+	flag.Int64Var(&s.reserveMB, "reserve-mb", 200, "disk space to leave free, in MB: with less, storing waits; at least 16, or 0 to turn this off")
+	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands, cron runs and errors are kept; issues and their newest error stay")
 	flag.StringVar(&s.http.Address, "http-address", "", "where to listen for errors from browsers, such as 127.0.0.1:4871 behind your proxy, which must read whole requests; empty turns this off")
 	flag.Func("http-keys", "public keys that may send, separated by commas; the key in the SDK's DSN", list(&s.http.Keys))
 	flag.Func("http-origins", "pages that may send, separated by commas, such as https://shop.example.com", list(&s.http.Origins))
@@ -62,8 +66,8 @@ func (s *settings) complete() error {
 	if s.memoryMB <= 0 {
 		return errors.New("-memory-mb must be more than 0")
 	}
-	if s.reserveMB < 0 {
-		return errors.New("-reserve-mb must be 0 or more")
+	if s.reserveMB != 0 && s.reserveMB < minReserveMB {
+		return fmt.Errorf("-reserve-mb must be %d or more, or 0 to turn it off: with less there can be no room left to delete old data", minReserveMB)
 	}
 	if err := s.http.Check(); err != nil {
 		return fmt.Errorf("-http settings: %w", err)

@@ -40,8 +40,8 @@ const (
 	maxTime = 9_999_999_999_999
 )
 
-// Check says what is wrong with an event, starting with the field's name. Queries, timeline and input
-// are only details: when they break a rule they are dropped, so that the error they came with is kept.
+// Check says what is wrong with an event, starting with the field's name. Queries, timeline, input
+// and cause are only details: when they break a rule they are dropped, so that the error they came with is kept.
 // Parse calls Check; an event that was made another way needs it too.
 func (e *Event) Check() error {
 	if err := e.validate(); err != nil {
@@ -59,6 +59,9 @@ func (e *Event) Check() error {
 	}
 	if e.validateDetails() != nil {
 		e.Queries, e.Timeline, e.DetailsDropped = nil, nil, true
+	}
+	if e.validateCause() != nil {
+		e.Errors[0].Cause, e.DetailsDropped = false, true
 	}
 	if e.Input.Kind() == 'n' { // null is the same as left out
 		e.Input = nil
@@ -97,6 +100,14 @@ func (e *Event) validateDetails() error {
 		validateList("queries", e.Queries, maxQueries, Query.validate),
 		validateList("timeline", e.Timeline, maxSteps, e.validateStep),
 	)
+}
+
+// validateCause: the first error cannot have led to one before it. That one was most likely left out.
+func (e *Event) validateCause() error {
+	if len(e.Errors) > 0 && e.Errors[0].Cause {
+		return fmt.Errorf("errors[0].cause: there is no error before it")
+	}
+	return nil
 }
 
 func (e *Event) validateInput() error {

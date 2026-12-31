@@ -48,10 +48,11 @@ func TestRecordedEnvelopes(t *testing.T) {
 		function string
 		steps    int
 	}{
-		"typeerror":  {[]string{"TypeError"}, "Cannot read properties of undefined (reading 'total')", "xh", 4},
-		"rangeerror": {[]string{"RangeError"}, "no stock left for [email]", "", 5},
-		"error":      {[]string{"Error", "TypeError"}, "payment failed", "", 6},
-		"message":    {[]string{"Message"}, "the visitor left the checkout", "Yn", 7},
+		"typeerror":      {[]string{"TypeError"}, "Cannot read properties of undefined (reading 'total')", "xh", 4},
+		"rangeerror":     {[]string{"RangeError"}, "no stock left for [email]", "", 5},
+		"error":          {[]string{"Error", "TypeError"}, "payment failed", "", 6},
+		"message":        {[]string{"Message"}, "the visitor left the checkout", "Yn", 7},
+		"aggregateerror": {[]string{"AggregateError", "ReferenceError", "SyntaxError", "ReferenceError", "SyntaxError"}, "All promises were rejected", "ng", 8},
 	} {
 		data, err := os.ReadFile("testdata/browser-" + name + ".envelope")
 		if err != nil {
@@ -61,6 +62,9 @@ func TestRecordedEnvelopes(t *testing.T) {
 		var classes []string
 		for _, failure := range e.Errors {
 			classes = append(classes, failure.Class)
+			if failure.Cause != (len(classes) > 1) {
+				t.Errorf("%s: %s has cause %v", name, failure.Class, failure.Cause)
+			}
 		}
 		if !reflect.DeepEqual(classes, want.classes) || e.Errors[0].Message != want.message || len(e.Timeline) != want.steps {
 			t.Errorf("%s: %+v", name, e)
@@ -151,7 +155,7 @@ func TestOrderOfErrorsAndFrames(t *testing.T) {
 			{File: "https://a.example/app.js", Line: 1, Column: 2, InApp: true}, // in_app is missing
 			{File: "https://a.example/lib.js", Line: 3, Column: 4, Function: "outer"},
 		}},
-		{Class: "Cause", Message: "why"},
+		{Class: "Cause", Message: "why", Cause: true},
 	}
 	if !reflect.DeepEqual(e.Errors, want) {
 		t.Errorf("got %+v", e.Errors)

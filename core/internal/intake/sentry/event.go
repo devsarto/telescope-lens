@@ -147,7 +147,13 @@ func (p *payload) errors() []event.Error {
 			failure.Class = classMessage
 		}
 		failure.Class = firstOf(failure.Class, "Error")
+		failure.Cause = len(list) > 0
 		list = append(list, failure)
+	}
+	// Chromium gives the error of Promise.any no frames. Without a place all of them, from anywhere in the
+	// application, would be one issue.
+	if len(list) > 1 && len(list[0].Frames) == 0 {
+		list[0].Frames = slices.Clone(list[1].Frames)
 	}
 	if list == nil && said != "" {
 		list = []event.Error{{Class: classMessage, Message: said}}

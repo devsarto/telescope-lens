@@ -140,7 +140,7 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 		t.Fatal("the browser never asked for the page")
 	}
 
-	eventually(t, func() bool { return len(out.byClass()) == 4 },
+	eventually(t, func() bool { return len(out.byClass()) == 5 },
 		func() string { return fmt.Sprintf("only these came: %+v", out.byClass()) })
 	if record {
 		recorded.save(t)
@@ -170,8 +170,11 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 	if got := rejected.Errors[0].Message; got != "no stock left for [email]" {
 		t.Errorf("rejected with %q", got)
 	}
-	if len(chained.Errors) != 2 || chained.Errors[1].Class != "TypeError" {
+	if len(chained.Errors) != 2 || chained.Errors[0].Cause || !chained.Errors[1].Cause || chained.Errors[1].Class != "TypeError" {
 		t.Errorf("chained: %+v", chained.Errors)
+	}
+	if e := found["AggregateError"]; len(e.Errors) != 5 || !e.Errors[1].Cause || !e.Errors[3].Cause || len(e.Errors[0].Frames) == 0 {
+		t.Errorf("Promise.any: %+v", e.Errors)
 	}
 	if said.Errors[0].Message != "the visitor left the checkout" {
 		t.Errorf("message: %+v", said.Errors)

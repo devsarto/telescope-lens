@@ -17,6 +17,10 @@ function payOrder(order) {
     return order.lines.total;
 }
 
+async function findStock(store) {
+    throw new ReferenceError(`the store ${store} did not answer`, { cause: new SyntaxError('half an answer') });
+}
+
 async function visit() {
     console.warn('signed in as ada@example.com');
     history.pushState({}, '', '/checkout?coupon=made-up-secret');
@@ -33,6 +37,8 @@ async function visit() {
         Sentry.captureException(new Error('payment failed', { cause }));
     }, 100);
     setTimeout(() => Sentry.captureMessage('the visitor left the checkout'), 150);
+    // The browser makes an AggregateError of these, without a place of its own.
+    setTimeout(() => Promise.any([findStock('north'), findStock('south')]), 200);
 }
 
 visit();

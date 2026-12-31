@@ -4,9 +4,15 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"lensd/internal/db"
+	"lensd/internal/intake/sentry"
+	"lensd/internal/issue"
 )
 
 const browserOrigin = "https://shop.example.com"
@@ -46,7 +52,12 @@ func (b forBrowsers) post(t *testing.T, text string) int {
 
 func recordedError(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile("../../internal/intake/sentry/testdata/browser-error.envelope")
+	return recorded(t, "error")
+}
+
+func recorded(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("../../internal/intake/sentry/testdata/browser-" + name + ".envelope")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +94,46 @@ func TestBrowserErrorIsStoredOnce(t *testing.T) {
 	}
 	b.waitFor(t, status{Stored: 2})
 	b.stop(t)
+}
+
+// Each is one issue, with the errors that led to it and the steps before it.
+func TestBrowserErrorBecomesAnIssue(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	b := startForBrowsers(t, p)
+	names := map[string]string{"Error": "error", "AggregateError": "aggregateerror"}
+	for _, name := range names {
+		if got := b.post(t, recorded(t, name)); got != 200 {
+			t.Fatalf("status %d\n%s", got, b.log)
+		}
+	}
+	b.waitFor(t, status{Stored: 2})
+	b.stop(t)
+
+	store, err := db.Open(p.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	issues := issue.New(store)
+	list, err := issues.List(t.Context(), issue.Open, 10)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("got %+v, %v", list, err)
+	}
+	for _, found := range list {
+		// The clock is the test's: only the time an old message gets depends on it.
+		sent, _, err := sentry.Read(strings.NewReader(recorded(t, names[found.Class])), time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept, err := issues.Occurrences(t.Context(), found.ID)
+		if err != nil || len(kept) != 1 || found.Count != 1 {
+			t.Fatalf("%+v: got %+v, %v", found, kept, err)
+		}
+		if len(sent.Timeline) == 0 || !reflect.DeepEqual(kept[0].Timeline, sent.Timeline) || !reflect.DeepEqual(kept[0].Errors, sent.Errors) {
+			t.Errorf("%s: got %+v, want %+v", found.Class, kept[0], sent)
+		}
+	}
 }
 
 func TestBrowsersAreOffByDefault(t *testing.T) {
