@@ -54,6 +54,8 @@ final class MaskTest extends TestCase
             'SendGrid'            => ['with SG.abcdefghijkl.mnopqrstuvwxyz to', 'with [key] to'],
             'npm'                 => ['with npm_abcdefghijklmnopqrstuvwxyz to', 'with [key] to'],
             'Slack hook'          => ['POST https://hooks.slack.com/services/T0/B0/xyz 404', 'POST https://hooks.slack.com/[redacted] 404'],
+            'Discord hook'        => ['POST https://discord.com/api/v10/webhooks/123456789012345678/aB-c_d 404', 'POST https://discord.com/api/v10/webhooks/[redacted] 404'],
+            'Telegram'            => ['GET https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe', 'GET https://api.telegram.org/[key]/getMe'],
             'private key'         => ["key {$key} end", 'key [key] end'],
             'JWT'                 => ['got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3 ok', 'got [jwt] ok'],
             'hash'                => ['id da39a3ee5e6b4b0d3255bfef95601890afd80709 expired', 'id [hex] expired'],

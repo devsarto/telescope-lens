@@ -51,6 +51,7 @@ final class Mask
         'Google'                    => 'AIza[\w-]{30,}+',
         'SendGrid'                  => 'SG\.[\w.-]{20,}+',
         'npm'                       => 'npm_\w{20,}+',
+        'Telegram'                  => '(?:bot)?\d{6,16}:[\w-]{30,}+',
     ];
 
     /** What may stand between a name and its value: `=`, `[0]=`, `": "`, `' => '`, `\":\"`, `[]=`, `] => `, `>`. Not `::`. */
@@ -114,7 +115,7 @@ final class Mask
             // The whole header: what follows can be a scheme with its value, or several cookies.
             '/(?:authorization|cookie)' . self::IS . '\K(?![\s\[{])[^\r\n"\'\\\\]{3,}+/i' => self::MASKED,
             '/(?<![A-Za-z0-9])(Bearer|Basic)\s++[\w.~+\/=-]{8,}+/i' => '$1 ' . self::MASKED,
-            '/(hooks\.slack\.com\/)[\w\/-]++/' => '$1' . self::MASKED,
+            '/(hooks\.slack\.com\/|discord(?:app)?\.com\/api\/(?:v\d{1,3}\/)?webhooks\/)[\w\/-]++/' => '$1' . self::MASKED,
             // scheme://user:password@host
             '/(:\/\/[^\s\/:@]*+:)[^\s\/@]++@/' => '$1' . self::MASKED . '@',
             '/' . self::nameInText() . self::IS . self::VALUE . '/is' => self::MASKED,
