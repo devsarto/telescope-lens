@@ -6,7 +6,8 @@ return [
 
     // The folder messages are written to, and the Lens program reads from. When the application runs as two users, such as
     // "deploy" and "www-data", both can write here only if the folder this one is made in, by default storage, has a
-    // group they share and that group can write to it.
+    // group they share and that group can write to it. A PHP with threads, such as FrankenPHP, also needs a umask that
+    // lets the group write: 0002.
     'inbox' => env('LENS_INBOX') ?: storage_path('lens/inbox'),
 
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.

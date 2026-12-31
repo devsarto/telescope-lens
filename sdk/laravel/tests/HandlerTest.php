@@ -4,10 +4,13 @@ namespace Lens\Laravel\Tests;
 
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Lottery;
 use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
+use Throwable;
 
 /** An application with rules of its own about errors, set before the providers as in bootstrap/app.php. */
 final class HandlerTest extends TestCase
@@ -45,5 +48,41 @@ final class HandlerTest extends TestCase
             report(new class('not this one') extends ReportsItself {});
         }
         self::assertSame([], $this->messages());
+    }
+
+    public function test_an_uncaught_error_the_application_silenced_is_not_sent(): void
+    {
+        if (! method_exists(Handler::class, 'dontReportWhen')) {
+            self::markTestSkipped('This Laravel has no dontReportWhen().');
+        }
+        Route::get('/silenced', static fn (): never => throw new class('not this one') extends ReportsItself {});
+        $this->get('/silenced')->assertStatus(500);
+        self::assertArrayNotHasKey('errors', $this->message());
+    }
+
+    /** As before Laravel 12.24: such an error is seen only in the response, and only when that is a failure. */
+    public function test_a_handler_without_a_way_to_see_errors_that_report_themselves(): void
+    {
+        $this->app->instance(ExceptionHandler::class, new class implements ExceptionHandler
+        {
+            public function report(Throwable $e): void {}
+
+            public function shouldReport(Throwable $e): bool
+            {
+                return true;
+            }
+
+            public function render($request, Throwable $e): Response
+            {
+                return new Response('', $e->getCode());
+            }
+
+            public function renderForConsole($output, Throwable $e): void {}
+        });
+        Route::get('/fails/{code}', static fn (int $code): never => throw new ReportsItself('own report', $code));
+        $this->get('/fails/404')->assertStatus(404);
+        self::assertArrayNotHasKey('errors', $this->message());
+        $this->get('/fails/500')->assertStatus(500);
+        self::assertSame('own report', $this->message()['errors'][0]['message']);
     }
 }

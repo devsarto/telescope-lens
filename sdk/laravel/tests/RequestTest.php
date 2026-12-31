@@ -12,11 +12,13 @@ use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Lens\Inbox;
 use Lens\Laravel\RecordRequest;
 use Lens\Laravel\Work;
@@ -104,6 +106,30 @@ final class RequestTest extends TestCase
         $this->get('/file-xyz.pdf');
         $this->get('/invite/blue');
         self::assertSame(['/invite/blue/[redacted]', '/file-[redacted].pdf', '/invite/blue'], array_column($this->messages(), 'path'));
+    }
+
+    public function test_a_secret_in_the_path_is_masked_by_its_column(): void
+    {
+        Schema::table('users', static fn ($table) => $table->string('remember_token')->default('tok-12345678'));
+        DB::table('users')->insert(['email' => 'a@example.com', 'password' => 'x']);
+        Route::get('/leave/{user:remember_token}', static fn (TestUser $user): string => 'ok')->middleware(SubstituteBindings::class);
+        Route::get('/reset/{token:id}', static fn (TestUser $token): string => 'ok')->middleware(SubstituteBindings::class);
+        $this->get('/leave/tok-12345678')->assertOk();
+        $this->get('/reset/1')->assertOk();
+        self::assertSame(['/leave/[redacted]', '/reset/[redacted]'], array_column($this->messages(), 'path'));
+    }
+
+    public function test_a_secret_in_the_path_is_masked_in_errors_and_logs_too(): void
+    {
+        Route::get('/join/{token}/{pin_token}', static function (string $token): never {
+            Log::info("joining with {$token} at step 12");
+            throw new RuntimeException("no invitation {$token}, 12 tries");
+        });
+        $this->get('/join/blue-green-red/12');
+        $m = $this->message();
+        self::assertSame('/join/[redacted]/[redacted]', $m['path']);
+        self::assertSame('no invitation [redacted], 12 tries', $m['errors'][0]['message']);
+        self::assertSame('info: joining with [redacted] at step 12', $m['timeline'][0]['text']);
     }
 
     public function test_an_error_page_may_take_more_room_than_others(): void

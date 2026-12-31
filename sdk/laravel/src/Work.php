@@ -57,7 +57,11 @@ final class Work
     public function toArray(float $startedAt): array
     {
         // Of too many queries and steps Message keeps the last, but of too many errors the first.
-        $errors  = array_slice($this->errors, -Message::MAX_ERRORS, null, true);
+        $errors = array_slice($this->errors, -Message::MAX_ERRORS, null, true);
+        // Without the one it led to, a cause would be shown as what failed.
+        while (current($errors)['cause'] ?? false) {
+            unset($errors[key($errors)]);
+        }
         $isCut   = $this->isCut || count($errors) < count($this->errors);
         // Statements that differ only in the values written into them are one.
         $queries = $places = [];

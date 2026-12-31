@@ -2,6 +2,7 @@
 
 namespace Lens\Laravel;
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\Request;
 use Lens\Mask;
@@ -41,9 +42,11 @@ final class Requests
         $this->ms     = (microtime(true) - self::startOf($this->request)) * 1000;
         $this->status = $response?->getStatusCode() ?? 500;
 
-        // For Laravel before 12.24, see dontReportWhen() in LensServiceProvider: here at least the one that ended the request.
+        // For Laravel before 12.24, see dontReportWhen() in LensServiceProvider: here at least the one that ended the
+        // request. A later Laravel has shown it already, unless the application silenced it.
         $e = $response->exception ?? null;
-        if ($this->status >= 500 && $e instanceof Throwable && method_exists($e, 'report') && ! $e instanceof ShouldntReport) {
+        if ($this->status >= 500 && $e instanceof Throwable && method_exists($e, 'report') && ! $e instanceof ShouldntReport
+            && ! method_exists(app(ExceptionHandler::class), 'dontReportWhen')) {
             $this->recorder->error($e);
         }
     }
@@ -59,7 +62,9 @@ final class Requests
         $this->request = $this->ms = null;
 
         if ($work !== null && ! $request->is(...$this->ignorePaths)) {
-            $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status] + self::describe($request) + $work->toArray(self::startOf($request)));
+            $secrets = self::secrets($request);
+            $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status]
+                + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(self::startOf($request)), $secrets));
         }
     }
 
@@ -80,7 +85,7 @@ final class Requests
         return (float) ($request->server('REQUEST_TIME_FLOAT') ?? microtime(true));
     }
 
-    private static function describe(Request $request): array
+    private static function describe(Request $request, array $secrets): array
     {
         $method = $request->getMethod();
         $route  = $request->route();
@@ -92,25 +97,42 @@ final class Requests
             'name'  => $route !== null
                 ? $method . ' /' . ltrim($route->uri(), '/')
                 : (in_array($method, self::METHODS, true) ? $method : 'OTHER') . ' (no route)',
-            'path'  => self::path($request),
+            'path'  => str_replace($secrets, Mask::MASKED, '/' . ltrim($request->decodedPath(), '/')),
             'user'  => self::user(),
             'input' => $request->input(),
         ];
     }
 
-    /** Without the parameters that are secret by their name: /reset-password/{token}. */
-    private static function path(Request $request): string
+    /** @return list<string> the parameters that are secret by their name or their column: /reset/{token}, /leave/{user:remember_token} */
+    private static function secrets(Request $request): array
     {
-        $path       = '/' . ltrim($request->decodedPath(), '/');
         $route      = $request->route();
         $parameters = $route !== null && $route->hasParameters() ? $route->originalParameters() : [];
+        $secrets    = [];
         foreach ($parameters as $name => $value) {
-            if (is_string($value) && $value !== '' && Mask::input([$name => $value], 1000)[$name] === Mask::MASKED) {
-                $path = str_replace($value, Mask::MASKED, $path);
+            $names = array_fill_keys([$name, $route->bindingFieldFor($name) ?? $name], $value);
+            if (is_string($value) && $value !== '' && in_array(Mask::MASKED, Mask::input($names, 1000), true)) {
+                $secrets[] = $value;
             }
         }
 
-        return $path;
+        return $secrets;
+    }
+
+    /** "No query results for model [User] <token>": the same values in the texts of errors and steps. */
+    private static function withoutSecrets(array $work, array $secrets): array
+    {
+        // A short one is no secret, and would be found inside other words and numbers.
+        $secrets = array_filter($secrets, static fn (string $secret): bool => strlen($secret) >= 8);
+        foreach (['errors' => 'message', 'timeline' => 'text'] as $list => $text) {
+            foreach ($work[$list] as $i => $entry) {
+                if (isset($entry[$text])) {
+                    $work[$list][$i][$text] = str_replace($secrets, Mask::MASKED, $entry[$text]);
+                }
+            }
+        }
+
+        return $work;
     }
 
     /** The id the caller sent, so that a browser error and its request belong together. */

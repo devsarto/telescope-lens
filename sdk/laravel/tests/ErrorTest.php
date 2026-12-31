@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Lens\Laravel\Errors;
+use Lens\Laravel\Work;
 use LogicException;
 use RuntimeException;
 
@@ -80,6 +81,37 @@ final class ErrorTest extends TestCase
         report(new RuntimeException('number 0', 0, $e));   // the others are known
         report(new RuntimeException('no chain'));
         self::assertSame([['number 0'], ['no chain']], array_map(static fn (array $m): array => array_column($m['errors'], 'message'), $this->messages()));
+    }
+
+    public function test_a_cause_is_not_kept_without_what_it_led_to(): void
+    {
+        foreach ([[1, 10], [15, 10]] as [$before, $after]) {
+            Route::get("/many-{$before}", static function () use ($before, $after): string {
+                for ($i = 0; $i < $before; $i++) {
+                    report(new RuntimeException("before {$i}"));
+                }
+                report(new RuntimeException('failed', 0, new RuntimeException('why', 0, new RuntimeException('and why'))));
+                for ($i = 3; $i <= $after; $i++) {
+                    report(new RuntimeException("after {$i}"));
+                }
+
+                return 'ok';
+            });
+            $this->get("/many-{$before}");
+            $m = $this->message();
+            self::assertSame(array_map(static fn (int $i): string => "after {$i}", range(3, $after)), array_column($m['errors'], 'message'));
+            self::assertSame([], array_filter(array_column($m['errors'], 'cause')));
+            self::assertTrue($m['details_dropped']);
+        }
+    }
+
+    public function test_it_says_when_errors_are_missing(): void
+    {
+        $work = new Work;
+        for ($i = 1; $i <= 11; $i++) {
+            $work->errors([['class' => 'E', 'cause' => false]], false);
+            self::assertSame($i > 10, $work->toArray(0)['details_dropped']);
+        }
     }
 
     public function test_an_error_that_reports_itself(): void
