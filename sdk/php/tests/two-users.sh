@@ -81,7 +81,30 @@ PHP
     rm /app/storage/lens && as_web "ln -s /safe/storage /app/storage/lens"
     refused root_put $inbox && unharmed "the folder above is a link, and the inbox is not there"
     rm /app/storage/lens
+
+    # A link of the web server into a folder of deploy, with and without an inbox there: not written as deploy, and told.
+    mkdir -p /home/deploy/in/inbox /home/deploy/out && chown -R deploy /home/deploy
+    for target in in out; do
+        as_web "ln -s /home/deploy/$target /app/storage/lens"
+        root_put $inbox 2> /told && exit 1
+        grep -q "Lens writes nothing: .* chown root /app/storage && chmod 755 /app/storage$" /told
+        test -z "$(find /home/deploy -type f)" && test ! -e /home/deploy/out/inbox
+        rm /app/storage/lens
+    done
     echo "Root writes through no link."
+
+    # Links of root to a storage of the web server, as deploy tools make them: root writes as the web server.
+    mkdir -p /srv/shared/storage /srv/releases/12 && chown www-data /srv/shared/storage
+    ln -s ../../shared/storage /srv/releases/12/storage && ln -s releases/12 /srv/current
+    for path in /srv/releases/12 /srv/current; do
+        root_put $path/storage/lens/inbox
+        root_put $path/storage/lens/inbox
+        rm -r /srv/shared/storage/lens/inbox
+        root_put $path/storage/lens/inbox                          # "lens" is there
+        test "$(find /srv/shared/storage -user www-data | wc -l)" = 4
+        rm -r /srv/shared/storage/lens
+    done
+    echo "Root follows its own links."
 
     # The same while root is writing: the name is a link, a file and nothing in turns. First in a folder of the web
     # server, then in one of root that its group can write to.

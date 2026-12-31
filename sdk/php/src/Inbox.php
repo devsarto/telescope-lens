@@ -61,13 +61,12 @@ final class Inbox
         // Unlike "@", this also keeps the application's own error handler out of it.
         set_error_handler(static fn (): bool => true);
         try {
-            return Rights::forFolder($this->folder, function () use ($bytes, $isError): bool {
+            return Rights::forFolder($this->folder, function () use ($bytes, $isError): ?bool {
                 if ($bytes !== null && $this->append(self::FILE, $bytes, $isError ? 2 * $this->limit : $this->limit)) {
                     return true;
                 }
-                $this->append(self::DROPPED, $isError ? 'e' : 'm', self::DROPPED_LIMIT);
 
-                return false;
+                return $this->append(self::DROPPED, $isError ? 'e' : 'm', self::DROPPED_LIMIT) ? false : null;
             });
         } catch (Throwable) {
             return false;   // monitoring never becomes the application's problem

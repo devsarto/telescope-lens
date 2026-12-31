@@ -16,6 +16,7 @@ cannot_switch='
     test "$(put /app/storage/lens/inbox 1 2> /dev/null)" = 0
     test -z "$(ls -A /safe/inbox)"
     test "$(put /tmp/lens/inbox 1 2> /dev/null)" = 0 && test ! -e /tmp/lens
+    test "$(put /tmp/lens/inbox 1 2>&1 | grep -c "or use a folder outside /tmp$")" = 1
     # A link of root into a folder of somebody else.
     ln -s /app/storage /own/link && test "$(put /own/link/new/inbox 1 2> /dev/null)" = 0 && test ! -e /app/storage/new
 

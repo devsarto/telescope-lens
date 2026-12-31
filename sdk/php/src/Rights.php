@@ -31,23 +31,29 @@ final class Rights
 
     private static bool $isTold = false;
 
-    /** @return mixed what $work returns, or false when it was not called */
-    public static function forFolder(string $folder, Closure $work): mixed
+    /**
+     * @param Closure(): ?bool $work null: it could write nothing at all
+     * @return bool what $work returns, or false when it was not called
+     */
+    public static function forFolder(string $folder, Closure $work): bool
     {
         self::back();
-        if (! self::isRoot() || ($place = self::placeOfOthers($folder)) === null) {
-            return $work();
+        if (! self::isRoot() || ($way = self::wayTo($folder)) === null) {
+            return $work() ?? false;
         }
-        if (! self::become(self::owner($folder))) {
-            self::tell($folder, $place);
+        $isWritten = null;
+        if (self::become($way['owner'])) {
+            try {
+                $isWritten = $work();
+            } finally {
+                self::back();
+            }
+        }
+        if ($isWritten === null) {
+            self::tell($way['place'], $way['stat']);
+        }
 
-            return false;
-        }
-        try {
-            return $work();
-        } finally {
-            self::back();
-        }
+        return $isWritten ?? false;
     }
 
     /** Whether the group may write in this folder, and what is made in it can have that group. */
@@ -70,7 +76,8 @@ final class Rights
         if (PHP_ZTS) {
             return $work();
         }
-        self::$umask = umask(0777 & ~$mode);
+        self::$umask = umask();   // kept before it changes: a time limit can come between any two steps
+        umask(0777 & ~$mode);
         try {
             return $work();
         } finally {
@@ -101,55 +108,68 @@ final class Rights
         return $isRoot;
     }
 
-    /** The first place on the way to the folder that somebody else than root can change. Links are followed, step by step. */
-    private static function placeOfOthers(string $folder): ?string
+    /**
+     * The way to the folder, step by step, also through links. Null: nobody but root can change anything there.
+     *
+     * - place, stat: the first that somebody else can change
+     * - owner: of the folder, or of the nearest one it will be made in. After a link of somebody else it is always that
+     *   user, or with a link one could choose as whom root writes. A link of root is only followed.
+     *
+     * @return ?array{place: string, stat: array, owner: ?array}
+     */
+    private static function wayTo(string $folder): ?array
     {
         clearstatcache();
         $names = explode('/', $folder[0] === '/' ? $folder : getcwd() . '/' . $folder);
-        for ($at = '/', $links = 0; ;) {
-            $stat = lstat($at);
-            if ($stat === false) {
-                return null;   // from here on it will be made
+        $place = $stat = $owner = null;
+        for ($at = '/', $links = 0; $at !== null && ($now = lstat($at)) !== false; $at = self::next($at, $names)) {
+            $isLink = ($now['mode'] & self::TYPE) === self::IS_LINK;
+            if ($place === null && ($now['uid'] !== 0 || (! $isLink && self::isOpen($now)))) {
+                [$place, $stat] = [$at, $now];
             }
-            $isLink = ($stat['mode'] & self::TYPE) === self::IS_LINK;
-            if ($stat['uid'] !== 0 || (! $isLink && ($stat['mode'] & 0022) !== 0) || $links > self::MAX_LINKS) {
-                return $at;
+            if (! $isLink || $now['uid'] !== 0) {
+                $owner = $now;
+            }
+            if ($isLink && $now['uid'] !== 0) {
+                break;
             }
             if ($isLink) {
-                $links++;
+                if (++$links > self::MAX_LINKS) {
+                    return ['place' => $place ?? $at, 'stat' => $stat ?? $now, 'owner' => null];
+                }
                 $target = (string) readlink($at);
                 $names  = [...explode('/', $target), ...$names];
                 $at     = str_starts_with($target, '/') ? '/' : dirname($at);
             }
-            do {
-                $name = array_shift($names);
-            } while ($name === '' || $name === '.');
-            if ($name === null) {
-                return null;
-            }
-            $at = $name === '..' ? dirname($at) : rtrim($at, '/') . '/' . $name;
         }
+
+        return $place === null ? null : ['place' => $place, 'stat' => $stat, 'owner' => $owner];
     }
 
-    /** @return ?array{int, int} user and group of the folder, or of the nearest one it will be made in. Null: only root can write there */
-    private static function owner(string $folder): ?array
+    /** @param list<string> $names what is left of the way; the first is taken off */
+    private static function next(string $at, array &$names): ?string
     {
-        for ($path = $folder; ($stat = lstat($path)) === false; $path = dirname($path)) {
-            if ($path === dirname($path)) {
-                return null;
-            }
-        }
-        if ($stat['uid'] !== 0) {
-            return [$stat['uid'], $stat['gid']];
+        do {
+            $name = array_shift($names);
+        } while ($name === '' || $name === '.');
+        if ($name === null) {
+            return null;
         }
 
-        return ($stat['mode'] & 0022) !== 0 ? [self::NOBODY, $stat['gid']] : null;
+        return $name === '..' ? dirname($at) : rtrim($at, '/') . '/' . $name;
+    }
+
+    /** Whether others than its owner can write there. */
+    private static function isOpen(array $stat): bool
+    {
+        return ($stat['mode'] & 0022) !== 0;
     }
 
     /** Threads share the user, so there it is not possible. */
     private static function become(?array $owner): bool
     {
-        if ($owner === null || PHP_ZTS || ! function_exists('posix_seteuid') || ! function_exists('posix_setegid')) {
+        $isRoots = ($owner['uid'] ?? 0) === 0;
+        if ($owner === null || ($isRoots && ! self::isOpen($owner)) || PHP_ZTS || ! function_exists('posix_seteuid') || ! function_exists('posix_setegid')) {
             return false;
         }
         // At a memory or time limit PHP does not run "finally". The application's shutdown functions then have fewer rights,
@@ -161,7 +181,7 @@ final class Rights
         }
         self::$group = posix_getegid();
         // The group first: only root can change it.
-        if (posix_setegid($owner[1]) && posix_seteuid($owner[0])) {
+        if (posix_setegid($owner['gid']) && posix_seteuid($isRoots ? self::NOBODY : $owner['uid'])) {
             return true;
         }
         self::back();
@@ -182,11 +202,17 @@ final class Rights
         }
     }
 
-    private static function tell(string $folder, string $place): void
+    private static function tell(string $place, array $stat): void
     {
-        if (! self::$isTold) {
-            self::$isTold = true;
-            error_log("Lens writes nothing: this process is root, and another user can change {$place}. Run it as the owner of {$folder}, or give {$place} to root and let nobody else write there.");
+        if (self::$isTold) {
+            return;
         }
+        self::$isTold = true;
+        $remedy = match (true) {
+            ($stat['mode'] & self::TYPE) === self::IS_LINK => "run: chown -h root {$place}",
+            $stat['uid'] === 0 && ($stat['mode'] & 01000) !== 0 => "use a folder outside {$place}",   // /tmp has to stay as it is
+            default => "run: chown root {$place} && chmod 755 {$place}",
+        };
+        error_log("Lens writes nothing: this process is root, and another user can change {$place}. Run it as the application's own user, or {$remedy}");
     }
 }
