@@ -84,7 +84,7 @@ func (m *message) UnmarshalJSONFrom(in *jsontext.Decoder) error {
 
 func (p *payload) translate(head envelopeHeader, now time.Time) (event.Event, error) {
 	maker, headMaker := p.SDK.value, head.SDK.value
-	path := pathOf(string(p.Request.value.URL))
+	path := pathOf(p.Request.value.URL)
 	e := event.Event{
 		V:     event.Version,
 		ID:    hexID(firstOf(p.EventID, head.EventID)),
@@ -99,7 +99,7 @@ func (p *payload) translate(head envelopeHeader, now time.Time) (event.Event, er
 				Version: string(firstOf(maker.Version, headMaker.Version, "unknown")),
 			},
 		},
-		Name:           string(firstOf(p.Transaction, text(path))),
+		Name:           string(firstOf(withoutQuery(p.Transaction), text(path))),
 		Path:           path,
 		User:           string(p.User.value.ID),
 		Errors:         p.errors(),
@@ -164,7 +164,7 @@ func (x exception) translate() event.Error {
 }
 
 func (f frame) translate() event.Frame {
-	file, function := firstOf(f.Filename, f.AbsPath), f.Function
+	file, function := withoutQuery(firstOf(f.Filename, f.AbsPath)), f.Function
 	if file == "<anonymous>" { // built into the language
 		file = ""
 	}
@@ -184,13 +184,21 @@ func position(n number) int {
 	return int(n)
 }
 
+// withoutQuery cuts an address at its first ? or #. What follows can be anything a visitor typed, spaces
+// included, so this is done before the address becomes a part of a longer text.
+func withoutQuery(address text) text {
+	if end := strings.IndexAny(string(address), "?#"); end >= 0 {
+		return address[:end]
+	}
+	return address
+}
+
 // pathOf takes the path out of an address: https://shop.example.com/orders/7?page=2 has /orders/7.
-func pathOf(address string) string {
-	address, _, _ = strings.Cut(address, "#")
-	address, _, _ = strings.Cut(address, "?")
-	_, rest, hasHost := strings.Cut(address, "://")
+func pathOf(address text) string {
+	address = withoutQuery(address)
+	_, rest, hasHost := strings.Cut(string(address), "://")
 	if !hasHost {
-		return address
+		return string(address)
 	}
 	_, path, _ := strings.Cut(rest, "/")
 	return "/" + path

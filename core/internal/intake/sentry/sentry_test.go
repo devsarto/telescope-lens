@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,7 +215,7 @@ func TestOddValuesDoNotCostTheError(t *testing.T) {
 }
 
 func TestLongAndBrokenText(t *testing.T) {
-	long := strings.Repeat("é€ ", 5000)
+	long := strings.Repeat("é€ ", 2500)
 	payload := strings.ReplaceAll(`{"event_id":"L","release":"L","environment":"L","transaction":"L","sdk":{"name":"L","version":"L"},"user":{"id":"L"},
 		"request":{"url":"https://a.example/L"},"exception":[{"type":"L","value":"L","stacktrace":{"frames":[{"filename":"L","function":"L"}]}}],
 		"breadcrumbs":[{"category":"L","message":"L"}]}`, "L", long)
@@ -280,7 +281,7 @@ func TestTime(t *testing.T) {
 func TestBreadcrumbs(t *testing.T) {
 	for crumb, want := range map[string]event.Step{
 		`{"category":"fetch","type":"http","timestamp":1798739999.5,"data":{"method":"GET","url":"/api/orders?page=2","status_code":500}}`: {Type: "http", At: -500, Text: "GET /api/orders 500"},
-		`{"category":"xhr","data":{"method":"POST","url":"https://u:p@a.example/x#y"}}`:                                                    {Type: "http", Text: "POST https://a.example/x"},
+		`{"category":"xhr","data":{"method":"POST","url":"https://u:p@a.example/x#y"}}`:                                                    {Type: "http", Text: "POST https://u:[redacted]@a.example/x"},
 		`{"category":"navigation","data":{"from":"/a?token=1","to":"/b#c"}}`:                                                               {Type: "navigation", Text: "/a to /b"},
 		`{"category":"console","level":"error","message":"no"}`:                                                                            {Type: "log", Text: "error: no"},
 		`{"category":"ui.click","message":"button#pay"}`:                                                                                   {Type: "ui.click", Text: "button#pay"},
@@ -314,35 +315,91 @@ func TestPage(t *testing.T) {
 	}
 }
 
-func TestMask(t *testing.T) {
-	hex := strings.Repeat("3f9a", 10)
-	for text, want := range map[string]string{
-		"GET https://a.example/x?token=1&b=2 failed":    "GET https://a.example/x failed",
-		`a[href="/x?y=1"] > b`:                          `a[href="/x"] > b`,
-		"https://ada:pw@a.example/x":                    "https://a.example/x",
-		"https://a.example?email=ada@example.com":       "https://a.example",
-		"for ada.b+c@mail.example.com.":                 "for [email].",
-		"ada%40example.com":                             "[email]",
-		"/reset-password/" + hex:                        "/reset-password/[redacted]",
-		"key eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln": "key [jwt]",
-		"sk_live_" + strings.Repeat("a1", 10):           "[key]",
-		"Authorization: Bearer abcdefghijklmnop":        "Authorization: Bearer [redacted]",
-		`{"password":"hunter2","a":1}`:                  `{"password":"[redacted]","a":1}`,
-		"access_token=abc&x=1":                          "access_token=[redacted]&x=1",
-		"aB3" + strings.Repeat("xY7", 12):               "[redacted]",
+// The examples are those of the PHP SDK too. An example with core is one where the two differ on purpose.
+func TestMaskExamples(t *testing.T) {
+	data, err := os.ReadFile("../../../../protocol/masking.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var examples []struct {
+		Text, Masked string
+		Core         *string
+		Why          string
+	}
+	if err := json.Unmarshal(data, &examples, json.MatchCaseInsensitiveNames(true)); err != nil || len(examples) < 100 {
+		t.Fatalf("%d examples, %v", len(examples), err)
+	}
+	for _, example := range examples {
+		want := example.Masked
+		if example.Core != nil {
+			want = *example.Core
+			if example.Why == "" || want == example.Masked {
+				t.Errorf("%q: say why it differs, or leave core out", example.Text)
+			}
+		}
+		if got := mask(example.Text); got != want {
+			t.Errorf("%q: got %q, want %q", example.Text, got, want)
+		}
+		if again := mask(want); again != want {
+			t.Errorf("%q: masked twice it becomes %q", example.Text, again)
+		}
+	}
+}
 
-		// These say what went wrong, and stay.
-		"Unexpected token: identifier":                      "Unexpected token: identifier",
-		"Cannot read properties of undefined (reading 'x')": "Cannot read properties of undefined (reading 'x')",
-		"https://a.example/assets/app-DxY12a3b.js":          "https://a.example/assets/app-DxY12a3b.js",
-		"/orders/0b7e5a3c-1d2f-4a6b-8c9d-0e1f2a3b4c5d":      "/orders/0b7e5a3c-1d2f-4a6b-8c9d-0e1f2a3b4c5d",
-		"/orders/" + id:                                       "/orders/" + id,
-		"node_modules/pkg@1.2.3/index.js":                     "node_modules/pkg@1.2.3/index.js",
-		"aVeryLongNameOfAFunctionThatSomebodyWroteInAProject": "aVeryLongNameOfAFunctionThatSomebodyWroteInAProject",
-		"is it ok? yes":                                       "is it ok? yes",
-	} {
-		if got := mask(text); got != want {
-			t.Errorf("%s: got %s, want %s", text, got, want)
+// fillTexts puts value in every text of an event, however deep, so that a new field is not forgotten.
+func fillTexts(v reflect.Value, value string) {
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString(value)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			fillTexts(v.Field(i), value)
+		}
+	case reflect.Slice:
+		if v.Type().Elem().Kind() != reflect.Uint8 {
+			v.Set(reflect.MakeSlice(v.Type(), 2, 2))
+			for i := range v.Len() {
+				fillTexts(v.Index(i), value)
+			}
+		}
+	}
+}
+
+func TestEveryTextIsMasked(t *testing.T) {
+	const secret = "ada@example.com"
+	var e event.Event
+	fillTexts(reflect.ValueOf(&e).Elem(), secret)
+	maskEvent(&e)
+	// These are never what a page wrote: made here, or checked to be an id. Queries are never filled.
+	e.ID, e.Kind, e.Trace, e.Outcome, e.Queries = "", "", "", "", nil
+	if text := fmt.Sprintf("%+v", e); strings.Contains(text, secret) || strings.Count(text, "[email]") < 15 {
+		t.Errorf("got %s", text)
+	}
+}
+
+// A user's id that looks like a token stays, or different users would become one.
+func TestUserIDs(t *testing.T) {
+	hex := strings.Repeat("3f9a", 16)
+	for id, want := range map[string]string{hex: hex, "42": "42", "ada@example.com": "[email]", "auth0|" + hex: "auth0|" + hex} {
+		if e := read(t, envelope(`{"message":"x","user":{"id":"`+id+`"}}`)); e.User != want {
+			t.Errorf("%s: got %s", id, e.User)
+		}
+	}
+}
+
+// What a visitor typed can have spaces, so nothing after the first ? or # may stay.
+func TestTypedTextInAddresses(t *testing.T) {
+	for _, address := range []string{"/search?q=john smith diabetes", "/search#john smith diabetes", "/search?q=\"john\" <smith> diabetes?#", "https://a.example/search?john diabetes"} {
+		quoted, err := json.Marshal(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := read(t, envelope(strings.ReplaceAll(`{"message":"x","transaction":A,"request":{"url":A},
+			"exception":[{"type":"E","stacktrace":{"frames":[{"filename":A},{"abs_path":A}]}}],
+			"breadcrumbs":[{"category":"fetch","data":{"method":"GET","url":A,"status_code":200}},{"category":"navigation","data":{"from":A,"to":A}}]}`, "A", string(quoted))))
+		text := fmt.Sprintf("%+v", e)
+		if strings.Contains(text, "john") || strings.Contains(text, "smith") || strings.Contains(text, "diabetes") || strings.Count(text, "/search") != 7 {
+			t.Errorf("%s: got %s", address, text)
 		}
 	}
 }
@@ -356,17 +413,33 @@ func TestSecretAcrossTheCutIsNotShown(t *testing.T) {
 }
 
 func TestKey(t *testing.T) {
-	r := httptest.NewRequest("POST", "/api/1/envelope/?sentry_version=7&sentry_key=abc", nil)
-	if got := Key(r); got != "abc" {
-		t.Errorf("query: got %q", got)
+	for header, want := range map[string]string{
+		"Sentry sentry_version=7, sentry_key=abc, sentry_client=x/1": "abc",
+		"Sentry sentry_key=abc":   "abc",
+		"Sentry sentry_version=7": "",
+		"":                        "",
+	} {
+		r := httptest.NewRequest("POST", "/api/1/envelope/", nil)
+		r.Header.Set(KeyHeader, header)
+		if got := Key(r); got != want {
+			t.Errorf("%q: got %q", header, got)
+		}
+		r.URL.RawQuery = "sentry_version=7&sentry_key=query"
+		if got := Key(r); got != "query" {
+			t.Errorf("%q and a query: got %q", header, got)
+		}
 	}
-	r = httptest.NewRequest("POST", "/api/1/envelope/", nil)
-	if got := Key(r); got != "" {
-		t.Errorf("none: got %q", got)
+}
+
+// The SDK reads seconds:categories:scope. Errors must not be among them, or it would send nothing.
+func TestStopSending(t *testing.T) {
+	parts := strings.Split(StopSending[1], ":")
+	if StopSending[0] != "X-Sentry-Rate-Limits" || len(parts) != 3 || parts[0] != "3600" {
+		t.Fatalf("got %q", StopSending)
 	}
-	r.Header.Set("X-Sentry-Auth", "Sentry sentry_version=7, sentry_key=abc, sentry_client=x/1")
-	if got := Key(r); got != "abc" {
-		t.Errorf("header: got %q", got)
+	kinds := strings.Split(parts[1], ";")
+	if !slices.Contains(kinds, "session") || !slices.Contains(kinds, "transaction") || slices.Contains(kinds, "error") || slices.Contains(kinds, "") {
+		t.Errorf("got %q", kinds)
 	}
 }
 
@@ -416,17 +489,34 @@ func BenchmarkRead(b *testing.B) {
 	}
 }
 
-// The slowest text that was found for the masks, in an event of the largest size.
+// The slowest events that were found, of the largest size.
 func BenchmarkReadSlowest(b *testing.B) {
-	for name, part := range map[string]string{"at": "a@", "slashes": "/a", "dots": "a.a@a.", "digits": "aB3aB3aB3"} {
-		crumbs := strings.Repeat(`{"message":"`+strings.Repeat(part, 9000/len(part))+`"},`, 100)
-		data := envelope(`{"message":"x","breadcrumbs":[` + strings.TrimSuffix(crumbs, ",") + `]}`)
-		b.Run(name, func(b *testing.B) {
-			for b.Loop() {
-				if _, _, err := Read(strings.NewReader(data), now); err != nil {
-					b.Fatal(err)
+	const room = maxEvent - 20_000
+	for name, part := range map[string]string{
+		"at": "a@", "slashes": "/a", "dots": "a.a@a.", "digits": "aB3aB3aB3", "names": "pin=a ", "separators": "a:", "query": "/a?b ", "letters": "aaaa bbbb ", "keys": "sk_", "cards": "4242 ", "schemes": "basic ", "values": "pin=abcd ", "addresses": "://a:",
+	} {
+		text := func(length, n int) string { return fmt.Sprint(n) + strings.Repeat(part, length/len(part)) }
+		var crumbs, frames, failures []string
+		for n := range 100 {
+			crumbs = append(crumbs, `{"message":"`+text(room/100, n)+`"}`)
+		}
+		for n := range 1000 {
+			frames = append(frames, `{"filename":"`+text(room/1000-16, n)+`"}`)
+		}
+		for n := range 10 {
+			failures = append(failures, `{"stacktrace":{"frames":[`+strings.Join(frames[n*100:n*100+100], ",")+`]}}`)
+		}
+		for shape, data := range map[string]string{
+			"steps":  envelope(`{"message":"x","breadcrumbs":[` + strings.Join(crumbs, ",") + `]}`),
+			"frames": envelope(`{"exception":[` + strings.Join(failures, ",") + `]}`),
+		} {
+			b.Run(shape+"/"+name, func(b *testing.B) {
+				for b.Loop() {
+					if _, _, err := Read(strings.NewReader(data), now); err != nil {
+						b.Fatal(err)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }

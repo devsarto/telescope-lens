@@ -15,8 +15,8 @@ import (
 
 const (
 	maxHeader = 64 << 10
-	maxEvent  = 1 << 20 // Sentry's own limit
-	maxItems  = 100     // an SDK sends a few; a million empty ones would take long to read
+	maxEvent  = 256 << 10 // a real one has a few KB; long ones take long to mask
+	maxItems  = 100       // an SDK sends a few; a million empty ones would take long to read
 )
 
 // ErrTooLong is about an event or a header; how long an envelope may be is up to who gives it to Read.

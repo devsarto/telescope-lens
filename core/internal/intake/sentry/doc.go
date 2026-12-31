@@ -23,14 +23,13 @@
 // All text that is kept goes through mask.go first. A value of the wrong type is left out, and one that is
 // too long is cut: only broken JSON costs the error.
 //
-// What a page needs. The address of Lens goes in the DSN, with one of the keys of -browser-keys and any number:
+// What a page needs. The address of Lens goes in the DSN, with one of the keys of -http-keys and any number:
 //
 //	Sentry.init({
 //		dsn: 'https://<key>@lens.example.com/1',
 //		integrations: [Sentry.browserTracingIntegration()],
-//		tracesSampleRate: 1,          // for the trace id; the traces themselves are not used
-//		propagateTraceparent: true,   // the header the application's server reads it from
-//		tracePropagationTargets: ['https://api.example.com'], // which must allow that header, with CORS
+//		tracesSampleRate: 1, // gives each page a trace, also after a pushState. The traces themselves are not used.
+//		tracePropagationTargets: ['https://api.example.com'], // gets sentry-trace and baggage, which its CORS must allow
 //	});
 //
 // It must not answer requests, or decide who may send: the package httpin does.

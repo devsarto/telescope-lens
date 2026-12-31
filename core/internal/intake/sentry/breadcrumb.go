@@ -53,9 +53,9 @@ func (b breadcrumb) text() string {
 	data := b.Data.value
 	switch {
 	case data.URL != "":
-		return strings.TrimSpace(string(data.Method + " " + data.URL + " " + data.Status))
+		return strings.TrimSpace(string(data.Method + " " + withoutQuery(data.URL) + " " + data.Status))
 	case data.From != "" || data.To != "":
-		return string(data.From + " to " + data.To)
+		return string(withoutQuery(data.From) + " to " + withoutQuery(data.To))
 	case b.Category == "console" && b.Level != "":
 		return string(b.Level + ": " + b.Message)
 	}
