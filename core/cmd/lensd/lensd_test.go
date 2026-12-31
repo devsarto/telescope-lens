@@ -147,6 +147,29 @@ func (l *lensd) status() (status, error) {
 	return s, err
 }
 
+// page is everything the status page says.
+func (l *lensd) page(t *testing.T) map[string]any {
+	t.Helper()
+	l.waitForLog(t, "/status")
+	answer, err := http.Get(statusURL.FindString(l.log.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	var page map[string]any
+	if err := json.UnmarshalRead(answer.Body, &page); err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
+func (l *lensd) waitForPage(t *testing.T, name string, want any) {
+	t.Helper()
+	var page map[string]any
+	eventually(t, func() bool { page = l.page(t); return page[name] == want },
+		func() string { return fmt.Sprintf("status %v, want %s to be %v\n%s", page, name, want, l.log) })
+}
+
 // waitFor asks until the status is what it should be.
 func (l *lensd) waitFor(t *testing.T, want status) {
 	t.Helper()
@@ -166,11 +189,41 @@ func (l *lensd) waitForLog(t *testing.T, text string) {
 
 func eventually(t *testing.T, ok func() bool, problem func() string) {
 	t.Helper()
-	for end := time.Now().Add(30 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+	// Long, because the race detector makes storing 20 times slower.
+	for end := time.Now().Add(2 * time.Minute); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal(problem())
 		}
 	}
+}
+
+// change runs statements on the database of a lensd that does not run.
+func (p place) change(t *testing.T, statements ...string) {
+	t.Helper()
+	store, err := db.Open(p.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, statement := range statements {
+		if _, err := store.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// read returns one number from the database.
+func (p place) read(t *testing.T, query string, values ...any) (n int64) {
+	t.Helper()
+	store, err := db.Open(p.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.QueryRow(query, values...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return n
 }
 
 // storedTimes says how often each whole message is in the database.

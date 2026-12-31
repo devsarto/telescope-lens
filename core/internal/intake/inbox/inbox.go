@@ -30,12 +30,14 @@ type Inbox struct {
 	db     *sql.DB
 	log    *slog.Logger
 	every  time.Duration
+
+	folders map[string]bool // those that were logged already
 }
 
 // New makes a reader of the folder. store is for reading where it had got to; everything is written
 // through the Sink.
 func New(folder string, store *sql.DB, log *slog.Logger) *Inbox {
-	return &Inbox{folder: folder, db: store, log: log, every: time.Second}
+	return &Inbox{folder: folder, db: store, log: log, every: time.Second, folders: map[string]bool{}}
 }
 
 // Run looks in the folder once a second. Looking more often would cost more for each message, because
@@ -65,7 +67,7 @@ func (i *Inbox) pass(ctx context.Context, out intake.Sink) error {
 
 // finish takes one file, has it read from the saved position to its end, and deletes it.
 func (i *Inbox) finish(ctx context.Context, name string, out intake.Sink, read func(context.Context, *os.File, int64, intake.Sink) error) error {
-	file, err := take(i.folder, name)
+	file, err := i.take(name)
 	if err != nil {
 		return fmt.Errorf("take %s: %w", name, err)
 	}

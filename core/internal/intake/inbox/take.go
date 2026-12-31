@@ -16,15 +16,15 @@ const takenMark = ".taken-"
 
 // take returns a file that no writer can write to any more, or nil when nothing waits. A file that
 // was not finished earlier comes before a new one. Closing the file lets go of the lock.
-func take(folder, name string) (*os.File, error) {
-	path, err := findTaken(folder, name)
+func (i *Inbox) take(name string) (*os.File, error) {
+	path, err := i.findTaken(name)
 	if err == nil && path == "" {
-		path, err = takeAway(filepath.Join(folder, name))
+		path, err = i.takeAway(filepath.Join(i.folder, name))
 	}
 	if err != nil || path == "" {
 		return nil, err
 	}
-	file, err := os.Open(path)
+	file, err := openOrdinary(path)
 	if err != nil {
 		return nil, err
 	}
@@ -34,8 +34,8 @@ func take(folder, name string) (*os.File, error) {
 	return file, nil
 }
 
-func findTaken(folder, name string) (string, error) {
-	entries, err := os.ReadDir(folder)
+func (i *Inbox) findTaken(name string) (string, error) {
+	entries, err := os.ReadDir(i.folder)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil // the SDK makes the folder when it has something to write
 	}
@@ -43,8 +43,12 @@ func findTaken(folder, name string) (string, error) {
 		return "", err
 	}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), name+takenMark) {
-			return filepath.Join(folder, entry.Name()), nil
+		if !strings.HasPrefix(entry.Name(), name+takenMark) {
+			continue
+		}
+		path := filepath.Join(i.folder, entry.Name())
+		if info, err := i.lookAt(path); info != nil || err != nil {
+			return path, err
 		}
 	}
 	return "", nil
@@ -52,16 +56,58 @@ func findTaken(folder, name string) (string, error) {
 
 // takeAway renames the file. The new name is never used twice, because the saved position belongs to
 // a name.
-func takeAway(path string) (string, error) {
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && info.Size() == 0 {
-		return "", nil
-	}
-	if err != nil {
+func (i *Inbox) takeAway(path string) (string, error) {
+	info, err := i.lookAt(path)
+	if err != nil || info == nil || info.Size() == 0 {
 		return "", err
 	}
 	taken := path + takenMark + strconv.FormatInt(time.Now().UnixNano(), 10)
 	return taken, os.Rename(path, taken)
+}
+
+// lookAt returns nil when there is no ordinary file. Whatever else has its name must not stop storing: a link
+// or a pipe is removed, never what it leads to, and a folder is left alone.
+func (i *Inbox) lookAt(path string) (fs.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode().IsRegular() {
+		return info, nil
+	}
+	if info.IsDir() {
+		if !i.folders[path] {
+			i.folders[path] = true
+			i.log.Warn("a folder has the name of an inbox file, and is left alone", "path", path)
+		}
+		return nil, nil
+	}
+	// Not os.Remove, which would also delete an empty folder that came in its place just now.
+	if err := syscall.Unlink(path); err != nil {
+		return nil, fmt.Errorf("remove %s, which is not an ordinary file: %w", path, err)
+	}
+	i.log.Warn("removed from the inbox, it was not an ordinary file", "path", path, "type", info.Mode().Type().String())
+	return nil, nil
+}
+
+// openOrdinary does not trust the look before: something else can have come in its place. It does not follow a
+// link, nor wait for the other end of a pipe.
+func openOrdinary(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s is not an ordinary file", path)
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
 }
 
 // lock waits a second at most. A writer holds its lock for less than a millisecond, so a longer wait

@@ -87,6 +87,10 @@ func prepare(db *sql.DB, path string, steps []string) error {
 	if err := turnOnWAL(db); err != nil {
 		return fmt.Errorf("turn on WAL: %w", err)
 	}
+	// SQLite makes the -wal file only when something is read or written. Watch needs it there.
+	if _, err := scanHeader(db.QueryRow(readHeader)); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -245,7 +245,7 @@ func TestFileThatCannotBeDeletedIsNotReadTwice(t *testing.T) {
 	write(t, i, messagesFile, message("a")+"\nbad\n")
 	write(t, i, droppedFile, "mme")
 	for _, name := range []string{messagesFile, droppedFile} {
-		if _, err := takeAway(filepath.Join(i.folder, name)); err != nil {
+		if _, err := i.takeAway(filepath.Join(i.folder, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -359,5 +359,80 @@ func TestHugeLineIsNotKeptInMemory(t *testing.T) {
 	}
 	if used := after.TotalAlloc - before.TotalAlloc; used > 8<<20 {
 		t.Errorf("%d bytes allocated", used)
+	}
+}
+
+// What is not an ordinary file must neither stop storing nor be read, whichever of the names it has.
+func TestOtherThingsThanFiles(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte(message("outside")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pipe := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		put  func(path string) error
+		stay bool
+	}{
+		"link":           {put: func(path string) error { return os.Symlink(outside, path) }},
+		"link to a pipe": {put: func(path string) error { return os.Symlink(pipe, path) }},
+		"broken link":    {put: func(path string) error { return os.Symlink("nowhere", path) }},
+		"pipe":           {put: func(path string) error { return syscall.Mkfifo(path, 0o600) }},
+		"folder":         {put: func(path string) error { return os.Mkdir(path, 0o700) }, stay: true},
+	} {
+		for _, file := range []string{messagesFile, messagesFile + takenMark + "1", droppedFile, droppedFile + takenMark + "1"} {
+			t.Run(name+" "+file, func(t *testing.T) {
+				i, s := setUp(t)
+				var log strings.Builder
+				i.log = slog.New(slog.NewTextHandler(&log, nil))
+				path := filepath.Join(i.folder, file)
+				if err := test.put(path); err != nil {
+					t.Fatal(err)
+				}
+				for range 3 {
+					mustPass(t, i, s)
+				}
+				if _, err := os.Lstat(path); (err == nil) != test.stay {
+					t.Errorf("still there: %v, want %v", err == nil, test.stay)
+				}
+				if lines := strings.Count(log.String(), "\n"); lines != 1 {
+					t.Errorf("logged %d times:\n%s", lines, log.String())
+				}
+
+				// What an SDK writes is still read, unless the folder has the very name it writes to.
+				want := []string{}
+				if !test.stay || file != messagesFile {
+					write(t, i, messagesFile, message("a")+"\n")
+					mustPass(t, i, s)
+					want = append(want, "a")
+				}
+				if !slices.Equal(s.stored, want) {
+					t.Errorf("stored %q, want %q", s.stored, want)
+				}
+			})
+		}
+	}
+	if text, err := os.ReadFile(outside); err != nil || string(text) != message("outside")+"\n" {
+		t.Errorf("the file outside was changed: %q %v", text, err)
+	}
+	if _, err := os.Lstat(pipe); err != nil {
+		t.Error(err)
+	}
+}
+
+// Something else came in the place of the file after it was looked at.
+func TestOpensOnlyOrdinaryFiles(t *testing.T) {
+	folder := t.TempDir()
+	link, pipe := filepath.Join(folder, "link"), filepath.Join(folder, "pipe")
+	if err := errors.Join(os.Symlink("/dev/null", link), syscall.Mkfifo(pipe, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{link, pipe, folder, "/dev/null"} {
+		if file, err := openOrdinary(path); err == nil {
+			file.Close()
+			t.Errorf("%s was opened", path)
+		}
 	}
 }

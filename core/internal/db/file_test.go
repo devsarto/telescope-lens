@@ -14,27 +14,31 @@ func TestCheckSame(t *testing.T) {
 		"deleted":  os.Remove,
 		"replaced": func(path string) error { return errors.Join(os.Remove(path), os.WriteFile(path, nil, 0o600)) },
 	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "lens.sqlite")
-			mustOpen(t, path, steps)
-			file, err := Watch(path, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := file.CheckSame(); err != nil {
-				t.Error(err)
-			}
-			// Keeps the number of the old file in use, so that the new one cannot get the same.
-			if err := os.Link(path, path+".old"); err != nil {
-				t.Fatal(err)
-			}
-			if err := change(path); err != nil {
-				t.Fatal(err)
-			}
-			if err := file.CheckSame(); !errors.Is(err, ErrReplaced) {
-				t.Errorf("got %v", err)
-			}
-		})
+		for _, end := range []string{"", "-wal"} {
+			t.Run(name+end, func(t *testing.T) { checkSame(t, end, change) })
+		}
+	}
+}
+
+func checkSame(t *testing.T, end string, change func(path string) error) {
+	path := filepath.Join(t.TempDir(), "lens.sqlite")
+	mustOpen(t, path, steps)
+	file, err := Watch(path, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.CheckSame(); err != nil {
+		t.Error(err)
+	}
+	// Keeps the number of the old file in use, so that the new one cannot get the same.
+	if err := os.Link(path+end, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(path + end); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.CheckSame(); !errors.Is(err, ErrReplaced) {
+		t.Errorf("got %v", err)
 	}
 }
 
@@ -42,7 +46,7 @@ func TestCheckRoom(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lens.sqlite")
 	mustOpen(t, path, steps)
 	for reserve, want := range map[int64]error{0: nil, 1: nil, 1 << 60: ErrNoRoom} {
-		file, err := Watch(path, reserve)
+		file, err := Watch(path, reserve, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

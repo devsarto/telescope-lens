@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"time"
 
 	"lensd/internal/db"
 	"lensd/internal/event"
@@ -23,6 +24,7 @@ type Pipeline struct {
 	file       *db.File
 	log        *slog.Logger
 	processors []Processor
+	waiting    waiting
 }
 
 func New(store *sql.DB, file *db.File, log *slog.Logger, processors ...Processor) *Pipeline {
@@ -34,7 +36,13 @@ func New(store *sql.DB, file *db.File, log *slog.Logger, processors ...Processor
 // The file is checked again after saving. When it was replaced, the batch went into a file that nobody
 // will open again, so the source must not let go of its messages.
 func (p *Pipeline) Store(ctx context.Context, batch []event.Event, also func(tx *sql.Tx) error) error {
-	if err := errors.Join(p.file.CheckSame(), p.file.CheckRoom()); err != nil {
+	err := p.store(ctx, batch, also)
+	p.waiting.note(ctx, err, time.Now())
+	return err
+}
+
+func (p *Pipeline) store(ctx context.Context, batch []event.Event, also func(tx *sql.Tx) error) error {
+	if err := errors.Join(p.file.CheckSame(), p.file.CheckRoom(), p.file.CheckSize()); err != nil {
 		return err
 	}
 	if err := p.save(ctx, batch, also); err != nil {

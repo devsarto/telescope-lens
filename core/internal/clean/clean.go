@@ -14,22 +14,28 @@ const cleanEvery = time.Minute
 
 // Feature has rows that get old.
 type Feature interface {
-	// DeleteOld deletes some of what is older than a time, few enough to take a moment only. It returns false
-	// when nothing is left to delete.
+	// DeleteOld deletes some of what is older than a time, the oldest first and few enough to take a moment
+	// only. It returns false when nothing is left to delete.
 	DeleteOld(ctx context.Context, before time.Time) (some bool, err error)
 }
 
+// Summarize makes some of what always stays smaller, and is as quick as DeleteOld. It returns false when
+// there is nothing to do.
+type Summarize func(ctx context.Context, now time.Time) (some bool, err error)
+
 type Cleaner struct {
-	db       *sql.DB
-	file     *db.File
-	log      *slog.Logger
-	keep     time.Duration
-	features []Feature
+	db        *sql.DB
+	file      *db.File
+	log       *slog.Logger
+	keep      time.Duration
+	summarize Summarize
+	features  []Feature
 }
 
-// New makes a Cleaner that has everything deleted that is older than keep.
-func New(store *sql.DB, file *db.File, log *slog.Logger, keep time.Duration, features ...Feature) *Cleaner {
-	return &Cleaner{db: store, file: file, log: log, keep: keep, features: features}
+// New makes a Cleaner that has everything deleted that is older than keep. When the database gets too large,
+// the first feature loses its rows first.
+func New(store *sql.DB, file *db.File, log *slog.Logger, keep time.Duration, summarize Summarize, features ...Feature) *Cleaner {
+	return &Cleaner{db: store, file: file, log: log, keep: keep, summarize: summarize, features: features}
 }
 
 // Run cleans until ctx is done.
@@ -44,6 +50,9 @@ func (c *Cleaner) Run(ctx context.Context) {
 				c.log.Error("cannot delete old data, trying again", "error", err)
 			}
 		}
+		if err := c.keepSize(ctx); err != nil && ctx.Err() == nil {
+			c.log.Error("cannot make the database smaller, trying again", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -55,6 +64,10 @@ func (c *Cleaner) Run(ctx context.Context) {
 // deleteBefore works in small steps, and storing goes on between them.
 func (c *Cleaner) deleteBefore(ctx context.Context, before time.Time) error {
 	for changed := false; ; changed = true {
+		summarized, err := c.summarize(ctx, time.Now())
+		if err != nil {
+			return err
+		}
 		deleted, err := c.deleteSome(ctx, before)
 		if err != nil {
 			return err
@@ -63,7 +76,7 @@ func (c *Cleaner) deleteBefore(ctx context.Context, before time.Time) error {
 		if err != nil {
 			return err
 		}
-		if deleted || freed {
+		if summarized || deleted || freed {
 			continue
 		}
 		if changed {

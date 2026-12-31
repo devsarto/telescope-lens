@@ -192,10 +192,13 @@ func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	const search = "SEARCH metrics USING PRIMARY KEY (kind=? AND hour>? AND hour<?)"
 	for query, want := range map[string]string{
-		selectNames: search + "\nUSE TEMP B-TREE FOR GROUP BY\nUSE TEMP B-TREE FOR ORDER BY",
-		selectHours: search,
+		selectNames:    search,
+		selectHours:    search,
+		selectNextHour: "SEARCH metrics USING PRIMARY KEY (kind=? AND hour>?)",
 	} {
-		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
+		// The rest is the lookup of one value in state, and sorting what was found.
+		got, err := db.QueryPlan(t.Context(), store, query)
+		if first, rest, _ := strings.Cut(got, "\n"); err != nil || first != want || strings.Contains(rest, "metrics") || strings.Contains(rest, "SCAN state") {
 			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)
 		}
 	}

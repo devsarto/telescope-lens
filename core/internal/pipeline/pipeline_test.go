@@ -46,7 +46,7 @@ func setUp(t *testing.T, fails map[string]func() error) (*Pipeline, *sql.DB, str
 	t.Cleanup(func() { store.Close() })
 	exec(t, store, "CREATE TABLE first (name); CREATE TABLE second (name UNIQUE); CREATE TABLE source (name)")
 	log := slog.New(slog.DiscardHandler)
-	file, err := db.Watch(path, 0)
+	file, err := db.Watch(path, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestReplacedDatabaseIsAFailure(t *testing.T) {
 func TestNothingIsStoredOnAnAlmostFullDisk(t *testing.T) {
 	p, _, path := setUp(t, nil)
 	var err error
-	if p.file, err = db.Watch(path, 1<<60); err != nil {
+	if p.file, err = db.Watch(path, 1<<60, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Store(t.Context(), messages("a"), fromSource); !errors.Is(err, db.ErrNoRoom) {

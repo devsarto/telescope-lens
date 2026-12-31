@@ -106,6 +106,10 @@ func TestFilesDeletedWhileRunning(t *testing.T) {
 		"database": func(p place) error {
 			return errors.Join(os.Remove(p.database), os.Remove(p.database+"-wal"), os.Remove(p.database+"-shm"))
 		},
+		"wal": func(p place) error { return os.Remove(p.database + "-wal") },
+		"wal replaced": func(p place) error {
+			return errors.Join(os.Remove(p.database+"-wal"), os.WriteFile(p.database+"-wal", nil, 0o600))
+		},
 		"lock":         func(p place) error { return os.Remove(p.database + ".lock") },
 		"inbox folder": func(p place) error { return os.RemoveAll(p.inbox) },
 		"everything":   func(p place) error { return os.RemoveAll(filepath.Dir(p.inbox)) },

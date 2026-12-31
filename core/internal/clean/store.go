@@ -31,6 +31,16 @@ func freePages(ctx context.Context, db *sql.DB) (n int, err error) {
 	return n, nil
 }
 
+// usedBytes is how large the database will be when all free space is given back.
+func usedBytes(ctx context.Context, db *sql.DB) (n int64, err error) {
+	err = db.QueryRowContext(ctx, `SELECT (page_count - freelist_count) * page_size
+		FROM pragma_page_count, pragma_freelist_count, pragma_page_size`).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("read the size of the data: %w", err)
+	}
+	return n, nil
+}
+
 // shrinkFiles moves what was done into the database's file. Until then the disk has no more room than
 // before, and when storing waits for room nothing else would do this.
 func shrinkFiles(ctx context.Context, db *sql.DB) error {

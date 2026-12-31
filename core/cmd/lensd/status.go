@@ -3,20 +3,33 @@ package main
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"time"
+
+	"lensd/internal/db"
+	"lensd/internal/pipeline"
 )
 
 type counts func(ctx context.Context) (map[string]int64, error)
 
-// serveStatus answers GET /status with the numbers of each part as JSON, until ctx is done. Only this
+// statusTimeout is short, so that the page can still answer when the database cannot.
+const statusTimeout = 3 * time.Second
+
+type statusPage struct {
+	pipe  *pipeline.Pipeline
+	file  *db.File
+	parts []counts
+}
+
+// serveStatus answers GET /status as JSON until ctx is done: the numbers of each part, whether storing waits, and
+// how large the database is. Only this
 // server can reach it, and it shows nothing from inside a message, because it has no login. When the
 // port is taken the program goes on without it: storing messages matters more.
-func serveStatus(ctx context.Context, port int, log *slog.Logger, parts ...counts) {
+func serveStatus(ctx context.Context, port int, log *slog.Logger, page statusPage) {
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		log.Error("no status page", "error", err)
@@ -25,7 +38,7 @@ func serveStatus(ctx context.Context, port int, log *slog.Logger, parts ...count
 	log.Info("status page", "url", "http://"+listener.Addr().String()+"/status")
 
 	routes := http.NewServeMux()
-	routes.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) { writeStatus(w, r, parts) })
+	routes.HandleFunc("GET /status", page.write)
 	server := &http.Server{Handler: onlyLocal(routes), ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
 	context.AfterFunc(ctx, func() { server.Close() })
 	if err := server.Serve(listener); err != nil && ctx.Err() == nil {
@@ -49,16 +62,46 @@ func onlyLocal(next http.Handler) http.Handler {
 	})
 }
 
-func writeStatus(w http.ResponseWriter, r *http.Request, parts []counts) {
-	all := map[string]int64{}
-	for _, part := range parts {
-		numbers, err := part(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		maps.Copy(all, numbers)
+// write answers with status 500 when the numbers cannot be read, and then says so beside the rest.
+func (p statusPage) write(w http.ResponseWriter, r *http.Request) {
+	all := map[string]any{}
+	code := http.StatusOK
+	if err := errors.Join(p.readCounts(r.Context(), all), p.readSize(all)); err != nil {
+		code = http.StatusInternalServerError
+		all["error"] = err.Error()
+	}
+	reason, since := p.pipe.Waiting()
+	all["waiting"] = reason
+	if reason != "" {
+		all["waiting_since"] = since.UTC().Format(time.RFC3339)
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
 	_ = json.MarshalWrite(w, all, json.Deterministic(true)) // fails only when the reader has left
+}
+
+func (p statusPage) readCounts(ctx context.Context, all map[string]any) error {
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
+	for _, part := range p.parts {
+		numbers, err := part(ctx)
+		if err != nil {
+			p.pipe.NoteTrouble(ctx, err)
+			return err
+		}
+		for name, n := range numbers {
+			all[name] = n
+		}
+	}
+	return nil
+}
+
+func (p statusPage) readSize(all map[string]any) error {
+	size, err := p.file.Size()
+	if err != nil {
+		return err
+	}
+	all["db_bytes"], all["db_max_bytes"] = size, p.file.MaxSize()
+	all["db_limit_unreachable"] = p.file.Stuck() // only what always stays is left, and it is too large
+	return nil
 }
