@@ -61,10 +61,11 @@ func badImports(tree fs.FS) ([]string, error) {
 
 // mayImport holds the rules. folder is where the file is, such as internal/issue.
 func mayImport(folder, imported string) bool {
-	target, ours := strings.CutPrefix(imported, module+"/")
+	if !within(imported, module) {
+		return isStandard(imported) || folder == "internal/db" && within(imported, "modernc.org/sqlite")
+	}
+	target := strings.TrimPrefix(imported, module+"/")
 	switch {
-	case !ours && imported != module:
-		return true // the standard library or a dependency
 	case target == folder:
 		return true // a test that sits outside its own package
 	case within(folder, "cmd"):
@@ -73,10 +74,20 @@ func mayImport(folder, imported string) bool {
 		return false
 	case target == "internal/event", target == "internal/db":
 		return true
+	case folder != "internal" && within(target, folder):
+		return true // a feature's own subfolder
 	case target == "internal/intake":
 		return within(folder, "internal/intake")
+	case target == "internal/alert":
+		return strings.HasPrefix(folder, "internal/connect/") // a service sends alert's Notice
 	}
 	return false
+}
+
+// isStandard: a dependency's path begins with a domain name, the standard library's never does.
+func isStandard(imported string) bool {
+	first, _, _ := strings.Cut(imported, "/")
+	return !strings.Contains(first, ".")
 }
 
 func within(folder, parent string) bool {
@@ -94,7 +105,10 @@ func TestBadImportsAreFound(t *testing.T) {
 	}
 	add("cmd/lensd/main.go", "lensd/internal/issue", "lensd/internal/intake/inbox", "lensd/internal/db")
 	add("internal/event/event.go", "fmt")
-	add("internal/issue/issue.go", "lensd/internal/event", "lensd/internal/db", "database/sql", "modernc.org/sqlite")
+	add("internal/issue/issue.go", "lensd/internal/event", "lensd/internal/db", "database/sql")
+	add("internal/db/open.go", "modernc.org/sqlite", "modernc.org/sqlite/lib")
+	add("internal/connect/slack/slack.go", "lensd/internal/alert", "lensd/internal/event")
+	add("internal/web/web.go", "lensd/internal/web/login")
 	add("internal/issue/issue_test.go", "lensd/internal/issue")
 	add("internal/intake/inbox/inbox.go", "lensd/internal/intake", "lensd/internal/event")
 	if bad, err := badImports(tree); err != nil || len(bad) != 0 {
@@ -103,22 +117,32 @@ func TestBadImportsAreFound(t *testing.T) {
 
 	add("internal/alert/alert.go", "lensd/internal/event", "lensd/internal/issue")
 	add("internal/alert/alert_test.go", "lensd/internal/trace")
-	add("internal/connect/slack/slack.go", "lensd/internal/connect/mail")
-	add("internal/db/open.go", "lensd/internal/issue")
+	add("internal/alert/channels.go", "lensd/internal/connect/slack")
+	add("internal/connect/mail/mail.go", "lensd/internal/connect/slack")
+	add("internal/connect/mail/send.go", "github.com/someone/mail")
+	add("internal/all.go", "lensd/internal/issue")
+	add("internal/db/open.go", "lensd/internal/issue", "github.com/someone/orm", "modernc.org/sqlitelike")
+	add("internal/issue/store.go", "modernc.org/sqlite")
 	add("internal/event/parse.go", "lensd/internal/db")
 	add("internal/intake/sentry/sentry.go", "lensd/internal/intake/inbox")
 	add("internal/pipeline/pipeline.go", "lensd/internal/intake")
-	add("internal/web/web.go", "lensd")
+	add("internal/web/page.go", "lensd")
 	add("other/other.go", "lensd/internal/issue")
 	want := []string{
 		"internal/alert/alert.go must not import lensd/internal/issue",
 		"internal/alert/alert_test.go must not import lensd/internal/trace",
-		"internal/connect/slack/slack.go must not import lensd/internal/connect/mail",
+		"internal/alert/channels.go must not import lensd/internal/connect/slack",
+		"internal/all.go must not import lensd/internal/issue",
+		"internal/connect/mail/mail.go must not import lensd/internal/connect/slack",
+		"internal/connect/mail/send.go must not import github.com/someone/mail",
 		"internal/db/open.go must not import lensd/internal/issue",
+		"internal/db/open.go must not import github.com/someone/orm",
+		"internal/db/open.go must not import modernc.org/sqlitelike",
 		"internal/event/parse.go must not import lensd/internal/db",
 		"internal/intake/sentry/sentry.go must not import lensd/internal/intake/inbox",
+		"internal/issue/store.go must not import modernc.org/sqlite",
 		"internal/pipeline/pipeline.go must not import lensd/internal/intake",
-		"internal/web/web.go must not import lensd",
+		"internal/web/page.go must not import lensd",
 		"other/other.go must not import lensd/internal/issue",
 	}
 	got, err := badImports(tree)

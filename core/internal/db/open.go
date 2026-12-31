@@ -20,7 +20,8 @@ import (
 const settings = "?_txlock=immediate&_busy_timeout=5000&_synchronous=NORMAL&_pragma=cache_size(-8000)"
 
 // Open opens the database, creating it or upgrading its tables when needed. Only the user who runs
-// the program can read the file.
+// the program can read the file. It has one connection: do not query it inside a transaction or an
+// open rows loop, which would wait forever.
 func Open(path string) (*sql.DB, error) {
 	db, err := open(path, steps)
 	if err != nil {
@@ -37,7 +38,10 @@ func open(path string, steps []string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1) // SQLite has one writer; a second connection would only wait for the first
+	// One connection keeps memory low and is simple. WAL would let others read during a write: raise
+	// this if a slow page ever holds up storing. Until then, a query on the database inside an open
+	// transaction or a rows.Next loop waits forever: use the transaction, or read all rows first.
+	db.SetMaxOpenConns(1)
 
 	if err := prepare(db, path, steps); err != nil {
 		return nil, errors.Join(err, db.Close())

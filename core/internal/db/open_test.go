@@ -3,10 +3,12 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -49,7 +51,10 @@ func TestOpenMakesTheTables(t *testing.T) {
 	if got := one[int](t, db, "PRAGMA user_version"); got != len(steps) {
 		t.Errorf("version %d, want %d", got, len(steps))
 	}
-	for pragma, want := range map[string]string{"journal_mode": "wal", "synchronous": "1", "busy_timeout": "5000", "cache_size": "-8000"} {
+	for pragma, want := range map[string]string{
+		"journal_mode": "wal", "synchronous": "1", "busy_timeout": "5000", "cache_size": "-8000",
+		"auto_vacuum": "2", "application_id": strconv.Itoa(applicationID),
+	} {
 		if got := one[string](t, db, "PRAGMA "+pragma); got != want {
 			t.Errorf("%s is %s, want %s", pragma, got, want)
 		}
@@ -130,31 +135,53 @@ func TestNewerDatabaseIsRefused(t *testing.T) {
 	}
 }
 
-// A wrong path in the settings must not put our tables in an application's database.
+// A wrong path in the settings must not change an application's database in any way.
 func TestDatabaseOfAnotherProgramIsNotTouched(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "app.sqlite")
-	app, err := sql.Open("sqlite", path)
+	for name, setup := range map[string]string{
+		"no version":              "CREATE TABLE users (id)",
+		"version 1":               "CREATE TABLE users (id); PRAGMA user_version = 1",
+		"version below 0":         "CREATE TABLE users (id); PRAGMA user_version = -1",
+		"version but no tables":   "PRAGMA user_version = 1",
+		"another application_id":  "PRAGMA application_id = 7; PRAGMA user_version = 1; CREATE TABLE users (id)",
+		"application_id only":     "PRAGMA application_id = 7",
+		"its own vacuum setting":  "PRAGMA auto_vacuum = FULL; CREATE TABLE users (id)",
+		"our id, impossible rest": fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = -1", applicationID),
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "app.sqlite")
+			app, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := app.Exec(setup); err != nil {
+				t.Fatal(err)
+			}
+			app.Close()
+			if err := os.Chmod(path, 0o640); err != nil {
+				t.Fatal(err)
+			}
+			before := contents(t, path)
+
+			if _, err := Open(path); !errors.Is(err, ErrNotOurs) {
+				t.Errorf("got %v", err)
+			}
+			if !slices.Equal(before, contents(t, path)) {
+				t.Error("the file was changed")
+			}
+			if got := mode(t, path); got != 0o640 {
+				t.Errorf("mode changed to %o", got)
+			}
+		})
+	}
+}
+
+func contents(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Exec("CREATE TABLE users (id)"); err != nil {
-		t.Fatal(err)
-	}
-	app.Close()
-	if err := os.Chmod(path, 0o640); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := os.ReadFile(path)
-
-	if _, err := Open(path); !errors.Is(err, ErrNotOurs) {
-		t.Errorf("got %v", err)
-	}
-	if after, _ := os.ReadFile(path); !slices.Equal(before, after) {
-		t.Error("the file was changed")
-	}
-	if got := mode(t, path); got != 0o640 {
-		t.Errorf("mode changed to %o", got)
-	}
+	return data
 }
 
 // Each process opens the same file, which does not exist yet, and then adds 1 a number of times.

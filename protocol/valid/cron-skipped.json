@@ -1,0 +1,1 @@
+{"v":1,"id":"000000000000000000000000000000ab","kind":"cron","time":1798740060000,"app":{"release":"1.4.0","environment":"production","sdk":{"name":"example-sdk","version":"2.0.0"}},"name":"orders:close","outcome":"skipped","ms":0}

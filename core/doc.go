@@ -2,6 +2,7 @@
 // This folder holds no code, only the test that keeps the folders below it apart.
 //
 // Imports point one way: cmd, then the features, then event and db. A feature must not import
-// another feature. The core must not know a language or a framework: what it needs to know is in the
+// another feature. There are two exceptions, for types that are shared: intake/* may import intake, and
+// connect/* may import alert. Only db may import a package that is not in the standard library. The core must not know a language or a framework: what it needs to know is in the
 // message.
 package lensd

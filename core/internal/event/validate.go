@@ -23,15 +23,46 @@ const (
 	maxSteps       = 500
 	maxStepType    = 50
 	maxStepText    = 1000
+	maxPath        = 1000
+	maxInput       = 16 << 10 // as JSON
+
+	// High enough for anything real, low enough that adding them up never overflows.
+	maxTimes    = 1_000_000_000
+	maxPosition = 1_000_000_000             // line and column
+	maxMs       = 365 * 24 * 60 * 60 * 1000 // a year
 
 	// 13 digits: a time in seconds or microseconds is a mistake, not a date in 1970.
 	minTime = 1_000_000_000_000
 	maxTime = 9_999_999_999_999
 )
 
-// Validate says what is wrong with an event, starting with the field's name. Parse calls it; an event
-// that was made another way needs it too.
-func (e Event) Validate() error {
+// Check says what is wrong with an event, starting with the field's name. Queries, timeline and input
+// are only details: when they break a rule they are dropped, so that the error they came with is kept.
+// Parse calls Check; an event that was made another way needs it too.
+func (e *Event) Check() error {
+	if err := e.validate(); err != nil {
+		return err
+	}
+	// Values the format gives no meaning for this kind.
+	if e.Kind == Failure {
+		e.Outcome, e.Ms = "", 0
+	}
+	if e.Kind != Request {
+		e.Status = 0
+	}
+	if e.validateDetails() != nil {
+		e.Queries, e.Timeline, e.DetailsDropped = nil, nil, true
+	}
+	if e.Input.Kind() == 'n' { // null is the same as left out
+		e.Input = nil
+	}
+	if e.validateInput() != nil {
+		e.Input, e.DetailsDropped = nil, true
+	}
+	return nil
+}
+
+func (e *Event) validate() error {
 	if e.V != Version {
 		return fmt.Errorf("v: %d is not a version this program reads", e.V)
 	}
@@ -48,15 +79,31 @@ func (e Event) Validate() error {
 		e.validateKind(),
 		e.App.validate(),
 		tooLong("name", e.Name, maxName),
+		tooLong("path", e.Path, maxPath),
 		tooLong("user", e.User, maxUser),
 		validateList("errors", e.Errors, maxErrors, Error.validate),
+	)
+}
+
+func (e *Event) validateDetails() error {
+	return firstError(
 		validateList("queries", e.Queries, maxQueries, Query.validate),
 		validateList("timeline", e.Timeline, maxSteps, e.validateStep),
 	)
 }
 
+func (e *Event) validateInput() error {
+	if e.Input == nil {
+		return nil
+	}
+	if e.Input.Kind() != '{' {
+		return fmt.Errorf("input: must be an object")
+	}
+	return tooLong("input", string(e.Input), maxInput)
+}
+
 // validateKind checks what depends on the kind.
-func (e Event) validateKind() error {
+func (e *Event) validateKind() error {
 	switch e.Kind {
 	case Failure:
 		if len(e.Errors) == 0 {
@@ -74,11 +121,24 @@ func (e Event) validateKind() error {
 	if e.Name == "" {
 		return fmt.Errorf("name: missing")
 	}
-	if e.Outcome != OK && e.Outcome != Failed {
-		return fmt.Errorf("outcome: must be %s or %s", OK, Failed)
+	return firstError(e.validateOutcome(), validateMs(e.Ms))
+}
+
+func (e *Event) validateOutcome() error {
+	switch e.Outcome {
+	case OK, Failed:
+		return nil
+	case Skipped:
+		if e.Kind == Job || e.Kind == Cron {
+			return nil
+		}
 	}
-	if e.Ms < 0 {
-		return fmt.Errorf("ms: missing or below 0")
+	return fmt.Errorf("outcome: %.50q is not allowed for a %s", e.Outcome, e.Kind)
+}
+
+func validateMs(ms float64) error {
+	if ms < 0 || ms > maxMs {
+		return fmt.Errorf("ms: %v is not between 0 and %d", ms, maxMs)
 	}
 	return nil
 }
@@ -101,28 +161,31 @@ func (e Error) validate() error {
 }
 
 func (f Frame) validate() error {
-	if f.Line < 0 || f.Column < 0 {
-		return fmt.Errorf("line: line and column must be 0 or more")
-	}
 	return firstError(
-		missingOrTooLong("file", f.File, maxFile),
+		validatePosition("line", f.Line),
+		validatePosition("column", f.Column),
+		tooLong("file", f.File, maxFile),
 		tooLong("function", f.Function, maxFunction),
 	)
 }
 
-func (q Query) validate() error {
-	if q.N < 1 {
-		return fmt.Errorf("n: must be 1 or more")
+func validatePosition(field string, value int) error {
+	if value < 0 || value > maxPosition {
+		return fmt.Errorf("%s: %d is not between 0 and %d", field, value, maxPosition)
 	}
-	if q.Ms < 0 {
-		return fmt.Errorf("ms: below 0")
-	}
-	return missingOrTooLong("sql", q.SQL, maxSQL)
+	return nil
 }
 
-func (e Event) validateStep(s Step) error {
-	if s.Ms < 0 {
-		return fmt.Errorf("ms: below 0")
+func (q Query) validate() error {
+	if q.N < 1 || q.N > maxTimes {
+		return fmt.Errorf("n: %d is not between 1 and %d", q.N, maxTimes)
+	}
+	return firstError(validateMs(q.Ms), missingOrTooLong("sql", q.SQL, maxSQL))
+}
+
+func (e *Event) validateStep(s Step) error {
+	if s.At < -maxMs || s.At > maxMs {
+		return fmt.Errorf("at: %v is not between -%d and %d", s.At, maxMs, maxMs)
 	}
 	if s.Type == StepQuery && !isPlace(s.Ref, len(e.Queries)) {
 		return fmt.Errorf("ref: must be a place in queries")
@@ -131,6 +194,7 @@ func (e Event) validateStep(s Step) error {
 		return fmt.Errorf("ref: must be a place in errors")
 	}
 	return firstError(
+		validateMs(s.Ms),
 		missingOrTooLong("type", string(s.Type), maxStepType),
 		tooLong("text", s.Text, maxStepText),
 	)

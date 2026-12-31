@@ -1,5 +1,7 @@
 package event
 
+import "encoding/json/jsontext"
+
 // Version is the one version of the format this program reads.
 const Version = 1
 
@@ -18,6 +20,8 @@ type Outcome string
 const (
 	OK     Outcome = "ok"
 	Failed Outcome = "failed"
+	// Skipped is a job or a cron run that was due and did not run.
+	Skipped Outcome = "skipped"
 )
 
 type Event struct {
@@ -35,6 +39,13 @@ type Event struct {
 	Errors   []Error `json:"errors"`
 	Queries  []Query `json:"queries"`
 	Timeline []Step  `json:"timeline"`
+
+	Path  string         `json:"path"`
+	Input jsontext.Value `json:"input"` // a JSON object as it was sent, or nil
+
+	// DetailsDropped says that Queries, Timeline or Input had more than is kept here. The SDK sets it
+	// when it leaves them out, Check when they break a rule.
+	DetailsDropped bool `json:"details_dropped"`
 }
 
 type App struct {

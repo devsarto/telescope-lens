@@ -11,8 +11,53 @@ var (
 	ErrNotOurs = errors.New("the file is another program's database")
 )
 
-// upgrade runs the steps the database has not had yet.
+// applicationID marks a file as ours: "Lens" in ASCII.
+const applicationID = 0x4C656E73
+
+// header is what a file says about itself before we touch it.
+type header struct{ application, version, tables int }
+
+const readHeader = `SELECT application_id, user_version, (SELECT count(*) FROM sqlite_schema)
+	FROM pragma_application_id, pragma_user_version`
+
+func scanHeader(row *sql.Row) (header, error) {
+	var h header
+	if err := row.Scan(&h.application, &h.version, &h.tables); err != nil {
+		return h, fmt.Errorf("read what the file is: %w", err)
+	}
+	return h, nil
+}
+
+func (h header) isEmpty() bool { return h == header{} }
+
+// check refuses a file that is not ours or that this program is too old for.
+func (h header) check(known int) error {
+	switch {
+	case h.isEmpty():
+		return nil
+	case h.application != applicationID || h.version < 1:
+		return ErrNotOurs
+	case h.version > known:
+		return fmt.Errorf("%w (its version is %d, this program knows %d)", ErrNewer, h.version, known)
+	}
+	return nil
+}
+
+// upgrade runs the steps the database has not had yet. It writes nothing to a file it refuses.
 func upgrade(db *sql.DB, steps []string) error {
+	h, err := scanHeader(db.QueryRow(readHeader))
+	if err != nil {
+		return err
+	}
+	if err := h.check(len(steps)); err != nil {
+		return err
+	}
+	if h.isEmpty() {
+		// Lets the file shrink after old data is deleted. Only possible before the first write.
+		if _, err := db.Exec("PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+			return fmt.Errorf("set auto_vacuum: %w", err)
+		}
+	}
 	for {
 		done, err := nextStep(db, steps)
 		if done || err != nil {
@@ -21,7 +66,7 @@ func upgrade(db *sql.DB, steps []string) error {
 	}
 }
 
-// nextStep runs one step and records it, both or neither. The version is read inside the
+// nextStep runs one step and records it, both or neither. The header is read again inside the
 // transaction, so when two processes start together each step still runs once.
 func nextStep(db *sql.DB, steps []string) (done bool, err error) {
 	tx, err := db.Begin()
@@ -30,28 +75,25 @@ func nextStep(db *sql.DB, steps []string) (done bool, err error) {
 	}
 	defer tx.Rollback()
 
-	var version, tables int
-	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return false, fmt.Errorf("read version: %w", err)
+	h, err := scanHeader(tx.QueryRow(readHeader))
+	if err != nil {
+		return false, err
 	}
-	if err := tx.QueryRow("SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
-		return false, fmt.Errorf("read tables: %w", err)
+	if err := h.check(len(steps)); err != nil {
+		return false, err
 	}
-	switch {
-	case version == 0 && tables > 0:
-		return false, ErrNotOurs
-	case version > len(steps):
-		return false, fmt.Errorf("%w (its version is %d, this program knows %d)", ErrNewer, version, len(steps))
-	case version == len(steps):
+	if h.version == len(steps) {
 		return true, nil
 	}
 
-	if _, err := tx.Exec(steps[version]); err != nil {
-		return false, fmt.Errorf("upgrade to version %d: %w", version+1, err)
+	next := h.version + 1
+	if _, err := tx.Exec(steps[h.version]); err != nil {
+		return false, fmt.Errorf("upgrade to version %d: %w", next, err)
 	}
 	// PRAGMA takes no parameters.
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", version+1)); err != nil {
-		return false, fmt.Errorf("record version %d: %w", version+1, err)
+	mark := fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, next)
+	if _, err := tx.Exec(mark); err != nil {
+		return false, fmt.Errorf("record version %d: %w", next, err)
 	}
 	return false, tx.Commit()
 }
