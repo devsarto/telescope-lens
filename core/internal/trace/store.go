@@ -27,17 +27,24 @@ func insert(ctx context.Context, tx *sql.Tx, e event.Event) error {
 	if err != nil {
 		return fmt.Errorf("write %s %s as JSON: %w", e.Kind, e.ID, err)
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO events (kind, message_id, time, data) VALUES (?, ?, ?, ?)", string(e.Kind), e.ID, e.Time, string(data))
+	_, err = tx.ExecContext(ctx, "INSERT INTO events (kind, message_id, trace, time, data) VALUES (?, ?, nullif(?, ''), ?, ?)",
+		string(e.Kind), e.ID, e.Trace, e.Time, string(data))
 	if err != nil {
 		return fmt.Errorf("store %s %s: %w", e.Kind, e.ID, err)
 	}
 	return nil
 }
 
+const (
+	selectByID = "SELECT data FROM events WHERE message_id = ? AND " + ours
+	// The + keeps SQLite away from the index on kind and time: it would read every message there is.
+	selectByTrace = "SELECT data FROM events WHERE trace = ? AND +" + ours + " ORDER BY time, id LIMIT ?"
+)
+
 // Get returns one message as JSON. A field that is not there is 0, false or empty.
 func (t *Trace) Get(ctx context.Context, id string) ([]byte, error) {
 	var data []byte
-	err := t.db.QueryRowContext(ctx, "SELECT data FROM events WHERE message_id = ? AND "+ours, id).Scan(&data)
+	err := t.db.QueryRowContext(ctx, selectByID, id).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -45,6 +52,28 @@ func (t *Trace) Get(ctx context.Context, id string) ([]byte, error) {
 		return nil, fmt.Errorf("read message %s: %w", id, err)
 	}
 	return data, nil
+}
+
+// ByTrace returns the messages of one trace as JSON, the first to begin first: the request behind an error
+// in a browser, and the jobs that request started. There is none when they were deleted because of their age.
+func (t *Trace) ByTrace(ctx context.Context, trace string, limit int) ([][]byte, error) {
+	rows, err := t.db.QueryContext(ctx, selectByTrace, trace, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read trace %s: %w", trace, err)
+	}
+	defer rows.Close()
+	var messages [][]byte
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, fmt.Errorf("read trace %s: %w", trace, err)
+		}
+		messages = append(messages, data)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read trace %s: %w", trace, err)
+	}
+	return messages, nil
 }
 
 func deleteSome(ctx context.Context, db *sql.DB, before int64) (some bool, err error) {

@@ -65,7 +65,7 @@ func TestFullDisk(t *testing.T) {
 // Lens itself fills the disk. It must stop in time to be able to delete its old messages, and go on
 // when that has made room.
 func TestLensFillsTheDisk(t *testing.T) {
-	onSmallDisk(t, "20m", func(t *testing.T, disk string) {
+	onSmallDisk(t, "24m", func(t *testing.T, disk string) {
 		const count = 2400 // 20 MB, so not all of them fit
 		p := newPlace(t)
 		p.database = filepath.Join(disk, "lens.sqlite")

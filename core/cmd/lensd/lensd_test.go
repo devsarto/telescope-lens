@@ -173,7 +173,7 @@ func eventually(t *testing.T, ok func() bool, problem func() string) {
 	}
 }
 
-// storedTimes says how often each message is in the database.
+// storedTimes says how often each whole message is in the database.
 func storedTimes(t *testing.T, p place) map[string]int {
 	t.Helper()
 	store, err := db.Open(p.database)
@@ -185,7 +185,7 @@ func storedTimes(t *testing.T, p place) map[string]int {
 	if err := store.QueryRow("PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
 		t.Errorf("integrity: %s %v", check, err)
 	}
-	rows, err := store.Query("SELECT message_id, count(*) FROM events GROUP BY message_id")
+	rows, err := store.Query("SELECT message_id, count(*) FROM events WHERE kind <> 'occurrence' GROUP BY message_id")
 	if err != nil {
 		t.Fatal(err)
 	}

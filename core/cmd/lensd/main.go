@@ -19,6 +19,8 @@ import (
 	"lensd/internal/db"
 	"lensd/internal/intake"
 	"lensd/internal/intake/inbox"
+	"lensd/internal/issue"
+	"lensd/internal/metric"
 	"lensd/internal/pipeline"
 	"lensd/internal/trace"
 )
@@ -70,7 +72,7 @@ func run(s settings, log *slog.Logger) error {
 	}
 
 	traces := trace.New(store, log, s.keep)
-	pipe := pipeline.New(store, file, log, traces)
+	pipe := pipeline.New(store, file, log, traces, issue.New(store), metric.New(store))
 	box := inbox.New(s.inbox, store, log)
 	sources := []intake.Source{box}
 

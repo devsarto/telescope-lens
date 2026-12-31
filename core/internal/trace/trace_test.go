@@ -189,3 +189,64 @@ func TestDeleteBeforeEndsWithoutAutoVacuum(t *testing.T) {
 		t.Errorf("%d free pages %v, so this proves nothing", free, err)
 	}
 }
+
+func TestByTrace(t *testing.T) {
+	tr, store, _ := setUp(t)
+	process(t, tr,
+		event.Event{ID: "job", Kind: event.Job, Time: 3, Trace: "t1"},
+		event.Event{ID: "other", Kind: event.Request, Time: 1, Trace: "t2"},
+		event.Event{ID: "none", Kind: event.Request, Time: 1},
+		event.Event{ID: "request", Kind: event.Request, Time: 2, Trace: "t1"},
+	)
+	if _, err := store.Exec("INSERT INTO events (kind, message_id, trace, issue_id, time, data) VALUES ('occurrence', 'request', 't1', 1, 2, '{}')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		trace string
+		limit int
+		want  string
+	}{{"t1", 10, "request job"}, {"t1", 1, "request"}, {"t3", 10, ""}, {"", 10, ""}} {
+		messages, err := tr.ByTrace(t.Context(), test.trace, test.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, data := range messages {
+			var e event.Event
+			if err := json.Unmarshal(data, &e); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, e.ID)
+		}
+		if got := strings.Join(ids, " "); got != test.want {
+			t.Errorf("trace %q, limit %d: got %q, want %q", test.trace, test.limit, got, test.want)
+		}
+	}
+}
+
+// SCAN would mean reading all rows.
+func TestQueriesUseAnIndex(t *testing.T) {
+	_, store, _ := setUp(t)
+	for query, want := range map[string]string{
+		selectByID:    "SEARCH events USING INDEX events_message (message_id=?)",
+		selectByTrace: "SEARCH events USING INDEX events_trace (trace=?) | USE TEMP B-TREE FOR ORDER BY",
+	} {
+		rows, err := store.Query("EXPLAIN QUERY PLAN "+query, make([]any, strings.Count(query, "?"))...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var steps []string
+		for rows.Next() {
+			var id, parent, unused int
+			var step string
+			if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+				t.Fatal(err)
+			}
+			steps = append(steps, step)
+		}
+		rows.Close()
+		if got := strings.Join(steps, " | "); got != want {
+			t.Errorf("%s\ngot  %s\nwant %s", query, got, want)
+		}
+	}
+}
