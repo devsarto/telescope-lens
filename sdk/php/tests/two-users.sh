@@ -8,6 +8,7 @@ docker run --rm -v "$root/sdk/php/src:/src:ro" php:8.4-cli-alpine sh -euc '
 require "/src/Inbox.php";
 exit((new Lens\Inbox($argv[1]))->put($argv[2], $argv[2] === "e") ? 0 : 1);
 PHP
+    refused() { if "$@"; then echo "Not refused: $*"; exit 1; fi; }   # set -e takes no notice of "! command"
     mkdir -p /app/storage && chown www-data:www-data /app/storage
     web() { su -s /bin/sh www-data -c "php /put.php /app/storage/lens/inbox $1"; }
 
@@ -22,11 +23,6 @@ PHP
     test "$(find /app/storage ! -user www-data | wc -l)" = 0
     test "$(stat -c %a /app/storage/lens /app/storage/lens/inbox /app/storage/lens/inbox/inbox.ndjson | tr "\n" " ")" = "700 700 600 "
 
-    # A link in place of the file is not given away.
-    rm /app/storage/lens/inbox/inbox.ndjson && touch /secret
-    su -s /bin/sh www-data -c "ln -s /secret /app/storage/lens/inbox/inbox.ndjson"
-    php /put.php /app/storage/lens/inbox root
-    test "$(stat -c %U /secret)" = root
     echo "Root and the web server share the inbox."
 
     # Two ordinary users, and a storage folder their group can write to. The first to write makes everything.
@@ -40,11 +36,87 @@ PHP
         put $second /$first/storage/lens/inbox && put $first /$first/storage/lens/inbox
         test "$(grep -c . /$first/storage/lens/inbox/inbox.ndjson)" = 2
         test "$(stat -c %a:%G /$first/storage/lens /$first/storage/lens/inbox /$first/storage/lens/inbox/inbox.ndjson | tr "\n" " ")" = "770:www-data 770:www-data 660:www-data "
-        ! put other /$first/storage/lens/inbox
+        refused put other /$first/storage/lens/inbox
     done
     # The group cannot write to storage: it cannot read the inbox either.
     mkdir -p /own/storage && chown deploy:www-data /own/storage && chmod 755 /own/storage
-    put deploy /own/storage/lens/inbox && ! put www-data /own/storage/lens/inbox
+    put deploy /own/storage/lens/inbox && refused put www-data /own/storage/lens/inbox
     test "$(stat -c %a /own/storage/lens /own/storage/lens/inbox /own/storage/lens/inbox/inbox.ndjson | tr "\n" " ")" = "700 700 600 "
     echo "Two users of one group share it, and nobody else."
+
+    # The web server puts links into its folder, to make root write, create or give away something elsewhere.
+    inbox=/app/storage/lens/inbox
+    as_web() { su -s /bin/sh www-data -c "$1"; }
+    root_put() { timeout 5 php /put.php "$1" root; }
+    mkdir /safe && echo secret > /safe/file && chmod 640 /safe/file && mkdir /safe/inbox /safe/storage
+    state() { find /safe -exec stat -c "%n %a %U:%G %s %h" {} + | sort; }
+    before=$(state)
+    unharmed() { test "$(state)" = "$before" || { echo "Harmed: $1"; state; exit 1; }; }
+
+    for name in inbox.ndjson dropped; do
+        for target in /safe/file /safe/new; do
+            rm -rf $inbox/* && as_web "ln -s $target $inbox/$name"
+            if [ $name = dropped ]; then root_put $inbox; else refused root_put $inbox; fi
+            refused php -r "require \"/src/Inbox.php\"; exit((new Lens\Inbox(\$argv[1]))->put(null, true) ? 0 : 1);" $inbox
+            unharmed "$name is a link to $target"
+        done
+    done
+    rm -rf $inbox/* && as_web "ln -s /safe/file $inbox/inbox.ndjson"
+    refused root_put $inbox && test "$(cat $inbox/dropped)" = m          # it is counted
+    unharmed "a counted message"
+
+    # A second name. Many systems forbid it to who does not own the file; so root makes it here.
+    rm -rf $inbox/* && ln /safe/file $inbox/inbox.ndjson
+    before=$(state) && refused root_put $inbox && unharmed "a hard link"
+    rm $inbox/inbox.ndjson && before=$(state)
+
+    rm -rf $inbox/* && as_web "mkfifo $inbox/inbox.ndjson"
+    code=0 && root_put $inbox || code=$?
+    test $code = 1                                                 # 143: it waited for a reader
+
+    rm -rf $inbox && as_web "ln -s /safe/inbox $inbox"
+    refused root_put $inbox && unharmed "the folder is a link"
+    rm -rf /app/storage/lens && as_web "ln -s /safe /app/storage/lens"
+    refused root_put $inbox && unharmed "the folder above is a link"
+    rm /app/storage/lens && as_web "ln -s /safe/storage /app/storage/lens"
+    refused root_put $inbox && unharmed "the folder above is a link, and the inbox is not there"
+    rm /app/storage/lens
+    echo "Root writes through no link."
+
+    # The same while root is writing: the name is a link, a file and nothing in turns. First in a folder of the web
+    # server, then in one of root that its group can write to.
+    cat > /swap.php <<"PHP"
+<?php
+[, $folder, $target] = $argv;
+while (true) {
+    foreach (["inbox.ndjson", "dropped"] as $name) {
+        @symlink($target, "$folder/link") && @rename("$folder/link", "$folder/$name");
+        @touch("$folder/plain") && @rename("$folder/plain", "$folder/$name");
+        @unlink("$folder/$name");
+    }
+}
+PHP
+    cat > /many.php <<"PHP"
+<?php
+require "/src/Inbox.php";
+$inbox = new Lens\Inbox($argv[1]);
+for ($end = microtime(true) + 4, $kept = $all = 0; microtime(true) < $end; $all++) {
+    $kept += (int) $inbox->put("{}", $all % 2 === 0);
+}
+echo "Root kept $kept of $all messages while links were swapped.\n";
+exit($kept > 0 && $kept < $all && posix_geteuid() === 0 && posix_getegid() === 0 && umask() === 0022 ? 0 : 1);
+PHP
+    mkdir -p /shared/storage && chown root:www-data /shared/storage && chmod 775 /shared/storage
+    for inbox in $inbox /shared/storage/lens/inbox; do
+        root_put $inbox
+        as_web "php /put.php $inbox web"
+        test "$(stat -c %G $inbox/inbox.ndjson)" = www-data
+        for target in /safe/file /safe/new; do
+            su -s /bin/sh www-data -c "exec php /swap.php $inbox $target" & swapper=$!
+            php /many.php $inbox
+            kill $swapper && wait $swapper || true
+            unharmed "links to $target swapped in $inbox"
+        done
+    done
+    echo "Nor through one that comes in between."
 '

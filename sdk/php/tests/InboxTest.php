@@ -3,6 +3,7 @@
 namespace Lens\Tests;
 
 use Lens\Inbox;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/flock.php';
@@ -49,6 +50,47 @@ final class InboxTest extends TestCase
         self::assertSame(0700, fileperms($this->folder) & 0777);
         self::assertSame(0600, fileperms($this->folder . '/' . Inbox::FILE) & 0777);
         self::assertSame(0600, fileperms($this->folder . '/' . Inbox::DROPPED) & 0777);
+    }
+
+    /** @return iterable<array{int, int, int}> the mode of the folder it is made in, of the inbox and of its files */
+    public static function parents(): iterable
+    {
+        yield 'its group can write'     => [0775, 0770, 0660];
+        yield 'its group can only read' => [0755, 0700, 0600];
+        yield 'others can, not its group' => [0757, 0700, 0600];
+    }
+
+    #[DataProvider('parents')]
+    public function test_the_group_can_use_it_when_it_can_write_to_the_folder_above(int $parent, int $folder, int $file): void
+    {
+        $above = $this->folder;
+        mkdir($above);
+        chmod($above, $parent);
+        $this->folder = $above . '/inbox';
+        try {
+            self::assertTrue((new Inbox($this->folder))->put('{}', false));
+            self::assertSame([$folder, $file], [fileperms($this->folder) & 0777, fileperms($this->folder . '/' . Inbox::FILE) & 0777]);
+        } finally {
+            $this->tearDown();
+            rmdir($above);
+        }
+    }
+
+    public function test_it_writes_through_no_link(): void
+    {
+        $other = $this->folder . '/other';
+        (new Inbox($this->folder))->put(null, false);
+        file_put_contents($other, 'mine');
+        foreach (['symlink' => $other, 'link' => $other] as $make => $target) {
+            $make($target, $this->folder . '/' . Inbox::FILE);
+            self::assertFalse((new Inbox($this->folder))->put('{}', false));
+            self::assertSame('mine', file_get_contents($other));
+            unlink($this->folder . '/' . Inbox::FILE);
+        }
+        symlink($this->folder . '/new', $this->folder . '/' . Inbox::FILE);
+        self::assertFalse((new Inbox($this->folder))->put('{}', false));
+        self::assertFileDoesNotExist($this->folder . '/new');
+        self::assertSame('mmmm', file_get_contents($this->folder . '/' . Inbox::DROPPED));
     }
 
     public function test_ordinary_messages_are_dropped_first_and_counted(): void
