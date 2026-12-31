@@ -160,11 +160,15 @@ final class MessageTest extends TestCase
     public function test_masking_has_a_limit_for_each_message(): void
     {
         $m = self::make(['kind' => 'job', 'name' => 'x', 'errors' => [['class' => 'E', 'message' => 'boom']],
-            'queries' => array_fill(0, 200, ['sql' => str_repeat('x', 2000), 'n' => 1]),
-            'timeline' => [['type' => 'query', 'ref' => 0], ['type' => 'query', 'ref' => 199], ['type' => 'log', 'text' => 'late']]]);
-        self::assertCount(66, $m['queries']);
-        self::assertCount(1, $m['timeline']);
-        self::assertSame('boom', $m['errors'][0]['message']);
+            'queries'  => array_fill(0, 200, ['sql' => str_repeat('x', 2000), 'n' => 1]),
+            'timeline' => [['type' => 'query', 'ref' => 0], ...array_map(static fn (int $i): array => ['type' => 'log', 'at' => $i, 'text' => str_repeat('x', 1000)], range(1, 400)),
+                ['type' => 'query', 'ref' => 199], ['type' => 'error', 'ref' => 0]]]);
+
+        self::assertSame(['?', 2000], [$m['queries'][0]['sql'], strlen($m['queries'][199]['sql'])], 'The latest statements are kept.');
+        self::assertCount(200, $m['queries']);
+        self::assertSame(['query', 'error'], array_column(array_slice($m['timeline'], -2), 'type'));
+        self::assertSame(400, $m['timeline'][count($m['timeline']) - 3]['at']);
+        self::assertCount(66 + 3, $m['timeline']);
         self::assertTrue($m['details_dropped']);
     }
 
@@ -203,21 +207,41 @@ final class MessageTest extends TestCase
 
         self::assertSame(['timeline', 'queries', 'input', 'errors'], $left($make([$frames(1)], 10, 10)));
         self::assertSame(['queries', 'input', 'errors', 'details_dropped'], $left($make([$frames(80)], 60, 60)));
-        self::assertSame(['input', 'errors', 'details_dropped'], $left($make([$frames(100)], 100, 10)));
+        self::assertSame(['input', 'errors', 'details_dropped'], $left($make([$frames(100), $frames(20)], 100, 10)));
         $m = $make([$frames(100), $frames(100)], 1, 1);
         self::assertSame(['errors', 'details_dropped'], $left($m));
         self::assertCount(1, $m['errors']);
         self::assertTrue(self::make(['kind' => 'error', 'errors' => [$frames(100), $frames(100)]])['details_dropped']);
     }
 
+    public function test_the_latest_steps_are_kept_and_point_to_the_right_query(): void
+    {
+        $queries = $steps = [];
+        for ($i = 0; $i < 250; $i++) {
+            $queries[] = ['sql' => "select {$i}", 'n' => 1];
+            array_push($steps, ['type' => 'query', 'at' => $i, 'ref' => $i], ['type' => 'log', 'at' => $i, 'text' => "log {$i}"]);
+        }
+        $steps[] = ['type' => 'error', 'at' => 250, 'ref' => 0];
+        $m = self::make(['kind' => 'job', 'name' => 'x', 'errors' => [['class' => 'E']], 'queries' => $queries, 'timeline' => $steps]);
+
+        self::assertCount(200, $m['queries']);
+        self::assertSame(['type' => 'error', 'at' => 250, 'ref' => 0], end($m['timeline']));
+        self::assertCount(450, array_slice($m['timeline'], 0, -1));
+        foreach ($m['timeline'] as $step) {
+            if ($step['type'] === 'query') {
+                self::assertSame("select {$step['at']}", $m['queries'][$step['ref']]['sql']);
+            }
+        }
+        self::assertTrue($m['details_dropped']);
+    }
+
     public function test_steps_point_only_to_what_is_sent(): void
     {
         $m = self::make([
-            'kind' => 'job', 'name' => 'x', 'errors' => [['class' => '']], 'queries' => array_fill(0, 201, ['sql' => '', 'n' => 1]),
-            'timeline' => [['type' => 'query', 'ref' => 199], ['type' => 'query', 'ref' => 200], ['type' => 'query'], ['type' => 'error', 'ref' => 1], ['type' => '']],
+            'kind' => 'job', 'name' => 'x', 'errors' => [['class' => '']], 'queries' => [['sql' => '', 'n' => 1]],
+            'timeline' => [['type' => 'query', 'ref' => 0], ['type' => 'query', 'ref' => 1], ['type' => 'query'], ['type' => 'error', 'ref' => 1], ['type' => '']],
         ]);
         self::assertCount(1, $m['timeline']);
-        self::assertCount(200, $m['queries']);
         self::assertTrue($m['details_dropped']);
     }
 

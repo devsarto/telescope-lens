@@ -21,14 +21,13 @@ final class Message
     private const MAX_COUNT   = 1_000_000_000;
     private const MAX_MS      = 31_536_000_000;   // a year
 
-    /** Bytes of statements and log lines to mask in one message. Masking is most of the work: this keeps it to a few ms. */
-    private const MAX_MASKED  = 128 * 1024;
+    /** Bytes of statements to mask in one message, and as much for log lines. Masking is most of the work: this keeps it to a few ms. */
+    private const MAX_MASKED  = 64 * 1024;
 
     private const KINDS = ['request', 'job', 'command', 'cron', 'error'];
     private const JSON = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
 
     private bool $dropped = false;
-    private int $left = self::MAX_MASKED;
 
     private function __construct() {}
 
@@ -69,7 +68,8 @@ final class Message
         if ($kind === 'error' && $errors === []) {
             return null;
         }
-        $queries = $this->queries($this->list($data, 'queries'));
+        $all     = $this->list($data, 'queries');
+        $queries = $this->queries($all);
         $trace   = $this->text($data, 'trace');
 
         $message = [
@@ -79,14 +79,14 @@ final class Message
             'time'     => $this->time($data),
             'trace'    => preg_match('/^(?!0+$)[0-9a-f]{32}$/D', $trace) === 1 ? $trace : null,
             'app'      => $this->app($this->list($data, 'app')),
-            'name'     => Mask::text($this->text($data, 'name'), 200) ?: ($kind === 'error' ? null : '(no name)'),
+            'name'     => Mask::name($this->text($data, 'name'), 200) ?: ($kind === 'error' ? null : '(no name)'),
             'path'     => Mask::text(self::withoutQuery($this->text($data, 'path')), 1000),
             ...($kind === 'error' ? [] : $this->result($kind, $data, $errors !== [])),
             'user'     => self::user($this->text($data, 'user')),
             'input'    => self::input($this->list($data, 'input')),
             'errors'   => $errors,
             'queries'  => $queries,
-            'timeline' => $this->timeline($this->list($data, 'timeline'), count($queries), count($errors)),
+            'timeline' => $this->timeline($this->list($data, 'timeline'), count($all) - count($queries), count($queries), count($errors)),
         ];
 
         return self::withoutEmpty($message + ['details_dropped' => $this->dropped]);
@@ -213,26 +213,30 @@ final class Message
         return $kept === [] ? (object) [] : $kept;
     }
 
+    /** Of too many queries and steps the last are kept: they are the nearest to the error. */
     private function queries(array $queries): array
     {
+        $left = self::MAX_MASKED;
         $kept = [];
-        foreach ($this->first($queries, self::MAX_QUERIES) as $query) {
+        foreach (array_reverse($this->last($queries, self::MAX_QUERIES)) as $query) {
             $query = $this->arrayOf($query);
-            $sql   = $this->masked($query, 'sql', 2000);
-            if ($sql === null) {
-                break;
-            }
             // Kept whatever is wrong with it: the timeline points to queries by their place.
-            $kept[] = ['sql' => $sql ?: '?', 'n' => (int) $this->number($query, 'n', 1, self::MAX_COUNT), 'ms' => $this->number($query, 'ms', 0, self::MAX_MS)];
+            $kept[] = [
+                'sql' => $this->masked($query, 'sql', 2000, $left) ?: '?',
+                'n'   => (int) $this->number($query, 'n', 1, self::MAX_COUNT),
+                'ms'  => $this->number($query, 'ms', 0, self::MAX_MS),
+            ];
         }
 
-        return $kept;
+        return array_reverse($kept);
     }
 
-    private function timeline(array $steps, int $queries, int $errors): array
+    /** @param int $skipped how many queries before the first one that is sent */
+    private function timeline(array $steps, int $skipped, int $queries, int $errors): array
     {
+        $left = self::MAX_MASKED;
         $kept = [];
-        foreach ($this->first($steps, self::MAX_STEPS) as $step) {
+        foreach (array_reverse($this->last($steps, self::MAX_STEPS)) as $step) {
             $step  = $this->arrayOf($step);
             $type  = Utf8::cut($this->text($step, 'type'), 50);
             $entry = ['type' => $type, 'at' => $this->number($step, 'at', -self::MAX_MS, self::MAX_MS)];
@@ -240,10 +244,10 @@ final class Message
                 $entry['ms'] = $ms;
             }
             if ($type === 'query' || $type === 'error') {
-                $entry['ref'] = (int) $this->number($step, 'ref', -1, self::MAX_COUNT, -1);
+                $entry['ref'] = (int) $this->number($step, 'ref', -1, self::MAX_COUNT, -1) - ($type === 'query' ? $skipped : 0);
                 $isUsable     = $entry['ref'] >= 0 && $entry['ref'] < ($type === 'query' ? $queries : $errors);
             } else {
-                $text     = $this->masked($step, 'text', 1000);
+                $text     = $this->masked($step, 'text', 1000, $left);
                 $isUsable = $type !== '' && $text !== null;
                 $entry   += (string) $text === '' ? [] : ['text' => $text];
             }
@@ -254,21 +258,28 @@ final class Message
             }
         }
 
-        return $kept;
+        return array_reverse($kept);
     }
 
-    /** Masked text, or null when this message has had its share of masking. */
-    private function masked(array $from, string $field, int $limit): ?string
+    /** Masked text, or null when $left, the bytes that may still be masked, is used up. */
+    private function masked(array $from, string $field, int $limit, int &$left): ?string
     {
-        if ($this->left <= 0) {
+        if ($left <= 0) {
             $this->dropped = true;
 
             return null;
         }
         $text = $this->text($from, $field);
-        $this->left -= min(strlen($text), $limit);
+        $left -= min(strlen($text), $limit);
 
         return Mask::text($text, $limit);
+    }
+
+    private function last(array $list, int $limit): array
+    {
+        $this->dropped = $this->dropped || count($list) > $limit;
+
+        return array_slice(array_values($list), -$limit);
     }
 
     private function first(array $list, int $limit): array

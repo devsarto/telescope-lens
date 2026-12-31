@@ -53,8 +53,8 @@ final class Mask
         'npm'                       => 'npm_\w{20,}+',
     ];
 
-    /** What may stand between a name and its value: `=`, `": "`, `' => '`, `\":\"`, `[]=`, `] => `, `>`. Not `::`. */
-    private const IS = '[\\\\"\'`\[\]]{0,6}+\s*+(?:=>|[=>]|:(?!:))\s*+';
+    /** What may stand between a name and its value: `=`, `[0]=`, `": "`, `' => '`, `\":\"`, `[]=`, `] => `, `>`. Not `::`. */
+    private const IS = '(?:\[["\']?[\w-]{1,40}+["\']?\])?+[\\\\"\'`\[\]]{0,6}+\s*+(?:=>|[=>]|:(?!:))\s*+';
 
     /** The value after a name. \K keeps what stands before it. */
     private const VALUE = '(?:'
@@ -62,10 +62,11 @@ final class Mask
         . '\\\\++["\']\K(?:[^"\'\\\\]++|\\\\++(?!["\']))++'
         . '|(?!"\w++"\.")"\K(?:[^"\\\\]++|\\\\.)++'
         . '|\'\K(?:[^\'\\\\]++|\\\\.)++'
-        // A list or an object, with what is inside it.
-        . '|\K(?<nested>[\[{](?:[^\[\]{}]++|(?&nested))*+[\]}]?)'
+        // A list or an object, with what is inside it. A bracket in quotes does not end it.
+        . '|\K(?<nested>[\[{](?:[^\[\]{}"\\\\]++|\\\\.|"(?:[^"\\\\]++|\\\\.)*+"?|(?&nested))*+[\]}]?)'
         // "using password: YES" is what a database says, not a password.
-        . '|(?!(?:yes|no|null|true|false|none)(?![\w-]))\K[^\s"\'`,;&<>()\[\]{}]{3,}+'
+        // And in "on a.token = b.token" the value is a column.
+        . '|(?!(?:yes|no|null|true|false|none)(?![\w-])|[a-z]\w*+\.\w{0,40}?(?:token|password|secret|key|hash)(?![\w.-]))\K[^\s"\'`,;&<>()\[\]{}]{3,}+'
         . ')';
 
     /** 13 to 19 digits, together or in the groups printed on a card. */
@@ -87,6 +88,17 @@ final class Mask
         }
     }
 
+    /**
+     * The name of a command, a job or a route. In `password:reset` the colon is part of the name, or all
+     * commands of `password` would count as one. `--password=x` after it is masked as in any text.
+     */
+    public static function name(string $name, int $limit): string
+    {
+        $marked = preg_replace_callback('/(?<![^\s"\'])[a-z][\w-]*+(?::[a-z_-]++)++(?![^\s"\'])/i', static fn (array $m): string => str_replace(':', "\x02", $m[0]), $name);
+
+        return str_replace("\x02", ':', self::text($marked ?? $name, $limit));
+    }
+
     /** @return array<string, string> each pattern with what replaces it, in this order */
     private static function patterns(): array
     {
@@ -94,9 +106,6 @@ final class Mask
         if ($patterns !== null) {
             return $patterns;
         }
-        // "InvalidPasswordException: ..." is a class, and "tokens: 512" a count.
-        $nameInText = '(?:' . self::names(self::NAMES) . '[\w-]{0,40}+(?<!Exception|Error)'
-            . '|(?!tokens' . self::IS . '\d++(?![\w.-]))' . self::lastNames() . ')';
 
         return $patterns = [
             '/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:[^-]++|-(?!----))*+(?:-----END [A-Z ]{0,40}-----)?/' => '[key]',
@@ -108,10 +117,7 @@ final class Mask
             '/(hooks\.slack\.com\/)[\w\/-]++/' => '$1' . self::MASKED,
             // scheme://user:password@host
             '/(:\/\/[^\s\/:@]*+:)[^\s\/@]++@/' => '$1' . self::MASKED . '@',
-            '/' . $nameInText . self::IS . self::VALUE . '/is' => self::MASKED,
-            // {"name": "password", "value": "..."}
-            '/(?<![a-z])(?:name|key)' . self::IS . '\\\\*+["\'][\w.-]{0,40}?' . $nameInText . '\\\\*+["\']\s*+,\s*+\\\\*+["\']value'
-                . self::IS . self::VALUE . '/is' => self::MASKED,
+            '/' . self::nameInText() . self::IS . self::VALUE . '/is' => self::MASKED,
             '/(?<![\w.+\x80-\xFF-])[\w.+\x80-\xFF-]++(?:@|%40)(?:[A-Za-z0-9\x80-\xFF-]++\.){1,8}[A-Za-z\x80-\xFF]{2,}+/' => '[email]',
             '/(?<![A-Za-z0-9])[A-Fa-f0-9]{40,}+(?![A-Za-z0-9])/' => '[hex]',
             // A long run of small letters, capitals and at least 3 digits is a random token, not a word.
@@ -119,11 +125,25 @@ final class Mask
         ];
     }
 
+    /** {"name": "password", "value": "..."} */
+    private static function pairPattern(): string
+    {
+        return '/(?<![a-z])(?:name|key)' . self::IS . '\\\\*+["\'][\w.-]{0,40}?' . self::nameInText() . '\\\\*+["\']\s*+,\s*+\\\\*+["\']value'
+            . self::IS . self::VALUE . '/is';
+    }
+
+    /** "InvalidPasswordException: ..." is a class, and "tokens: 512" a count. */
+    private static function nameInText(): string
+    {
+        return '(?:' . self::names(self::NAMES) . '[\w-]{0,40}+(?<!Exception|Error)'
+            . '|(?!tokens' . self::IS . '\d++(?![\w.-]))' . self::lastNames() . ')';
+    }
+
     /** The names as a pattern, where a word can start or end at a capital too. */
     private static function names(array $names): string
     {
         $start = '(?-i:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))';
-        $end   = '(?-i:(?![a-z])(?!(?<=[A-Z])[A-Z]))';
+        $end   = '(?-i:(?![a-z])(?!(?<=[A-Z])[A-Z](?![a-z])))';
         $whole = array_filter($names, static fn (string $name): bool => $name[0] !== '*');
         $parts = str_replace('*', '', array_diff($names, $whole));
 
@@ -139,7 +159,11 @@ final class Mask
 
     private static function mask(string $text): ?string
     {
-        $text = preg_replace(array_keys(self::patterns()), array_values(self::patterns()), $text);
+        // Few texts have such a pair, and the pattern takes long to compile.
+        if (stripos($text, 'value') !== false) {
+            $text = preg_replace(self::pairPattern(), self::MASKED, $text);
+        }
+        $text = $text === null ? null : preg_replace(array_keys(self::patterns()), array_values(self::patterns()), $text);
 
         return $text === null ? null : preg_replace_callback(self::CARD, static fn (array $m): string => self::isCard($m[0]) ? '[card]' : $m[0], $text);
     }

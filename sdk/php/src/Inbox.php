@@ -82,7 +82,8 @@ final class Inbox
     {
         // "e": a program the application starts must not inherit the file, and with it the lock.
         $file = fopen($path, 'abe');
-        if ($file === false && ! is_dir($this->folder)) {
+        if ($file === false) {
+            // Not only when the folder is missing: another process can make it in between.
             mkdir($this->folder, 0700, true);
             $file = fopen($path, 'abe');
         }

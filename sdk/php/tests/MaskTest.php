@@ -37,6 +37,8 @@ final class MaskTest extends TestCase
             'SQL'                 => ["set `remember_token` = 'abc 123' where id = 1", "set `remember_token` = '[redacted]' where id = 1"],
             'pass'                => ['smtp_pass=hunter2 failed', 'smtp_pass=[redacted] failed'],
             'list in a form'      => ['password[]=hunter2&a=1', 'password[]=[redacted]&a=1'],
+            'place in a list'     => ['password[0]=hunter2&password["a"]=hunter3', 'password[0]=[redacted]&password["a"]=[redacted]'],
+            'bracket in quotes'   => ['{"password":{"a":"x}hun\"ter2"}},"ok":1}', '{"password":[redacted]},"ok":1}'],
             'inside a secret'     => ['{"password":{"a":{"b":"x"},"c":["y"]},"ok":1}', '{"password":[redacted],"ok":1}'],
             'name and value'      => ['{"name":"password","value":"two words"}', '{"name":"password","value":"[redacted]"}'],
             'one-time code'       => ['otp: 482913', 'otp: [redacted]'],
@@ -79,6 +81,7 @@ final class MaskTest extends TestCase
             "Access denied for user 'root'@'localhost' (using password: YES)",
             'select * from "sessions" inner join "users" on "sessions"."token" = "users"."token"',
             'App\\Exceptions\\InvalidPasswordException: wrong for user 7',
+            'select * from a inner join b on a.token = b.token where a.id = ?', 'on a.api_token = b.api_token',
             'max_tokens: 4096 is too high', '{"name":"city","value":"Berlin"}',
             'Undefined property: App\\Models\\User::$token',
             'bypass=always', 'compass: north', 'tokens=512', 'unexpected token "catch"', 'token === null',
@@ -114,7 +117,7 @@ final class MaskTest extends TestCase
     public function test_names_of_secrets(): void
     {
         $secret = ['password', 'Password', 'PASSWORD', 'db_password', 'dbpassword', 'newPassword', 'password_confirmation', 'passwordConfirmation', 'password2', 'passwd',
-            'pwd', 'pass', 'userPass', 'newPass', 'smtp_pass', 'SMTP_PASS', 'passphrase', 'pass_code', 'pin', 'userPin', 'pin_code', 'pinCode', 'otp', 'loginOtp', 'otp_code',
+            'pwd', 'pass', 'userPass', 'newPass', 'smtp_pass', 'SMTP_PASS', 'passphrase', 'pass_code', 'pin', 'userPin', 'pin_code', 'pinCode', 'PINCode', 'otp', 'loginOtp', 'otp_code',
             'cvv', 'cvv2', 'cardCvc', 'userIban', 'ssn', 'security_code', 'securityCode', 'creditCard', 'credit_card', 'card', 'cardNumber', 'card-number',
             'token', '_token', 'tokens', 'accessToken', 'access_token', 'accesstoken', 'token_hash', 'jwt', 'secret', 'client_secret', 'secret_key', 'secretAnswer', 'credentials',
             'api_key', 'apiKey', 'apikey', 'API_KEY', 'APIKey', 'x-api-key', 'app_key', 'APP_KEY', 'private_key', 'access_key', 'signature', 'session_id', 'sessionId',
@@ -155,6 +158,16 @@ final class MaskTest extends TestCase
         ], 10_000));
     }
 
+    public function test_the_name_of_a_command_keeps_its_colon(): void
+    {
+        foreach (['password:reset', 'password:expire', 'jwt:secret', 'token:prune', 'app:token:prune-old', "'artisan' password:reset --force", 'GET /password/{token}'] as $name) {
+            self::assertSame($name, Mask::name($name, 200));
+        }
+        self::assertSame('backup:run --password=[redacted] token:prune', Mask::name('backup:run --password=x1y2 token:prune', 200));
+        self::assertSame('password:reset --token [redacted] password:[redacted]', Mask::name('password:reset --token ' . str_repeat('aB3', 12) . ' password:hunter2', 200));
+        self::assertSame('curl https://bob:[redacted]@localhost/ [email]', Mask::name('curl https://bob:abc@localhost/ jane@example.com', 200));
+    }
+
     public function test_input_is_cut(): void
     {
         $deep = [];
@@ -183,7 +196,7 @@ final class MaskTest extends TestCase
     /** @return array<string, array{string}> */
     public static function hostile(): array
     {
-        $parts = ['{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-',
+        $parts = ['{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-',
             'a', '1', 'A1', 'a.', 'a@', 'a@a.', 'a%40', '1 ', '1-', '4242 ', '_a', 'sk_', 'sk-a', 'eyJ', 'eyJaaaaaaaa.', '://', '://a:', 'Bearer ',
             'password', 'password ', 'password=', 'password="', "password='", 'password\\', 'password=\\"', 'password"\'`]', 'token:', 'token::',
             '"', '\\', '\\"', ' ', "\n", '-', '-----', '-----BEGIN PRIVATE KEY-----', '-----BEGIN ', 'cookie', 'cookie: ', 'f', 'aB3', "\xC3\xA9", "\xFF"];

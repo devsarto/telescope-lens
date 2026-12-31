@@ -171,6 +171,17 @@ final class InboxTest extends TestCase
         self::assertSame(['{"a":2}'], $this->lines());
     }
 
+    /** Between a writer's failed open and its next step another writer can make the folder. */
+    public function test_many_writers_start_together_without_a_folder(): void
+    {
+        for ($round = 0; $round < 5; $round++) {
+            $this->tearDown();
+            $results = $this->writeAtOnce(12, 1, 100, null, microtime(true) + 0.15);
+            self::assertSame(0, array_sum(array_column($results, 'lost')));
+            self::assertCount(12, $this->lines());
+        }
+    }
+
     public function test_a_stopped_reader_does_not_slow_a_writer(): void
     {
         $inbox = new Inbox($this->folder);
@@ -181,14 +192,14 @@ final class InboxTest extends TestCase
         self::assertTrue(flock($taken, LOCK_EX));
         $result = $this->write('exec "$@"', 'w', 500, 5000);
         self::assertSame(0, $result['lost']);
-        self::assertLessThan(1000, $result['slowest']);   // waiting for the lock would take for ever; a busy machine can take 100 ms
+        self::assertLessThan(100, $result['slowest']);
 
         // A lock that should not be there costs the message, never time.
         $other = fopen($this->folder . '/' . Inbox::FILE, 'r');
         self::assertTrue(flock($other, LOCK_EX));
         $start = hrtime(true);
         self::assertFalse($inbox->put('{"a":2}', true));
-        self::assertLessThan(1000, (hrtime(true) - $start) / 1e6);
+        self::assertLessThan(100, (hrtime(true) - $start) / 1e6);
         self::assertSame('e', file_get_contents($this->folder . '/' . Inbox::DROPPED));
     }
 
@@ -224,11 +235,11 @@ final class InboxTest extends TestCase
     }
 
     /** @return list<array> what each writer said */
-    private function writeAtOnce(int $writers, int $count, int $longest, ?callable $meanwhile = null): array
+    private function writeAtOnce(int $writers, int $count, int $longest, ?callable $meanwhile = null, float $startAt = 0): array
     {
         $processes = $pipes = [];
         for ($i = 0; $i < $writers; $i++) {
-            $processes[] = proc_open([PHP_BINARY, __DIR__ . '/writer.php', $this->folder, "w{$i}", (string) $count, (string) $longest], [1 => ['pipe', 'w']], $pipes[$i]);
+            $processes[] = proc_open([PHP_BINARY, __DIR__ . '/writer.php', $this->folder, "w{$i}", (string) $count, (string) $longest, (string) $startAt], [1 => ['pipe', 'w']], $pipes[$i]);
         }
         while (array_filter($processes, static fn ($process): bool => proc_get_status($process)['running']) !== []) {
             $meanwhile === null ? usleep(1000) : $meanwhile();
