@@ -12,15 +12,17 @@ final class SettingsTest extends TestCase
 {
     public function test_what_is_missing_comes_from_the_package(): void
     {
-        $this->app->instance('config_loaded_from_cache', true);   // so that Laravel adds nothing
+        // A cached configuration, so that Laravel adds nothing. Its versions look for it in different ways.
+        $this->app->instance('config_loaded_from_cache', true);
         foreach ([null, [], ['enabled' => true, 'inbox' => null, 'ignore_paths' => null]] as $settings) {
             $this->app->forgetInstance(Requests::class);
             config(['lens' => $settings]);
             $_ENV['APP_ENV'] = 'production';
+            $_ENV['APP_CONFIG_CACHE'] = __FILE__;
             try {
                 (new LensServiceProvider($this->app))->register();
             } finally {
-                unset($_ENV['APP_ENV']);
+                unset($_ENV['APP_ENV'], $_ENV['APP_CONFIG_CACHE']);
             }
             self::assertTrue($this->app->bound(Requests::class));
         }
