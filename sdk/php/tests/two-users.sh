@@ -1,5 +1,5 @@
 #!/bin/sh
-# Root writes to the inbox first, as cron or a container does, then the web server's user. Needs Docker.
+# Several users write to one inbox: root (cron, a container), the user who deploys and the web server. Needs Docker.
 set -eu
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 docker run --rm -v "$root/sdk/php/src:/src:ro" php:8.4-cli-alpine sh -euc '
@@ -28,4 +28,23 @@ PHP
     php /put.php /app/storage/lens/inbox root
     test "$(stat -c %U /secret)" = root
     echo "Root and the web server share the inbox."
+
+    # Two ordinary users, and a storage folder their group can write to. The first to write makes everything.
+    adduser -D deploy && addgroup deploy www-data && adduser -D other
+    put() { su -s /bin/sh "$1" -c "umask 022; php /put.php $2 $1"; }
+    for first in deploy www-data; do
+        second=$(test $first = deploy && echo www-data || echo deploy)
+        mkdir -p /$first/storage && chown deploy:www-data /$first/storage && chmod 775 /$first/storage
+        put $first /$first/storage/lens/inbox && put $second /$first/storage/lens/inbox
+        rm /$first/storage/lens/inbox/inbox.ndjson
+        put $second /$first/storage/lens/inbox && put $first /$first/storage/lens/inbox
+        test "$(grep -c . /$first/storage/lens/inbox/inbox.ndjson)" = 2
+        test "$(stat -c %a:%G /$first/storage/lens /$first/storage/lens/inbox /$first/storage/lens/inbox/inbox.ndjson | tr "\n" " ")" = "770:www-data 770:www-data 660:www-data "
+        ! put other /$first/storage/lens/inbox
+    done
+    # The group cannot write to storage: it cannot read the inbox either.
+    mkdir -p /own/storage && chown deploy:www-data /own/storage && chmod 755 /own/storage
+    put deploy /own/storage/lens/inbox && ! put www-data /own/storage/lens/inbox
+    test "$(stat -c %a /own/storage/lens /own/storage/lens/inbox /own/storage/lens/inbox/inbox.ndjson | tr "\n" " ")" = "700 700 600 "
+    echo "Two users of one group share it, and nobody else."
 '

@@ -63,11 +63,8 @@ final class Inbox
                 if (! flock($file, LOCK_SH | LOCK_NB) || ($stat = fstat($file)) === false || $stat['nlink'] === 0) {
                     continue;   // the core is deleting this one; opening again makes a new file
                 }
-                if (($stat['mode'] & 0077) !== 0) {
-                    chmod($this->folder . '/' . $name, 0600);
-                }
-                if ($stat['size'] === 0) {
-                    self::giveToOwnerOf($this->folder, $this->folder . '/' . $name);
+                if ($stat['size'] === 0 || ($stat['mode'] & 0007) !== 0) {
+                    self::share($this->folder, $this->folder . '/' . $name, 0600);
                 }
 
                 // One write in append mode: the system never mixes it with another writer's.
@@ -101,20 +98,31 @@ final class Inbox
             self::make($parent);
         }
         if (mkdir($folder, 0700)) {
-            self::giveToOwnerOf($parent, $folder);
+            self::share($parent, $folder, 0700);
         }
     }
 
     /**
-     * Cron or a container can run the application as root, and the web server as another user. Without
-     * this, root's files would keep the web server out, and its messages would be lost without a trace.
-     * For any other user it does nothing: only root can give files away.
+     * Lets the users who share the application's storage share this too: cron or a container can run the application
+     * as root and a deploy as its own user, while the web server is another one. Without this, the first to write would
+     * keep the others out, and their messages would be lost without a trace.
+     *
+     * What was made gets the owner of the folder it is in, which only root can do, and its group. The group may
+     * write when it may write there. Everybody else is always kept out.
      */
-    private static function giveToOwnerOf(string $parent, string $made): void
+    private static function share(string $parent, string $made, int $mode): void
     {
-        $owner = fileowner($parent);
-        if ($owner !== false && $owner !== fileowner($made)) {
-            lchown($made, $owner);   // not chown: that would follow a link the other user put there
+        if (is_link($made)) {
+            return;   // one of the other users put it there: what it points to is not ours to change
         }
+        if (fileowner($parent) !== fileowner($made)) {
+            lchown($made, fileowner($parent));
+        }
+        if (filegroup($parent) !== filegroup($made)) {
+            lchgrp($made, filegroup($parent));
+        }
+        clearstatcache(true, $made);
+        $isShared = filegroup($parent) === filegroup($made) && (fileperms($parent) & 0020) !== 0;
+        chmod($made, $isShared ? $mode | ($mode >> 3) : $mode);
     }
 }
