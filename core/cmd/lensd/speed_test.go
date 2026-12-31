@@ -32,7 +32,7 @@ func TestSpeed(t *testing.T) {
 // measureBrowsers sends errors as a proxy does: over a few connections that stay open.
 func measureBrowsers(t *testing.T, count int) string {
 	t.Helper()
-	b := startForBrowsers(t, newPlace(t), "-browser-key-limit=1000000", "-browser-address-limit=1000000")
+	b := startForBrowsers(t, newPlace(t), "-http-key-limit=1000000", "-http-address-limit=1000000")
 	text := recordedError(t)
 	began := time.Now()
 	var senders sync.WaitGroup

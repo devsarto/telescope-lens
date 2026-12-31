@@ -18,7 +18,7 @@ type settings struct {
 	memoryMB    int64
 	reserveMB   int64
 	keep        time.Duration
-	browser     httpin.Settings
+	http        httpin.Settings
 	showVersion bool
 }
 
@@ -32,11 +32,11 @@ func readSettings() settings {
 	// for deleting old data, which needs some room itself.
 	flag.Int64Var(&s.reserveMB, "reserve-mb", 200, "disk space to leave free, in MB: with less, storing waits; 0 turns this off")
 	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands and cron runs are kept")
-	flag.StringVar(&s.browser.Address, "browser-address", "", "where to listen for errors from browsers, such as 127.0.0.1:4871 behind your proxy; empty turns this off")
-	flag.Func("browser-keys", "public keys that may send, separated by commas; the key in the SDK's DSN", list(&s.browser.Keys))
-	flag.Func("browser-origins", "pages that may send, separated by commas, such as https://shop.example.com", list(&s.browser.Origins))
-	flag.IntVar(&s.browser.KeyLimit, "browser-key-limit", 600, "errors stored in a minute for each key")
-	flag.IntVar(&s.browser.AddressLimit, "browser-address-limit", 120, "requests in a minute for each client address")
+	flag.StringVar(&s.http.Address, "http-address", "", "where to listen for errors from browsers, such as 127.0.0.1:4871 behind your proxy, which must read whole requests; empty turns this off")
+	flag.Func("http-keys", "public keys that may send, separated by commas; the key in the SDK's DSN", list(&s.http.Keys))
+	flag.Func("http-origins", "pages that may send, separated by commas, such as https://shop.example.com", list(&s.http.Origins))
+	flag.IntVar(&s.http.KeyLimit, "http-key-limit", 600, "errors stored in a minute for each key; one client address gets a tenth")
+	flag.IntVar(&s.http.AddressLimit, "http-address-limit", 120, "requests in a minute for each client address")
 	flag.BoolVar(&s.showVersion, "version", false, "print the version and stop")
 	flag.Parse()
 	return s
@@ -44,6 +44,9 @@ func readSettings() settings {
 
 func list(into *[]string) func(string) error {
 	return func(value string) error {
+		if value == "" {
+			return nil
+		}
 		for entry := range strings.SplitSeq(value, ",") {
 			*into = append(*into, strings.TrimSpace(entry))
 		}
@@ -62,8 +65,8 @@ func (s *settings) complete() error {
 	if s.reserveMB < 0 {
 		return errors.New("-reserve-mb must be 0 or more")
 	}
-	if err := s.browser.Check(); err != nil {
-		return fmt.Errorf("-browser settings: %w", err)
+	if err := s.http.Check(); err != nil {
+		return fmt.Errorf("-http settings: %w", err)
 	}
 	for _, path := range []*string{&s.inbox, &s.database} {
 		absolute, err := filepath.Abs(*path)

@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// maxNames keeps a flood from very many addresses out of memory.
+// maxNames keeps a flood from very many addresses out of memory. A name over it is not counted and may go on:
+// refusing it would let made-up addresses shut out everybody. The limit of the key still holds.
 const maxNames = 100_000
 
 // perMinute counts for each name how often it came in this minute. It begins anew each minute, so around
@@ -24,19 +25,34 @@ func newPerMinute(limit int) *perMinute {
 	return &perMinute{limit: limit, names: map[string]int{}}
 }
 
-// take returns 0 when name may go on, and otherwise how long it has to wait.
+// take counts name and returns 0 when it may go on. Otherwise it returns how long to wait.
 func (p *perMinute) take(name string, now time.Time) (wait time.Duration) {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
+	if wait = p.wait(name, now); wait > 0 {
+		return wait
+	}
+	if _, known := p.names[name]; known || len(p.names) < maxNames {
+		p.names[name]++
+	}
+	return 0
+}
+
+// look is take without counting.
+func (p *perMinute) look(name string, now time.Time) (wait time.Duration) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	return p.wait(name, now)
+}
+
+func (p *perMinute) wait(name string, now time.Time) time.Duration {
 	if now.Sub(p.began) >= time.Minute {
 		p.began, p.names = now, map[string]int{}
 	}
-	n, known := p.names[name]
-	if n >= p.limit || !known && len(p.names) >= maxNames {
-		return p.began.Add(time.Minute).Sub(now)
+	if p.names[name] < p.limit {
+		return 0
 	}
-	p.names[name] = n + 1
-	return 0
+	return p.began.Add(time.Minute).Sub(now)
 }
 
 // room is for the requests that are being read and stored: each can hold its largest message in memory. One
@@ -45,17 +61,17 @@ type room struct {
 	mutex sync.Mutex
 	all   int
 	by    map[string]int
+	wait  time.Duration
 }
 
 const (
 	maxOpen          = 32
 	maxOpenByAddress = 8
-	waitForRoom      = 5 * time.Second
 )
 
 // enter waits a while, holding almost no memory: a page can send many errors at the same moment.
 func (r *room) enter(ctx context.Context, address string) bool {
-	for end := time.Now().Add(waitForRoom); !r.tryEnter(address); {
+	for end := time.Now().Add(r.wait); !r.tryEnter(address); {
 		if ctx.Err() != nil || time.Now().After(end) {
 			return false
 		}

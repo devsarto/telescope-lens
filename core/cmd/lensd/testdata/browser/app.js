@@ -10,7 +10,6 @@ Sentry.init({
     integrations: [Sentry.browserTracingIntegration()],
     tracesSampleRate: 1,
     tracePropagationTargets: [api],
-    propagateTraceparent: true, // the header a server reads the trace id from
 });
 Sentry.setUser({ id: '42', email: 'ada@example.com', username: 'ada', ip_address: '203.0.113.7' });
 

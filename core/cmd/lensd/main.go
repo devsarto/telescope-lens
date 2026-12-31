@@ -74,8 +74,8 @@ func run(s settings, log *slog.Logger) error {
 	traces := trace.New(store, log, s.keep)
 	pipe := pipeline.New(store, file, log, traces)
 	box := inbox.New(s.inbox, store, log)
-	browser := httpin.New(s.browser, httpin.Format{Path: sentry.Path, Key: sentry.Key, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
-	sources := []intake.Source{box, browser}
+	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
+	sources := []intake.Source{box, remote}
 
 	// The limits are asked back from Go, to show what is really in use.
 	log.Info("lensd started", "version", version, "inbox", s.inbox, "db", s.database,
@@ -83,7 +83,7 @@ func run(s settings, log *slog.Logger) error {
 	var running sync.WaitGroup
 	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
 	running.Go(func() { traces.Run(ctx) })
-	running.Go(func() { serveStatus(ctx, s.port, log, pipe.Counts, box.Counts, browser.Counts) })
+	running.Go(func() { serveStatus(ctx, s.port, log, pipe.Counts, box.Counts, remote.Counts) })
 	for _, source := range sources {
 		running.Go(func() {
 			if err := source.Run(ctx, pipe); err != nil {

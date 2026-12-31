@@ -2,6 +2,7 @@ package httpin
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"database/sql"
@@ -75,7 +76,10 @@ func (s *sink) failWith(err error) {
 // plain is a format for these tests: the body is the id of a message, or a word.
 var plain = Format{
 	Path: "/in/{project}/",
-	Key:  func(r *http.Request) string { return r.URL.Query().Get("key") },
+	Key: func(r *http.Request) string {
+		return cmp.Or(r.URL.Query().Get("key"), r.Header.Get("X-Key"))
+	},
+	KeyHeader: "X-Key",
 	Read: func(body io.Reader, _ time.Time) (*event.Event, int, error) {
 		data, err := io.ReadAll(body)
 		switch {
@@ -111,6 +115,7 @@ func (b *safeBuffer) String() string {
 type place struct {
 	*HTTP
 	out  *sink
+	log  *safeBuffer
 	url  string
 	stop func() error
 }
@@ -122,12 +127,13 @@ func start(t *testing.T, change func(*HTTP, *sink)) place {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	settings := Settings{Address: "127.0.0.1:0", Keys: []string{key, "public2"}, Origins: []string{origin}, KeyLimit: 1000, AddressLimit: 1000}
+	settings := Settings{Address: "127.0.0.1:0", Keys: []string{key, "public2"}, Origins: []string{origin}, KeyLimit: 10_000, AddressLimit: 1000}
 	if err := settings.Check(); err != nil {
 		t.Fatal(err)
 	}
 	log := &safeBuffer{}
-	p := place{HTTP: New(settings, plain, store, slog.New(slog.NewTextHandler(log, nil))), out: &sink{db: store}}
+	p := place{HTTP: New(settings, plain, store, slog.New(slog.NewTextHandler(log, nil))), out: &sink{db: store}, log: log}
+	p.retryFor = 50 * time.Millisecond
 	if change != nil {
 		change(p.HTTP, p.out)
 	}
@@ -236,9 +242,12 @@ func TestPreflight(t *testing.T) {
 	p := start(t, nil)
 	answer := p.do(t, "OPTIONS", "", "")
 	want(t, answer, 204)
-	if answer.Header.Get("Access-Control-Allow-Origin") != origin || answer.Header.Get("Access-Control-Allow-Methods") != "POST" {
+	if answer.Header.Get("Access-Control-Allow-Origin") != origin || answer.Header.Get("Access-Control-Allow-Methods") != "POST" ||
+		answer.Header.Get("Access-Control-Allow-Headers") != "Content-Type, Content-Encoding, X-Key" ||
+		answer.Header.Get("Access-Control-Expose-Headers") != "Retry-After, X-Skipped" {
 		t.Errorf("headers %v", answer.Header)
 	}
+	want(t, p.do(t, "POST", "", id(1), "X-Key", key), 200)
 	want(t, p.do(t, "GET", key, ""), 405)
 }
 
@@ -273,21 +282,21 @@ func TestBadMessages(t *testing.T) {
 	p.wantCount(t, countRefused, 6)
 }
 
-// 200 MB in 200 KB, 20 times.
+// 40 MB in 40 KB, 10 times.
 func TestGzipBombs(t *testing.T) {
-	bomb := pack(t, make([]byte, 200<<20))
+	bomb := pack(t, make([]byte, 40<<20))
 	p := start(t, nil)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	var all sync.WaitGroup
-	for range 20 {
+	for range 10 {
 		all.Go(func() { want(t, p.post(t, bomb, "Content-Encoding", "gzip"), 413) })
 	}
 	all.Wait()
 	runtime.ReadMemStats(&after)
-	// All that was ever allocated, also what was freed: 4 MB each, in a buffer that grows step by step, and not 200.
-	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 1000 {
-		t.Errorf("%d MB for 20 bombs of %d bytes", used, len(bomb))
+	// All that was ever allocated, also what was freed: 4 MB each, in a buffer that grows step by step.
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 350 {
+		t.Errorf("%d MB for 10 bombs of %d bytes", used, len(bomb))
 	}
 }
 
@@ -354,7 +363,7 @@ func TestFailingStore(t *testing.T) {
 	p.out.failWith(errors.New("the disk is full"))
 	answer := p.post(t, id(1))
 	want(t, answer, 503)
-	if answer.Header.Get("Retry-After") != "30" || !strings.Contains(answer.Header.Get("Access-Control-Expose-Headers"), "Retry-After") {
+	if answer.Header.Get("Retry-After") != "" { // the SDK would drop every error until then
 		t.Errorf("headers %v", answer.Header)
 	}
 	p.wantCount(t, countBusy, 1)
@@ -365,6 +374,16 @@ func TestFailingStore(t *testing.T) {
 	if p.out.count() != 1 {
 		t.Errorf("stored %d", p.out.count())
 	}
+}
+
+func TestStoringIsTriedAgain(t *testing.T) {
+	p := start(t, func(h *HTTP, s *sink) { h.retryFor, s.fail = 20*time.Second, errors.New("busy") })
+	time.AfterFunc(400*time.Millisecond, func() { p.out.failWith(nil) })
+	want(t, p.post(t, id(1)), 200)
+	if p.out.count() != 1 {
+		t.Errorf("stored %d", p.out.count())
+	}
+	p.wantCount(t, countRepeated, 0)
 }
 
 // A page that is closed sends its last error and does not wait for the answer.
@@ -417,10 +436,30 @@ func TestLimitForAKey(t *testing.T) {
 		want(t, p.post(t, id(n)), 200)
 	}
 	want(t, p.post(t, id(4)), 429)
-	want(t, p.post(t, "skip"), 200)
+	want(t, p.post(t, "bad"), 429) // refused before it is read
 	want(t, p.do(t, "POST", "public2", id(5)), 200)
 	if p.out.count() != 4 {
 		t.Errorf("stored %d", p.out.count())
+	}
+}
+
+// One address cannot use up what a key has.
+func TestErrorLimitForAnAddress(t *testing.T) {
+	p := start(t, func(h *HTTP, _ *sink) { h.addressErrors.limit = 2 })
+	from := func(address string, n int) *http.Response { return p.post(t, id(n), "X-Forwarded-For", address) }
+	want(t, from("203.0.113.1", 1), 200)
+	want(t, from("203.0.113.1", 2), 200)
+	answer := from("203.0.113.1", 3)
+	want(t, answer, 429)
+	if answer.Header.Get("Retry-After") == "" {
+		t.Errorf("headers %v", answer.Header)
+	}
+	want(t, from("203.0.113.2", 4), 200)
+	if used := p.errors.names[key]; used != 3 {
+		t.Errorf("the key was charged %d times", used)
+	}
+	if h := New(Settings{KeyLimit: 600}, plain, nil, nil); h.addressErrors.limit != 60 {
+		t.Errorf("limit %d", h.addressErrors.limit)
 	}
 }
 
@@ -452,9 +491,8 @@ func TestFlood(t *testing.T) {
 }
 
 func TestNoRoom(t *testing.T) {
-	t.Parallel() // it waits 5 seconds
 	hold := make(chan struct{})
-	p := start(t, func(_ *HTTP, s *sink) { s.hold = hold })
+	p := start(t, func(h *HTTP, s *sink) { h.room.wait, s.hold = 50*time.Millisecond, hold })
 	var all sync.WaitGroup
 	for n := range maxOpenByAddress {
 		all.Go(func() { want(t, p.post(t, id(n)), 200) })
@@ -462,7 +500,7 @@ func TestNoRoom(t *testing.T) {
 	until(t, func() bool { return p.open() == maxOpenByAddress })
 	answer := p.post(t, id(100))
 	want(t, answer, 503)
-	if answer.Header.Get("Retry-After") != "5" {
+	if answer.Header.Get("Retry-After") != "" {
 		t.Errorf("headers %v", answer.Header)
 	}
 	close(hold)
@@ -516,6 +554,49 @@ func TestTooManyConnections(t *testing.T) {
 	want(t, p.post(t, id(1)), 200)
 }
 
+// Without this, everybody would be refused after the first 1,000 connections.
+func TestConnectionsAreCountedDown(t *testing.T) {
+	p := start(t, nil)
+	var open []net.Conn
+	for range 20 {
+		conn, err := net.Dial("tcp", strings.TrimPrefix(p.url, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		open = append(open, conn)
+	}
+	until(t, func() bool { return p.connections.Load() == 20 })
+	for _, conn := range open {
+		conn.Close()
+	}
+	until(t, func() bool { return p.connections.Load() == 0 })
+}
+
+func TestCountsAndOldMessagesAreTidiedWhileRunning(t *testing.T) {
+	p := start(t, func(h *HTTP, _ *sink) {
+		h.saveEvery, h.forgetEvery = 10*time.Millisecond, 10*time.Millisecond
+		old := time.Now().Add(-rememberFor - time.Minute).UnixMilli()
+		if _, err := h.db.Exec("INSERT INTO state VALUES ('http.seen.old', ?)", old); err != nil {
+			t.Fatal(err)
+		}
+	})
+	want(t, p.post(t, id(1)), 200)
+	want(t, p.post(t, "skip"), 200)
+	until(t, func() bool {
+		saved, err := db.ReadCounts(t.Context(), p.db, countSkipped)
+		return err == nil && saved[countSkipped] == 2
+	})
+	until(t, func() bool {
+		var old, young int
+		err := p.db.QueryRow("SELECT count(*) FILTER (WHERE key = 'http.seen.old'), count(*) FROM state WHERE key LIKE 'http.seen.%'").Scan(&old, &young)
+		return err == nil && old == 0 && young == 1
+	})
+	p.wantCount(t, countSkipped, 2)
+	if h := New(Settings{}, plain, nil, nil); h.saveEvery != 10*time.Second || h.forgetEvery != time.Hour {
+		t.Errorf("every %v and %v", h.saveEvery, h.forgetEvery)
+	}
+}
+
 func TestStopFinishesWhatItBegan(t *testing.T) {
 	hold := make(chan struct{})
 	p := start(t, func(_ *HTTP, s *sink) { s.hold = hold })
@@ -541,12 +622,36 @@ func TestOffWithoutAnAddress(t *testing.T) {
 	}
 }
 
-func TestAddressInUse(t *testing.T) {
-	p := start(t, nil)
-	h := New(Settings{Address: strings.TrimPrefix(p.url, "http://")}, plain, p.db, slog.New(slog.DiscardHandler))
-	if err := h.Run(t.Context(), p.out); err == nil {
-		t.Error("no error")
+func TestPortTaken(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
+	store, err := db.Open(filepath.Join(t.TempDir(), "lens.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	log := &safeBuffer{}
+	settings := Settings{Address: taken.Addr().String(), Keys: []string{key}, Origins: []string{origin}, KeyLimit: 10, AddressLimit: 10}
+	h := New(settings, plain, store, slog.New(slog.NewTextHandler(log, nil)))
+	h.listenEvery = 10 * time.Millisecond
+	p := place{HTTP: h, out: &sink{db: store}, url: "http://" + settings.Address}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- h.Run(ctx, p.out) }()
+
+	until(t, func() bool { return strings.Contains(log.String(), "messages over HTTP are off") })
+	p.wantCount(t, listening, 0)
+	taken.Close()
+	until(t, func() bool { return h.listening.Load() == 1 })
+	want(t, p.post(t, id(1)), 200)
+	p.wantCount(t, listening, 1)
+	stop()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	p.wantCount(t, listening, 0)
 }
 
 func TestClientAddress(t *testing.T) {
@@ -594,14 +699,23 @@ func TestPerMinute(t *testing.T) {
 	for n := range maxNames {
 		p.take(fmt.Sprint(n), next)
 	}
-	if p.take("new", next) == 0 || p.take("a", next) != 0 || len(p.names) != maxNames {
+	// Full: a new name may go on and is not kept, and a known one keeps its limit.
+	for range 3 {
+		if p.take("new", next) != 0 {
+			t.Error("a new name was refused")
+		}
+	}
+	if p.take("a", next) != 0 || p.take("a", next) == 0 || p.look("a", next) == 0 || p.look("b", next) != 0 || len(p.names) != maxNames {
 		t.Errorf("%d names", len(p.names))
 	}
 }
 
 func TestSettings(t *testing.T) {
-	good := Settings{Address: ":1", Keys: []string{"a_1"}, Origins: []string{"https://a.example", "http://localhost:3000"}, KeyLimit: 1, AddressLimit: 1}
-	if err := errors.Join(good.Check(), Settings{}.Check()); err != nil {
+	good := Settings{Address: "127.0.0.1:1", Keys: []string{"a_1"},
+		Origins: []string{"https://a.example", "http://localhost:3000", "https://xn--mnchen-3ya.example", "http://[::1]:3000", "https://a.example:80"}, KeyLimit: 1, AddressLimit: 1}
+	anywhere := good
+	anywhere.Address = "[::]:4871"
+	if err := errors.Join(good.Check(), anywhere.Check(), Settings{}.Check()); err != nil {
 		t.Error(err)
 	}
 	for name, spoil := range map[string]func(*Settings){
@@ -613,6 +727,21 @@ func TestSettings(t *testing.T) {
 		"with a slash":  func(s *Settings) { s.Origins = []string{"https://a.example/"} },
 		"capitals":      func(s *Settings) { s.Origins = []string{"https://A.example"} },
 		"no scheme":     func(s *Settings) { s.Origins = []string{"a.example"} },
+		"no name":       func(s *Settings) { s.Origins = []string{"https://"} },
+		"some origins":  func(s *Settings) { s.Origins = []string{"https://*.example.com"} },
+		"a path":        func(s *Settings) { s.Origins = []string{"https://a.example/shop"} },
+		"usual port":    func(s *Settings) { s.Origins = []string{"https://a.example:443"} },
+		"usual port 80": func(s *Settings) { s.Origins = []string{"http://a.example:80"} },
+		"half a port":   func(s *Settings) { s.Origins = []string{"https://a.example:"} },
+		"not English":   func(s *Settings) { s.Origins = []string{"https://münchen.example"} },
+		"one is wrong":  func(s *Settings) { s.Origins = append(s.Origins, "x") },
+		"only keys":     func(s *Settings) { s.Address, s.Origins = "", nil },
+		"only origins":  func(s *Settings) { s.Address, s.Keys = "", nil },
+		"no host":       func(s *Settings) { s.Address = ":4871" },
+		"no port":       func(s *Settings) { s.Address = "127.0.0.1" },
+		"empty port":    func(s *Settings) { s.Address = "127.0.0.1:" },
+		"odd port":      func(s *Settings) { s.Address = "127.0.0.1:http" },
+		"large port":    func(s *Settings) { s.Address = "127.0.0.1:65536" },
 		"key limit":     func(s *Settings) { s.KeyLimit = 0 },
 		"address limit": func(s *Settings) { s.AddressLimit = 0 },
 	} {

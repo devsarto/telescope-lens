@@ -93,9 +93,9 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 	var traceHeaders sync.Map
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "traceparent, sentry-trace, baggage")
+		w.Header().Set("Access-Control-Allow-Headers", "sentry-trace, baggage")
 		if r.Method == http.MethodGet {
-			traceHeaders.Store(r.URL.Path, r.Header.Get("traceparent"))
+			traceHeaders.Store(r.URL.Path, r.Header.Get("sentry-trace"))
 		}
 	}))
 	defer api.Close()
@@ -123,9 +123,9 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 	found := out.byClass()
 	thrown, rejected, chained, said := found["TypeError"], found["RangeError"], found["Error"], found["Message"]
 	header, _ := traceHeaders.Load("/orders/7")
-	parts := strings.Split(fmt.Sprint(header), "-")
+	trace, _, _ := strings.Cut(fmt.Sprint(header), "-")
 	for class, e := range found {
-		if len(parts) != 4 || e.Trace != parts[1] {
+		if len(trace) != 32 || e.Trace != trace {
 			t.Errorf("%s has the trace %q, the request to the application had %q", class, e.Trace, header)
 		}
 		if e.Path != "/checkout" || e.User != "42" || e.App.Release != "1.4.0" || e.App.SDK.Name != "sentry.javascript.browser" {
@@ -163,7 +163,7 @@ func listen(t *testing.T, origin string, read func(io.Reader, time.Time) (*event
 	t.Helper()
 	log := &output{}
 	settings := httpin.Settings{Address: "127.0.0.1:0", Keys: []string{browserKey}, Origins: []string{origin}, KeyLimit: 600, AddressLimit: 600}
-	format := httpin.Format{Path: sentry.Path, Key: sentry.Key, Read: read, WhenSkipped: sentry.StopSending}
+	format := httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: read, WhenSkipped: sentry.StopSending}
 	source := httpin.New(settings, format, nil, slog.New(slog.NewTextHandler(log, nil)))
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)

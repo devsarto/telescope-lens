@@ -19,9 +19,9 @@ type forBrowsers struct {
 
 func startForBrowsers(t *testing.T, p place, more ...string) forBrowsers {
 	t.Helper()
-	l := start(t, p, append([]string{"-browser-address", "127.0.0.1:0", "-browser-keys", "other, " + browserKey, "-browser-origins", browserOrigin}, more...)...)
-	l.waitForLog(t, "listening for browser errors")
-	_, address, _ := strings.Cut(l.log.String(), "listening for browser errors\" address=")
+	l := start(t, p, append([]string{"-http-address", "127.0.0.1:0", "-http-keys", "other, " + browserKey, "-http-origins", browserOrigin}, more...)...)
+	l.waitForLog(t, "listening for messages over HTTP")
+	_, address, _ := strings.Cut(l.log.String(), "listening for messages over HTTP\" address=")
 	return forBrowsers{l, "http://" + strings.Fields(address)[0] + "/api/1/envelope/?sentry_version=7&sentry_key=" + browserKey}
 }
 
@@ -89,7 +89,7 @@ func TestBrowsersAreOffByDefault(t *testing.T) {
 	t.Parallel()
 	l := start(t, newPlace(t))
 	l.waitFor(t, status{})
-	if strings.Contains(l.log.String(), "browser") {
+	if strings.Contains(l.log.String(), "over HTTP") {
 		t.Errorf("it listens:\n%s", l.log)
 	}
 }

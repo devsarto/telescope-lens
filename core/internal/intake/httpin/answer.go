@@ -16,12 +16,6 @@ import (
 	"lensd/internal/intake"
 )
 
-// How long an SDK is asked to wait when the core has a problem of its own.
-const (
-	waitWhenFull   = 5 * time.Second
-	waitWhenFailed = 30 * time.Second
-)
-
 func (h *HTTP) routes(out intake.Sink) http.Handler {
 	routes := http.NewServeMux()
 	routes.HandleFunc(h.format.Path, func(w http.ResponseWriter, r *http.Request) { h.answer(w, r, out) })
@@ -35,7 +29,7 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 		h.deny(w, r, "origin not allowed")
 		return
 	}
-	allow(w.Header(), origin)
+	h.allow(w.Header(), origin)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -45,18 +39,23 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 		return
 	}
 	key := h.format.Key(r)
-	if !h.isKnown(key) {
+	if !slices.Contains(h.settings.Keys, key) {
 		h.deny(w, r, "unknown key")
 		return
 	}
 
 	address := clientAddress(r)
 	if wait := h.requests.take(address, time.Now()); wait > 0 {
-		h.sendAway(w, http.StatusTooManyRequests, wait)
+		h.limit(w, wait)
+		return
+	}
+	// Before reading, which is what costs. Requests without an error are not counted here, only refused.
+	if wait := max(h.errors.look(key, time.Now()), h.addressErrors.look(address, time.Now())); wait > 0 {
+		h.limit(w, wait)
 		return
 	}
 	if !h.room.enter(r.Context(), address) {
-		h.sendAway(w, http.StatusServiceUnavailable, waitWhenFull)
+		h.busy(w)
 		return
 	}
 	defer h.room.leave(address)
@@ -67,8 +66,16 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 		h.refuse(w, err)
 		return
 	}
-	if e != nil && !h.store(w, r, out, key, *e) {
-		return
+	if e != nil {
+		if wait := h.takeError(key, address); wait > 0 {
+			h.limit(w, wait)
+			return
+		}
+		if err := h.store(r.Context(), out, *e); err != nil {
+			h.log.Error("cannot store a message that came over HTTP", "error", err)
+			h.busy(w)
+			return
+		}
 	}
 	if skipped > 0 {
 		w.Header().Set(h.format.WhenSkipped[0], h.format.WhenSkipped[1])
@@ -77,12 +84,20 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 	_, _ = io.WriteString(w, "{}")
 }
 
+// takeError counts an error for its address first, so that one that is over its limit takes nothing from the key.
+func (h *HTTP) takeError(key, address string) (wait time.Duration) {
+	if wait = h.addressErrors.take(address, time.Now()); wait > 0 {
+		return wait
+	}
+	return h.errors.take(key, time.Now())
+}
+
 // allow lets the page read the answer. Without it the SDK would not see Retry-After.
-func allow(header http.Header, origin string) {
+func (h *HTTP) allow(header http.Header, origin string) {
 	header.Set("Access-Control-Allow-Origin", origin)
 	header.Set("Access-Control-Allow-Methods", "POST")
-	header.Set("Access-Control-Allow-Headers", "Content-Type, Content-Encoding, X-Sentry-Auth")
-	header.Set("Access-Control-Expose-Headers", "Retry-After, X-Sentry-Rate-Limits")
+	header.Set("Access-Control-Allow-Headers", "Content-Type, Content-Encoding, "+h.format.KeyHeader)
+	header.Set("Access-Control-Expose-Headers", "Retry-After, "+h.format.WhenSkipped[0])
 	header.Set("Access-Control-Max-Age", "86400")
 	header.Set("Vary", "Origin")
 }
@@ -103,49 +118,48 @@ func (h *HTTP) read(w http.ResponseWriter, r *http.Request) (*event.Event, int, 
 	return h.format.Read(&limited{from: body, left: maxUnpacked}, time.Now())
 }
 
-// store answers the request itself when it returns false.
-func (h *HTTP) store(w http.ResponseWriter, r *http.Request, out intake.Sink, key string, e event.Event) bool {
-	if wait := h.errors.take(key, time.Now()); wait > 0 {
-		h.sendAway(w, http.StatusTooManyRequests, wait)
-		return false
-	}
+// store tries again for a few seconds, because no SDK would: one that is told to wait throws away all that
+// happens until then.
+func (h *HTTP) store(request context.Context, out intake.Sink, e event.Event) error {
 	// Not stopped when the client leaves: a page that is being closed sends its last error and goes.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), storeTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(request), h.retryFor+storeTimeout)
 	defer cancel()
-	err := out.Store(ctx, []event.Event{e}, remember(e.ID, time.Now()))
-	if errors.Is(err, errRepeated) {
-		h.counts.add(countRepeated, 1)
-		return true
+	for end := time.Now().Add(h.retryFor); ; sleep(ctx, 250*time.Millisecond) {
+		err := out.Store(ctx, []event.Event{e}, remember(e.ID, time.Now()))
+		if errors.Is(err, errRepeated) {
+			h.counts.add(countRepeated, 1)
+			return nil
+		}
+		if err == nil || time.Now().After(end) {
+			return err
+		}
 	}
-	if err != nil {
-		h.log.Error("cannot store a browser error", "error", err)
-		h.sendAway(w, http.StatusServiceUnavailable, waitWhenFailed)
-		return false
-	}
-	return true
 }
 
 func (h *HTTP) deny(w http.ResponseWriter, r *http.Request, reason string) {
 	h.counts.add(countDenied, 1)
-	h.log.Warn("browser request not allowed", "reason", reason, "origin", fmt.Sprintf("%.200s", r.Header.Get("Origin")))
+	h.log.Warn("request over HTTP not allowed", "reason", reason, "origin", fmt.Sprintf("%.200s", r.Header.Get("Origin")))
 	http.Error(w, reason, http.StatusForbidden)
 }
 
-func (h *HTTP) sendAway(w http.ResponseWriter, status int, wait time.Duration) {
-	name := countBusy
-	if status == http.StatusTooManyRequests {
-		name = countLimited
-	}
-	h.counts.add(name, 1)
+func (h *HTTP) limit(w http.ResponseWriter, wait time.Duration) {
+	h.counts.add(countLimited, 1)
 	w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
-	http.Error(w, http.StatusText(status), status)
+	http.Error(w, "too many", http.StatusTooManyRequests)
+}
+
+// busy says nothing about waiting. With Retry-After an SDK would drop every error until then, and without it
+// only this one.
+func (h *HTTP) busy(w http.ResponseWriter) {
+	h.counts.add(countBusy, 1)
+	http.Error(w, "try again", http.StatusServiceUnavailable)
 }
 
 var errEncoding = errors.New("this content encoding is not known, use gzip")
 
 func (h *HTTP) refuse(w http.ResponseWriter, err error) {
 	h.counts.add(countRefused, 1)
-	h.log.Warn("browser message refused", "reason", err)
+	h.log.Warn("message over HTTP refused", "reason", err)
 	status := http.StatusBadRequest
 	var tooLarge *http.MaxBytesError
 	switch {

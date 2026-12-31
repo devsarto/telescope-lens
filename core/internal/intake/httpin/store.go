@@ -13,12 +13,15 @@ import (
 )
 
 const (
-	countSkipped  = "browser_skipped"  // things in a message that Lens does not use
-	countRepeated = "browser_repeated" // came again, and were stored before
-	countRefused  = "browser_refused"  // could not be read
-	countDenied   = "browser_denied"   // wrong key or origin
-	countLimited  = "browser_limited"  // too many in a minute
-	countBusy     = "browser_busy"     // no room, or storing failed
+	countSkipped  = "http_skipped"  // things in a message that Lens does not use
+	countRepeated = "http_repeated" // came again, and were stored before
+	countRefused  = "http_refused"  // could not be read
+	countDenied   = "http_denied"   // wrong key or origin
+	countLimited  = "http_limited"  // too many in a minute
+	countBusy     = "http_busy"     // no room, or storing failed
+
+	// listening is not a count: 1 when messages can come in, and 0 when this is off or its port is taken.
+	listening = "http_listening"
 )
 
 // counter keeps the counts in memory, because a flood must not cost a write each time. Run saves them
@@ -72,13 +75,12 @@ func (h *HTTP) Counts(ctx context.Context) (map[string]int64, error) {
 	for name, n := range h.counts.copy() {
 		counts[name] += int64(n)
 	}
+	counts[listening] = h.listening.Load()
 	return counts, nil
 }
 
 // keySeen begins a key in the table state, for each message of the last day. The value is when it came.
 const keySeen = "http.seen."
-
-const rememberFor = 24 * time.Hour
 
 var errRepeated = errors.New("this message was stored before")
 
