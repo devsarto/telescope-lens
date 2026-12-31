@@ -4,9 +4,11 @@
 //
 // It speaks plain HTTP: a proxy in front of it adds HTTPS. The proxy must
 //   - pass the path on unchanged, or without a folder of its own in front
-//   - read the whole request before it passes it on. nginx does so by itself; in Caddy it is request_buffers, in
-//     Traefik the buffering middleware. Without it slow clients hold places here: 8 for each address, 32 in all.
-//   - add the client's address to X-Forwarded-For
+//   - read the whole request before it passes it on. nginx does so by itself; Caddy needs request_buffers with a
+//     size, such as 2MB, and Traefik its buffering middleware. Without it slow clients hold places here: 8 for
+//     each address, 32 in all.
+//   - add the client's address to X-Forwarded-For. nginx needs a line for that:
+//     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 //
 // A request is answered in this order:
 //  1. its origin must be on the list, or 403. The answers after this one can be read by the page.
@@ -14,12 +16,14 @@
 //     says who sends, and the limits are what protects.
 //  3. its address may not have sent too many requests in this minute, nor its address or key too many
 //     errors, or 429. One address gets a tenth of a key's errors, so that a few cannot use up all.
+//     People in one office can have the same address, and then share that.
 //  4. there must be room among the requests that are being read, or 503 after a short wait
 //  5. it is read, up to the limits: 413 or 400 when that fails
 //  6. an error is counted for its address and its key. Requests without one do not count, so that they
 //     cannot push errors out.
 //  7. it is stored. That is tried again for a few seconds, and then the answer is 503. Only when it is
-//     stored the answer is 200: an error that was answered so is not lost.
+//     stored the answer is 200: an error that was answered so is not lost. One that could not be stored for
+//     longer is lost, because no SDK sends it again; http_busy counts it.
 //
 // A 429 has Retry-After, in seconds: the SDK sends nothing until then. A 503 has not, because then only the
 // one message is lost.

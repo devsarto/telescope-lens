@@ -13,7 +13,7 @@ func clientAddress(r *http.Request) string {
 		return ""
 	}
 	address := from.Addr().Unmap()
-	if address.IsLoopback() || address.IsPrivate() {
+	if isNear(address) {
 		if told, ok := lastForwarded(r); ok {
 			address = told
 		}
@@ -24,6 +24,15 @@ func clientAddress(r *http.Request) string {
 		return network.String()
 	}
 	return address.String()
+}
+
+// isNear is true for this server and a private network, where the user's own proxy is.
+func isNear(address netip.Addr) bool { return address.IsLoopback() || address.IsPrivate() }
+
+// hidesClients is true when a proxy passed this request on and did not say for whom.
+func hidesClients(r *http.Request) bool {
+	from, err := netip.ParseAddrPort(r.RemoteAddr)
+	return err == nil && isNear(from.Addr().Unmap()) && len(r.Header.Values("X-Forwarded-For")) == 0
 }
 
 func lastForwarded(r *http.Request) (netip.Addr, bool) {

@@ -80,6 +80,9 @@ func nameBefore(s string, separator byte) []string {
 	if name == "" {
 		return nil
 	}
+	if strings.EqualFold(name, "value") {
+		return nameInPair(before)
+	}
 	words := split(name)
 	if isSecret(name, words) {
 		return words
@@ -100,6 +103,28 @@ func nameBefore(s string, separator byte) []string {
 		}
 	}
 	return nil
+}
+
+// nameInPair is for {"name": "password", "value": "x"}. s ends just before the word value.
+func nameInPair(s string) []string {
+	const quotes = "\\\"'"
+	const spaces = " \t\r\n"
+	s, found := strings.CutSuffix(strings.TrimRight(strings.TrimRight(s, quotes), spaces), ",")
+	if !found {
+		return nil
+	}
+	s, name := lastWord(strings.TrimRight(strings.TrimRight(s, spaces), quotes))
+	s = strings.TrimRight(strings.TrimRight(s, quotes), spaces)
+	s = strings.TrimRight(strings.TrimRight(s, "=:>"), spaces)
+	_, field := lastWord(strings.TrimRight(s, quotes))
+	fields, words := split(field), split(name)
+	if len(fields) == 0 || !isSecret(name, words) {
+		return nil
+	}
+	if last := fields[len(fields)-1]; last != "name" && last != "key" {
+		return nil
+	}
+	return words
 }
 
 func isSecret(name string, words []string) bool {
@@ -209,8 +234,11 @@ func valueAt(s string, start int, name []string) (from, to int) {
 			return from, from + inEscapedQuotes(s[from:])
 		}
 	}
+	if noValue.MatchString(rest) || column.MatchString(rest) { // before run, which would read the rest again for each
+		return 0, 0
+	}
 	end := run(rest, " \t\r\n\"'`,;&<>()[]{}")
-	if end < 3 || noValue.MatchString(rest) || column.MatchString(rest) {
+	if end < 3 {
 		return 0, 0
 	}
 	isCount := last == "tokens" && strings.Trim(rest[:end], "0123456789") == ""

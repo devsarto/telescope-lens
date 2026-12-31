@@ -443,6 +443,29 @@ func TestLimitForAKey(t *testing.T) {
 	}
 }
 
+func TestHintWhenAllShareOneLimit(t *testing.T) {
+	const hint = "all visitors probably share"
+	for name, test := range map[string]struct {
+		change func(*HTTP, *sink)
+		header []string
+		want   int
+	}{
+		"requests":          {func(h *HTTP, _ *sink) { h.requests.limit = 1 }, nil, 1},
+		"errors":            {func(h *HTTP, _ *sink) { h.addressErrors.limit = 1 }, nil, 1},
+		"the key":           {func(h *HTTP, _ *sink) { h.errors.limit = 1 }, nil, 0},
+		"the proxy says it": {func(h *HTTP, _ *sink) { h.requests.limit = 1 }, []string{"X-Forwarded-For", "203.0.113.1"}, 0},
+	} {
+		p := start(t, test.change)
+		want(t, p.post(t, id(0), test.header...), 200)
+		for n := range 5 {
+			want(t, p.post(t, id(n+1), test.header...), 429)
+		}
+		if got := strings.Count(p.log.String(), hint); got != test.want {
+			t.Errorf("%s: said %d times\n%s", name, got, p.log)
+		}
+	}
+}
+
 // One address cannot use up what a key has.
 func TestErrorLimitForAnAddress(t *testing.T) {
 	p := start(t, func(h *HTTP, _ *sink) { h.addressErrors.limit = 2 })
@@ -733,6 +756,9 @@ func TestSettings(t *testing.T) {
 		"usual port":    func(s *Settings) { s.Origins = []string{"https://a.example:443"} },
 		"usual port 80": func(s *Settings) { s.Origins = []string{"http://a.example:80"} },
 		"half a port":   func(s *Settings) { s.Origins = []string{"https://a.example:"} },
+		"zero in front": func(s *Settings) { s.Origins = []string{"https://a.example:0443"} },
+		"no such port":  func(s *Settings) { s.Origins = []string{"https://a.example:99999"} },
+		"port 0":        func(s *Settings) { s.Origins = []string{"https://a.example:0"} },
 		"not English":   func(s *Settings) { s.Origins = []string{"https://münchen.example"} },
 		"one is wrong":  func(s *Settings) { s.Origins = append(s.Origins, "x") },
 		"only keys":     func(s *Settings) { s.Address, s.Origins = "", nil },

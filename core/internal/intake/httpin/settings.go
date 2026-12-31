@@ -83,5 +83,10 @@ func checkOrigin(origin string) error {
 	if u.Scheme == "https" && u.Port() == "443" || u.Scheme == "http" && u.Port() == "80" || strings.HasSuffix(u.Host, ":") {
 		return errors.New("must leave out the usual port, as a browser does")
 	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+			return errors.New("must have a port from 1 to 65535, without a 0 in front")
+		}
+	}
 	return nil
 }

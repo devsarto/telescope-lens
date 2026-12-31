@@ -45,12 +45,19 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 	}
 
 	address := clientAddress(r)
+	if !hidesClients(r) {
+		h.sawClients.Store(true)
+	}
 	if wait := h.requests.take(address, time.Now()); wait > 0 {
-		h.limit(w, wait)
+		h.limitAddress(w, wait)
 		return
 	}
 	// Before reading, which is what costs. Requests without an error are not counted here, only refused.
-	if wait := max(h.errors.look(key, time.Now()), h.addressErrors.look(address, time.Now())); wait > 0 {
+	if wait := h.addressErrors.look(address, time.Now()); wait > 0 {
+		h.limitAddress(w, wait)
+		return
+	}
+	if wait := h.errors.look(key, time.Now()); wait > 0 {
 		h.limit(w, wait)
 		return
 	}
@@ -67,7 +74,12 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 		return
 	}
 	if e != nil {
-		if wait := h.takeError(key, address); wait > 0 {
+		// The address first: one that is over its limit takes nothing from the key.
+		if wait := h.addressErrors.take(address, time.Now()); wait > 0 {
+			h.limitAddress(w, wait)
+			return
+		}
+		if wait := h.errors.take(key, time.Now()); wait > 0 {
 			h.limit(w, wait)
 			return
 		}
@@ -82,14 +94,6 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = io.WriteString(w, "{}")
-}
-
-// takeError counts an error for its address first, so that one that is over its limit takes nothing from the key.
-func (h *HTTP) takeError(key, address string) (wait time.Duration) {
-	if wait = h.addressErrors.take(address, time.Now()); wait > 0 {
-		return wait
-	}
-	return h.errors.take(key, time.Now())
 }
 
 // allow lets the page read the answer. Without it the SDK would not see Retry-After.
@@ -140,6 +144,16 @@ func (h *HTTP) deny(w http.ResponseWriter, r *http.Request, reason string) {
 	h.counts.add(countDenied, 1)
 	h.log.Warn("request over HTTP not allowed", "reason", reason, "origin", fmt.Sprintf("%.200s", r.Header.Get("Origin")))
 	http.Error(w, reason, http.StatusForbidden)
+}
+
+// limitAddress says once when the limit is probably shared by everybody.
+func (h *HTTP) limitAddress(w http.ResponseWriter, wait time.Duration) {
+	if !h.sawClients.Load() {
+		h.hint.Do(func() {
+			h.log.Warn("all visitors probably share the limit of one address: no request had X-Forwarded-For, so let the proxy add it")
+		})
+	}
+	h.limit(w, wait)
 }
 
 func (h *HTTP) limit(w http.ResponseWriter, wait time.Duration) {

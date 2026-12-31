@@ -57,7 +57,6 @@ var shapes = []shape{
 	{find: regexp.MustCompile(`(://[^\s/:@]*:)[^\s/@]+@`), replace: "$1" + masked + "@", inside: true},
 }
 
-// schemes come after the names: "Authorization: Bearer x" is masked as a whole.
 var schemes = []shape{
 	{find: regexp.MustCompile(`(Bearer)\s+[\w.~+/=-]{8,}`), replace: "$1 " + masked},
 	{find: regexp.MustCompile(`(bearer)\s+[\w.~+/=-]{8,}`), replace: "$1 " + masked},
@@ -97,10 +96,11 @@ func mask(s string) string {
 	for _, shape := range shapes {
 		s = shape.mask(s)
 	}
-	s = maskNamed(s)
+	// Before the names: of "token: Bearer x" they would only take "Bearer".
 	for _, scheme := range schemes {
 		s = scheme.mask(s)
 	}
+	s = maskNamed(s)
 	return maskCards(maskLongWords(maskEmails(s)))
 }
 
@@ -116,14 +116,17 @@ func maskQueries(s string) string {
 		at += i
 		word := s[i:at]
 		word = word[strings.LastIndexAny(word, " \t\r\n\"'<>`")+1:]
-		length := run(s[at+1:], " \t\r\n\"'<>`")
-		if length == 0 || !strings.Contains(word, "/") {
-			i = at + 1
+		i = at + 1
+		if !strings.Contains(word, "/") { // before run, which would read the rest again for each ?
+			continue
+		}
+		length := run(s[i:], " \t\r\n\"'<>`")
+		if length == 0 {
 			continue
 		}
 		out.WriteString(s[done:at])
-		done = at + 1 + length
-		i = done
+		i += length
+		done = i
 	}
 	return out.String() + s[done:]
 }

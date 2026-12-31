@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http/httptest"
 	"os"
@@ -443,6 +444,74 @@ func TestStopSending(t *testing.T) {
 	}
 }
 
+// counting says how much of a body was read.
+type counting struct {
+	from io.Reader
+	read int
+}
+
+func (c *counting) Read(p []byte) (int, error) {
+	n, err := c.from.Read(p)
+	c.read += n
+	return n, err
+}
+
+// Millions of blank lines take a few KB when packed, so reading must stop early.
+func TestBlankLines(t *testing.T) {
+	blank := strings.Repeat("\n", 4<<20)
+	for name, text := range map[string]string{
+		"before all": blank, "before an item": "{}\n" + blank, "after an item": "{}\n{\"type\":\"session\"}\n{}\n" + blank,
+	} {
+		body := &counting{from: strings.NewReader(text)}
+		if _, _, err := Read(body, now); err == nil || body.read > 10_000 {
+			t.Errorf("%s: %d bytes were read, %v", name, body.read, err)
+		}
+	}
+	body := &counting{from: strings.NewReader(envelope(`{"message":"x"}`) + blank)}
+	if e, _, err := Read(body, now); err != nil || e == nil || body.read > 10_000 {
+		t.Errorf("after the event: %d bytes were read, %v %v", body.read, e, err)
+	}
+	read(t, "\n\n{}\n\n\n{\"type\":\"event\"}\n{\"message\":\"x\"}\n\n\n")
+}
+
+// With 8 times the text, time that grows in proportion is 8 times as long, and with the square 64 times. So this
+// does not depend on how fast the machine is. mask looks only at the beginning of a text; its parts are
+// tested alone here.
+func TestMaskingTakesTimeInProportion(t *testing.T) {
+	parts := []string{
+		"?", "#", "/?", "/ ?", "a?", "/a?b ", "a", "1", "aB3", "a.", "a@", "a@a.", "a%40", "@", "%40", "4242 ", "4242-", "4", " ", "\n", "\\", "\"", "'", ":", "=", ">", "=>", "::", "[", "{", "]", "}",
+		"pin=", "pin=a", "pin=a ", "pin=no ", "pin:", "pin=\"", "pin=\"\"", "pin='", "pin=\\\"", "pin={", "pin[", "pin[0]", "pin\"'`]", "token=a.token", "token=a.", "token=a.token=", "cookie: ", "cookie:",
+		"value\":", "\"name\":\"pin\",\"value\":", "name:pin,value:", "tokens=1", "Unexpected token: ", "sk_", "sk-a ", "xoxb-", "ghp_", "eyJ", "eyJaaaaaaaa.", "SG.", "://", "://a:", "://a:b", "hooks.slack.com/",
+		"Bearer ", "basic ", "-----BEGIN ", "-----BEGIN PRIVATE KEY-----", "-----BEGIN PRIVATE KEY----- -----END ", "\u00e9", "\xff",
+	}
+	ways := map[string]func(string){
+		"queries": func(s string) { maskQueries(s) }, "named": func(s string) { maskNamed(s) }, "emails": func(s string) { maskEmails(s) },
+		"words": func(s string) { maskLongWords(s) }, "cards": func(s string) { maskCards(s) },
+		"shapes": func(s string) {
+			for _, x := range slices.Concat(shapes, schemes) {
+				x.mask(s)
+			}
+		},
+	}
+	for name, way := range ways {
+		for _, part := range parts {
+			best := func(length int) time.Duration {
+				text := "x " + strings.Repeat(part, length/len(part)) + "!"
+				least := time.Duration(math.MaxInt64) // other work on the machine only makes it longer
+				for range 3 {
+					began := time.Now()
+					way(text)
+					least = min(least, time.Since(began))
+				}
+				return least
+			}
+			if short, long := best(4_000), best(32_000); long > 30*short+time.Millisecond {
+				t.Errorf("%s of %q: %v, and %v for 8 times as much", name, part, short, long)
+			}
+		}
+	}
+}
+
 // FuzzRead: no input makes it panic, and every event it returns is valid, fits the inbox's rules for text
 // and can be written as JSON.
 func FuzzRead(f *testing.F) {
@@ -493,7 +562,7 @@ func BenchmarkRead(b *testing.B) {
 func BenchmarkReadSlowest(b *testing.B) {
 	const room = maxEvent - 20_000
 	for name, part := range map[string]string{
-		"at": "a@", "slashes": "/a", "dots": "a.a@a.", "digits": "aB3aB3aB3", "names": "pin=a ", "separators": "a:", "query": "/a?b ", "letters": "aaaa bbbb ", "keys": "sk_", "cards": "4242 ", "schemes": "basic ", "values": "pin=abcd ", "addresses": "://a:",
+		"at": "a@", "questions": "?", "columns": "token=a.", "slashes": "/a", "dots": "a.a@a.", "digits": "aB3aB3aB3", "names": "pin=a ", "separators": "a:", "query": "/a?b ", "letters": "aaaa bbbb ", "keys": "sk_", "cards": "4242 ", "schemes": "basic ", "values": "pin=abcd ", "addresses": "://a:",
 	} {
 		text := func(length, n int) string { return fmt.Sprint(n) + strings.Repeat(part, length/len(part)) }
 		var crumbs, frames, failures []string

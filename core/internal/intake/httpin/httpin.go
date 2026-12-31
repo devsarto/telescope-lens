@@ -52,6 +52,8 @@ type HTTP struct {
 	room          room
 	connections   atomic.Int64
 	listening     atomic.Int64 // 0 or 1
+	sawClients    atomic.Bool  // a request said which client it is from
+	hint          sync.Once    // about sawClients
 
 	// How long things take, shorter in tests.
 	readTimeout time.Duration

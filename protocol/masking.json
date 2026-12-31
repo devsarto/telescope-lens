@@ -151,5 +151,14 @@
   {"text": "GET /orders?token=abc123&page=2", "masked": "GET /orders?token=[redacted]&page=2", "core": "GET /orders", "why": "The core gets addresses as a browser has them. An application's SDK sends none, so what is left of one in its texts is masked by name."},
   {"text": "https://a.example/#/orders/7", "masked": "https://a.example/#/orders/7", "core": "https://a.example/", "why": "The core gets addresses as a browser has them. An application's SDK sends none, so what is left of one in its texts is masked by name."},
   {"text": "Unexpected token: identifier", "masked": "Unexpected token: [redacted]", "core": "Unexpected token: identifier", "why": "A browser says this about JavaScript it cannot read; what follows is code."},
-  {"text": "body > input#password > span", "masked": "body > input#password > [redacted]", "core": "body > input#password > span", "why": "This is how the SDK writes what was clicked."}
+  {"text": "body > input#password > span", "masked": "body > input#password > [redacted]", "core": "body > input#password > span", "why": "This is how the SDK writes what was clicked."},
+  {"text": "token: Bearer abcdefghi", "masked": "token: [redacted] [redacted]"},
+  {"text": "{\"token\":\"Bearer abcdefghi\"}", "masked": "{\"token\":\"[redacted]\"}"},
+  {"text": "{\"name\":\"password\",\"value\":\"hunter2\"}", "masked": "{\"name\":\"password\",\"value\":\"[redacted]\"}"},
+  {"text": "{\"name\": \"api_key\", \"value\": \"two words\", \"a\": 1}", "masked": "{\"name\": \"api_key\", \"value\": \"[redacted]\", \"a\": 1}"},
+  {"text": "{\\\"key\\\":\\\"otp\\\",\\\"value\\\":\\\"4321\\\"}", "masked": "{\\\"key\\\":\\\"otp\\\",\\\"value\\\":\\\"[redacted]\\\"}"},
+  {"text": "['name' => 'password', 'value' => 'hunter2']", "masked": "['name' => 'password', 'value' => '[redacted]']"},
+  {"text": "{\"name\":\"city\",\"value\":\"Berlin\"}", "masked": "{\"name\":\"city\",\"value\":\"Berlin\"}"},
+  {"text": "{\"hostname\":\"password\",\"value\":\"hunter2\"}", "masked": "{\"hostname\":\"password\",\"value\":\"hunter2\"}"},
+  {"text": "{\"name\":\"token_type\",\"value\":\"bearer\"}", "masked": "{\"name\":\"token_type\",\"value\":\"bearer\"}"}
 ]

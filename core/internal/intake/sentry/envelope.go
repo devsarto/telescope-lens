@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	maxHeader = 64 << 10
+	maxHeader = 16 << 10  // a real one has less than 1 KB
 	maxEvent  = 256 << 10 // a real one has a few KB; long ones take long to mask
+	maxBlank  = 5         // blank lines before a header
 	maxItems  = 100       // an SDK sends a few; a million empty ones would take long to read
 )
 
@@ -69,7 +70,7 @@ func Read(body io.Reader, now time.Time) (found *event.Event, skipped int, err e
 
 // readHeader returns io.EOF when nothing is left.
 func readHeader(in *bufio.Reader, header any) error {
-	for {
+	for range maxBlank {
 		line, err := readLine(in, maxHeader)
 		if err != nil {
 			return err
@@ -78,6 +79,7 @@ func readHeader(in *bufio.Reader, header any) error {
 			return json.Unmarshal(line, header, lenient)
 		}
 	}
+	return errors.New("too many blank lines")
 }
 
 func readEvent(in *bufio.Reader, length *int64, head envelopeHeader, now time.Time) (*event.Event, error) {
