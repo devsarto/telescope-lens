@@ -218,11 +218,11 @@ func TestLimitUnderWhatIsThere(t *testing.T) {
 // counted twice or get lost.
 func TestKilledWhileMakingRoom(t *testing.T) {
 	t.Parallel()
-	const hours, names, issues, times = 24 * 34, 20, 60, 50
+	const hours, names, issues, times = 24 * 40, 10, 60, 50
 	p := newPlace(t)
 	p.change(t,
-		numbersOf("job", hours, names, time.Now()), // 16 MB, of which 3 or 4 days are old enough
-		seedMessages(3000, time.Now().Add(-time.Hour)),
+		numbersOf("job", hours, names, time.Now()), // 8 MB, of which 9 or 10 days are old enough
+		seedMessages(4000, time.Now().Add(-time.Hour)),
 		seedErrors(issues, times, time.Now().Add(-time.Hour)))
 	numbers := func() (all [3]int64) {
 		for i, column := range []string{"count", "failed", "CAST(total_ms AS INTEGER)"} {
@@ -257,7 +257,7 @@ func TestKilledWhileMakingRoom(t *testing.T) {
 	}
 	end.Store(true)
 	writing.Wait()
-	if adding < 2 || deleting < 2 { // the last of each can have come after the last step
+	if adding < 2 || deleting < 2 { // one of each can have come after the last step
 		t.Errorf("%d kills while adding hours, %d while deleting: this proves nothing", adding, deleting)
 	}
 
