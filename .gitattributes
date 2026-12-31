@@ -8,4 +8,5 @@
 /core       export-ignore
 /protocol   export-ignore
 /docs       export-ignore
+/release    export-ignore
 tests       export-ignore
