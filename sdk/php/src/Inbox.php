@@ -66,6 +66,9 @@ final class Inbox
                 if (($stat['mode'] & 0077) !== 0) {
                     chmod($this->folder . '/' . $name, 0600);
                 }
+                if ($stat['size'] === 0) {
+                    self::giveToOwnerOf($this->folder, $this->folder . '/' . $name);
+                }
 
                 // One write in append mode: the system never mixes it with another writer's.
                 return $stat['size'] + strlen($bytes) <= $limit && fwrite($file, $bytes) === strlen($bytes);
@@ -84,10 +87,34 @@ final class Inbox
         $file = fopen($path, 'abe');
         if ($file === false) {
             // Not only when the folder is missing: another process can make it in between.
-            mkdir($this->folder, 0700, true);
+            self::make($this->folder);
             $file = fopen($path, 'abe');
         }
 
         return $file;
+    }
+
+    private static function make(string $folder): void
+    {
+        $parent = dirname($folder);
+        if (! is_dir($parent)) {
+            self::make($parent);
+        }
+        if (mkdir($folder, 0700)) {
+            self::giveToOwnerOf($parent, $folder);
+        }
+    }
+
+    /**
+     * Cron or a container can run the application as root, and the web server as another user. Without
+     * this, root's files would keep the web server out, and its messages would be lost without a trace.
+     * For any other user it does nothing: only root can give files away.
+     */
+    private static function giveToOwnerOf(string $parent, string $made): void
+    {
+        $owner = fileowner($parent);
+        if ($owner !== false && $owner !== fileowner($made)) {
+            lchown($made, $owner);   // not chown: that would follow a link the other user put there
+        }
     }
 }
