@@ -10,7 +10,7 @@ import (
 const maxCompared = 500
 
 // names stands before text in quotes that is not a value, but the name of a part of the code or the database.
-const names = `\b(?i:class|column|table|relation|from|into|update|join) `
+const names = `\b(?i:class|column|table|relation|from|into|update|join|key|property|method|function|field) `
 
 // values finds what differs each time, one sort after the other. What a group in () finds stays.
 //

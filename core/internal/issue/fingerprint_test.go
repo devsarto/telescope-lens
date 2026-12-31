@@ -72,7 +72,9 @@ func TestMessages(t *testing.T) {
 		{"cannot open https://a.example.com/x?y=z", "cannot open http://b.example.org"},
 		{"cannot open 'https://a.example.com/x'", "cannot open 'file with spaces'"},
 		{`no user "Ann"`, `no user "Bob Brown"`, `no user ""`, "no user 'O'Brien'", "no user “Ann”", "no user «Ann»", "no user „Ann“"},
-		{`undefined key "total"`, `undefined key "price"`},
+		{"Duplicate entry 'ann' for key 'users.email'", "Duplicate entry 'bob' for key 'users.email'", "Duplicate entry '7-x y' for key 'users.email'"},
+		{"Undefined array key 7", "Undefined array key 81"},
+		{`no field "a b"`, `no field "c d"`}, // a name has no spaces
 		{`unexpected "a long value that was cut o`, `unexpected "another`},
 		{"no items 1", "no items 1, 2", "no items 1, 2, 3 and 4", "no items 'a', 'b'", "no items a1|b2|c3", "no items #5, #6"},
 		{"no items [1]", "no items [1, 2, 3]", `no items ["a","b"]`},
@@ -96,6 +98,11 @@ func TestMessages(t *testing.T) {
 
 	for _, different := range [][]string{
 		{"Undefined variable $a", "Undefined variable $b", `Undefined array key "a"`, `Undefined property: Order::$a`},
+		{`Undefined array key "a"`, `Undefined array key "b"`},
+		{`Undefined property "a"`, `Undefined property "b"`, `Undefined method "a"`, `Undefined function "a"`, `Undefined function "b"`},
+		{"Call to undefined method 'Order::pay'", "Call to undefined method 'pay'", "Call to undefined method 'send'"},
+		{"Field 'name' doesn't have a default value", "Field 'price' doesn't have a default value"},
+		{"Duplicate entry 'x' for key 'users.email'", "Duplicate entry 'x' for key 'users.name'"},
 		{"Table 'shop.orders' doesn't exist", "Table 'shop.users' doesn't exist"},
 		{`relation "orders" does not exist`, `relation "users" does not exist`},
 		{"no such table: orders", "no such table: users"},
@@ -187,7 +194,7 @@ func TestPlace(t *testing.T) {
 // What people can put in a message must not slow Lens down. The work may grow with the text, not with its square:
 // 8 times the text is then 8 times the work, and not 64 times.
 func TestWorkGrowsWithTheText(t *testing.T) {
-	for _, part := range []string{"%1", "%D8%A7", "a1 ", "a.", "a+1@", "a@b.c ", "a://b ", "' ", "'x'y 1 ", `"a`, `'x'y "a" `, "“a„b«c",
+	for _, part := range []string{"%1", "%D8%A7", "a1 ", "a.", "a+1@", "a@b.c ", "a://b ", "' ", "'x'y 1 ", `"a`, `'x'y "a" `, `key "`, `key "a`, `method "a" `, "field 'a' ", "“a„b«c",
 		"# ", "(1), ", `from "a`, "status ", "deadbeef-", "deadbeefé", "1-a", "/tmp/a ", "Mon ", " ?", "ا1", "\xff"} {
 		short, long := fastest(part, 2_000), fastest(part, 16_000)
 		if long > 24*short {
