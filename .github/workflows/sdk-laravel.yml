@@ -1,0 +1,99 @@
+name: Laravel SDK
+
+on:
+  push:
+    branches: [main]
+    paths: &paths ['sdk/**', 'core/**', 'composer.json', '.gitattributes', '.github/workflows/sdk-laravel.yml']
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: sdk-laravel-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Old versions of Laravel have known holes, and Composer refuses to install them. Here they only run tests.
+  COMPOSER_NO_SECURITY_BLOCKING: 1
+
+jobs:
+  test:
+    name: Laravel ${{ matrix.laravel }}, PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        laravel: [11, 12, 13]
+        php: ['8.2', '8.3', '8.4', '8.5']
+        exclude:   # not supported by Laravel
+          - { laravel: 11, php: '8.5' }
+          - { laravel: 13, php: '8.2' }
+        include:
+          - { laravel: 11, testbench: 9 }
+          - { laravel: 12, testbench: 10 }
+          - { laravel: 13, testbench: 11 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: composer update --no-interaction --no-progress --with "orchestra/testbench:^${{ matrix.testbench }}.0"
+      - run: vendor/bin/phpunit -c sdk/laravel/tests
+
+  databases:
+    name: MySQL, PostgreSQL and the core
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_DATABASE: lens, MYSQL_USER: lens, MYSQL_PASSWORD: lens, MYSQL_ROOT_PASSWORD: lens }
+        ports: [3306]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -ulens -plens" --health-interval 3s --health-retries 30
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_DB: lens, POSTGRES_USER: lens, POSTGRES_PASSWORD: lens }
+        ports: [5432]
+        options: --health-cmd "pg_isready -U lens" --health-interval 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: composer install --no-interaction --no-progress
+      - run: vendor/bin/phpunit -c sdk/laravel/tests --fail-on-skipped
+        env:
+          LENS_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          LENS_PGSQL_PORT: ${{ job.services.postgres.ports['5432'] }}
+          LENS_MESSAGES: ${{ runner.temp }}/messages.ndjson
+      - name: The core reads every message
+        run: sdk/php/tests/parse-with-core.sh "$RUNNER_TEMP/messages.ndjson" 100
+
+  real-app:
+    name: A new Laravel ${{ matrix.laravel }} application
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { laravel: 11, php: '8.2' }
+          - { laravel: 12, php: '8.3' }
+          - { laravel: 13, php: '8.5' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: sdk/laravel/tests/real-app/run.sh ${{ matrix.laravel }}

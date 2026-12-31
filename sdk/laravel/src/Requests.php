@@ -1,0 +1,164 @@
+<?php
+
+namespace Lens\Laravel;
+
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Debug\ShouldntReport;
+use Illuminate\Http\Request;
+use Lens\Mask;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
+
+/** Follows one HTTP request at a time. Its message is written after its response was sent. */
+final class Requests
+{
+    private const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+
+    private ?Request $request = null;
+
+    /** Set when the request is finished. */
+    private ?float $ms = null;
+    private int $status = 500;
+
+    /** @param list<string> $ignorePaths */
+    public function __construct(private readonly Recorder $recorder, private readonly array $ignorePaths) {}
+
+    /** @return bool false when the application sends this request to itself during another: it is part of that one */
+    public function start(Request $request): bool
+    {
+        if ($this->request !== null && $this->ms === null) {
+            return false;
+        }
+        $this->flush();   // of a request that Laravel did not terminate
+        $this->recorder->begin();
+        $this->request = $request;
+
+        return true;
+    }
+
+    /** @param ?Response $response null when an exception came through instead */
+    public function finish(?Response $response): void
+    {
+        $this->ms     = (microtime(true) - self::startOf($this->request)) * 1000;
+        $this->status = $response?->getStatusCode() ?? 500;
+
+        // For Laravel before 12.24, see dontReportWhen() in LensServiceProvider: here at least the one that ended the
+        // request. A later Laravel has shown it already, unless the application silenced it.
+        $e = $response->exception ?? null;
+        if ($this->status >= 500 && $e instanceof Throwable && method_exists($e, 'report') && ! $e instanceof ShouldntReport
+            && ! method_exists(app(ExceptionHandler::class), 'dontReportWhen')) {
+            $this->recorder->error($e);
+        }
+    }
+
+    /** After the response was sent. */
+    public function flush(): void
+    {
+        if ($this->ms === null) {
+            return;
+        }
+        [$request, $ms, $status, $work] = [$this->request, $this->ms, $this->status, $this->recorder->end()];
+        // First, so that the next request starts empty whatever happens here.
+        $this->request = $this->ms = null;
+
+        if ($work !== null && ! $request->is(...$this->ignorePaths)) {
+            $secrets = self::secrets($request);
+            $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status]
+                + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(self::startOf($request)), $secrets));
+        }
+    }
+
+    /** The end of a process that serves one request. */
+    public function shutdown(): void
+    {
+        if ($this->ms === null) {
+            // It ended early: exit(), dd(), a fatal error, or an error before the first middleware.
+            $this->request ??= Request::capture();
+            $this->ms        = (microtime(true) - self::startOf($this->request)) * 1000;
+            $this->status    = http_response_code() ?: 500;
+        }
+        $this->flush();
+    }
+
+    private static function startOf(Request $request): float
+    {
+        return (float) ($request->server('REQUEST_TIME_FLOAT') ?? microtime(true));
+    }
+
+    private static function describe(Request $request, array $secrets): array
+    {
+        $method = $request->getMethod();
+        $route  = $request->route();
+
+        return [
+            'time'  => (int) (self::startOf($request) * 1000),
+            'trace' => self::trace($request),
+            // Messages are counted by name: without a route, neither the path nor a made-up method may be in it.
+            'name'  => $route !== null
+                ? $method . ' /' . ltrim($route->uri(), '/')
+                : (in_array($method, self::METHODS, true) ? $method : 'OTHER') . ' (no route)',
+            'path'  => str_replace($secrets, Mask::MASKED, '/' . ltrim($request->decodedPath(), '/')),
+            'user'  => self::user(),
+            'input' => $request->input(),
+        ];
+    }
+
+    /** @return list<string> the parameters that are secret by their name or their column: /reset/{token}, /leave/{user:remember_token} */
+    private static function secrets(Request $request): array
+    {
+        $route      = $request->route();
+        $parameters = $route !== null && $route->hasParameters() ? $route->originalParameters() : [];
+        $secrets    = [];
+        foreach ($parameters as $name => $value) {
+            $names = array_fill_keys([$name, $route->bindingFieldFor($name) ?? $name], $value);
+            if (is_string($value) && $value !== '' && in_array(Mask::MASKED, Mask::input($names, 1000), true)) {
+                $secrets[] = $value;
+            }
+        }
+
+        return $secrets;
+    }
+
+    /** "No query results for model [User] <token>": the same values in the texts of errors and steps. */
+    private static function withoutSecrets(array $work, array $secrets): array
+    {
+        // A short one is no secret, and would be found inside other words and numbers.
+        $secrets = array_filter($secrets, static fn (string $secret): bool => strlen($secret) >= 8);
+        foreach (['errors' => 'message', 'timeline' => 'text'] as $list => $text) {
+            foreach ($work[$list] as $i => $entry) {
+                if (isset($entry[$text])) {
+                    $work[$list][$i][$text] = str_replace($secrets, Mask::MASKED, $entry[$text]);
+                }
+            }
+        }
+
+        return $work;
+    }
+
+    /** The id the caller sent, so that a browser error and its request belong together. */
+    private static function trace(Request $request): string
+    {
+        $traceparent = '/^(?!ff)[0-9a-f]{2}-(?!0{32})([0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?:-|$)/D';
+        $sentry      = '/^(?!0{32})([0-9a-f]{32})-[0-9a-f]{16}(?:-[01]?)?$/D';
+
+        return preg_match($traceparent, trim((string) $request->header('traceparent')), $match) === 1
+            || preg_match($sentry, trim((string) $request->header('sentry-trace')), $match) === 1
+            ? $match[1] : bin2hex(random_bytes(16));
+    }
+
+    /** Only a user the application has loaded already: asking for another one would be a query. */
+    private static function user(): mixed
+    {
+        $id = null;
+        Recorder::safely(static function () use (&$id): void {
+            // Not a property: Octane gives every request its own application.
+            $app = app();
+            if ($app->resolved('auth') && $app['auth']->hasResolvedGuards()) {
+                $guard = $app['auth']->guard();
+                $id    = method_exists($guard, 'hasUser') && $guard->hasUser() ? $guard->user()->getAuthIdentifier() : null;
+            }
+        });
+
+        return $id;
+    }
+}

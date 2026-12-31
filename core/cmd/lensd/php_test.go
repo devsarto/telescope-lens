@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// The arguments: Inbox.php, the folder, a limit in bytes, and a file with one message on each line.
+// The arguments: Inbox.php, which has the classes it needs beside it, the folder, a limit in bytes, and a file with one message on each line.
 const phpWriter = `
 [, $class, $folder, $limit, $messages] = $argv;
-require $class;
+spl_autoload_register(static fn (string $name) => require dirname($class) . '/' . substr($name, 5) . '.php');
 $inbox = new Lens\Inbox($folder, (int) $limit);
 $result = ['kept' => [], 'dropped' => 0, 'dropped_errors' => 0];
 foreach (file($messages, FILE_IGNORE_NEW_LINES) as $n => $line) {

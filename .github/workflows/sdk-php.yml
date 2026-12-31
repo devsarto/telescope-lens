@@ -43,5 +43,9 @@ jobs:
           LENS_SMALL_DISK: /mnt/small
       - name: The core reads every message
         run: sdk/php/tests/check-with-core.sh
+      - name: Root and the web server can both write
+        run: sdk/php/tests/two-users.sh
+      - name: Root without a way to be another user, and interrupted
+        run: sdk/php/tests/root.sh
       - name: An error page takes less than 1 ms
         run: php -d opcache.enable_cli=1 sdk/php/tests/bench.php --check

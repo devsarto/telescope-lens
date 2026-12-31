@@ -41,6 +41,8 @@ final class MaskTest extends TestCase
             'bracket in quotes'   => ['{"password":{"a":"x}hun\"ter2"}},"ok":1}', '{"password":[redacted]},"ok":1}'],
             'inside a secret'     => ['{"password":{"a":{"b":"x"},"c":["y"]},"ok":1}', '{"password":[redacted],"ok":1}'],
             'name and value'      => ['{"name":"password","value":"two words"}', '{"name":"password","value":"[redacted]"}'],
+            'option'              => ['mysqldump --password hunter2 --db-token  abc123 shop', 'mysqldump --password [redacted] --db-token  [redacted] shop'],
+            'option in quotes'    => ['run --api-key "two words" --smtp-pass \'it is\' now', 'run --api-key "[redacted]" --smtp-pass \'[redacted]\' now'],
             'one-time code'       => ['otp: 482913', 'otp: [redacted]'],
             'URL'                 => ['mysql://root:s3cret!@localhost:3306/app', 'mysql://root:[redacted]@localhost:3306/app'],
             'Stripe'              => ['using sk_live_abcdefghijklmnop1234 today', 'using [key] today'],
@@ -52,6 +54,8 @@ final class MaskTest extends TestCase
             'SendGrid'            => ['with SG.abcdefghijkl.mnopqrstuvwxyz to', 'with [key] to'],
             'npm'                 => ['with npm_abcdefghijklmnopqrstuvwxyz to', 'with [key] to'],
             'Slack hook'          => ['POST https://hooks.slack.com/services/T0/B0/xyz 404', 'POST https://hooks.slack.com/[redacted] 404'],
+            'Discord hook'        => ['POST https://discord.com/api/v10/webhooks/123456789012345678/aB-c_d 404', 'POST https://discord.com/api/v10/webhooks/[redacted] 404'],
+            'Telegram'            => ['GET https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe', 'GET https://api.telegram.org/[key]/getMe'],
             'private key'         => ["key {$key} end", 'key [key] end'],
             'JWT'                 => ['got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3 ok', 'got [jwt] ok'],
             'hash'                => ['id da39a3ee5e6b4b0d3255bfef95601890afd80709 expired', 'id [hex] expired'],
@@ -87,6 +91,7 @@ final class MaskTest extends TestCase
             'bypass=always', 'compass: north', 'tokens=512', 'unexpected token "catch"', 'token === null',
             'Target class [App\\Http\\Controllers\\VeryLongNamedAdministrationOrdersController] does not exist.',
             'order 4242 4242 4242 4241', '',
+            'run --password --force', 'run --password -v', 'run --no-interaction shop --passes three', 'a password -- the new one',
         ]);
     }
 
@@ -196,7 +201,7 @@ final class MaskTest extends TestCase
     /** @return array<string, array{string}> */
     public static function hostile(): array
     {
-        $parts = ['{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-',
+        $parts = ['--', '--a-', '--password ', '--password "', '--a', '{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-',
             'a', '1', 'A1', 'a.', 'a@', 'a@a.', 'a%40', '1 ', '1-', '4242 ', '_a', 'sk_', 'sk-a', 'eyJ', 'eyJaaaaaaaa.', '://', '://a:', 'Bearer ',
             'password', 'password ', 'password=', 'password="', "password='", 'password\\', 'password=\\"', 'password"\'`]', 'token:', 'token::',
             '"', '\\', '\\"', ' ', "\n", '-', '-----', '-----BEGIN PRIVATE KEY-----', '-----BEGIN ', 'cookie', 'cookie: ', 'f', 'aB3', "\xC3\xA9", "\xFF"];

@@ -14,10 +14,11 @@ final class Message
 {
     private const MAX_LINE    = 1024 * 1024;
     private const MAX_INPUT   = 16 * 1024;
-    private const MAX_ERRORS  = 10;
-    private const MAX_FRAMES  = 100;
-    private const MAX_QUERIES = 200;
-    private const MAX_STEPS   = 500;
+    /** Longer lists are cut. */
+    public const MAX_ERRORS  = 10;
+    public const MAX_FRAMES  = 100;
+    public const MAX_QUERIES = 200;
+    public const MAX_STEPS   = 500;
     private const MAX_COUNT   = 1_000_000_000;
     private const MAX_MS      = 31_536_000_000;   // a year
 
@@ -40,9 +41,10 @@ final class Message
      *     app: array{sdk: array{name: string, version: string}, release?: ?string, environment?: ?string},
      *     time?: int, trace?: ?string, name?: string, path?: ?string, outcome?: 'ok'|'failed'|'skipped',
      *     status?: int, ms?: float, user?: string|int|null, input?: array,
-     *     errors?: list<array{class: string, message?: string, frames?: list<array{file?: ?string, line?: ?int, column?: ?int, function?: ?string, in_app?: bool}>}>,
+     *     errors?: list<array{class: string, message?: string, frames?: list<array{file?: ?string, line?: ?int, column?: ?int, function?: ?string, in_app?: bool}>, cause?: bool}>,
      *     queries?: list<array{sql: string, n: int, ms?: float}>,
-     *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string}>
+     *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string}>,
+     *     details_dropped?: bool
      * } $data
      * @return ?string null when there is nothing to send: an unknown kind or `error`, without errors
      */
@@ -59,6 +61,7 @@ final class Message
 
     private function message(array $data): ?array
     {
+        $this->dropped = ($data['details_dropped'] ?? false) === true;   // by the caller
         $errors = $this->errors($data['errors'] ?? []);
         $kind   = $data['kind'] ?? null;
         if (! in_array($kind, self::KINDS, true)) {
@@ -182,7 +185,10 @@ final class Message
             $errors = [$errors];   // one error, not in a list
         }
 
-        return array_map($this->error(...), $this->first($errors, self::MAX_ERRORS));
+        $kept = array_map($this->error(...), $this->first($errors, self::MAX_ERRORS));
+        unset($kept[0]['cause']);   // there is none before it
+
+        return $kept;
     }
 
     private function error(mixed $error): array
@@ -196,6 +202,7 @@ final class Message
             'class'   => Utf8::cut($this->text($error, 'class'), 300) ?: 'Error',
             'message' => Mask::text($this->text($error, 'message'), 2000),
             'frames'  => array_map($this->frame(...), $this->first($this->list($error, 'frames'), self::MAX_FRAMES)),
+            'cause'   => ($error['cause'] ?? false) === true,
         ]);
     }
 
