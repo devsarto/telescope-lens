@@ -47,7 +47,13 @@ class PerformanceRecorder
 
     private ?array $response = null;
 
-    /** Lens's own outgoing calls (alerts, tickets) are not the application's traffic. */
+    /** Matches the queue's own tables while a worker's job runs (jobStarted()): statements on them are the worker's, not the job's. */
+    private ?string $queueStatements = null;
+
+    /**
+     * Lens's own outgoing calls (alert deliveries, tickets, embeddings, events sent to a monitor)
+     * are not the application's traffic.
+     */
     private static int $paused = 0;
 
     /** Runs Lens's own work without counting its outgoing calls. */
@@ -61,6 +67,12 @@ class PerformanceRecorder
         }
     }
 
+    /** Whether Lens's own work is running now (HostTag leaves its calls untagged, as they are uncounted). */
+    public static function paused(): bool
+    {
+        return self::$paused > 0;
+    }
+
     public static function enabled(): bool
     {
         return (bool) config('telescope-lens.performance.enabled', false);
@@ -71,6 +83,9 @@ class PerformanceRecorder
     {
         if (str_contains($sql, 'telescope_')) {
             return;   // Telescope's and the package's own work
+        }
+        if ($this->queueStatements !== null && preg_match($this->queueStatements, $sql) === 1) {
+            return;   // the worker deleting, releasing or failing the job it is running, or counting its batch
         }
 
         $this->queryCount++;
@@ -175,6 +190,25 @@ class PerformanceRecorder
         $this->reset();
     }
 
+    /**
+     * Start of a queued job's attempt in a worker: a clean slate, so memory stays flat. Inside
+     * the attempt the worker runs statements of its own: on the queue's table when the queue is
+     * a `database` one (the job is deleted or released), on the failed-jobs table and on the
+     * job-batches table. Those are not the job's work, and are left out.
+     */
+    public function jobStarted(string $connection): void
+    {
+        $this->reset();
+
+        $tables = array_filter([
+            config("queue.connections.{$connection}.driver") === 'database' ? config("queue.connections.{$connection}.table", 'jobs') : null,
+            config('queue.failed.table', 'failed_jobs'),
+            config('queue.batching.table', 'job_batches'),
+        ], fn ($table) => is_string($table) && $table !== '');
+
+        $this->queueStatements = '/\b(?:' . implode('|', array_map(fn (string $table) => preg_quote($table, '/'), $tables)) . ')\b/';
+    }
+
     /** End of a queued job's attempt: its queries and HTTP calls, as for a request. Never throws. */
     public function flushWork(): void
     {
@@ -196,6 +230,18 @@ class PerformanceRecorder
         $this->queryCount  = 0;
         $this->slowQueries = [];
         $this->response    = null;
+        $this->queueStatements = null;
+    }
+
+    /**
+     * Whether one run executed a query often enough to be an N+1: a SELECT, at least
+     * `n_plus_one_threshold` times. One rule for the issue raised and for the Queries page.
+     *
+     * @param  array{sql: string, count: int}  $query
+     */
+    public static function ranAsNPlusOne(array $query, int $threshold): bool
+    {
+        return $threshold > 0 && $query['count'] >= $threshold && preg_match('/^\s*select\b/i', $query['sql']) === 1;
     }
 
     private function rollup(int $ms): void
@@ -251,7 +297,7 @@ class PerformanceRecorder
 
         $threshold = $this->nPlusOneThreshold();
         foreach ($this->queries as $query) {
-            if ($threshold > 0 && $query['count'] >= $threshold && preg_match('/^\s*select\b/i', $query['sql'])) {
+            if (self::ranAsNPlusOne($query, $threshold)) {
                 $capture->captureEvent($this->event('perf.n_plus_one', sprintf('N+1 query: ran %d times in %s — %s', $query['count'], $where, mb_substr($query['sql'], 0, 200)),
                     "n_plus_one\n{$where}\n{$query['sql']}", ['times' => $query['count'], 'total_ms' => round($query['ms'], 1), 'sql' => $query['sql']], $query['where']));
             }

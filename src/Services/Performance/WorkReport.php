@@ -46,16 +46,21 @@ class WorkReport
         return ['hosts' => $out, 'summary' => $this->hostNumbers($total) + ['hosts' => count($hosts)]];
     }
 
-    /** @return array{queries: list<array<string, mixed>>, summary: array<string, mixed>} */
-    public function queries(int $hours = 24, string $sort = 'total_ms', ?string $environment = null, int $limit = 100): array
+    /**
+     * The period's query patterns, cut to the first `$limit` in the order asked for: the page
+     * sends its sort, so what it lists is the top of that order and not of another.
+     *
+     * @return array{sort: string, direction: string, queries: list<array<string, mixed>>, summary: array<string, mixed>}
+     */
+    public function queries(int $hours = 24, string $sort = 'total_ms', ?string $environment = null, int $limit = 100, bool $ascending = false): array
     {
         $patterns = [];
-        $total    = ['executions' => 0, 'runs' => 0, 'n_plus_one' => 0, 'total_ms' => 0];
+        $total    = ['executions' => 0, 'runs' => 0, 'n_plus_one' => 0, 'total_us' => 0];
         foreach ($this->rows('telescope_lens_queries', $hours, $environment) as $row) {
             $p = &$patterns[$row->hash];
             $p ??= ['hash' => $row->hash, 'sql' => $row->sql, 'connection' => $row->connection, 'location' => $row->location, 'family_hash' => $row->family_hash,
-                'executions' => 0, 'runs' => 0, 'n_plus_one' => 0, 'total_ms' => 0, 'max_ms' => 0, 'h' => array_fill(0, 16, 0)];
-            foreach (['executions', 'runs', 'n_plus_one', 'total_ms'] as $c) {
+                'executions' => 0, 'runs' => 0, 'n_plus_one' => 0, 'total_us' => 0, 'max_ms' => 0, 'h' => array_fill(0, 16, 0)];
+            foreach (['executions', 'runs', 'n_plus_one', 'total_us'] as $c) {
                 $p[$c]     += (int) $row->{$c};
                 $total[$c] += (int) $row->{$c};
             }
@@ -78,16 +83,28 @@ class WorkReport
             'runs'        => $p['runs'],
             'per_run'     => $p['runs'] ? round($p['executions'] / $p['runs'], 1) : 0,
             'n_plus_one'  => $p['n_plus_one'],
-            'total_ms'    => $p['total_ms'],
-            'avg_ms'      => $p['executions'] ? round($p['total_ms'] / $p['executions'], 1) : 0,
+            'total_ms'    => round($p['total_us'] / 1000, 1),
+            'avg_ms'      => $p['executions'] ? round($p['total_us'] / 1000 / $p['executions'], 2) : 0,
             'p50'         => $this->estimate($p['h'], 0.50, $p['max_ms']),
             'p95'         => $this->estimate($p['h'], 0.95, $p['max_ms']),
             'max_ms'      => $p['max_ms'],
         ], array_values($patterns));
 
+        // The list is cut to its first rows in this order: `sort` and `direction` say which, `summary.patterns` how many there are.
+        $sort = in_array($sort, self::QUERY_SORTS, true) ? $sort : 'total_ms';
+        $out  = $this->sorted($out, $sort, self::QUERY_SORTS, 'total_ms');
+
         return [
-            'queries' => array_slice($this->sorted($out, $sort, self::QUERY_SORTS, 'total_ms'), 0, max(1, min($limit, 500))),
-            'summary' => $total + ['patterns' => count($patterns)],
+            'sort'      => $sort,
+            'direction' => $ascending ? 'asc' : 'desc',
+            'queries'   => array_slice($ascending ? array_reverse($out) : $out, 0, max(1, min($limit, 500))),
+            'summary' => [
+                'executions' => $total['executions'],
+                'runs'       => $total['runs'],
+                'n_plus_one' => $total['n_plus_one'],
+                'total_ms'   => round($total['total_us'] / 1000, 1),
+                'patterns'   => count($patterns),
+            ],
         ];
     }
 
@@ -105,7 +122,7 @@ class WorkReport
     private function rows(string $table, int $hours, ?string $environment): \Illuminate\Support\Collection
     {
         return $this->telescopeQuery($table)
-            ->where('bucket', '>=', now()->startOfHour()->subHours(max(1, min($hours, 24 * 30)) - 1)->toDateTimeString())
+            ->where('bucket', '>=', Period::since($hours)->toDateTimeString())
             ->when($environment, fn ($q) => $q->where('environment', $environment))
             ->get();
     }

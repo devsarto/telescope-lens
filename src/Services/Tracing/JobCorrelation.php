@@ -15,7 +15,7 @@ use Illuminate\Database\Query\Builder;
  * another job's run is stored in that run's batch. So from any run, the tag names its job and
  * attempt, the job's batch is where it was queued, and if that batch is itself a job's run,
  * the walk goes on up to the request, command or schedule that started it all. Every step is
- * an indexed lookup: by batch_id, by uuid, or by tag.
+ * an indexed lookup: by batch_id, by uuid, or by the exact tag.
  *
  * Entries stored before the tag existed are found the old way: the job in the queuing batch
  * whose `updated_batch_id` names the run, read only when that batch is known.
@@ -116,52 +116,46 @@ final class JobCorrelation
     }
 
     /**
-     * Where each attempt of a job ran, by its tags.
+     * Where these attempts of a job ran.
      *
+     * @param  list<int>  $attempts  the attempts' numbers (JobContent::attempts())
      * @return array<int, string>  attempt → batch_id
      */
-    public function runsOf(string $jobUuid): array
+    public function runsOf(string $jobUuid, array $attempts): array
     {
-        $runs = [];
-        foreach ($this->tags()
-            ->where('telescope_entries_tags.tag', 'like', JobTag::prefixFor($jobUuid) . '%')
-            ->get(['telescope_entries_tags.tag', 'telescope_entries.batch_id']) as $row) {
-            [$uuid, $attempt] = JobTag::parse((string) $row->tag) ?? [null, null];
-            if ($uuid === $jobUuid) {
-                $runs[$attempt] = $row->batch_id;
-            }
-        }
-        ksort($runs);
-
-        return $runs;
+        return $this->runsOfMany([$jobUuid => $attempts])[$jobUuid] ?? [];
     }
 
     /**
-     * Where each attempt of these jobs ran: one indexed lookup of the exact tags.
+     * Where each attempt of these jobs ran: a lookup of the exact tags, which every database
+     * answers from the tag index (a `like 'lens:job:<uuid>:%'` is a scan of every tag on
+     * SQLite, and on PostgreSQL unless the database's collation is C).
      *
-     * @param  array<string, int>  $attemptsByJob  job entry uuid → how many attempts it had
+     * @param  array<string, list<int>>  $attemptsByJob  job entry uuid → its attempts' numbers
      * @return array<string, array<int, string>>  job entry uuid → attempt → batch_id
      */
     public function runsOfMany(array $attemptsByJob): array
     {
         $tags = [];
         foreach ($attemptsByJob as $uuid => $attempts) {
-            for ($n = 1; $n <= min(max(1, (int) $attempts), \DevSarto\TelescopeLens\Support\JobContent::MAX_ATTEMPTS); $n++) {
-                $tags[] = JobTag::for((string) $uuid, $n);
+            foreach (array_unique(array_map('intval', $attempts)) as $attempt) {
+                if ($attempt >= 1) {
+                    $tags[] = JobTag::for((string) $uuid, $attempt);
+                }
             }
-        }
-        if ($tags === []) {
-            return [];
         }
 
         $runs = [];
-        foreach ($this->tags()
-            ->whereIn('telescope_entries_tags.tag', $tags)
-            ->get(['telescope_entries_tags.tag', 'telescope_entries.batch_id']) as $row) {
-            if (($parsed = JobTag::parse((string) $row->tag)) !== null) {
-                $runs[$parsed[0]][$parsed[1]] = $row->batch_id;
+        foreach (array_chunk($tags, 500) as $chunk) {
+            foreach ($this->tags()
+                ->whereIn('telescope_entries_tags.tag', $chunk)
+                ->get(['telescope_entries_tags.tag', 'telescope_entries.batch_id']) as $row) {
+                if (($parsed = JobTag::parse((string) $row->tag)) !== null) {
+                    $runs[$parsed[0]][$parsed[1]] = $row->batch_id;
+                }
             }
         }
+        array_walk($runs, fn (array &$byAttempt) => ksort($byAttempt));
 
         return $runs;
     }

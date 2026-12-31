@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\VectorPoint;
 use DevSarto\TelescopeLens\Services\Embedder;
+use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
 use DevSarto\TelescopeLens\Services\Tracing\JobCorrelation;
 use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
 use DevSarto\TelescopeLens\Traits\GeneratesSearchText;
@@ -60,7 +61,9 @@ class IndexBatchJob implements ShouldQueue
 
     public function handle(Embedder $embedder, VectorStore $vectorStore): void
     {
-        \Laravel\Telescope\Telescope::withoutRecording(fn () => $this->index($embedder, $vectorStore));
+        // Lens's own work: its entries are not recorded, and its calls to the embedding
+        // provider and the vector store are not the application's traffic on Outbound HTTP.
+        PerformanceRecorder::outside(fn () => \Laravel\Telescope\Telescope::withoutRecording(fn () => $this->index($embedder, $vectorStore)));
     }
 
     private function index(Embedder $embedder, VectorStore $vectorStore): void

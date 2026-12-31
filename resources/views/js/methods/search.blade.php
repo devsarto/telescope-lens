@@ -149,6 +149,8 @@
                     if (this.jobsSelected.connection) params.set('connection', this.jobsSelected.connection);
                     if (this.jobsSelected.queue) params.set('queue', this.jobsSelected.queue);
                 }
+                if (this.view === 'jobs' && this.jobsSelected && this.jobRunsFailedOnly) params.set('failed', '1');
+                if (this.view === 'releases' && this.releaseOpen) params.set('release', this.releaseOpen);
                 if (this.view === 'alerts' && this.alertsFailedOnly) params.set('failed', '1');
             }
             if (this.view === 'explore' && this.issuesEnabled) params.set('view', 'explore');
@@ -172,8 +174,14 @@
             }
             const qs = params.toString();
             const url = qs ? `?${qs}` : window.location.pathname;
-            if (url === window.location.search || (!qs && !window.location.search)) return;
-            window.history[push ? 'pushState' : 'replaceState']({}, '', url);
+            // What a link does not carry rides on the step itself: the bar that says where Explore was opened from.
+            const state = { exploreContext: this.view === 'explore' && this.exploreContext ? JSON.parse(JSON.stringify(this.exploreContext)) : null };
+            if (url === window.location.search || (!qs && !window.location.search)) {
+                const kept = window.history.state?.exploreContext ?? null;
+                if (JSON.stringify(kept) !== JSON.stringify(state.exploreContext)) window.history.replaceState(state, '');
+                return;
+            }
+            window.history[push ? 'pushState' : 'replaceState'](state, '', url);
         },
 
         _restoreFromUrl() {
@@ -196,6 +204,9 @@
             this.jobsSelected = this.view === 'jobs' && word(params.get('job'), 255)
                 ? { name: params.get('job'), connection: word(params.get('connection'), 50) ? params.get('connection') : '', queue: word(params.get('queue'), 100) ? params.get('queue') : '' }
                 : null;
+            this.jobRunsFailedOnly = !!this.jobsSelected && params.get('failed') === '1';
+            // The release open on Releases ("app|environment|version"): shown only if the page lists it.
+            this.releaseOpen = this.view === 'releases' && (params.get('release') || '').length <= 260 ? (params.get('release') || null) : null;
             this.alertsFailedOnly = this.view === 'alerts' && params.get('failed') === '1';
             if (['unresolved', 'resolved', 'ignored', 'all'].includes(params.get('issue_status'))) this.issueStatus = params.get('issue_status');
             // The route selected on Performance: only what a route can look like is taken from a link.

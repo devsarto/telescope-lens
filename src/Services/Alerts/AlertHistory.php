@@ -40,7 +40,7 @@ class AlertHistory
         }
 
         try {
-            $this->telescopeQuery('telescope_lens_alerts_sent')->insert($rows);
+            $this->bestEffort(fn () => $this->telescopeQuery('telescope_lens_alerts_sent')->insert($rows));
         } catch (\Throwable) {
             // Not migrated yet: the alert went out all the same.
         }
@@ -86,6 +86,15 @@ class AlertHistory
                 'failed' => array_sum(array_column($channels, 'failed')),
             ],
         ];
+    }
+
+    /** How many deliveries failed in the last hours: the nav's count. */
+    public function failed(int $hours = 24): int
+    {
+        return $this->telescopeQuery('telescope_lens_alerts_sent')
+            ->where('sent_at', '>=', now()->subHours(max(1, $hours))->toDateTimeString())
+            ->where('delivered', false)
+            ->count();
     }
 
     public function prune(int $days): int

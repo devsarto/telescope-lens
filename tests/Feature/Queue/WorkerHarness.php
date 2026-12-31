@@ -104,6 +104,12 @@ function storedJob(string $class): ?object
     return storedEntries('job')->first(fn ($job) => ($job->content['name'] ?? null) === $class);
 }
 
+/** The batches tagged as the job's runs, by attempt (any of its first `$upTo`). @return array<int, string> */
+function taggedRuns(string $jobUuid, int $upTo = 20): array
+{
+    return app(\DevSarto\TelescopeLens\Services\Tracing\JobCorrelation::class)->runsOf($jobUuid, range(1, $upTo));
+}
+
 /** @return list<string> */
 function tagsOf(string $uuid): array
 {

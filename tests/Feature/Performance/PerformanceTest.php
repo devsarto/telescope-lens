@@ -151,7 +151,8 @@ it('records slow requests, slow queries and N+1 queries as issues', function () 
     expect($issues['perf.n_plus_one']->message)->toContain('ran 7 times in GET /posts');
     expect($issues['perf.n_plus_one']->type)->toBe('performance');
     expect($issues['perf.n_plus_one']->level)->toBe('warning');
-    expect($issues['perf.n_plus_one']->file)->toStartWith('tests/');      // where the query came from
+    // Where the query came from: this file, whatever the folder the package is checked out in is called.
+    expect($issues['perf.n_plus_one']->file)->toEndWith('tests/Feature/Performance/PerformanceTest.php');
 
     $sample = json_decode($issues['perf.slow_request']->sample, true);
     expect($sample['context']['queries'])->toBe(10);

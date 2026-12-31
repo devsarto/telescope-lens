@@ -9,6 +9,7 @@ use DevSarto\TelescopeLens\Services\Performance\CronMonitor;
 use DevSarto\TelescopeLens\Services\Performance\JobsReport;
 use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
 use DevSarto\TelescopeLens\Services\Performance\PerformanceReport;
+use DevSarto\TelescopeLens\Services\Performance\Period;
 use DevSarto\TelescopeLens\Services\Performance\WorkReport;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -36,17 +37,21 @@ class OverviewReport
     /** @return array<string, mixed> */
     public function build(int $hours = 24): array
     {
-        $hours = max(1, min($hours, 24 * 30));
+        $hours = Period::hours($hours);
         $since = now()->subHours($hours)->toDateTimeString();
         $perf  = PerformanceRecorder::enabled();
+
+        // Each rollup is read once, and every part that needs it is worked out from that read.
+        $routes = $perf ? $this->part(fn () => $this->routes->overview($hours)) : null;
+        $jobs   = $perf ? $this->part(fn () => $this->jobs->overview($hours, 'attention')) : null;
 
         $attention = array_filter([
             'new_issues'       => $this->part(fn () => $this->issues('first_seen_at', $since)),
             'regressed_issues' => $this->part(fn () => $this->issues('regressed_at', $since)),
-            'failing_jobs'     => $perf ? $this->part(fn () => $this->failingJobs($hours)) : null,
+            'failing_jobs'     => $jobs !== null ? $this->failingJobs($jobs['jobs']) : null,
             'scheduled_tasks'  => $this->part(fn () => $this->scheduledTasks()),
-            'failing_routes'   => $perf ? $this->part(fn () => $this->failingRoutes($hours)) : null,
-            'slow_routes'      => $perf ? $this->part(fn () => $this->slowRoutes($hours)) : null,
+            'failing_routes'   => $routes !== null ? $this->failingRoutes($routes['routes']) : null,
+            'slow_routes'      => $routes !== null ? $this->slowRoutes($routes['routes']) : null,
             'failing_hosts'    => $perf ? $this->part(fn () => $this->failingHosts($hours)) : null,
             'failed_alerts'    => $this->part(fn () => $this->failedAlerts($hours)),
         ], fn ($part) => $part !== null && $part['count'] > 0);
@@ -56,16 +61,16 @@ class OverviewReport
             'performance' => $perf,
             'attention'   => $attention,
             'release'     => $this->part(fn () => $this->releases->list(1)[0] ?? null),
-            'health'      => $this->part(fn () => $this->health($hours, $perf)),
+            'health'      => $this->part(fn () => $this->health($hours, $routes['summary'] ?? null, $jobs['summary'] ?? null)),
         ];
     }
 
-    /** The nav's counts, cheap enough for every page load: failing job classes, failed alerts. */
+    /** The nav's counts, read on every page load and poll: one count each, no histograms. */
     public function badges(): array
     {
         return [
-            'jobs'   => PerformanceRecorder::enabled() ? ($this->part(fn () => count(array_filter($this->jobs->overview(24)['jobs'], fn ($j) => $j['failed'] > 0))) ?? 0) : 0,
-            'alerts' => $this->part(fn () => $this->alerts->recent(24, null, false, 1)['summary']['failed']) ?? 0,
+            'jobs'   => PerformanceRecorder::enabled() ? ($this->part(fn () => $this->jobs->failing(24)) ?? 0) : 0,
+            'alerts' => $this->part(fn () => $this->alerts->failed(24)) ?? 0,
         ];
     }
 
@@ -91,9 +96,10 @@ class OverviewReport
         ];
     }
 
-    private function failingJobs(int $hours): array
+    /** @param  list<array<string, mixed>>  $jobs  the Jobs page's rows, failing first */
+    private function failingJobs(array $jobs): array
     {
-        $failing = array_values(array_filter($this->jobs->overview($hours, 'attention')['jobs'], fn ($j) => $j['failed'] > 0 || $j['timed_out'] > 0));
+        $failing = array_values(array_filter($jobs, fn ($j) => $j['failed'] > 0 || $j['timed_out'] > 0));
 
         return ['count' => count($failing), 'rows' => array_map(fn ($j) => array_intersect_key($j, array_flip(
             ['name', 'queue', 'connection', 'failed', 'timed_out', 'attempts', 'failure_rate', 'last_failed_at'],
@@ -109,9 +115,10 @@ class OverviewReport
         )), array_slice($broken, 0, self::ROWS))];
     }
 
-    private function failingRoutes(int $hours): array
+    /** @param  list<array<string, mixed>>  $routes  the Performance page's rows */
+    private function failingRoutes(array $routes): array
     {
-        $routes = array_values(array_filter($this->routes->overview($hours, 'error_rate')['routes'], fn ($r) => $r['error_rate'] > 0));
+        $routes = array_values(array_filter($routes, fn ($r) => $r['error_rate'] > 0));
         usort($routes, fn ($a, $b) => [$b['error_rate'], $b['count']] <=> [$a['error_rate'], $a['count']]);
 
         return ['count' => count($routes), 'rows' => array_map(fn ($r) => array_intersect_key($r, array_flip(
@@ -120,10 +127,11 @@ class OverviewReport
     }
 
     /** Routes whose p95 is past the slow-request threshold that raises performance issues. */
-    private function slowRoutes(int $hours): array
+    private function slowRoutes(array $routes): array
     {
         $threshold = (int) config('telescope-lens.performance.slow_request_ms', 3000);
-        $routes    = $threshold > 0 ? array_values(array_filter($this->routes->overview($hours, 'p95')['routes'], fn ($r) => $r['p95'] >= $threshold)) : [];
+        $routes    = $threshold > 0 ? array_values(array_filter($routes, fn ($r) => $r['p95'] >= $threshold)) : [];
+        usort($routes, fn ($a, $b) => $b['p95'] <=> $a['p95']);
 
         return ['count' => count($routes), 'threshold_ms' => $threshold, 'rows' => array_map(fn ($r) => array_intersect_key($r, array_flip(
             ['method', 'route', 'count', 'p95', 'max_ms'],
@@ -148,12 +156,11 @@ class OverviewReport
         )), $failed['sent'])];
     }
 
-    private function health(int $hours, bool $perf): array
+    /** The period's totals: the summaries of the Performance and Jobs pages, null when not recorded. */
+    private function health(int $hours, ?array $requests, ?array $jobs): array
     {
-        $requests = $perf ? $this->part(fn () => $this->routes->overview($hours)['summary']) : null;
-        $jobs     = $perf ? $this->part(fn () => $this->jobs->overview($hours)['summary']) : null;
-        $events   = $this->part(fn () => (int) $this->telescopeQuery('telescope_lens_issue_stats')
-            ->where('bucket', '>=', now()->startOfHour()->subHours($hours - 1)->toDateTimeString())->sum('count'));
+        $events = $this->part(fn () => (int) $this->telescopeQuery('telescope_lens_issue_stats')
+            ->where('bucket', '>=', Period::since($hours)->toDateTimeString())->sum('count'));
 
         return [
             'requests'       => $requests['count'] ?? null,

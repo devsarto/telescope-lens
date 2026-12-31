@@ -48,7 +48,7 @@
                                                     <p class="ts-pg-empty" x-show="releaseIssues.loading">Loading…</p>
                                                     <div class="ts-pg-note error" role="alert" x-show="releaseIssues.error">
                                                         <span x-text="`Couldn't load this release's issues (${releaseIssues.error}).`"></span>
-                                                        <button type="button" @click="releaseOpen = null; toggleRelease(r)">Try again</button>
+                                                        <button type="button" @click="loadReleaseIssues()">Try again</button>
                                                     </div>
                                                     <template x-for="part in [['new', 'First seen in this release'], ['regressed', 'Came back in this release']]" :key="part[0]">
                                                         <div x-show="!releaseIssues.loading && !releaseIssues.error" style="margin-bottom: 12px">

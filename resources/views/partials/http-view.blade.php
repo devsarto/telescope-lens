@@ -12,17 +12,17 @@
                         <p class="ts-pg-empty" x-show="!pages.http.data.hosts.length">No outgoing call was made with Laravel's HTTP client in this period.</p>
 
                         <div class="ts-pg-summary" x-show="pages.http.data.hosts.length" :class="{ 'ts-stale': pages.http.status === 'refreshing' }">
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.http[0] === 'failed'" @click="pageSort.http = ['failed', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.http[0] === 'failed'" @click="setSort('http', 'failed')">
                                 <span class="ts-pg-stat-label">Failed calls</span>
                                 <span class="ts-pg-stat-value" :class="{ danger: pages.http.data.summary.failed > 0 }" x-text="compactNumber(pages.http.data.summary.failed)"></span>
                                 <span class="ts-pg-stat-sub" x-text="`${pct(pages.http.data.summary.failure_rate)} · ${compactNumber(pages.http.data.summary.connection_errors)} not answered`"></span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.http[0] === 'p95'" @click="pageSort.http = ['p95', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.http[0] === 'p95'" @click="setSort('http', 'p95')">
                                 <span class="ts-pg-stat-label">Answer time p95</span>
                                 <span class="ts-pg-stat-value" x-text="perfMs(pages.http.data.summary.p95)"></span>
                                 <span class="ts-pg-stat-sub" x-text="`p50 ${perfMs(pages.http.data.summary.p50)} · slowest ${perfMs(pages.http.data.summary.max_ms)}`"></span>
                             </button>
-                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.http[0] === 'calls'" @click="pageSort.http = ['calls', 'desc']">
+                            <button type="button" class="ts-pg-stat" :aria-pressed="pageSort.http[0] === 'calls'" @click="setSort('http', 'calls')">
                                 <span class="ts-pg-stat-label">Calls</span>
                                 <span class="ts-pg-stat-value" x-text="compactNumber(pages.http.data.summary.calls)"></span>
                                 <span class="ts-pg-stat-sub" x-text="`${plural(pages.http.data.summary.hosts, 'host')} · ${compactNumber(pages.http.data.summary.client_errors)} answered 4xx`"></span>

@@ -321,7 +321,7 @@ class CaptureRegistrar
         // its queries and HTTP calls when it ends. A job on the sync queue runs inside whoever
         // dispatched it (often a web request) and is part of its work.
         $events->listen(JobProcessing::class, fn ($event) => $event->connectionName === 'sync' ? null
-            : $this->quietly(fn () => $recorder()->reset()));
+            : $this->quietly(fn () => $recorder()->jobStarted((string) $event->connectionName)));
         $ended = fn ($event) => $event->connectionName === 'sync' ? null
             : $this->quietly(fn () => $recorder()->flushWork());
         $events->listen(JobProcessed::class, $ended);

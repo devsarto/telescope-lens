@@ -40,7 +40,8 @@ final class HostTag
         self::$registered = true;
 
         Telescope::tag(static function (IncomingEntry $entry): array {
-            return $entry->type === EntryType::CLIENT_REQUEST && is_string($entry->content['uri'] ?? null)
+            // Lens's own calls are not counted on the page (PerformanceRecorder::outside()): not tagged either.
+            return $entry->type === EntryType::CLIENT_REQUEST && is_string($entry->content['uri'] ?? null) && ! PerformanceRecorder::paused()
                 ? [self::for(self::hostOf($entry->content['uri']))]
                 : [];
         });

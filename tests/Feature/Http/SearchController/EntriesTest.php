@@ -425,3 +425,26 @@ it('keeps short codes such as a status or SKU in a keyword search', function () 
 
     expect($uuids->all())->toBe([$match->uuid]);
 });
+
+it('does not list a job\'s run again on the next page when its tagged entry is off the index', function () {
+    $jobUuid = (string) Illuminate\Support\Str::uuid();
+    $queuedIn = (string) Illuminate\Support\Str::uuid();
+    $ranIn    = (string) Illuminate\Support\Str::uuid();
+
+    TelescopeEntryFactory::new()->type('request')->batchId($queuedIn)->create();
+    TelescopeEntryFactory::new()->type('job')->uuid($jobUuid)->batchId($queuedIn)->content(['name' => 'App\\Jobs\\SendInvoice', 'status' => 'failed'])->create();
+    $older = TelescopeEntryFactory::new()->type('request')->create();
+    // The worker's batch: all it holds is an exception Telescope took off the index when it happened again.
+    TelescopeEntryFactory::new()->type('exception')->batchId($ranIn)->shouldNotDisplayOnIndex()->withTag("lens:job:{$jobUuid}:1")->withTag('lens:job-run')->create();
+    $newest = TelescopeEntryFactory::new()->type('request')->create();
+
+    $first = $this->getJson('/telescope-lens/entries?index_only=1&limit=2')->assertOk()->json();
+    $last  = end($first['entries']);
+    $next  = $this->getJson('/telescope-lens/entries?index_only=1&limit=2&before_sequence=' . ($last['_batch_cursor'] ?? $last['sequence']))->assertOk()->json();
+
+    $rows = fn (array $page) => array_map(fn ($entry) => $entry['run_batch_id'] ?? $entry['batch_id'], $page['entries']);
+
+    expect($rows($first))->toBe([$newest->batch_id, $ranIn])
+        ->and($first['has_more'])->toBeTrue()
+        ->and($rows($next))->toBe([$older->batch_id, $queuedIn]);
+});
