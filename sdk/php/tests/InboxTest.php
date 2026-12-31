@@ -62,6 +62,25 @@ final class InboxTest extends TestCase
         self::assertSame('mem', file_get_contents($this->folder . '/' . Inbox::DROPPED));
     }
 
+    public function test_no_message_counts_as_a_drop(): void
+    {
+        self::assertFalse((new Inbox($this->folder))->put(null, true));
+        self::assertSame('e', file_get_contents($this->folder . '/' . Inbox::DROPPED));
+        self::assertFileDoesNotExist($this->folder . '/' . Inbox::FILE);
+    }
+
+    /** It would hold the lock for as long as it runs, and the reader could never delete the file. */
+    public function test_a_program_the_application_starts_does_not_inherit_the_file(): void
+    {
+        $open = '';
+        self::$beforeLock = static function () use (&$open): void {
+            $open = (string) shell_exec('ls -l /proc/self/fd/ 2>/dev/null');
+        };
+        (new Inbox($this->folder))->put('{}', false);
+        self::assertStringContainsString('->', $open);
+        self::assertStringNotContainsString(Inbox::FILE, $open);
+    }
+
     public function test_a_folder_that_cannot_be_used(): void
     {
         // A handler that turns every warning into an exception, as many applications have.

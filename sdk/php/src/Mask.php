@@ -22,41 +22,51 @@ final class Mask
     private const MAX_DEPTH = 8;
     private const MAX_VALUE = 1000;   // bytes of one text in the input
 
-    private const SECRET_KEY = '/passw(?:or)?d|passphrase|pwd|secret|credential|(?:api|access|private)[_-]?key|authorization|cookie'
-        . '|(?:token|signature|session[_-]?id)$'
-        . '|(?<![a-z])(?:pass|pin|otp|cvv2?|cvc2?|ssn|iban|jwt|card(?:[_-]?(?:number|num|no))?)$/i';
+    /*
+     * TO ADD A NAME that holds a secret, in input and in text: add it to NAMES, or to LAST_NAMES when it is
+     * secret only as the last word. TO ADD THE SHAPE of a token or key: add it to TOKENS.
+     *
+     * Names are in small letters with a space between words: "api key" is also api_key, api-key, apiKey, API_KEYS.
+     * A name counts as whole words: "pin" is in user_pin and pinCode, not in shipping. With a "*" it also counts
+     * as the end of a word: "*password" is in dbpassword.
+     */
 
-    private const SECRET_NAME = '(?:(?:passw(?:or)?d|passphrase|pwd|secret|token|(?:api|access|private)[_-]?key'
-        . '|(?<![a-z])(?:pass|pin|otp|cvv2?|cvc2?|ssn))(?:[_-]?confirmation|[_-]?\d{1,2})?)';
-
-    /** What may stand between a name and its value: `=`, `": "`, `' => '`, `\":\"`, `] => `, `>`. Not `::`. */
-    private const IS = '[\\\\"\'`\]]{0,6}+\s*+(?:=>|[=>]|:(?!:))\s*+(?:\[(?=["\'\\\\]))?+';
-
-    private const PATTERNS = [
-        '/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:[^-]++|-(?!----))*+(?:-----END [A-Z ]{0,40}-----)?/' => '[key]',
-        '/(?<![A-Za-z0-9])eyJ[\w-]{8,}+(?:\.[\w-]*+){0,4}/' => '[jwt]',
-        // The whole header: what follows can be a scheme with its value, or several cookies.
-        '/((?:authorization|cookie)' . self::IS . '\\\\?["\']?)(?![\s\[])[^\r\n"\'\\\\]{3,}+/i' => '$1' . self::MASKED,
-        '/(?<![A-Za-z0-9])(Bearer|Basic)\s++[\w.~+\/=-]{8,}+/i' => '$1 ' . self::MASKED,
-        // Stripe, OpenAI and Anthropic, AWS, Slack, GitHub, GitLab, Google, SendGrid, npm.
-        '/(?<![A-Za-z0-9])(?:(?:sk|pk|rk|whsec)[_-][\w-]{16,}+|(?:AKIA|ASIA)[0-9A-Z]{16}|(?:xox[a-z]|xapp)-[\w-]{10,}+'
-            . '|gh[pousr]_\w{20,}+|github_pat_\w{20,}+|glpat-[\w-]{16,}+|AIza[\w-]{30,}+|SG\.[\w.-]{20,}+|npm_\w{20,}+)/' => '[key]',
-        '/(hooks\.slack\.com\/)[\w\/-]++/' => '$1' . self::MASKED,
-        // scheme://user:password@host
-        '/(:\/\/[^\s\/:@]*+:)[^\s\/@]++@/' => '$1' . self::MASKED . '@',
-        // A value in quotes goes up to its closing quote, spaces included.
-        '/(' . self::SECRET_NAME . self::IS . ')(?:'
-            . '(\\\\++["\'])(?:[^"\'\\\\]++|\\\\++(?!["\']))++'
-            . '|(")(?:[^"\\\\]++|\\\\.)++'
-            . '|(\')(?:[^\'\\\\]++|\\\\.)++'
-            // "using password: YES" is what a database says, not a password.
-            . '|(?!\[|(?:yes|no|null|true|false|none)(?![\w-]))[^\s"\'`,;&<>)}\]]{3,}+'
-            . ')/is' => '$1$2$3$4' . self::MASKED,
-        '/(?<![\w.+\x80-\xFF-])[\w.+\x80-\xFF-]++(?:@|%40)(?:[A-Za-z0-9\x80-\xFF-]++\.){1,8}[A-Za-z\x80-\xFF]{2,}+/' => '[email]',
-        '/(?<![A-Za-z0-9])[A-Fa-f0-9]{40,}+(?![A-Za-z0-9])/' => '[hex]',
-        // A long run of small letters, capitals and at least 3 digits is a random token, not a word.
-        '/(?<![A-Za-z0-9])(?=(?:[A-Za-z]*+\d){3})(?=[a-z\d]*+[A-Z])(?=[A-Z\d]*+[a-z])[A-Za-z0-9]{32,}+/' => self::MASKED,
+    /** Secret with any words around them: password_confirmation, old_secret_key. */
+    private const NAMES = [
+        '*password', '*passwd', '*passphrase', 'pwd', 'pass code', 'pass key', '*secret', '*credential',
+        'pin', 'otp', 'security code', 'cvv', 'cvc', 'credit card', 'card number', 'card num', 'card no', 'iban', 'ssn',
+        'api key', 'app key', 'access key', 'private key', 'encryption key', 'signing key', 'jwt', '*token hash', '*token value',
+        '*authorization', '*cookie', 'session id', '*sessid',
     ];
+
+    /** Secret only at the end: access_token, not token_type; smtp_pass, not pass_rate; card, not card_type. */
+    private const LAST_NAMES = ['*token', '*signature', 'pass', 'card'];
+
+    private const TOKENS = [
+        'Stripe, OpenAI, Anthropic' => '(?:sk|pk|rk|whsec)[_-][\w-]{16,}+',
+        'AWS'                       => '(?:AKIA|ASIA)[0-9A-Z]{16}',
+        'Slack'                     => '(?:xox[a-z]|xapp)-[\w-]{10,}+',
+        'GitHub'                    => '(?:gh[pousr]|github_pat)_\w{20,}+',
+        'GitLab'                    => 'glpat-[\w-]{16,}+',
+        'Google'                    => 'AIza[\w-]{30,}+',
+        'SendGrid'                  => 'SG\.[\w.-]{20,}+',
+        'npm'                       => 'npm_\w{20,}+',
+    ];
+
+    /** What may stand between a name and its value: `=`, `": "`, `' => '`, `\":\"`, `[]=`, `] => `, `>`. Not `::`. */
+    private const IS = '[\\\\"\'`\[\]]{0,6}+\s*+(?:=>|[=>]|:(?!:))\s*+';
+
+    /** The value after a name. \K keeps what stands before it. */
+    private const VALUE = '(?:'
+        // In quotes: up to the closing quote, spaces included. "users"."token" is a column.
+        . '\\\\++["\']\K(?:[^"\'\\\\]++|\\\\++(?!["\']))++'
+        . '|(?!"\w++"\.")"\K(?:[^"\\\\]++|\\\\.)++'
+        . '|\'\K(?:[^\'\\\\]++|\\\\.)++'
+        // A list or an object, with what is inside it.
+        . '|\K(?<nested>[\[{](?:[^\[\]{}]++|(?&nested))*+[\]}]?)'
+        // "using password: YES" is what a database says, not a password.
+        . '|(?!(?:yes|no|null|true|false|none)(?![\w-]))\K[^\s"\'`,;&<>()\[\]{}]{3,}+'
+        . ')';
 
     /** 13 to 19 digits, together or in the groups printed on a card. */
     private const CARD = '/(?<![\w.])(?:[2-6]\d{12,18}|[2-6]\d{3}([ -])\d{4}\1\d{4}\1\d{1,7}|3\d{3}([ -])\d{6}\2\d{5})(?!\w)/';
@@ -77,9 +87,59 @@ final class Mask
         }
     }
 
+    /** @return array<string, string> each pattern with what replaces it, in this order */
+    private static function patterns(): array
+    {
+        static $patterns = null;   // made once
+        if ($patterns !== null) {
+            return $patterns;
+        }
+        // "InvalidPasswordException: ..." is a class, and "tokens: 512" a count.
+        $nameInText = '(?:' . self::names(self::NAMES) . '[\w-]{0,40}+(?<!Exception|Error)'
+            . '|(?!tokens' . self::IS . '\d++(?![\w.-]))' . self::lastNames() . ')';
+
+        return $patterns = [
+            '/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:[^-]++|-(?!----))*+(?:-----END [A-Z ]{0,40}-----)?/' => '[key]',
+            '/(?<![A-Za-z0-9])(?:' . implode('|', self::TOKENS) . ')/' => '[key]',
+            '/(?<![A-Za-z0-9])eyJ[\w-]{8,}+(?:\.[\w-]*+){0,4}/' => '[jwt]',
+            // The whole header: what follows can be a scheme with its value, or several cookies.
+            '/(?:authorization|cookie)' . self::IS . '\K(?![\s\[{])[^\r\n"\'\\\\]{3,}+/i' => self::MASKED,
+            '/(?<![A-Za-z0-9])(Bearer|Basic)\s++[\w.~+\/=-]{8,}+/i' => '$1 ' . self::MASKED,
+            '/(hooks\.slack\.com\/)[\w\/-]++/' => '$1' . self::MASKED,
+            // scheme://user:password@host
+            '/(:\/\/[^\s\/:@]*+:)[^\s\/@]++@/' => '$1' . self::MASKED . '@',
+            '/' . $nameInText . self::IS . self::VALUE . '/is' => self::MASKED,
+            // {"name": "password", "value": "..."}
+            '/(?<![a-z])(?:name|key)' . self::IS . '\\\\*+["\'][\w.-]{0,40}?' . $nameInText . '\\\\*+["\']\s*+,\s*+\\\\*+["\']value'
+                . self::IS . self::VALUE . '/is' => self::MASKED,
+            '/(?<![\w.+\x80-\xFF-])[\w.+\x80-\xFF-]++(?:@|%40)(?:[A-Za-z0-9\x80-\xFF-]++\.){1,8}[A-Za-z\x80-\xFF]{2,}+/' => '[email]',
+            '/(?<![A-Za-z0-9])[A-Fa-f0-9]{40,}+(?![A-Za-z0-9])/' => '[hex]',
+            // A long run of small letters, capitals and at least 3 digits is a random token, not a word.
+            '/(?<![A-Za-z0-9])(?=(?:[A-Za-z]*+\d){3})(?=[a-z\d]*+[A-Z])(?=[A-Z\d]*+[a-z])[A-Za-z0-9]{32,}+/' => self::MASKED,
+        ];
+    }
+
+    /** The names as a pattern, where a word can start or end at a capital too. */
+    private static function names(array $names): string
+    {
+        $start = '(?-i:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))';
+        $end   = '(?-i:(?![a-z])(?!(?<=[A-Z])[A-Z]))';
+        $whole = array_filter($names, static fn (string $name): bool => $name[0] !== '*');
+        $parts = str_replace('*', '', array_diff($names, $whole));
+
+        // $start is there once for all of them: written in front of each it takes half as long again.
+        return str_replace(' ', '[ _-]?', '(?:' . implode('|', $parts) . '|' . $start . '(?:' . implode('|', $whole) . '))s?') . $end;
+    }
+
+    private static function lastNames(): string
+    {
+        // laravel_session is a cookie with a secret; "session" alone is usually not one.
+        return '(?:' . self::names(self::LAST_NAMES) . '|(?<=[_-])session|(?-i:(?<=[a-z])Session))(?:[_-]?\d{1,2})?';
+    }
+
     private static function mask(string $text): ?string
     {
-        $text = preg_replace(array_keys(self::PATTERNS), array_values(self::PATTERNS), $text);
+        $text = preg_replace(array_keys(self::patterns()), array_values(self::patterns()), $text);
 
         return $text === null ? null : preg_replace_callback(self::CARD, static fn (array $m): string => self::isCard($m[0]) ? '[card]' : $m[0], $text);
     }
@@ -97,12 +157,15 @@ final class Mask
     private static function values(array $values, bool $isSecret, int &$left, int $depth): array
     {
         $kept = [];
+        // ['name' => 'password', 'value' => '...'], as some forms send it.
+        $name = $values['name'] ?? $values['key'] ?? null;
+        $pair = is_string($name) && isset($values['value']) && self::isSecret($name, $values['value']);
         foreach ($values as $key => $value) {
             if ($left <= 0) {
                 $kept['…'] = self::CUT;
                 break;
             }
-            $secret = $isSecret || (is_string($key) && preg_match(self::SECRET_KEY, $key) !== 0);
+            $secret = $isSecret || (is_string($key) && self::isSecret($key, $value)) || ($pair && $key === 'value');
             // Two keys can become the same here. The array keeps one: a name used twice is not valid.
             $key  = is_string($key) ? self::text($key, 100) : $key;
             $left -= strlen((string) $key) + 6;   // quotes, colon, comma
@@ -115,10 +178,23 @@ final class Mask
         return $kept;
     }
 
+    private static function isSecret(string $name, mixed $value): bool
+    {
+        // No real name is that long, and looking through it takes time.
+        if (strlen($name) > 200) {
+            return true;
+        }
+        static $secret = null;   // made once
+        $secret ??= '/' . self::names(self::NAMES) . '|' . self::lastNames() . '$/iD';
+        $isCount = is_numeric($value) && str_ends_with(strtolower($name), 'tokens');
+
+        return ! $isCount && preg_match($secret, $name) !== 0;
+    }
+
     private static function value(mixed $value, bool $isSecret, int &$left): string|int|float|bool|null
     {
         // These give nothing away: no value, a flag, one that was masked before.
-        if ($value === null || is_bool($value) || (is_string($value) && trim($value, '*') === '')) {
+        if ($value === null || is_bool($value) || (is_string($value) && strspn($value, '*') === strlen($value))) {
             $value = is_string($value) ? substr($value, 0, 20) : $value;
         } elseif ($isSecret) {
             $value = self::MASKED;

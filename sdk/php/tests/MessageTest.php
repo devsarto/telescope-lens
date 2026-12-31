@@ -4,6 +4,7 @@ namespace Lens\Tests;
 
 use Lens\Mask;
 use Lens\Message;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class MessageTest extends TestCase
@@ -79,8 +80,92 @@ final class MessageTest extends TestCase
         self::assertNull(Message::line([]));
         self::assertNull(Message::line(['kind' => 'visit', 'name' => 'x', 'app' => self::APP]));
         self::assertNull(Message::line(['kind' => 'error', 'app' => self::APP]));
-        self::assertNull(Message::line(['kind' => 'job', 'name' => '', 'app' => self::APP]));
-        self::assertNull(Message::line(['kind' => 'job', 'name' => 'x', 'errors' => 'not a list', 'app' => self::APP]));
+    }
+
+    /** @return array<string, array{array, array}> what is wrong, and what is still sent */
+    public static function mistakes(): array
+    {
+        $broken = new class {
+            public function __toString(): string
+            {
+                throw new \RuntimeException('broken');
+            }
+        };
+        $error = [['class' => 'E', 'message' => 'boom']];
+
+        return [
+            'input is text'           => [['input' => 'a=1'], ['errors' => $error]],
+            'user is an object'       => [['user' => new \stdClass()], ['errors' => $error]],
+            'user is a list'          => [['user' => [1]], ['errors' => $error]],
+            'name cannot be read'     => [['name' => $broken], ['name' => '(no name)', 'errors' => $error]],
+            'one error, not a list'   => [['errors' => $error[0]], ['errors' => $error]],
+            'an error is only text'   => [['errors' => 'boom'], ['errors' => [['class' => 'Error', 'message' => 'boom']]]],
+            'a message is broken'     => [['errors' => [['class' => 'E', 'message' => $broken]]], ['errors' => [['class' => 'E']]]],
+            'frames are text'         => [['errors' => [['class' => 'E', 'message' => 'boom', 'frames' => '#0']]], ['errors' => $error]],
+            'a frame is text'         => [['errors' => [['class' => 'E', 'frames' => ['#0']]]], ['errors' => [['class' => 'E', 'frames' => [[]]]]]],
+            'a line is text'          => [['errors' => [['class' => 'E', 'frames' => [['file' => 'a', 'line' => 'x']]]]], ['errors' => [['class' => 'E', 'frames' => [['file' => 'a']]]]]],
+            'queries are text'        => [['queries' => 'select 1'], ['errors' => $error]],
+            'a query is text'         => [['queries' => ['select 1']], ['errors' => $error, 'queries' => [['sql' => '?', 'n' => 1, 'ms' => 0]]]],
+            'a step is text'          => [['timeline' => ['x', ['type' => 'log', 'at' => 1]]], ['errors' => $error, 'timeline' => [['type' => 'log', 'at' => 1]]]],
+            'status and ms are lists' => [['status' => [], 'ms' => []], ['status' => 500, 'ms' => 0, 'errors' => $error]],
+            'app is text'             => [['app' => 'x'], ['app' => ['sdk' => ['name' => 'unknown', 'version' => 'unknown']], 'errors' => $error]],
+            'an unknown kind'         => [['kind' => 'visit'], ['kind' => 'error', 'errors' => $error]],
+        ];
+    }
+
+    #[DataProvider('mistakes')]
+    public function test_a_wrong_value_never_costs_the_error(array $wrong, array $sent): void
+    {
+        $m = self::make($wrong + ['kind' => 'request', 'name' => 'GET /', 'status' => 500, 'errors' => [['class' => 'E', 'message' => 'boom']]]);
+        self::assertEquals($sent, array_intersect_key($m, $sent));
+        if ($wrong !== ['errors' => ['class' => 'E', 'message' => 'boom']]) {   // nothing was left out of that one
+            self::assertTrue($m['details_dropped']);
+        }
+    }
+
+    public function test_numbers_can_be_text(): void
+    {
+        $m = self::make(['kind' => 'request', 'name' => 'GET /', 'time' => '1798740000123', 'status' => '404', 'ms' => '12.5',
+            'queries' => [['sql' => 'select 1', 'n' => '3', 'ms' => '1.5']], 'timeline' => [['type' => 'query', 'at' => '2', 'ref' => '0']]]);
+        self::assertSame([1798740000123, 404, 12.5, 3, 1.5, 2, 0], [$m['time'], $m['status'], $m['ms'], $m['queries'][0]['n'], $m['queries'][0]['ms'], $m['timeline'][0]['at'], $m['timeline'][0]['ref']]);
+        self::assertArrayNotHasKey('details_dropped', $m);
+    }
+
+    public function test_every_text_a_user_can_reach_is_masked(): void
+    {
+        $text = 'x jane@example.com';
+        $m = self::make(['kind' => 'job', 'name' => $text, 'path' => $text, 'user' => $text, 'input' => [$text => $text], 'errors' => [['class' => 'E', 'message' => $text]],
+            'queries' => [['sql' => $text, 'n' => 1]], 'timeline' => [['type' => 'log', 'text' => $text]]]);
+        $masked = 'x [email]';
+        self::assertSame(array_fill(0, 7, $masked), [$m['name'], $m['path'], $m['user'], $m['input'][$masked], $m['errors'][0]['message'], $m['queries'][0]['sql'], $m['timeline'][0]['text']]);
+    }
+
+    /** As much as the format allows is kept: the core's parser must have the same limits. */
+    public function test_nothing_is_cut_at_the_limits(): void
+    {
+        $x = static fn (int $bytes): string => str_repeat('x', $bytes);
+        $frame = ['file' => $x(1000), 'line' => 1_000_000_000, 'column' => 1_000_000_000, 'function' => $x(300), 'in_app' => true];
+        $data  = [
+            'kind' => 'request', 'name' => $x(200), 'path' => $x(1000), 'user' => $x(200), 'status' => 599, 'ms' => 31_536_000_000, 'outcome' => 'ok',
+            'app'      => ['release' => $x(200), 'environment' => $x(100), 'sdk' => ['name' => $x(100), 'version' => $x(100)]],
+            'errors'   => [['class' => $x(300), 'message' => $x(2000), 'frames' => array_fill(0, 100, $frame)], ...array_fill(0, 9, ['class' => 'E'])],
+            'queries'  => [['sql' => $x(2000), 'n' => 1_000_000_000, 'ms' => 31_536_000_000], ...array_fill(0, 199, ['sql' => 'select 1', 'n' => 1, 'ms' => 0])],
+            'timeline' => [['type' => $x(50), 'at' => -31_536_000_000, 'ms' => 31_536_000_000, 'text' => $x(1000)], ...array_fill(0, 499, ['type' => 'query', 'at' => 1, 'ref' => 199])],
+        ];
+        $m = self::make($data);
+        self::assertEquals($data, array_intersect_key($m, $data));
+        self::assertArrayNotHasKey('details_dropped', $m);
+    }
+
+    public function test_masking_has_a_limit_for_each_message(): void
+    {
+        $m = self::make(['kind' => 'job', 'name' => 'x', 'errors' => [['class' => 'E', 'message' => 'boom']],
+            'queries' => array_fill(0, 200, ['sql' => str_repeat('x', 2000), 'n' => 1]),
+            'timeline' => [['type' => 'query', 'ref' => 0], ['type' => 'query', 'ref' => 199], ['type' => 'log', 'text' => 'late']]]);
+        self::assertCount(66, $m['queries']);
+        self::assertCount(1, $m['timeline']);
+        self::assertSame('boom', $m['errors'][0]['message']);
+        self::assertTrue($m['details_dropped']);
     }
 
     public function test_the_query_string_is_never_sent(): void
@@ -117,8 +202,8 @@ final class MessageTest extends TestCase
         $left = static fn (array $m): array => array_values(array_intersect(['timeline', 'queries', 'input', 'errors', 'details_dropped'], array_keys($m)));
 
         self::assertSame(['timeline', 'queries', 'input', 'errors'], $left($make([$frames(1)], 10, 10)));
-        self::assertSame(['queries', 'input', 'errors', 'details_dropped'], $left($make([$frames(1)], 100, 100)));
-        self::assertSame(['input', 'errors', 'details_dropped'], $left($make([$frames(80)], 100, 100)));
+        self::assertSame(['queries', 'input', 'errors', 'details_dropped'], $left($make([$frames(80)], 60, 60)));
+        self::assertSame(['input', 'errors', 'details_dropped'], $left($make([$frames(100)], 100, 10)));
         $m = $make([$frames(100), $frames(100)], 1, 1);
         self::assertSame(['errors', 'details_dropped'], $left($m));
         self::assertCount(1, $m['errors']);

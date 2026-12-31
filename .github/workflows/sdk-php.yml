@@ -43,3 +43,5 @@ jobs:
           LENS_SMALL_DISK: /mnt/small
       - name: The core reads every message
         run: sdk/php/tests/check-with-core.sh
+      - name: An error page takes less than 1 ms
+        run: php -d opcache.enable_cli=1 sdk/php/tests/bench.php --check

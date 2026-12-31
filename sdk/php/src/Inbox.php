@@ -31,15 +31,15 @@ final class Inbox
         private readonly int $limit = 64 * 1024 * 1024,
     ) {}
 
-    /** Adds one message, as Message::line() made it. Never throws; false when the message was not kept. */
-    public function put(string $line, bool $isError): bool
+    /** Adds one message, as Message::line() made it; its null counts as a drop. Never throws; false when the message was not kept. */
+    public function put(?string $line, bool $isError): bool
     {
         // Unlike "@", this also keeps the application's own error handler out of it.
         set_error_handler(static fn (): bool => true);
         try {
             // A write that a full disk or a kill cut short has no newline at its end. The one in front
             // keeps that remainder away from this message. The core skips the empty lines it makes.
-            if ($this->append(self::FILE, "\n" . $line . "\n", $isError ? 2 * $this->limit : $this->limit)) {
+            if ($line !== null && $this->append(self::FILE, "\n" . $line . "\n", $isError ? 2 * $this->limit : $this->limit)) {
                 return true;
             }
             $this->append(self::DROPPED, $isError ? 'e' : 'm', self::DROPPED_LIMIT);

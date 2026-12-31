@@ -2,11 +2,13 @@
 
 namespace Lens;
 
+use Stringable;
 use Throwable;
 
 /**
  * Makes one line for the inbox, in the format of protocol/README.md. Whatever it is given, the line
- * follows that format: the core refuses a whole message for one wrong value.
+ * follows that format: the core refuses a whole message for one wrong value. A value that cannot be
+ * used is left out, and `details_dropped` says so: it must never cost the error it came with.
  */
 final class Message
 {
@@ -19,7 +21,16 @@ final class Message
     private const MAX_COUNT   = 1_000_000_000;
     private const MAX_MS      = 31_536_000_000;   // a year
 
+    /** Bytes of statements and log lines to mask in one message. Masking is most of the work: this keeps it to a few ms. */
+    private const MAX_MASKED  = 128 * 1024;
+
+    private const KINDS = ['request', 'job', 'command', 'cron', 'error'];
     private const JSON = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
+
+    private bool $dropped = false;
+    private int $left = self::MAX_MASKED;
+
+    private function __construct() {}
 
     /**
      * The fields have the names and meaning of the format, but any length, and are not masked yet.
@@ -34,12 +45,12 @@ final class Message
      *     queries?: list<array{sql: string, n: int, ms?: float}>,
      *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string}>
      * } $data
-     * @return ?string null when there is nothing to send: an unknown kind, work without a name, or an error without errors
+     * @return ?string null when there is nothing to send: an unknown kind or `error`, without errors
      */
     public static function line(array $data): ?string
     {
         try {
-            $message = self::message($data);
+            $message = (new self)->message($data);
 
             return $message === null ? null : self::fit($message);
         } catch (Throwable) {
@@ -47,38 +58,38 @@ final class Message
         }
     }
 
-    private static function message(array $data): ?array
+    private function message(array $data): ?array
     {
-        $kind   = $data['kind'] ?? '';
-        $name   = Mask::text((string) ($data['name'] ?? ''), 200);
-        $errors = array_map(self::error(...), array_slice(array_values($data['errors'] ?? []), 0, self::MAX_ERRORS));
-        if (! in_array($kind, ['request', 'job', 'command', 'cron', 'error'], true) || ($kind === 'error' ? $errors === [] : $name === '')) {
+        $errors = $this->errors($data['errors'] ?? []);
+        $kind   = $data['kind'] ?? null;
+        if (! in_array($kind, self::KINDS, true)) {
+            $kind = 'error';
+            $this->dropped = true;
+        }
+        if ($kind === 'error' && $errors === []) {
             return null;
         }
+        $queries = $this->queries($this->list($data, 'queries'));
+        $trace   = $this->text($data, 'trace');
 
-        $queries  = array_map(self::query(...), array_slice(array_values($data['queries'] ?? []), 0, self::MAX_QUERIES));
-        $timeline = self::timeline($data['timeline'] ?? [], count($queries), count($errors));
-        $trace    = (string) ($data['trace'] ?? '');
-
-        return self::withoutEmpty([
+        $message = [
             'v'        => 1,
             'id'       => bin2hex(random_bytes(16)),
             'kind'     => $kind,
-            'time'     => self::time($data['time'] ?? null),
+            'time'     => $this->time($data),
             'trace'    => preg_match('/^(?!0+$)[0-9a-f]{32}$/D', $trace) === 1 ? $trace : null,
-            'app'      => self::app($data['app'] ?? []),
-            'name'     => $name,
-            'path'     => Mask::text(preg_replace('/[?#].*/s', '', (string) ($data['path'] ?? '')) ?? '', 1000),
-            ...($kind === 'error' ? [] : self::result($kind, $data, $errors !== [])),
-            'user'     => self::user((string) ($data['user'] ?? '')),
-            'input'    => self::input($data['input'] ?? []),
+            'app'      => $this->app($this->list($data, 'app')),
+            'name'     => Mask::text($this->text($data, 'name'), 200) ?: ($kind === 'error' ? null : '(no name)'),
+            'path'     => Mask::text(self::withoutQuery($this->text($data, 'path')), 1000),
+            ...($kind === 'error' ? [] : $this->result($kind, $data, $errors !== [])),
+            'user'     => self::user($this->text($data, 'user')),
+            'input'    => self::input($this->list($data, 'input')),
             'errors'   => $errors,
             'queries'  => $queries,
-            'timeline' => $timeline,
-            'details_dropped' => count($data['queries'] ?? []) > count($queries)
-                || count($data['timeline'] ?? []) > count($timeline)
-                || count($data['errors'] ?? []) > count($errors),
-        ]);
+            'timeline' => $this->timeline($this->list($data, 'timeline'), count($queries), count($errors)),
+        ];
+
+        return self::withoutEmpty($message + ['details_dropped' => $this->dropped]);
     }
 
     /** Leaves out details until the message fits. What is left at the end always does. */
@@ -101,21 +112,30 @@ final class Message
         return $line;
     }
 
-    private static function time(mixed $time): int
+    private function time(array $data): int
     {
-        return is_int($time) && $time >= 1_000_000_000_000 && $time <= 9_999_999_999_999 ? $time : (int) (microtime(true) * 1000);
+        $time = (int) $this->number($data, 'time', 0, PHP_INT_MAX);
+
+        return $time >= 1_000_000_000_000 && $time <= 9_999_999_999_999 ? $time : (int) (microtime(true) * 1000);
     }
 
-    private static function app(array $app): array
+    private function app(array $app): array
     {
+        $sdk = $this->list($app, 'sdk');
+
         return self::withoutEmpty([
-            'release'     => Utf8::cut((string) ($app['release'] ?? ''), 200),
-            'environment' => Utf8::cut((string) ($app['environment'] ?? ''), 100),
+            'release'     => Utf8::cut($this->text($app, 'release'), 200),
+            'environment' => Utf8::cut($this->text($app, 'environment'), 100),
             'sdk'         => [
-                'name'    => Utf8::cut((string) ($app['sdk']['name'] ?? ''), 100) ?: 'unknown',
-                'version' => Utf8::cut((string) ($app['sdk']['version'] ?? ''), 100) ?: 'unknown',
+                'name'    => Utf8::cut($this->text($sdk, 'name'), 100) ?: 'unknown',
+                'version' => Utf8::cut($this->text($sdk, 'version'), 100) ?: 'unknown',
             ],
         ]);
+    }
+
+    private static function withoutQuery(string $path): string
+    {
+        return substr($path, 0, strcspn($path, '?#'));
     }
 
     /** A number is an id, also when it happens to pass for a card. Other text can be an e-mail address. */
@@ -125,15 +145,15 @@ final class Message
     }
 
     /** How the work ended. */
-    private static function result(string $kind, array $data, bool $hasErrors): array
+    private function result(string $kind, array $data, bool $hasErrors): array
     {
         $outcome = $data['outcome'] ?? '';
         if ($outcome === 'skipped' && ($kind === 'job' || $kind === 'cron')) {
             return ['outcome' => 'skipped', 'ms' => 0];
         }
-        $result = ['outcome' => $outcome, 'ms' => self::number($data['ms'] ?? 0, 0, self::MAX_MS)];
+        $result = ['outcome' => $outcome, 'ms' => $this->number($data, 'ms', 0, self::MAX_MS)];
         if ($kind === 'request') {
-            $result['status'] = (int) self::number($data['status'] ?? ($hasErrors ? 500 : 200), 100, 599);
+            $result['status'] = (int) $this->number($data, 'status', 100, 599, $hasErrors ? 500 : 200);
             $hasErrors        = $result['status'] >= 500;   // a page can report an error and still be served
         }
         if ($outcome !== 'ok' && $outcome !== 'failed') {
@@ -156,69 +176,147 @@ final class Message
         return null;
     }
 
-    private static function error(array $error): array
+    private function errors(mixed $errors): array
     {
+        if (! is_array($errors) || isset($errors['class']) || isset($errors['message'])) {
+            $errors = [$errors];   // one error, not in a list
+        }
+
+        return array_map($this->error(...), $this->first($errors, self::MAX_ERRORS));
+    }
+
+    private function error(mixed $error): array
+    {
+        if (! is_array($error)) {
+            $error = ['message' => $error];
+            $this->dropped = true;
+        }
+
         return self::withoutEmpty([
-            'class'   => Utf8::cut((string) ($error['class'] ?? ''), 300) ?: 'Error',
-            'message' => Mask::text((string) ($error['message'] ?? ''), 2000),
-            'frames'  => array_map(self::frame(...), array_slice(array_values($error['frames'] ?? []), 0, self::MAX_FRAMES)),
+            'class'   => Utf8::cut($this->text($error, 'class'), 300) ?: 'Error',
+            'message' => Mask::text($this->text($error, 'message'), 2000),
+            'frames'  => array_map($this->frame(...), $this->first($this->list($error, 'frames'), self::MAX_FRAMES)),
         ]);
     }
 
-    private static function frame(array $frame): array|object
+    private function frame(mixed $frame): array|object
     {
-        $kept = self::withoutEmpty([
-            'file'     => Utf8::cut((string) ($frame['file'] ?? ''), 1000),
-            'line'     => (int) self::number($frame['line'] ?? 0, 0, self::MAX_COUNT),
-            'column'   => (int) self::number($frame['column'] ?? 0, 0, self::MAX_COUNT),
-            'function' => Utf8::cut((string) ($frame['function'] ?? ''), 300),
-            'in_app'   => (bool) ($frame['in_app'] ?? false),
+        $frame = $this->arrayOf($frame);
+        $kept  = self::withoutEmpty([
+            'file'     => Utf8::cut($this->text($frame, 'file'), 1000),
+            'line'     => (int) $this->number($frame, 'line', 0, self::MAX_COUNT),
+            'column'   => (int) $this->number($frame, 'column', 0, self::MAX_COUNT),
+            'function' => Utf8::cut($this->text($frame, 'function'), 300),
+            'in_app'   => ($frame['in_app'] ?? false) === true,
         ]);
 
         return $kept === [] ? (object) [] : $kept;
     }
 
-    /** Never left out, whatever is wrong with it: the timeline points to queries by their place. */
-    private static function query(array $query): array
-    {
-        return [
-            'sql' => Mask::text((string) ($query['sql'] ?? ''), 2000) ?: '?',
-            'n'   => (int) self::number($query['n'] ?? 1, 1, self::MAX_COUNT),
-            'ms'  => self::number($query['ms'] ?? 0, 0, self::MAX_MS),
-        ];
-    }
-
-    private static function timeline(array $steps, int $queries, int $errors): array
+    private function queries(array $queries): array
     {
         $kept = [];
-        foreach ($steps as $step) {
-            if (count($kept) === self::MAX_STEPS) {
+        foreach ($this->first($queries, self::MAX_QUERIES) as $query) {
+            $query = $this->arrayOf($query);
+            $sql   = $this->masked($query, 'sql', 2000);
+            if ($sql === null) {
                 break;
             }
-            $type = Utf8::cut((string) ($step['type'] ?? ''), 50);
-            $ref  = $step['ref'] ?? -1;
-            $last = match ($type) { 'query' => $queries, 'error' => $errors, default => null };
-            if ($type === '' || ($last !== null && (! is_int($ref) || $ref < 0 || $ref >= $last))) {
-                continue;   // it points to a query or an error that is not in the message
-            }
-            $entry = ['type' => $type, 'at' => self::number($step['at'] ?? 0, -self::MAX_MS, self::MAX_MS)];
-            if (($ms = self::number($step['ms'] ?? 0, 0, self::MAX_MS)) > 0) {
-                $entry['ms'] = $ms;
-            }
-            if ($last !== null) {
-                $entry['ref'] = $ref;
-            } elseif (($text = Mask::text((string) ($step['text'] ?? ''), 1000)) !== '') {
-                $entry['text'] = $text;
-            }
-            $kept[] = $entry;
+            // Kept whatever is wrong with it: the timeline points to queries by their place.
+            $kept[] = ['sql' => $sql ?: '?', 'n' => (int) $this->number($query, 'n', 1, self::MAX_COUNT), 'ms' => $this->number($query, 'ms', 0, self::MAX_MS)];
         }
 
         return $kept;
     }
 
-    private static function number(mixed $value, int $min, int $max): int|float
+    private function timeline(array $steps, int $queries, int $errors): array
     {
-        $value = is_int($value) || (is_float($value) && ! is_nan($value)) ? $value : 0;
+        $kept = [];
+        foreach ($this->first($steps, self::MAX_STEPS) as $step) {
+            $step  = $this->arrayOf($step);
+            $type  = Utf8::cut($this->text($step, 'type'), 50);
+            $entry = ['type' => $type, 'at' => $this->number($step, 'at', -self::MAX_MS, self::MAX_MS)];
+            if (($ms = $this->number($step, 'ms', 0, self::MAX_MS)) > 0) {
+                $entry['ms'] = $ms;
+            }
+            if ($type === 'query' || $type === 'error') {
+                $entry['ref'] = (int) $this->number($step, 'ref', -1, self::MAX_COUNT, -1);
+                $isUsable     = $entry['ref'] >= 0 && $entry['ref'] < ($type === 'query' ? $queries : $errors);
+            } else {
+                $text     = $this->masked($step, 'text', 1000);
+                $isUsable = $type !== '' && $text !== null;
+                $entry   += (string) $text === '' ? [] : ['text' => $text];
+            }
+            if ($isUsable) {
+                $kept[] = $entry;
+            } else {
+                $this->dropped = true;
+            }
+        }
+
+        return $kept;
+    }
+
+    /** Masked text, or null when this message has had its share of masking. */
+    private function masked(array $from, string $field, int $limit): ?string
+    {
+        if ($this->left <= 0) {
+            $this->dropped = true;
+
+            return null;
+        }
+        $text = $this->text($from, $field);
+        $this->left -= min(strlen($text), $limit);
+
+        return Mask::text($text, $limit);
+    }
+
+    private function first(array $list, int $limit): array
+    {
+        $this->dropped = $this->dropped || count($list) > $limit;
+
+        return array_slice(array_values($list), 0, $limit);
+    }
+
+    /** The readers below take one field. A value of the wrong type is left out, and the rest is kept. */
+    private function text(array $from, string $field): string
+    {
+        $value = $from[$field] ?? '';
+        try {
+            if (is_scalar($value) || $value instanceof Stringable) {
+                return (string) $value;
+            }
+        } catch (Throwable) {
+            // Its __toString() failed.
+        }
+        $this->dropped = true;
+
+        return '';
+    }
+
+    private function list(array $from, string $field): array
+    {
+        return $this->arrayOf($from[$field] ?? []);
+    }
+
+    private function arrayOf(mixed $value): array
+    {
+        if (is_array($value)) {
+            return $value;
+        }
+        $this->dropped = true;
+
+        return [];
+    }
+
+    private function number(array $from, string $field, int $min, int $max, int $default = 0): int|float
+    {
+        $value = $from[$field] ?? $default;
+        if (! is_numeric($value) || is_nan((float) $value)) {
+            $this->dropped = true;
+            $value = $default;
+        }
+        $value += 0;   // a number in text becomes a number
 
         return max($min, min($max, is_float($value) ? round($value, 2) : $value));
     }
