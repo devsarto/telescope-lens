@@ -20,6 +20,16 @@ run it on a second server as well, so it keeps working when your application can
 
 ![Issues: the production backlog with the last 24 hours at a glance](docs/screenshots/issues.png)
 
+## Quick start
+
+```bash
+composer require devsarto/telescope-lens
+php artisan telescope-lens:install --quick
+```
+
+Open `/telescope-lens`, throw an exception in your app, and it is there under **Issues**. No
+account, no API key, no AI needed. For production, read [Going to production](#going-to-production) first.
+
 ---
 
 ## What you get
@@ -97,10 +107,10 @@ its `/demo/checkout` route. No customer data.
 
 ## Install
 
-Composer installs Laravel Telescope 5 if missing. Before the first production migration,
+Needs PHP 8.2+ and Laravel 11, 12 or 13 ([all requirements](#requirements)). Composer installs Laravel Telescope 5 if missing. Before the first production migration,
 configure a separate database using the [storage and worker guide](docs/ISOLATED_STORAGE.md).
 Existing installations keep their storage. Fresh local quick installs use a private
-SQLite file. The original Telescope dashboard stays intact unless you opt into --inject-ui.
+SQLite file. The original Telescope dashboard stays intact unless you opt into `--inject-ui`.
 
 ```bash
 composer require devsarto/telescope-lens
@@ -158,7 +168,21 @@ See [levels](docs/ISSUES_AND_ALERTS.md#levels) and
 ### Going to production
 
 The dashboard routes are off in `production` until you set
-`TELESCOPE_LENS_ROUTE_PRODUCTION=true`, and access goes through a gate. Run the scheduler
+`TELESCOPE_LENS_ROUTE_PRODUCTION=true`, and access goes through a gate. Say who may open it
+in `config/telescope-lens.php`:
+
+```php
+'authorization' => [
+    'gate'           => 'viewTelescopeLens',
+    'allowed_emails' => ['you@company.com'],
+],
+```
+
+With `allowed_emails` empty, your app's `viewTelescope` gate decides. With neither, nobody gets
+in: the dashboard is open without a gate only in the `local` and `testing` environments, so a
+staging server needs one of the two as well.
+
+Run the scheduler
 (the package schedules its own pruning, spool delivery and checks) and a real queue for
 alerts. To keep tracking errors when the app or its database is down, add a monitor
 server: [`docs/RESILIENCE_AND_MONITOR.md`](docs/RESILIENCE_AND_MONITOR.md).
@@ -226,13 +250,24 @@ php artisan telescope-lens:configure      # embedding provider, vector store, LL
 php artisan telescope-lens:sync-entries   # index existing entries for semantic search
 ```
 
-Embeddings go to `pgvector` (Postgres) or `qdrant`; providers are Ollama, OpenAI,
-Anthropic, Gemini, Groq, Mistral, OpenRouter, Hugging Face and others. With no provider
-set, nothing is ever sent anywhere. An `OPENAI_API_KEY` or `HF_TOKEN` that your app keeps for
-its own use does not count as a choice: Telescope Lens uses a key only once you name its
-provider (`TELESCOPE_LENS_PROVIDER=openai`, or the two settings below).
+There are two separate choices:
 
-> **Nothing leaves your network:** pick `pgvector` + `ollama`.
+- **An LLM**, for root cause, explanations and natural-language queries: OpenAI, Anthropic,
+  Gemini, Groq, Mistral, OpenRouter, Hugging Face, or Ollama on your own machine. Providers
+  retire models: name another one with `OPENAI_LLM_MODEL`, `ANTHROPIC_LLM_MODEL`,
+  `GEMINI_LLM_MODEL`, `GROQ_LLM_MODEL`, … when a built-in default stops working.
+- **An embedding provider and a vector store** (`pgvector` or `qdrant`), for semantic search.
+  This part is **experimental**. `telescope-lens:configure` creates the column or the collection
+  for your model; after changing to a model with another dimension, run
+  `php artisan telescope-lens:sync-entries --reindex`.
+
+With no provider set, nothing is sent to an AI service. An `OPENAI_API_KEY` or `HF_TOKEN` that
+your app keeps for its own use does not count as a choice: Telescope Lens uses a key only once
+you name its provider in the settings below.
+
+> **What is sent:** common shapes of secrets and personal data (passwords, tokens, API keys,
+> e-mail addresses, card numbers) are masked in what goes to an LLM or an embedding provider.
+> That is a safety net, not a guarantee. To keep all of it on your network, use Ollama.
 
 ---
 
@@ -263,13 +298,13 @@ Then in your AI CLI:
 
 | Tool | What it does |
 |---|---|
-| `search_telescope_entries` | Hybrid search (vector + SQL filters). The Swiss-army knife. |
+| `search_telescope_entries` | Keyword search combined with the filters below. The Swiss-army knife. |
 | `get_telescope_entry` | Full detail of one entry by UUID. |
 | `get_recent_exceptions` | Latest exceptions, filterable by class / user / time. |
 | `list_entry_types` | Counts per entry type — discovery helper. |
 | `get_batch` | Everything that happened in one request/job (by `batch_id`). |
 | `get_sequence` | Full timeline with `delta_ms`, N+1 detection, slow flags, memory totals. By `batch_id` or a job's `job_uuid`; a queued job's run also names the job, its attempts, queue wait and what queued it. |
-| `get_slow_queries` | Slowest queries with `min_ms` threshold + time range. |
+| `get_slow_queries` | Recent queries over a `min_ms` threshold, within a time range. |
 | `find_similar_batches` | Semantic similarity over batches — finds recurring patterns. |
 | `list_issues` | Open issues with counts, users affected and location. Filter by status / text. |
 | `get_issue` | One issue: stack trace, code at the throw site, trend, recent occurrences. |
@@ -278,7 +313,11 @@ Then in your AI CLI:
 
 ### Key filters (`search_telescope_entries`)
 
-`type`, `time_range` (e.g. `1h`, `24h`, `7d`), `user_id`, `status`, `method`, `uri_contains`, `sql_contains`, `exception_class`, `level`, `slow`, `tag`, `limit` — all AND-combined. Fully parameterised; prompt injection is not possible.
+`type`, `time_range` (e.g. `1h`, `24h`, `7d`), `user_id`, `status`, `method`, `uri_contains`, `sql_contains`, `exception_class`, `level`, `slow`, `tag`, `limit` — all AND-combined, and always passed to SQL as bound parameters.
+
+What the tools return is text your application recorded, and some of it came from your users
+(URLs, input, exception messages). Treat it as untrusted: keep `TELESCOPE_LENS_MCP_ALLOW_WRITES`
+off unless you need it, and review what your assistant proposes.
 
 ### Health check
 
@@ -294,8 +333,7 @@ php artisan telescope-lens:status
   "mcpServers": {
     "telescope-lens": {
       "command": "php",
-      "args": ["artisan", "telescope-lens:mcp-server"],
-      "cwd": "/absolute/path/to/your/laravel/app"
+      "args": ["/absolute/path/to/your/laravel/app/artisan", "telescope-lens:mcp-server"]
     }
   }
 }
@@ -458,7 +496,9 @@ TELESCOPE_VECTOR_STORE=pgvector                    # or qdrant
 TELESCOPE_LENS_EMBEDDING_PROVIDER=ollama           # or openai, huggingface, mistral, jina, voyageai, cohere, custom, none
 TELESCOPE_LENS_LLM_DRIVER=ollama                   # or openai, anthropic, openrouter, groq, gemini, mistral, huggingface, none
 OPENAI_API_KEY=
+# OPENAI_LLM_MODEL=…                               # another model than the default; the same for the other providers
 ANTHROPIC_API_KEY=
+# ANTHROPIC_LLM_MODEL=…
 HF_TOKEN=
 QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=
@@ -503,7 +543,8 @@ Full reference: [`config/telescope-lens.php`](config/telescope-lens.php).
 | Database | PostgreSQL, MySQL or SQLite (whatever Telescope uses). CI runs the test suite on all three. MariaDB should work but is not tested. |
 | Guzzle | `^7` or `^8` |
 | pgvector or Qdrant | Optional — for semantic search |
-| LLM provider | Optional — for natural-language query parsing |
+| LLM provider | Optional — for root cause, explanations and natural-language queries |
+| Browser access | The dashboard page loads Alpine.js from jsDelivr and a font from Bunny Fonts, so a strict CSP or an offline network must allow both |
 
 ---
 
@@ -539,6 +580,8 @@ This command exists in the demo app only; it is not part of the package.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — flow diagrams, class diagram, failure semantics, security boundaries
 - [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) — MCP tool reference, prompt examples, power patterns
 - [`docs/mcp/SETUP.md`](docs/mcp/SETUP.md) — manual MCP wiring per client
+- [`docs/ISOLATED_STORAGE.md`](docs/ISOLATED_STORAGE.md) — keeping telemetry in its own database, and the workers it needs
+- [`SECURITY.md`](SECURITY.md) — reporting a vulnerability, hardening checklist
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 
 ---

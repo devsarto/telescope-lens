@@ -224,7 +224,7 @@ it('answers a parameter sent as a list like one it does not know, not with an er
     'overview hours'   => ['/overview?hours[]=1', 200],
 ]);
 
-it('leaves Lens\'s own jobs\' outgoing calls out of the application\'s, and untagged', function () {
+it('leaves Lens\'s own outgoing calls out of the application\'s, and out of Telescope', function () {
     Http::fake(['vectors.test/*' => Http::response('ok'), 'api.stripe.test/*' => Http::response('ok')]);
     Route::get('/pay', function () {
         Http::get('https://api.stripe.test/charges');
@@ -240,7 +240,7 @@ it('leaves Lens\'s own jobs\' outgoing calls out of the application\'s, and unta
 
     expect(collect($this->getJson('/telescope-lens/http')->json('hosts'))->pluck('host')->all())->toBe(['api.stripe.test'])
         ->and(tagsOf($calls['api.stripe.test']->uuid))->toContain('host:api.stripe.test')
-        ->and(tagsOf($calls['vectors.test']->uuid))->not->toContain('host:vectors.test')
+        ->and($calls)->not->toHaveKey('vectors.test')
         ->and(PerformanceRecorder::paused())->toBeFalse();
 });
 

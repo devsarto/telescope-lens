@@ -11,6 +11,7 @@ use DevSarto\TelescopeLens\Services\Performance\WorkRollup;
 use DevSarto\TelescopeLens\TelescopeLens;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Support\Str;
+use Laravel\Telescope\Telescope;
 
 /**
  * Times each web request and watches its queries and outgoing HTTP calls, in memory, then at
@@ -56,12 +57,15 @@ class PerformanceRecorder
      */
     private static int $paused = 0;
 
-    /** Runs Lens's own work without counting its outgoing calls. */
+    /**
+     * Runs Lens's own work without counting its outgoing calls, and without Telescope recording
+     * them: a webhook's URL and a routing key are secrets.
+     */
     public static function outside(\Closure $work): mixed
     {
         self::$paused++;
         try {
-            return $work();
+            return class_exists(Telescope::class) ? Telescope::withoutRecording($work) : $work();
         } finally {
             self::$paused--;
         }

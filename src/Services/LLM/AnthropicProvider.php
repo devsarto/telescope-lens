@@ -15,7 +15,7 @@ class AnthropicProvider implements LLMProvider
     public function chat(string $system, string $user, int $maxTokens): string
     {
         $key   = $this->apiKey ?? config('telescope-lens.llm.anthropic.api_key');
-        $model = config('telescope-lens.llm.anthropic.model', 'claude-3-haiku-20240307');
+        $model = config('telescope-lens.llm.anthropic.model', 'claude-haiku-5-5');
 
         $response = $this->http->post('https://api.anthropic.com/v1/messages', [
             'headers' => [
@@ -32,6 +32,11 @@ class AnthropicProvider implements LLMProvider
         ]);
 
         $data = json_decode($response->getBody()->getContents(), true);
-        return $data['content'][0]['text'] ?? '';
+
+        // The answer can come after thinking blocks.
+        return implode('', array_column(
+            array_filter((array) ($data['content'] ?? []), fn ($block) => ($block['type'] ?? '') === 'text'),
+            'text',
+        ));
     }
 }

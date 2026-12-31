@@ -71,7 +71,7 @@ The MCP server exposes 12 tools. Tool descriptions are written for the LLM, so i
 
 | Tool                       | What it does                                                                |
 | -------------------------- | --------------------------------------------------------------------------- |
-| `search_telescope_entries` | Hybrid search (vector + SQL filters). The Swiss-army knife.                 |
+| `search_telescope_entries` | Keyword search combined with the filters below. The Swiss-army knife.       |
 | `get_telescope_entry`      | Full detail of one entry by UUID.                                           |
 | `get_recent_exceptions`    | Latest exceptions, filterable by class / user / time.                       |
 | `list_entry_types`         | Counts per entry type — discovery helper.                                   |
@@ -197,8 +197,7 @@ If your client isn't covered by `mcp-install`, drop this into its config:
   "mcpServers": {
     "telescope-lens": {
       "command": "php",
-      "args": ["artisan", "telescope-lens:mcp-server"],
-      "cwd": "/absolute/path/to/your/laravel/app"
+      "args": ["/absolute/path/to/your/laravel/app/artisan", "telescope-lens:mcp-server"]
     }
   }
 }

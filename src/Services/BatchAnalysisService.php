@@ -7,6 +7,7 @@ use DevSarto\TelescopeLens\Contracts\LLMProvider;
 use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\Support\JobContent;
 use DevSarto\TelescopeLens\Support\LlmAvailability;
+use DevSarto\TelescopeLens\Support\Text;
 
 /** Structured and AI-powered performance analysis for a Telescope batch sequence result. */
 class BatchAnalysisService
@@ -123,7 +124,7 @@ class BatchAnalysisService
             'request'   => ($c['method'] ?? '') . ' ' . ($c['uri'] ?? '') . ' → ' . ($c['response_status'] ?? '?'),
             'job'       => (JobContent::name($c) ?? 'Job') . ' [' . ($c['status'] ?? '?') . ']',
             'command'   => ($c['command'] ?? 'artisan') . ' exit:' . ($c['exit_code'] ?? '?'),
-            'exception' => ($c['class'] ?? 'Exception') . ': ' . substr($c['message'] ?? '', 0, 100),
+            'exception' => ($c['class'] ?? 'Exception') . ': ' . Text::cut((string) ($c['message'] ?? ''), 100),
             default     => ($entry['type'] ?? ''),
         };
 

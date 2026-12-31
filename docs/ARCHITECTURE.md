@@ -121,7 +121,7 @@ sequenceDiagram
 
     C->>E: embed(cleaned_query)
     Note over E: 24h cache hit fast-path
-    E-->>C: float[384]
+    E-->>C: float[n]
 
     C->>V: search(vector, payload_filters, k)
     V-->>C: [uuid, ...]
@@ -171,7 +171,7 @@ sequenceDiagram
     J->>SP: build search_text per type
     SP-->>J: clean searchable string
     J->>E: embed(text)
-    E-->>J: float[384]
+    E-->>J: float[n]
     J->>V: upsert(uuid, vector, payload)
     Note over J: idempotent via content_hash<br/>chunked in batches of 1000
 ```
@@ -391,7 +391,7 @@ classDiagram
 | `telescope_entries`           | Telescope  | Source of truth. We **read only**.                                     |
 | `telescope_entries_tags`      | Telescope  | Read only.                                                             |
 | `telescope_entries.search_text` | Sarto    | Added column. Populated by listener. SQL `LIKE` target.                |
-| `telescope_vectors`           | Sarto      | pgvector backing table (only when `TELESCOPE_VECTOR_STORE=pgvector`).  |
+| `telescope_vectors`           | Sarto      | Which batches were embedded; with pgvector, the vectors too.          |
 | Qdrant collection `telescope_entries` | Sarto | External vector index (only when `TELESCOPE_VECTOR_STORE=qdrant`). |
 
 All Sarto SQL goes through the `UsesTelescopeDatabase` trait → uses the connection from `telescope.storage.database.connection`. Never `DB::table(...)` directly on Telescope tables.
@@ -429,7 +429,7 @@ This is the package's central design promise: **no AI failure surfaces as a 5xx*
 
 ## Security boundaries
 
-- **Auth gate:** every Sarto route is wrapped by `AuthorizeTelescopeLens` → `viewTelescopeLens` Gate. Production denies by default unless email is in `allowed_emails`.
+- **Auth gate:** every Sarto route is wrapped by `AuthorizeTelescopeLens` → `viewTelescopeLens` Gate. Outside `local` and `testing` it denies unless the email is in `allowed_emails` or the app's `viewTelescope` gate allows it.
 - **Recording loop guard:** `IgnoreTelescopeRecording` middleware brackets every Sarto route with `Telescope::stopRecording()` / `startRecording()` so the SPA's own queries don't pollute the dashboard.
 - **Filter whitelist:** LLM-parsed filters are *re-validated* against a hardcoded whitelist before reaching `EntryQueryService::buildFilters()`. An LLM returning `{"connection": "..."}` is rejected silently.
 - **MCP input validation:** `limit`, `type`, `uuid` are validated before any DB call.
@@ -445,7 +445,7 @@ This is the package's central design promise: **no AI failure surfaces as a 5xx*
 - `whereIn(uuid)` after vector search is bounded by `batch_expansion.max_siblings` (default 50).
 - Embedding cache TTL: 24 h.
 - Vector store upserts chunk size: 1000.
-- LLM intent parsing uses cheap models (`gpt-4o-mini`, `claude-3-haiku`, `gemini-1.5-flash`). No retries on parse failure — fall back instead.
+- LLM intent parsing uses small models (the defaults are in `config/telescope-lens.php`). No retries on parse failure — fall back instead.
 
 ---
 
@@ -457,7 +457,7 @@ This is the package's central design promise: **no AI failure surfaces as a 5xx*
 | Add a search/filter parameter               | `src/Services/EntryQueryService::buildFilters()`                 |
 | Add an LLM provider                         | `src/Services/LLMAdapter.php`                                    |
 | Add an embedding provider                   | `src/Services/Embedder.php`                                      |
-| Add a vector store backend                  | Implement `src/Contracts/VectorStore.php` (5 methods)            |
+| Add a vector store backend                  | Implement `src/Contracts/VectorStore.php`, and `PreparesVectorStore` if it has to be set up |
 | Add an Artisan command                      | `src/Commands/` + register in `TelescopeLensServiceProvider`    |
 | Change API response shape                   | Must stay backward-compatible with `resources/views/lens-page.blade.php` |
 

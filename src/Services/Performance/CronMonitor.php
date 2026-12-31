@@ -6,6 +6,8 @@ use Carbon\Carbon;
 use Cron\CronExpression;
 use DevSarto\TelescopeLens\Jobs\SendAlertNoticeJob;
 use DevSarto\TelescopeLens\Services\Alerts\AlertRules;
+use DevSarto\TelescopeLens\Services\Issues\Capture\EventFilter;
+use DevSarto\TelescopeLens\Services\Privacy\Redactor;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 use Illuminate\Console\Scheduling\CallbackEvent;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
@@ -95,6 +97,8 @@ class CronMonitor
 
     public function failed(ScheduledEvent $task, string $error, ?float $seconds = null): void
     {
+        $error = EventFilter::scrubbing() ? app(Redactor::class)->mask($error) : $error;
+
         $row = $this->touch($task, [
             'last_finished_at' => $this->now(),
             'last_duration_ms' => $seconds !== null ? (int) round($seconds * 1000) : null,

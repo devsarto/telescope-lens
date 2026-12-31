@@ -15,7 +15,7 @@ class GeminiProvider implements LLMProvider
     public function chat(string $system, string $user, int $maxTokens): string
     {
         $key   = $this->apiKey ?? config('telescope-lens.llm.gemini.api_key');
-        $model = config('telescope-lens.llm.gemini.model', 'gemini-1.5-flash');
+        $model = config('telescope-lens.llm.gemini.model', 'gemini-3.5-flash-lite');
 
         $response = $this->http->post(
             "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
@@ -36,6 +36,11 @@ class GeminiProvider implements LLMProvider
         );
 
         $data = json_decode($response->getBody()->getContents(), true);
-        return $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
+
+        // The answer can come after a part that holds the model's thoughts.
+        return implode('', array_column(
+            array_filter((array) ($data['candidates'][0]['content']['parts'] ?? []), fn ($part) => empty($part['thought'])),
+            'text',
+        ));
     }
 }

@@ -88,7 +88,7 @@ class EventFilter
 
         foreach (['context', 'breadcrumbs', 'chain', 'line_preview'] as $key) {
             if (is_array($event[$key] ?? null)) {
-                $event[$key] = $this->maskDeep($event[$key]);
+                $event[$key] = $this->redactor->maskArray($event[$key]);
             } elseif (is_string($event[$key] ?? null)) {
                 $event[$key] = $this->redactor->mask($event[$key]);
             }
@@ -107,17 +107,6 @@ class EventFilter
         return $setting === null
             ? (config('telescope-lens.mode', 'standalone') === 'agent' || app()->environment('production'))
             : filter_var($setting, FILTER_VALIDATE_BOOLEAN);
-    }
-
-    private function maskDeep(array $data): array
-    {
-        array_walk_recursive($data, function (&$value) {
-            if (is_string($value)) {
-                $value = $this->redactor->mask($value);
-            }
-        });
-
-        return $data;
     }
 
     /**

@@ -5,9 +5,11 @@ namespace DevSarto\TelescopeLens\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Laravel\Telescope\Telescope;
 use RuntimeException;
 use Throwable;
 use DevSarto\TelescopeLens\Mcp\ToolRegistry;
+use DevSarto\TelescopeLens\Support\Text;
 use DevSarto\TelescopeLens\TelescopeLens;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -19,8 +21,7 @@ use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
  *
  * Correct stdio invocation in MCP clients:
  *   command: "php"
- *   args: ["artisan", "telescope-lens:mcp-server"]
- *   cwd: "/path/to/your/laravel/app"
+ *   args: ["/path/to/your/laravel/app/artisan", "telescope-lens:mcp-server"]
  */
 class McpServerCommand extends Command
 {
@@ -50,6 +51,11 @@ class McpServerCommand extends Command
             $this->writeStderr('telescope-lens MCP server started (stdio)');
         }
 
+        // A tool call's own queries are not the application's work.
+        Telescope::stopRecording();
+
+        $buffer = '';
+
         // Non-blocking so stream_select can detect EOF vs idle without hanging.
         stream_set_blocking(STDIN, false);
 
@@ -68,53 +74,63 @@ class McpServerCommand extends Command
                 continue; // idle timeout, keep waiting
             }
 
-            $line = fgets(STDIN);
+            // A message ends at its newline, which can arrive in a later read than its start.
+            $buffer .= (string) fread(STDIN, 65536);
 
-            if ($line === false) {
-                if (feof(STDIN)) {
-                    break; // client closed the pipe
-                }
-                continue; // transient non-blocking empty read
+            while (($end = strpos($buffer, "\n")) !== false) {
+                $this->handleMessage(substr($buffer, 0, $end));
+                $buffer = substr($buffer, $end + 1);
             }
 
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-
-            $request = json_decode($line, true);
-            if (! is_array($request)) {
-                $this->sendError(null, -32700, 'Parse error');
-                continue;
-            }
-
-            [$ok, $id, $method, $params, $errorCode, $errorMessage] = $this->validateRequest($request);
-            if (! $ok) {
-                $this->sendError($id, $errorCode, $errorMessage);
-                continue;
-            }
-
-            $isNotification = str_starts_with($method, 'notifications/');
-
-            try {
-                $result = $this->dispatchMethod($method, $params);
-
-                if (! $isNotification) {
-                    $this->sendResult($id, $result ?? new \stdClass());
-                }
-            } catch (InvalidArgumentException $e) {
-                if (! $isNotification) {
-                    $this->sendError($id, -32602, $e->getMessage());
-                }
-            } catch (Throwable $e) {
-                if (! $isNotification) {
-                    $code = in_array($e->getCode(), [-32601, -32603], true) ? (int) $e->getCode() : -32603;
-                    $this->sendError($id, $code, $e->getMessage());
-                }
+            if (feof(STDIN)) {
+                $this->handleMessage($buffer); // the last message may have no newline
+                break; // client closed the pipe
             }
         }
 
         return Command::SUCCESS;
+    }
+
+    /** One line of the client's: a JSON-RPC request or notification. */
+    private function handleMessage(string $line): void
+    {
+        $line = trim($line);
+        if ($line === '') {
+            return;
+        }
+
+        $request = json_decode($line, true);
+        if (! is_array($request)) {
+            $this->sendError(null, -32700, 'Parse error');
+
+            return;
+        }
+
+        [$ok, $id, $method, $params, $errorCode, $errorMessage] = $this->validateRequest($request);
+        if (! $ok) {
+            $this->sendError($id, $errorCode, $errorMessage);
+
+            return;
+        }
+
+        $isNotification = str_starts_with($method, 'notifications/');
+
+        try {
+            $result = $this->dispatchMethod($method, $params);
+
+            if (! $isNotification) {
+                $this->sendResult($id, $result);
+            }
+        } catch (InvalidArgumentException $e) {
+            if (! $isNotification) {
+                $this->sendError($id, -32602, $e->getMessage());
+            }
+        } catch (Throwable $e) {
+            if (! $isNotification) {
+                $code = in_array($e->getCode(), [-32601, -32603], true) ? (int) $e->getCode() : -32603;
+                $this->sendError($id, $code, $e->getMessage());
+            }
+        }
     }
 
     private function runHealthCheck(): int
@@ -193,13 +209,13 @@ class McpServerCommand extends Command
         return [true, $id, $method, is_array($params) ? $params : [], 0, ''];
     }
 
-    private function dispatchMethod(string $method, array $params): ?array
+    private function dispatchMethod(string $method, array $params): array|\stdClass
     {
         return match ($method) {
             'initialize' => $this->handleInitialize($params),
             'tools/list' => $this->handleToolsList(),
             'tools/call' => $this->handleToolCall($params),
-            'notifications/initialized' => null,
+            'ping', 'notifications/initialized', 'notifications/cancelled' => new \stdClass(),
             default => throw new RuntimeException("Method not found: {$method}", -32601),
         };
     }
@@ -245,7 +261,7 @@ class McpServerCommand extends Command
         $payloadText = $format === 'json'
             ? json_encode(
                 ['tool' => $name, 'ok' => true, 'text' => $text],
-                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
+                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
             )
             : $text;
 
@@ -263,7 +279,7 @@ class McpServerCommand extends Command
             return $text;
         }
 
-        return substr($text, 0, $maxChars) . "\n\n[truncated]";
+        return Text::cut($text, $maxChars) . "\n\n[truncated]";
     }
 
     /** Ensure the DB connection is alive — silently reconnects after MySQL idle timeout. */
@@ -276,27 +292,28 @@ class McpServerCommand extends Command
         }
     }
 
-    private function sendResult(mixed $id, array $result): void
+    private function sendResult(mixed $id, array|\stdClass $result): void
     {
-        $this->writeLine(json_encode([
+        $this->send([
             'jsonrpc' => '2.0',
             'id' => $id,
             'result' => $result,
-        ]));
+        ]);
     }
 
     private function sendError(mixed $id, int $code, string $message): void
     {
-        $this->writeLine(json_encode([
+        $this->send([
             'jsonrpc' => '2.0',
             'id' => $id,
             'error' => ['code' => $code, 'message' => $message],
-        ]));
+        ]);
     }
 
-    private function writeLine(string $json): void
+    /** One message, always on one line and never empty: stored text can hold bytes that are not UTF-8. */
+    private function send(array $message): void
     {
-        fwrite(STDOUT, $json . "\n");
+        fwrite(STDOUT, json_encode($message, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . "\n");
     }
 
     private function writeStderr(string $line): void

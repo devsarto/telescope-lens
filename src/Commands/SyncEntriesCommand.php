@@ -4,9 +4,14 @@ namespace DevSarto\TelescopeLens\Commands;
 
 use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use DevSarto\TelescopeLens\Contracts\PreparesVectorStore;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Jobs\IndexBatchJob;
+use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
+use DevSarto\TelescopeLens\Services\VectorTable;
 use DevSarto\TelescopeLens\Support\EmbeddingAvailability;
 use DevSarto\TelescopeLens\Traits\UsesTelescopeDatabase;
 
@@ -36,12 +41,7 @@ class SyncEntriesCommand extends Command
 
     protected $description = 'Backfill Telescope entries into the vector store (one job per batch).';
 
-    public function __construct(protected VectorStore $vectorStore)
-    {
-        parent::__construct();
-    }
-
-    public function handle(): int
+    public function handle(VectorStore $vectorStore): int
     {
         $dryRun  = $this->option('dry-run');
         $reindex = $this->option('reindex');
@@ -71,9 +71,9 @@ class SyncEntriesCommand extends Command
             }
 
             $ok = false;
-            $this->components->task('Resetting vector store', function () use (&$ok) {
+            $this->components->task('Resetting vector store', function () use (&$ok, $vectorStore) {
                 try {
-                    $ok = $this->vectorStore->reset();
+                    $ok = $vectorStore->reset();
                 } catch (\Throwable $e) {
                     LensLog::error('vector store reset failed', ['exception' => $e->getMessage()]);
                     $ok = false;
@@ -100,36 +100,25 @@ class SyncEntriesCommand extends Command
             EmbeddingAvailability::resume();
         }
 
-        // ── Collect distinct batch_ids to process ───────────────────────────
-        $telescopeConn = $this->getTelescopeConnection();
-
-        // Self-heal: ensure the checkpoint table exists. Pre-v2 installs may have
-        // recorded the 000002 migration as run while it was still a no-op on
-        // non-pgvector drivers, leaving the table missing.
-        if (! \Illuminate\Support\Facades\Schema::connection($telescopeConn)->hasTable('telescope_vectors')) {
-            $this->components->warn('telescope_vectors checkpoint table missing — creating it now…');
+        // A table an older version's migration left out, a store chosen after it ran, or one that
+        // was never set up: created here, so that no job fails for the lack of it.
+        if (! $dryRun) {
             try {
-                \Illuminate\Support\Facades\Schema::connection($telescopeConn)->create('telescope_vectors', function (\Illuminate\Database\Schema\Blueprint $table) {
-                    $table->string('uuid', 36)->primary();
-                    $table->string('type', 50)->index();
-                    $table->text('content')->nullable();
-                    $table->string('content_hash', 32)->nullable();
-                    $table->string('batch_id', 36)->nullable();
-                    $table->string('family_hash', 64)->nullable();
-                    $table->boolean('should_display_on_index')->default(true);
-                    $table->json('tags')->nullable();
-                    $table->timestamp('created_at')->nullable();
-                    $table->timestamp('embedded_at')->nullable();
-                    $table->index('batch_id');
-                    $table->index('created_at');
-                });
-                $this->components->info('Created telescope_vectors on connection ' . $telescopeConn);
+                (new VectorTable())->ensure();
+                if (EmbeddingAvailability::configured() && $vectorStore instanceof PreparesVectorStore) {
+                    $vectorStore->prepare();
+                }
             } catch (\Throwable $e) {
-                $this->components->error("Could not create telescope_vectors: {$e->getMessage()}");
-                $this->line('  Run <fg=cyan>php artisan migrate</> on the telescope DB connection, or create the table manually.');
+                $this->components->error('The vector store is not ready: ' . rtrim($e->getMessage(), '.'));
+
                 return Command::FAILURE;
             }
         }
+
+        // ── Collect distinct batch_ids to process ───────────────────────────
+        $vectors = fn () => DB::connection(VectorTable::connectionName())->table(VectorTable::NAME);
+        // Missing only on a dry run, which creates nothing.
+        $hasTable = Schema::connection(VectorTable::connectionName())->hasTable(VectorTable::NAME);
 
         // Batched entries: group by batch_id, pick earliest sequence as representative.
         // For --type: keep only batch_ids that have at least one entry of the given types
@@ -174,12 +163,9 @@ class SyncEntriesCommand extends Command
 
         // ── Resume filter: skip already-indexed batch_ids unless --fresh ────
         if (! $fresh) {
-            $alreadyIndexed = DB::connection($telescopeConn)
-                ->table('telescope_vectors')
-                ->whereNotNull('embedded_at')
-                ->pluck('uuid')
-                ->flip()
-                ->toArray();
+            $alreadyIndexed = $hasTable
+                ? $vectors()->whereNotNull('embedded_at')->pluck('uuid')->flip()->toArray()
+                : [];
 
             $batches     = $batches->filter(fn ($b) => ! isset($alreadyIndexed[$b->batch_id]));
             $standalones = $standalones->filter(fn ($e) => ! isset($alreadyIndexed[$e->uuid]));
@@ -204,7 +190,7 @@ class SyncEntriesCommand extends Command
 
         // ── Prune orphan vectors on --fresh ─────────────────────────────────
         if ($fresh && ! $dryRun) {
-            $this->components->task('Pruning orphan vectors', function () use ($telescopeConn) {
+            $this->components->task('Pruning orphan vectors', function () use ($vectors) {
                 $liveBatchIds = $this->telescopeQuery()
                     ->whereNotNull('batch_id')
                     ->distinct()
@@ -216,10 +202,7 @@ class SyncEntriesCommand extends Command
                     ->toArray();
                 $liveIds = array_merge($liveBatchIds, $liveUuids);
 
-                DB::connection($telescopeConn)
-                    ->table('telescope_vectors')
-                    ->whereNotIn('uuid', $liveIds)
-                    ->delete();
+                $vectors()->whereNotIn('uuid', $liveIds)->delete();
             });
             $this->newLine();
         }
@@ -245,11 +228,9 @@ class SyncEntriesCommand extends Command
                     }
 
                     // --fresh / --reindex: embed again even though the text is unchanged.
-                    if ($sync) {
-                        IndexBatchJob::dispatchSync($id, $isSynthetic, $fresh);
-                    } else {
-                        IndexBatchJob::dispatch($id, $isSynthetic, $fresh);
-                    }
+                    PerformanceRecorder::outside(fn () => $sync
+                        ? IndexBatchJob::dispatchSync($id, $isSynthetic, $fresh)
+                        : Bus::dispatch(new IndexBatchJob($id, $isSynthetic, $fresh)));
                     $dispatched++;
                 } catch (\Throwable $e) {
                     $failed++;

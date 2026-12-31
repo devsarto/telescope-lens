@@ -4,33 +4,77 @@ namespace DevSarto\TelescopeLens\Services;
 
 use DevSarto\TelescopeLens\Support\LensLog;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\RequestOptions;
+use DevSarto\TelescopeLens\Contracts\PreparesVectorStore;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\VectorPoint;
+use DevSarto\TelescopeLens\Support\EmbeddingModels;
 
 /** Qdrant HTTP client implementing the VectorStore contract. */
-class QdrantService implements VectorStore
+class QdrantService implements VectorStore, PreparesVectorStore
 {
     protected Client $client;
-    protected string $collection = 'telescope_entries';
-    protected string $host;
-    protected int $port;
 
     /** @param string|null $apiKey API key for Qdrant Cloud; omit for self-hosted. */
-    public function __construct(string $host = 'localhost', int $port = 6333, ?string $apiKey = null)
-    {
-        $this->host = $host;
-        $this->port = $port;
+    public function __construct(
+        string $host = 'localhost',
+        int $port = 6333,
+        ?string $apiKey = null,
+        string $scheme = 'http',
+        protected string $collection = 'telescope_entries',
+    ) {
         $headers = ['Content-Type' => 'application/json'];
         if ($apiKey) {
             $headers['api-key'] = $apiKey;
         }
         $this->client = new Client([
-            'base_uri' => "http://{$host}:{$port}",
+            'base_uri' => "{$scheme}://{$host}:{$port}",
             'timeout'  => 5.0,
             'headers'  => $headers,
         ]);
+    }
+
+    /** As configured: QDRANT_URL (port 6333 when it names none), QDRANT_API_KEY, QDRANT_COLLECTION. */
+    public static function fromConfig(): self
+    {
+        $url = parse_url((string) config('telescope-lens.qdrant.url')) ?: [];
+
+        return new self(
+            $url['host'] ?? 'localhost',
+            $url['port'] ?? 6333,
+            config('telescope-lens.qdrant.api_key') ?: null,
+            $url['scheme'] ?? 'http',
+            config('telescope-lens.qdrant.collection') ?: 'telescope_entries',
+        );
+    }
+
+    public function prepare(): void
+    {
+        $stored = $this->storedDimensions();
+
+        if ($stored === null) {
+            $this->createCollection();
+        } elseif ($stored !== EmbeddingModels::dimensions()) {
+            throw EmbeddingModels::mismatch($stored);
+        }
+    }
+
+    /** The length of the vectors the collection takes, or null when there is no collection. */
+    private function storedDimensions(): ?int
+    {
+        try {
+            $info = $this->requestWithRetry('GET', "/collections/{$this->collection}", [], true);
+        } catch (ClientException $e) {
+            if ($e->getResponse()->getStatusCode() === 404) {
+                return null;
+            }
+
+            throw $e;
+        }
+
+        return (int) ($info['result']['config']['params']['vectors']['size'] ?? 0);
     }
 
     /** Creates the collection and payload field indexes. 409 (already exists) is treated as success. */
@@ -38,13 +82,13 @@ class QdrantService implements VectorStore
     {
         $body = [
             'vectors' => [
-                'size'     => (int) config('telescope-lens.embedding.dimensions', 384),
+                'size'     => EmbeddingModels::dimensions(),
                 'distance' => 'Cosine',
             ],
         ];
         try {
             $created = $this->requestWithRetry('PUT', "/collections/{$this->collection}", [RequestOptions::JSON => $body]);
-        } catch (\GuzzleHttp\Exception\ClientException $e) {
+        } catch (ClientException $e) {
             // 409 = collection already exists — that is the desired post-state.
             if ($e->getResponse() && $e->getResponse()->getStatusCode() === 409) {
                 $created = true;
@@ -161,7 +205,7 @@ class QdrantService implements VectorStore
             RequestOptions::JSON => [
                 'limit' => 10000,
                 'with_payload' => ['created_at'],
-                'order_by' => [['key' => 'created_at', 'direction' => 'desc']],
+                'order_by' => ['key' => 'created_at', 'direction' => 'desc'],
             ]
         ], true);
         $points = $result['result']['points'] ?? [];
@@ -229,6 +273,8 @@ class QdrantService implements VectorStore
                     return json_decode($response->getBody()->getContents(), true);
                 }
                 return true;
+            } catch (ClientException $e) {
+                throw $e; // refused as it is (no such collection, wrong key): asking again changes nothing
             } catch (GuzzleException $e) {
                 $attempts++;
                 usleep(200000); // 200ms

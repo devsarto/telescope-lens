@@ -83,7 +83,7 @@ and the code around the throw site.
    ```
 
    With `allowed_emails` empty, the gate falls back to Telescope's own `viewTelescope`
-   gate. Issue recording and alerts work whether or not the dashboard is reachable.
+   gate, and with neither, nobody gets in outside `local`. Issue recording and alerts work whether or not the dashboard is reachable.
 
 5. **Use a real queue.**
 

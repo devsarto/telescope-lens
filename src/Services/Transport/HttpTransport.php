@@ -5,7 +5,6 @@ namespace DevSarto\TelescopeLens\Services\Transport;
 use DevSarto\TelescopeLens\Services\Performance\PerformanceRecorder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use Laravel\Telescope\Telescope;
 
 /**
  * Agent mode: sends events to a monitor server.
@@ -84,7 +83,7 @@ class HttpTransport implements EventTransport, RefusesEvents
 
         try {
             // The call to the monitor is Lens's own: not an entry in Telescope, not a call on Outbound HTTP.
-            $ok = PerformanceRecorder::outside(fn () => class_exists(Telescope::class) ? Telescope::withoutRecording($send) : $send());
+            $ok = PerformanceRecorder::outside($send);
         } catch (\Throwable) {
             $ok = false;
         }

@@ -3,7 +3,8 @@
 namespace DevSarto\TelescopeLens\Services\Privacy;
 
 /**
- * Masks secrets and personal data in text before it is sent to an LLM provider.
+ * Masks secrets and personal data in text before it is sent to an AI provider or an alert
+ * channel, and, when asked to, before it is stored.
  *
  * This is a safety net, not a guarantee: it catches the common shapes
  * (e-mail addresses, bearer tokens, API keys, key=value secrets, JWTs, card
@@ -11,6 +12,12 @@ namespace DevSarto\TelescopeLens\Services\Privacy;
  */
 class Redactor
 {
+    /** What a setting, header, field or column that holds a secret is called. */
+    private const SECRET_NAME = '[A-Za-z0-9_-]{0,64}(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)'
+        . '|(?:[A-Za-z0-9_-]{0,64}[_-])?pass';
+
+    private const SECRET_KEY = '/^(?:' . self::SECRET_NAME . '|(?:proxy-)?authorization|(?:set-)?cookie)$/i';
+
     private const PATTERNS = [
         // JWTs — before the generic rules, which would only catch part of one.
         '/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/' => '[jwt]',
@@ -22,7 +29,8 @@ class Redactor
         '/\bxox[abprs]-[A-Za-z0-9-]{10,}/'        => '[key]',
         '/\bgh[pousr]_[A-Za-z0-9]{20,}/'          => '[key]',
         // password=…, "token": "…", api_key: … (value up to the next delimiter).
-        '/\b(pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)\b(["\']?\s*[:=]\s*["\']?)(?!\[)[^\s"\',;&}\]]{3,}/i' => '$1$2[redacted]',
+        // The name can have a prefix: DB_PASSWORD, access_token, x-api-key, accessToken.
+        '/(?<![A-Za-z0-9])(' . self::SECRET_NAME . ')(["\'`]?\s*[:=]\s*["\']?)(?!\[)[^\s"\',;&}\]]{3,}/i' => '$1$2[redacted]',
         // E-mail addresses.
         '/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/' => '[email]',
         // Long hex blobs (hashes, session ids, signed payloads).
@@ -73,20 +81,38 @@ class Redactor
         return $text;
     }
 
-    /** Redacts every string in a nested array, keys untouched. */
+    /** maskArray() when `privacy.redact` is on (the LLM path). */
     public function redactArray(array $data): array
     {
-        if (! $this->enabled()) {
-            return $data;
+        return $this->enabled() ? $this->maskArray($data) : $data;
+    }
+
+    /** Masks every string in a nested array, and everything under a key that names a secret. Keys are untouched. */
+    public function maskArray(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            $secret = is_string($key) && preg_match(self::SECRET_KEY, $key) === 1;
+
+            $data[$key] = match (true) {
+                is_array($value)  => $secret ? $this->blank($value) : $this->maskArray($value),
+                $secret           => $this->blank([$value])[0],
+                is_string($value) => $this->mask($value),
+                default           => $value,
+            };
         }
 
-        array_walk_recursive($data, function (&$value) {
-            if (is_string($value)) {
-                $value = $this->redact($value);
-            }
-        });
-
         return $data;
+    }
+
+    /** Every value replaced, but for those that give nothing away: none, a flag, one masked before (`********`). */
+    private function blank(array $values): array
+    {
+        return array_map(fn ($value) => match (true) {
+            is_array($value)                                         => $this->blank($value),
+            $value === null, is_bool($value)                         => $value,
+            is_string($value) && preg_match('/^\**$/', $value) === 1 => $value,
+            default                                                  => '[redacted]',
+        }, $values);
     }
 
     private function passesLuhn(string $digits): bool

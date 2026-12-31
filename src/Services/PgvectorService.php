@@ -3,25 +3,30 @@
 namespace DevSarto\TelescopeLens\Services;
 
 use Illuminate\Support\Facades\DB;
+use DevSarto\TelescopeLens\Contracts\PreparesVectorStore;
 use DevSarto\TelescopeLens\Contracts\VectorStore;
 use DevSarto\TelescopeLens\Dtos\VectorPoint;
 
 /**
  * pgvector-backed vector store.
  *
- * Requires the pgvector extension on your PostgreSQL instance and the
- * `telescope_vectors` table created by the telescope-lens pgvector migration.
+ * Requires the pgvector extension on your PostgreSQL instance. The table and its
+ * vector column are VectorTable's.
  *
  * Enable by setting TELESCOPE_VECTOR_STORE=pgvector in your .env.
  */
-class PgvectorService implements VectorStore
+class PgvectorService implements VectorStore, PreparesVectorStore
 {
-    protected string $table;
+    protected string $table = VectorTable::NAME;
 
-    public function __construct(protected ?string $connection = null, string $table = 'telescope_vectors')
+    public function __construct(protected ?string $connection = null)
     {
-        $this->connection = $connection ?? config('telescope-lens.pgvector.connection', config('database.default', 'pgsql'));
-        $this->table      = $table;
+        $this->connection = $connection ?? VectorTable::connectionName();
+    }
+
+    public function prepare(): void
+    {
+        (new VectorTable($this->connection))->ensureVectorColumn();
     }
 
     /**
@@ -122,14 +127,11 @@ class PgvectorService implements VectorStore
             ->delete();
     }
 
-    /**
-     * Truncate the telescope_vectors table.
-     * Use when switching embedding models — clears stale vectors so --fresh re-indexes everything.
-     * A dimension change on pgvector also requires a manual migration to alter the column type.
-     */
+    /** Deletes every vector, and sizes the column for the configured embedding model. */
     public function reset(): bool
     {
-        DB::connection($this->connection)->table($this->table)->truncate();
+        (new VectorTable($this->connection))->recreateVectorColumn();
+
         return true;
     }
 }

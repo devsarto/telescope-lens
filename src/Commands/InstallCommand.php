@@ -185,11 +185,6 @@ class InstallCommand extends Command
             if ($this->chosenEmbeddingProvider !== 'none') {
                 $this->newLine();
                 $vectorStore = $this->chooseVectorStore();
-                if ($vectorStore === 'qdrant') {
-                    $this->setupQdrant();
-                } else {
-                    $this->components->info('pgvector: the migration already created `telescope_vectors`. No extra service needed.');
-                }
             }
 
             $this->newLine();
@@ -214,10 +209,10 @@ class InstallCommand extends Command
             $this->call('telescope-lens:mcp-install');
         }
 
-        // ── Write .env ───────────────────────────────────────────────────────
+        // ── Write .env, set up the vector store ──────────────────────────────
         $this->newLine();
         $this->line('<fg=gray>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</>');
-        $this->writeEnv();
+        $this->finishWizard();
 
         // ── Summary card ─────────────────────────────────────────────────────
         $this->summaryCard($started, $vectorStore);
@@ -374,14 +369,6 @@ class InstallCommand extends Command
             'php artisan telescope-lens:mcp-install    — let Claude Code, Cursor and others read your errors',
         ])));
         $this->newLine();
-    }
-
-    /** Will entries be embedded, given what is configured or about to be written? */
-    protected function embeddingsOn(): bool
-    {
-        $provider = (string) ($this->envWrites['TELESCOPE_LENS_EMBEDDING_PROVIDER'] ?? config('telescope-lens.embedding.provider', 'none'));
-
-        return ! in_array($provider, ['', 'none', 'off', 'disabled', 'null'], true);
     }
 
     /** Is any of these keys already set (non-empty) in the application's .env? */

@@ -6,6 +6,8 @@ use DevSarto\TelescopeLens\Support\LensLog;
 use Illuminate\Support\Facades\Cache;
 use GuzzleHttp\Client;
 use DevSarto\TelescopeLens\Contracts\EmbedderContract;
+use DevSarto\TelescopeLens\Services\Privacy\Redactor;
+use DevSarto\TelescopeLens\Support\EmbeddingModels;
 
 class Embedder implements EmbedderContract
 {
@@ -14,12 +16,12 @@ class Embedder implements EmbedderContract
     protected ?string $apiKey;
     protected ?Client $http = null;
 
-    public function __construct(?string $provider = null, ?string $apiKey = null)
+    public function __construct(?string $provider = null, ?string $apiKey = null, private readonly Redactor $redactor = new Redactor())
     {
         $raw = $provider ?: config('telescope-lens.embedding.provider', 'auto');
         // Normalise 'huggingface' alias → internal 'hf_api'
         $this->provider = $raw === 'huggingface' ? 'hf_api' : $raw;
-        $this->model = config('telescope-lens.embedding.model', 'sentence-transformers/all-MiniLM-L6-v2');
+        $this->model = EmbeddingModels::modelFor($this->provider);
         $this->apiKey = $apiKey
             ?: match ($this->provider) {
                 'openai'   => config('telescope-lens.embedding.openai_api_key'),
@@ -46,7 +48,7 @@ class Embedder implements EmbedderContract
             'jina'     => 'https://api.jina.ai',
             'voyageai' => 'https://api.voyageai.com',
             'cohere'   => 'https://api.cohere.com',
-            default    => config('telescope-lens.embedding.base_uri', 'https://api-inference.huggingface.co/models/'),
+            default    => 'https://router.huggingface.co',
         };
 
         $headers = ['Content-Type' => 'application/json'];
@@ -64,6 +66,8 @@ class Embedder implements EmbedderContract
 
     public function embed(string $text): array
     {
+        // What leaves for a provider is masked here, whoever asks for the vector.
+        $text     = $this->redactor->redact($text);
         $cacheKey = 'embed:' . md5($this->provider . '|' . $this->model . '|' . $text);
         return Cache::remember($cacheKey, config('telescope-lens.embedding.cache_ttl', 86400), function () use ($text) {
             return $this->generateEmbedding($text);
@@ -212,12 +216,10 @@ class Embedder implements EmbedderContract
 
     protected function embedWithOllama(string $text): array
     {
-        $model = config('telescope-lens.embedding.ollama_model', 'nomic-embed-text');
-        
         try {
             $response = $this->getHttpClient()->post('/api/embeddings', [
                 'json' => [
-                    'model' => $model,
+                    'model' => $this->model,
                     'prompt' => $text,
                 ],
             ]);
@@ -271,7 +273,7 @@ class Embedder implements EmbedderContract
             $response = $this->getHttpClient()->post('/v1/embeddings', [
                 'json' => [
                     'input' => $text,
-                    'model' => $this->model ?: 'text-embedding-3-small',
+                    'model' => $this->model,
                 ],
             ]);
 
@@ -344,7 +346,7 @@ class Embedder implements EmbedderContract
             $response = $this->getHttpClient()->post('/v1/embeddings', [
                 'json' => [
                     'input' => [$text],
-                    'model' => $this->model ?: 'voyage-3-lite',
+                    'model' => $this->model,
                 ],
             ]);
 
@@ -377,7 +379,7 @@ class Embedder implements EmbedderContract
             $response = $this->getHttpClient()->post('/v2/embed', [
                 'json' => [
                     'texts'            => [$text],
-                    'model'            => $this->model ?: 'embed-english-v3.0',
+                    'model'            => $this->model,
                     'input_type'       => 'search_document',
                     'embedding_types'  => ['float'],
                 ],

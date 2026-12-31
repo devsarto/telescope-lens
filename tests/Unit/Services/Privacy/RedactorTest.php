@@ -17,6 +17,12 @@ it('masks the common secret shapes', function (string $input, string $mustNotCon
     'github token'   => ['ghp_abcdefghijklmnopqrstuvwxyz0123 pushed', 'ghp_abcdefghij', '[key]'],
     'jwt'            => ['cookie eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9P', 'eyJhbGciOi', '[jwt]'],
     'sha1 hash'      => ['session da39a3ee5e6b4b0d3255bfef95601890afd80709 expired', 'da39a3ee5e6b', '[hex]'],
+    'access token'   => ['GET /callback?access_token=ya29.a0Af&state=1', 'ya29', 'access_token=[redacted]&state=1'],
+    'env setting'    => ['DB_PASSWORD=hunter2secret is wrong', 'hunter2secret', 'DB_PASSWORD=[redacted]'],
+    'camel case'     => ['{"accessToken":"abc123def"}', 'abc123def', '"accessToken":"[redacted]"'],
+    'header'         => ['x-api-key: 9f8e7d6c', '9f8e7d6c', 'x-api-key: [redacted]'],
+    'sql column'     => ["update users set `remember_token` = 'abc123def' where id = 1", 'abc123def', '`remember_token` = '],
+    'pass in a name' => ['smtp_pass=hunter2 failed', 'hunter2', 'smtp_pass=[redacted]'],
     'card number'    => ['card 4242 4242 4242 4242 declined', '4242 4242', '[card]'],
 ]);
 
@@ -60,4 +66,38 @@ it('redacts strings inside nested arrays and keeps other values', function () {
         'ok'        => true,
         'nothing'   => null,
     ]);
+});
+
+it('masks what is under a key that names a secret, whatever it looks like', function () {
+    expect((new Redactor())->maskArray([
+        'password'      => 'plain words',
+        'Authorization' => 'abc',
+        'db_password'   => 12345,
+        'token'         => null,
+        'has_token'     => true,
+        'secret'        => ['a' => 'x', 'b' => null],
+        'old_password'  => '********',
+        'client_secret' => new stdClass(),
+        'compass'       => 'north',
+        'tokens_used'   => 42,
+        'nested'        => ['api_key' => 'k', 'note' => 'fine'],
+    ]))->toBe([
+        'password'      => '[redacted]',
+        'Authorization' => '[redacted]',
+        'db_password'   => '[redacted]',
+        'token'         => null,
+        'has_token'     => true,
+        'secret'        => ['a' => '[redacted]', 'b' => null],
+        'old_password'  => '********',
+        'client_secret' => '[redacted]',
+        'compass'       => 'north',
+        'tokens_used'   => 42,
+        'nested'        => ['api_key' => '[redacted]', 'note' => 'fine'],
+    ]);
+});
+
+it('leaves words that only end like a secret alone', function () {
+    foreach (['bypass=always', 'compass: north', 'tokens=512', 'unexpected token "catch"'] as $text) {
+        expect((new Redactor())->mask($text))->toBe($text);
+    }
 });
