@@ -108,11 +108,19 @@ func visit(t *testing.T, browser string, script []byte, record bool) {
 	out := &memory{}
 	lens := listen(t, page.URL, recorded.read, out)
 	pages.HandleFunc("/out.js", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(script) })
+	opened := make(chan struct{})
+	markOpened := sync.OnceFunc(func() { close(opened) })
 	pages.HandleFunc("/shop", func(w http.ResponseWriter, _ *http.Request) {
+		markOpened()
 		fmt.Fprintf(w, `<!doctype html><title>Shop</title><button id="pay">Pay</button>
 			<script>window.shop = {dsn: "http://%s@%s/1", api: %q}</script><script src="/out.js"></script>`, browserKey, lens, api.URL)
 	})
 	open(t, browser, page.URL+"/shop?session=made-up-secret")
+	select {
+	case <-opened:
+	case <-time.After(90 * time.Second): // a browser's first start is slow on a busy machine
+		t.Fatal("the browser never asked for the page")
+	}
 
 	eventually(t, func() bool { return len(out.byClass()) == 4 },
 		func() string { return fmt.Sprintf("only these came: %+v", out.byClass()) })

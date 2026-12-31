@@ -17,7 +17,7 @@ const (
 	maxHeader = 16 << 10  // a real one has less than 1 KB
 	maxEvent  = 256 << 10 // a real one has a few KB; long ones take long to mask
 	maxBlank  = 5         // blank lines before a header
-	maxItems  = 100       // an SDK sends a few; a million empty ones would take long to read
+	maxItems  = 20        // an SDK sends a few; many with long headers would take long to read
 )
 
 // ErrTooLong is about an event or a header; how long an envelope may be is up to who gives it to Read.

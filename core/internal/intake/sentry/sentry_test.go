@@ -467,6 +467,11 @@ func TestBlankLines(t *testing.T) {
 			t.Errorf("%s: %d bytes were read, %v", name, body.read, err)
 		}
 	}
+	// The same for long headers.
+	long := &counting{from: strings.NewReader("{}\n" + strings.Repeat("{\"a\":\""+strings.Repeat("x", maxHeader-100)+"\"}\n{}\n", 200))}
+	if _, _, err := Read(long, now); err != nil || long.read > 400_000 {
+		t.Errorf("long headers: %d bytes were read, %v", long.read, err)
+	}
 	body := &counting{from: strings.NewReader(envelope(`{"message":"x"}`) + blank)}
 	if e, _, err := Read(body, now); err != nil || e == nil || body.read > 10_000 {
 		t.Errorf("after the event: %d bytes were read, %v %v", body.read, e, err)
@@ -475,8 +480,9 @@ func TestBlankLines(t *testing.T) {
 }
 
 // With 8 times the text, time that grows in proportion is 8 times as long, and with the square 64 times. So this
-// does not depend on how fast the machine is. mask looks only at the beginning of a text; its parts are
-// tested alone here.
+// does not depend on how fast the machine is. mask looks only at the beginning of a text; the parts of it that
+// are our own loops are tested alone here. The shapes are not: Go's regexp takes time in proportion, but
+// changes to a slower way of its own for long texts, which looks like more.
 func TestMaskingTakesTimeInProportion(t *testing.T) {
 	parts := []string{
 		"?", "#", "/?", "/ ?", "a?", "/a?b ", "a", "1", "aB3", "a.", "a@", "a@a.", "a%40", "@", "%40", "4242 ", "4242-", "4", " ", "\n", "\\", "\"", "'", ":", "=", ">", "=>", "::", "[", "{", "]", "}",
@@ -487,11 +493,6 @@ func TestMaskingTakesTimeInProportion(t *testing.T) {
 	ways := map[string]func(string){
 		"queries": func(s string) { maskQueries(s) }, "named": func(s string) { maskNamed(s) }, "emails": func(s string) { maskEmails(s) },
 		"words": func(s string) { maskLongWords(s) }, "cards": func(s string) { maskCards(s) },
-		"shapes": func(s string) {
-			for _, x := range slices.Concat(shapes, schemes) {
-				x.mask(s)
-			}
-		},
 	}
 	for name, way := range ways {
 		for _, part := range parts {
@@ -505,7 +506,7 @@ func TestMaskingTakesTimeInProportion(t *testing.T) {
 				}
 				return least
 			}
-			if short, long := best(4_000), best(32_000); long > 30*short+time.Millisecond {
+			if short, long := best(20_000), best(160_000); long > 30*short+5*time.Millisecond {
 				t.Errorf("%s of %q: %v, and %v for 8 times as much", name, part, short, long)
 			}
 		}
