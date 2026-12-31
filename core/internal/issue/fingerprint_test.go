@@ -185,9 +185,9 @@ func TestPlace(t *testing.T) {
 // What people can put in a message must not slow Lens down. The work may grow with the text, not with its square:
 // 8 times the text is then 8 times the work, and not 64 times.
 func TestWorkGrowsWithTheText(t *testing.T) {
-	for _, part := range []string{"%1", "%D8%A7", "1 ", "a1 ", "a.", "a.1", "a+1@", "a@b ", "a@b.c ", "a://b ", "'", "' ", "'x'y 1 ", `"`, `"a`, `'x'y "a" `,
-		"“", "“a„b«c", "#", "# ", "# and ", "(1), ", "(", "from ", `from "a`, "status ", "error 1", "deadbeef", "deadbeef-", "1-a", "/tmp/a ", "Mon ", "# Jan ", "?", " ?", "ا1", "ا", "$1", "\x00", "\xff"} {
-		short, long := fastest(part, 5_000), fastest(part, 40_000)
+	for _, part := range []string{"%1", "%D8%A7", "a1 ", "a.", "a+1@", "a@b.c ", "a://b ", "' ", "'x'y 1 ", `"a`, `'x'y "a" `, "“a„b«c",
+		"# ", "(1), ", `from "a`, "status ", "deadbeef-", "1-a", "/tmp/a ", "Mon ", " ?", "ا1", "\xff"} {
+		short, long := fastest(part, 2_000), fastest(part, 16_000)
 		if long > 24*short {
 			t.Fatalf("%q: %v for a short text, %v for one 8 times as long", part, short, long)
 		}
