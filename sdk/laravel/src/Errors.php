@@ -3,6 +3,7 @@
 namespace Lens\Laravel;
 
 use Illuminate\Database\QueryException;
+use Lens\Message;
 use PDOException;
 use Throwable;
 use WeakMap;
@@ -10,9 +11,6 @@ use WeakMap;
 /** Turns an exception into the `errors` of a message, each exception once. */
 final class Errors
 {
-    private const MAX_PREVIOUS = 10;
-    private const MAX_FRAMES   = 101;   // one more than is sent, which tells Message that some are missing
-
     /** @var WeakMap<Throwable, true> it does not keep them alive, so it does not grow in a long process */
     private WeakMap $known;
 
@@ -26,17 +24,45 @@ final class Errors
         return isset($this->known[$e]);
     }
 
-    /** @return list<array> the exception and the ones that led to it, without those read before */
+    /**
+     * The exception and the ones that led to it, without those read before.
+     *
+     * @return array{errors: list<array>, isCut: bool}
+     */
     public function read(Throwable $e): array
     {
+        $chain = $this->unknown($e);
+        $isCut = count($chain) > Message::MAX_ERRORS;
+        if ($isCut) {
+            // The first says what failed, the last why.
+            $half  = intdiv(Message::MAX_ERRORS, 2);
+            $chain = [...array_slice($chain, 0, $half), ...array_slice($chain, -$half)];
+        }
+
         $errors = [];
-        for (; $e !== null && ! $this->knows($e) && count($errors) < self::MAX_PREVIOUS; $e = $e->getPrevious()) {
+        foreach ($chain as $i => $e) {
+            $errors[] = $this->error($e) + ['cause' => $i > 0];   // of the one before it
+        }
+
+        return ['errors' => $errors, 'isCut' => $isCut];
+    }
+
+    private function error(Throwable $e): array
+    {
+        return [
+            'class'   => self::className($e::class),
+            'message' => $e instanceof QueryException ? Sql::error($e) : Sql::message($e->getMessage()),
+            'frames'  => $this->frames($e),
+        ];
+    }
+
+    /** @return list<Throwable> */
+    private function unknown(?Throwable $e): array
+    {
+        $chain = [];
+        for (; $e !== null && ! $this->knows($e); $e = $e->getPrevious()) {
             $this->known[$e] = true;
-            $errors[] = [
-                'class'   => self::className($e::class),
-                'message' => $e instanceof QueryException ? Sql::error($e) : Sql::message($e->getMessage()),
-                'frames'  => $this->frames($e),
-            ];
+            $chain[] = $e;
             // It says the same as the one before it.
             if ($e instanceof QueryException && $e->getPrevious() instanceof PDOException) {
                 $e = $e->getPrevious();
@@ -44,7 +70,7 @@ final class Errors
             }
         }
 
-        return $errors;
+        return $chain;
     }
 
     /** PHP's trace says for each function where it was called. The format wants each place, and the function it is in. */
@@ -52,7 +78,8 @@ final class Errors
     {
         $place  = ['file' => $e->getFile(), 'line' => $e->getLine()];
         $frames = [];
-        foreach ([...array_slice($e->getTrace(), 0, self::MAX_FRAMES - 1), []] as $call) {
+        // One more than is sent, which tells Message that some are missing.
+        foreach ([...array_slice($e->getTrace(), 0, Message::MAX_FRAMES), []] as $call) {
             $frames[] = $this->place($place) + ['function' => self::functionName($call)];
             $place    = $call;
         }

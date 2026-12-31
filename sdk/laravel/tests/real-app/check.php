@@ -30,12 +30,14 @@ foreach ([
     '/lens/user'       => ['GET /lens/user', 200, 'ok'],
     '/lens/exit'       => ['GET /lens/exit', 200, 'ok'],
     '/lens/memory'     => ['GET /lens/memory', 500, 'failed'],
+    '/lens/old-cache'  => ['GET (no route)', 404, 'ok'],
+    '/lens/invite/[redacted]' => ['GET /lens/invite/{token}', 200, 'ok'],
     '/lens/boot'       => ['GET (no route)', 500, 'failed'],
 ] as $path => $expected) {
     $m = $get($path);
     $same($path, $expected, [$m['name'] ?? null, $m['status'] ?? null, $m['outcome'] ?? null]);
 }
-$same('count', 11, count($messages));
+$same('count', 13, count($messages));
 
 $normal = $get('/lens/normal/7');
 $same('normal: the trace of the caller', '4bf92f3577b34da6a3ce929d0e0e4736', $normal['trace']);
@@ -49,7 +51,7 @@ $same('error: where', ['routes/web.php', '{closure}'], [$first($get('/lens/error
 $same('view: where', ['resources/views/lens-broken.blade.php', 2], [$first($get('/lens/view'))['file'], $first($get('/lens/view'))['line']]);
 $same('sql: one', ['Illuminate\\Database\\UniqueConstraintViolationException'], array_column($get('/lens/sql')['errors'], 'class'));
 $same('sql: message', 'SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: users.email (SQL: insert into "users" ("name", "email", "password") values (?, ...))', $get('/lens/sql')['errors'][0]['message']);
-$same('nothing of the values', 0, preg_match('/Jane|jane@|a-secret/', file_get_contents($argv[1])));
+$same('nothing of the values', 0, preg_match('/Jane|jane@|a-secret|not-for/', file_get_contents($argv[1])));
 $same('user', '2', $get('/lens/user')['user'] ?? null);
 $same('memory: error', 'Symfony\\Component\\ErrorHandler\\Error\\FatalError', $get('/lens/memory')['errors'][0]['class'] ?? null);
 $same('boot: error', 'a provider broke', $get('/lens/boot')['errors'][0]['message'] ?? null);

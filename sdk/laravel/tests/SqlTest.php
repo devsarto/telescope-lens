@@ -24,6 +24,12 @@ final class SqlTest extends TestCase
             'rows'              => ['mysql', 'insert into `a` (`b`, `c`) values (?, ?), (?, ?), (?, ?)', 'insert into `a` (`b`, `c`) values (?, ...), ...'],
             'MySQL escapes'     => ['mysql', "select 'a\\'b', \"c\\\"d\" from t", 'select ?, ? from t'],
             'standard escapes'  => ['pgsql', "select 'C:\\', 'secret' from t", 'select ?, ? from t'],
+            'comments'          => ['mysql', "select 1 /* it's */ + 'secret' -- it's\n, 'secret' # it's\n, 5--3", "select ?   + ?  \n, ?  \n, ?--?"],
+            'standard comments' => ['pgsql', "select a#>'{b}' --it's\n, 'secret' /* it's", "select a#>?  \n, ?"],
+            'no comments'       => ['pgsql', "select '--', 'secret', \"it's\", 'secret', '/*', 'secret'", "select ?, ?, \"it's\", ?, ?, ?"],
+            'PostgreSQL texts'  => ['pgsql', "select E'it\\'s', 'secret', \$\$it's\$\$, 'secret', \$a\$it's \$\$\$a\$, 'secret' where b = \$1", 'select ?, ?, ?, ?, ?, ? where b = $1'],
+            'unknown'           => ['', 'select "secret", \'secret\' from `a`', 'select ?, ? from `a`'],
+            'unknown escapes'   => ['', "select 'it\\'s secret'", '(not sent: the values in it could not be found)'],
             'cut'               => ['mysql', "insert into a values ('one', 'tw", 'insert into a values (?, ?'],
         ];
     }
@@ -47,6 +53,10 @@ final class SqlTest extends TestCase
                 "SQLSTATE[22007]: Invalid datetime format: 1292 Truncated incorrect DOUBLE value: '?'"],
             'MySQL, syntax' => ["SQLSTATE[42000]: Syntax error or access violation: 1064 You have an error in your SQL syntax; check the manual for the right syntax to use near 'secret' at line 1",
                 "SQLSTATE[42000]: Syntax error or access violation: 1064 You have an error in your SQL syntax; check the manual for the right syntax to use near '?' at line 1"],
+            'MySQL, column' => ["SQLSTATE[42S22]: Column not found: 1054 Unknown column 'secret' in 'where clause'",
+                "SQLSTATE[42S22]: Column not found: 1054 Unknown column '?' in 'where clause'"],
+            'MySQL, text' => ["SQLSTATE[HY000]: General error: 1300 Invalid utf8mb4 character string: 'secret'",
+                "SQLSTATE[HY000]: General error: 1300 Invalid utf8mb4 character string: '?'"],
             'MySQL, names stay' => ["SQLSTATE[22001]: String data, right truncated: 1406 Data too long for column 'name' at row 1",
                 "SQLSTATE[22001]: String data, right truncated: 1406 Data too long for column 'name' at row 1"],
             'PostgreSQL, duplicate' => ["SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email\"\nDETAIL:  Key (lower(email))=(a) (b@c.d) already exists.",
@@ -79,6 +89,18 @@ final class SqlTest extends TestCase
     {
         $e = new QueryException('testing', 'select ?', ['jane'], new PDOException("SQLSTATE[23000]: 1062 Doppelter Eintrag 'jane' für Schlüssel 'users.email'"));
         self::assertSame("SQLSTATE[23000]: 1062 Doppelter Eintrag '?' für Schlüssel 'users.email' (SQL: select ?)", Sql::error($e));
+    }
+
+    public function test_the_driver_is_known_from_the_connection(): void
+    {
+        $name = 'testing::read';
+        $e = new QueryException($name, 'select "a", \'x\'', [], new PDOException('SQLSTATE[HY000]: broken'));
+        self::assertSame('SQLSTATE[HY000]: broken (SQL: select "a", ?)', Sql::error($e));
+        DB::connection('testing');
+        config(['database.connections.testing' => null]);   // one that was made while running is not in there
+        self::assertSame('SQLSTATE[HY000]: broken (SQL: select "a", ?)', Sql::error($e));
+        $e = new QueryException('gone', 'select "a"', [], new PDOException('SQLSTATE[HY000]: broken'));
+        self::assertSame('SQLSTATE[HY000]: broken (SQL: select ?)', Sql::error($e));
     }
 
     public function test_an_sql_error_never_carries_a_value(): void

@@ -2,14 +2,24 @@
 
 namespace Lens\Laravel\Tests;
 
+use GuzzleHttp\Psr7\Request as PsrRequest;
+use GuzzleHttp\Psr7\Response as PsrResponse;
+use GuzzleHttp\TransferStats;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Lens\Inbox;
+use Lens\Laravel\RecordRequest;
+use Lens\Laravel\Work;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
@@ -52,6 +62,65 @@ final class RequestTest extends TestCase
         self::assertSame(['warning: stock is low, tell [email]', 'POST https://api.example.com/charges 402'], array_column($m['timeline'], 'text'));
         self::assertGreaterThanOrEqual(0, $m['timeline'][0]['at']);
         self::assertLessThanOrEqual($m['ms'], $m['timeline'][5]['at']);
+    }
+
+    public function test_times_are_in_milliseconds_and_added_up(): void
+    {
+        Route::get('/times', static function (): string {
+            foreach ([1.5, 2.25] as $ms) {
+                event(new QueryExecuted('select 1', [], $ms, DB::connection()));
+            }
+            $response = new ClientResponse(new PsrResponse(204));
+            $response->transferStats = new TransferStats(new PsrRequest('GET', '/'), null, 0.25);
+            event(new ResponseReceived(new ClientRequest(new PsrRequest('GET', 'https://api.example.com/a#b')), $response));
+            usleep(20_000);
+
+            return 'ok';
+        });
+        $this->get('/times');
+        $m = $this->message();
+        self::assertSame(3.75, $m['queries'][0]['ms']);
+        self::assertSame([1.5, 2.25, 250], array_column($m['timeline'], 'ms'));
+        // "at" is when it began: 250 ms before it ended, and here that is before the request.
+        self::assertEqualsWithDelta(-250, $m['timeline'][2]['at'], $m['ms'] + 1);
+        self::assertGreaterThanOrEqual(20, $m['ms']);
+        self::assertLessThan(2000, $m['ms']);
+        self::assertSame('GET https://api.example.com/a 204', $m['timeline'][2]['text']);
+    }
+
+    public function test_it_is_the_outermost_middleware(): void
+    {
+        // Laravel's own ones answer some requests themselves, such as this one of a browser.
+        config(['cors' => ['paths' => ['*'], 'allowed_methods' => ['*'], 'allowed_origins' => ['*'], 'allowed_headers' => ['*'], 'allowed_origins_patterns' => [], 'exposed_headers' => [], 'max_age' => 0, 'supports_credentials' => false]]);
+        $this->call('OPTIONS', '/orders', server: ['HTTP_ORIGIN' => 'https://example.com', 'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST'])->assertNoContent();
+        self::assertSame('OPTIONS (no route)', $this->message()['name']);
+    }
+
+    public function test_a_secret_in_the_path_is_masked_by_the_name_of_its_parameter(): void
+    {
+        Route::get('/invite/{team}/{token}', static fn (): string => 'ok');
+        Route::get('/file-{accessToken}.pdf', static fn (): string => 'ok');
+        $this->get('/invite/blue/ab%20c-1');
+        $this->get('/file-xyz.pdf');
+        $this->get('/invite/blue');
+        self::assertSame(['/invite/blue/[redacted]', '/file-[redacted].pdf', '/invite/blue'], array_column($this->messages(), 'path'));
+    }
+
+    public function test_an_error_page_may_take_more_room_than_others(): void
+    {
+        Route::get('/a', static fn (): string => 'ok');
+        Route::get('/e', static fn (): never => throw new RuntimeException('e'));
+        $this->get('/a');
+        $this->messages();
+        $file = fopen($this->inbox . '/' . Inbox::FILE, 'w');
+        ftruncate($file, 64 * 1024 * 1024);
+        $this->get('/a');
+        $this->get('/e');
+        report(new RuntimeException('outside'));
+        self::assertSame('m', file_get_contents($this->inbox . '/' . Inbox::DROPPED));
+        unlink($this->inbox . '/' . Inbox::DROPPED);
+        file_put_contents($this->inbox . '/' . Inbox::FILE, file_get_contents($this->inbox . '/' . Inbox::FILE, offset: 64 * 1024 * 1024));
+        self::assertSame(['request', 'error'], array_column($this->messages(), 'kind'));
     }
 
     public function test_a_request_without_a_route_does_not_make_new_names(): void
@@ -196,7 +265,7 @@ final class RequestTest extends TestCase
     {
         Route::get('/busy', static function (): string {
             for ($i = 0; $i < 3000; $i++) {
-                DB::getEventDispatcher()->dispatch(new \Illuminate\Database\Events\QueryExecuted("select {$i} as c{$i}", [], 0.1, DB::connection()));
+                DB::getEventDispatcher()->dispatch(new QueryExecuted("select {$i} as c{$i}", [], 0.1, DB::connection()));
             }
             for ($i = 0; $i < 30; $i++) {
                 report(new RuntimeException("number {$i}"));
@@ -212,7 +281,15 @@ final class RequestTest extends TestCase
         self::assertTrue($m['details_dropped']);
         self::assertSame('select ? as c2999', end($m['queries'])['sql']);
         self::assertSame('number 29', end($m['errors'])['message']);
-        self::assertSame(count($m['errors']) - 1, end($m['timeline'])['ref']);
+        self::assertSame(range(0, 9), array_column(array_filter($m['timeline'], static fn (array $step): bool => $step['type'] === 'error'), 'ref'));
+
+        $before = memory_get_usage();
+        $work   = new Work;
+        for ($i = 0; $i < 5000; $i++) {
+            $work->query("select {$i}" . str_repeat(' ', 1000), 1.0, 'sqlite');
+        }
+        self::assertLessThan(3_000_000, memory_get_usage() - $before);
+        unset($work);
 
         for ($i = 0; $i < 20; $i++) {
             $this->get('/busy');

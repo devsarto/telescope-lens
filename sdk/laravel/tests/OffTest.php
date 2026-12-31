@@ -4,7 +4,7 @@ namespace Lens\Laravel\Tests;
 
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
-use Lens\Laravel\Recorder;
+use Lens\Laravel\Requests;
 use Lens\Laravel\RecordRequest;
 use RuntimeException;
 
@@ -19,7 +19,7 @@ final class OffTest extends TestCase
     public function test_off_nothing_is_registered(): void
     {
         self::assertFalse($this->app['events']->hasListeners(QueryExecuted::class));
-        self::assertFalse($this->app->bound(Recorder::class));
+        self::assertFalse($this->app->bound(Requests::class));
         self::assertFalse($this->app->make(Kernel::class)->hasMiddleware(RecordRequest::class));
         $this->get('/');
         report(new RuntimeException('x'));

@@ -10,6 +10,28 @@ use Illuminate\Database\QueryException;
  */
 final class Sql
 {
+    private const MAX_BYTES = 16_000;
+
+    private const NOT_SENT = '(not sent: the values in it could not be found)';
+
+    /*
+     * What to look for in a statement, from left to right: a quote in a comment does not begin a text, and
+     * "--" in a text does not begin a comment. A text or a comment without its end was cut.
+     * (*SKIP)(*FAIL) keeps what stands before it: names.
+     */
+    private const COMMENT       = '\/\*(?:[^*]++|\*(?!\/))*+(?:\*\/)?';
+    private const BACKTICK_NAME = '`(?:[^`]++|``)*+`?(*SKIP)(*FAIL)';
+
+    /** Only MySQL has \' in every text, and texts in double quotes. */
+    private const MYSQL = '/' . self::COMMENT . '|--(?=\s|$)[^\n]*+|#[^\n]*+|' . self::BACKTICK_NAME
+        . '|\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'?|"(?:[^"\\\\]++|\\\\.|"")*+"?/s';
+
+    /** Elsewhere \' is only in E'...', and PostgreSQL has $$...$$ and $any$...$any$ too. */
+    private const TEXT = self::COMMENT . '|--[^\n]*+|' . self::BACKTICK_NAME
+        . '|(?<!\w)E\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'?|\'(?:[^\']++|\'\')*+\'?|(?<![\w$])\$((?:[a-z_]\w*+)?+)\$.*?(?:\$\1\$|\z)';
+    private const STANDARD = '/' . self::TEXT . '|"(?:[^"]++|"")*+"?(*SKIP)(*FAIL)/is';
+    private const UNKNOWN  = '/' . self::TEXT . '|"(?:[^"]++|"")*+"?/is';   // a name or a text
+
     /** The last part of Laravel's message: the statement, with the values in it. */
     private const LARAVEL = '/ \((?:Connection: [^\r\n]{0,1000}?, )?SQL: .*/s';
 
@@ -17,10 +39,12 @@ final class Sql
     private const VALUES = [
         // MySQL: Duplicate entry 'x' for key 'users_email_unique'. Incorrect integer value: 'x' for column 'age' at row 1
         '/\'.*\'(?= for (?:key|column|function)\b)/s'        => "'?'",
-        // MySQL: Truncated incorrect DOUBLE value: 'x'
-        '/(?<=value: )\'(?!\?\').*\'/s'                      => "'?'",
+        // MySQL: Truncated incorrect DOUBLE value: 'x'. Invalid utf8mb4 character string: 'x'
+        '/(?<=value: |string: )\'(?!\?\').*\'/s'             => "'?'",
         // MySQL: BIGINT UNSIGNED value is out of range in '(`shop`.`products`.`stock` - 5)'
         '/(?<= out of range in )\'.*\'/s'                    => "'?'",
+        // MySQL: Unknown column 'x' in 'where clause'. A text without quotes is taken for a column.
+        '/(?<=Unknown column )\'.*\'(?= in \')/s'            => "'?'",
         // All three: syntax error at or near "x"
         '/(?<=near )(["\']).*\1/s'                           => '$1?$1',
         // PostgreSQL: Key (email)=(x) already exists.
@@ -35,26 +59,39 @@ final class Sql
     public static function statement(string $sql, ?string $driver): string
     {
         $isMySql = $driver === 'mysql' || $driver === 'mariadb';
-        $sql     = preg_replace([
-            // Text. Only MySQL has \' in it, and text in double quotes: elsewhere those are names.
-            // Without its closing quote it was cut.
-            $isMySql ? '/\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'?|"(?:[^"\\\\]++|\\\\.|"")*+"?/s' : '/\'(?:[^\']++|\'\')*+\'?/',
+        $isKnown = $isMySql || in_array($driver, ['pgsql', 'sqlite', 'sqlsrv'], true);
+        if (! $isKnown && strpbrk($sql, '\\#') !== false) {
+            return self::NOT_SENT;   // where a text or a comment ends depends on the database
+        }
+        $sql = preg_replace_callback(
+            $isMySql ? self::MYSQL : ($isKnown ? self::STANDARD : self::UNKNOWN),
+            static fn (array $match): string => str_contains('/-#', $match[0][0]) ? ' ' : '?',
+            $sql,
+        );
+        $sql = $sql === null ? null : preg_replace([
             // A number, but not in a name (users2, "2fa", $1).
             '/(?<![\w.$"`\]:])\d++(?:\.\d++)?(?![\w"`\[])/',
             '/\(\s*+\?(?:\s*+,\s*+\?)++\s*+\)/',
             '/(\((?:\?|\?, \.\.\.)\))(?:\s*+,\s*+\((?:\?|\?, \.\.\.)\))++/',
-        ], ['?', '?', '(?, ...)', '$1, ...'], $sql);
+        ], ['?', '(?, ...)', '$1, ...'], $sql);
 
-        return $sql ?? '(a statement that could not be cleaned)';
+        return $sql === null ? self::NOT_SENT : trim($sql);
     }
 
     /** What the database said, and the statement. */
     public static function error(QueryException $e): string
     {
-        $driver = config('database.connections.' . $e->getConnectionName() . '.driver');
-        $said   = $e->getPrevious()?->getMessage() ?? $e->getMessage();
+        $said = $e->getPrevious()?->getMessage() ?? $e->getMessage();
 
-        return self::message($said, $e->getBindings()) . ' (SQL: ' . self::statement(substr($e->getSql(), 0, 16_000), $driver) . ')';
+        return self::message($said, $e->getBindings()) . ' (SQL: ' . self::statement(substr($e->getSql(), 0, self::MAX_BYTES), self::driverOf($e)) . ')';
+    }
+
+    private static function driverOf(QueryException $e): ?string
+    {
+        $name = explode('::', (string) $e->getConnectionName())[0];   // "mysql::read"
+        $open = app('db')->getConnections();
+
+        return isset($open[$name]) ? $open[$name]->getDriverName() : config("database.connections.{$name}.driver");
     }
 
     /** Any text, without the values when it came from a database: applications log such messages, and put them in their own. */
@@ -74,7 +111,7 @@ final class Sql
         }
         $text = preg_replace(array_keys(self::VALUES), array_values(self::VALUES), $text);
         if ($text === null) {
-            return 'SQLSTATE: the message could not be cleaned';
+            return 'SQLSTATE: ' . self::NOT_SENT;
         }
         // PostgreSQL goes on with the whole row, the parameters and the statement. Only which key it was is kept.
         [$first, $more] = [...explode("\n", $text, 2), ''];

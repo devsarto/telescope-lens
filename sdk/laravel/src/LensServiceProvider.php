@@ -14,17 +14,41 @@ use Throwable;
 
 final class LensServiceProvider extends ServiceProvider
 {
+    private const CONFIG = __DIR__ . '/../config/lens.php';
+
     /** Not in boot(): this way an error in the boot of another provider is seen too. */
     public function register(): void
     {
-        $this->mergeConfigFrom(__DIR__ . '/../config/lens.php', 'lens');
-        $config = $this->app['config']['lens'];
-        if (! $config['enabled']) {
-            return;
-        }
+        // Also when it goes wrong, the application starts, and `artisan config:clear` can put it right.
+        Recorder::safely(function (): void {
+            $this->mergeConfigFrom(self::CONFIG, 'lens');
+            $config = $this->settings();
+            if ($config['enabled']) {
+                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath())), (array) $config['ignore_paths']);
+            }
+        });
+    }
 
-        $recorder = new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath()), $config['ignore_paths']);
-        $this->app->instance(Recorder::class, $recorder);
+    public function boot(): void
+    {
+        if ($this->app->runningInConsole()) {
+            $this->publishes([self::CONFIG => $this->app->configPath('lens.php')], 'lens-config');
+        }
+    }
+
+    /** A configuration that was cached before this package was installed has none of these. */
+    private function settings(): array
+    {
+        $config = array_filter((array) $this->app['config']['lens'], static fn (mixed $value): bool => $value !== null);
+
+        return isset($config['enabled'], $config['inbox'], $config['ignore_paths']) ? $config : $config + require self::CONFIG;
+    }
+
+    /** @param list<string> $ignorePaths */
+    private function record(Recorder $recorder, array $ignorePaths): void
+    {
+        $requests = new Requests($recorder, $ignorePaths);
+        $this->app->instance(Requests::class, $requests);
         $this->listen($recorder);
         $this->callAfterResolving(Kernel::class, static function (object $kernel): void {
             if (method_exists($kernel, 'prependMiddleware')) {
@@ -34,18 +58,12 @@ final class LensServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole() || isset($_SERVER['LARAVEL_OCTANE'])) {
             // One process, many requests. Last, so that what others do after the response is seen.
-            $this->app->booted(fn () => $this->app->terminating(static fn () => Recorder::safely($recorder->flush(...))));
+            $this->app->booted(fn () => $this->app->terminating(static fn () => Recorder::safely($requests->flush(...))));
         } else {
-            // One process, one request. This also runs after exit(), dd() and a fatal error, when Laravel's terminate does not.
-            $recorder->open();
-            register_shutdown_function(static fn () => Recorder::safely($recorder->shutdown(...)));
-        }
-    }
-
-    public function boot(): void
-    {
-        if ($this->app->runningInConsole()) {
-            $this->publishes([__DIR__ . '/../config/lens.php' => $this->app->configPath('lens.php')], 'lens-config');
+            // One process, one request. Providers run queries before it is known, so this begins at once. It also
+            // ends after exit(), dd() and a fatal error, when Laravel's terminate does not run.
+            $recorder->begin();
+            register_shutdown_function(static fn () => Recorder::safely($requests->shutdown(...)));
         }
     }
 
@@ -63,16 +81,35 @@ final class LensServiceProvider extends ServiceProvider
             Recorder::safely(static fn () => $recorder->http($event));
         });
 
-        $report = static function (object $handler) use ($recorder): void {
+        $error = static function (Throwable $e) use ($recorder): void {
+            Recorder::safely(static fn () => $recorder->error($e));
+        };
+        $report = static function (object $handler) use ($error): void {
             if (method_exists($handler, 'reportable')) {
-                $handler->reportable(static function (Throwable $e) use ($recorder): void {
-                    Recorder::safely(static fn () => $recorder->error($e));
+                $handler->reportable($error);
+            }
+        };
+        // An exception with a report() method reports itself, and Laravel tells nobody else. This question is asked
+        // just before. Laravel has it since 12.24.
+        $ownReport = static function (object $handler) use ($error): void {
+            if (method_exists($handler, 'dontReportWhen')) {
+                $handler->dontReportWhen(static function (Throwable $e) use ($error): bool {
+                    if (method_exists($e, 'report')) {
+                        $error($e);
+                    }
+
+                    return false;
                 });
             }
         };
-        // "resolving" comes before the application's own callbacks, which can stop the ones after them.
-        $this->app->resolved(ExceptionHandler::class)
-            ? $report($this->app->make(ExceptionHandler::class))
-            : $this->app->resolving(ExceptionHandler::class, $report);
+        if ($this->app->resolved(ExceptionHandler::class)) {
+            $report($this->app->make(ExceptionHandler::class));
+            $ownReport($this->app->make(ExceptionHandler::class));
+        } else {
+            // Before the application's own callbacks, which can stop the ones after them,
+            $this->app->resolving(ExceptionHandler::class, $report);
+            // and after them, because it must not see what the application does not report.
+            $this->app->afterResolving(ExceptionHandler::class, $ownReport);
+        }
     }
 }

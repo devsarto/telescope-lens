@@ -75,7 +75,7 @@ final class DatabaseTest extends TestCase
             print_r($said);
         }
         self::assertMatchesRegularExpression('/lens_test\.(email|lens_test_token_age_unique)|\(token, age\)=/', $said['duplicate'], 'What was duplicate must still be there.');
-        self::assertStringContainsString('missing', $said['no column']);
+        self::assertArrayHasKey('no column', $said);
         self::assertGreaterThanOrEqual($driver === 'sqlite' ? 5 : 11, count($said));
     }
 

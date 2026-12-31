@@ -11,7 +11,8 @@ $get = static function (int $port, string $path): array {
     curl_exec($curl);
     $answered = (hrtime(true) - $start) / 1e6;
     if (($status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE)) !== ($path === '/lens/error' ? 500 : 200)) {
-        exit("{$path} on {$port}: status {$status}\n");
+        echo "{$path} on {$port}: status {$status}\n";
+        exit(1);
     }
     while (($all = (string) @file_get_contents('/dev/shm/time')) === '' || ! str_ends_with($all, "\n")) {
         usleep(100);
@@ -44,6 +45,11 @@ foreach ([['normal page', '/lens/normal/7', 8001, 1500], ['error page', '/lens/e
     foreach (['until the response', 'all, after it included'] as $place => $what) {
         [$a, $b] = [array_column($without, $place), array_column($with, $place)];
         $added    = array_map(static fn (float $with, float $without): float => $with - $without, $b, $a);
+        $isSlow   = ($isSlow ?? false) || ($port === 8001 && $at($added, 0.5) >= 1);
         printf("%-24s%-24s %6.2f / %6.2f   %6.2f / %6.2f   %+.2f / %+.2f\n", $name, $what, $at($a, 0.5), $at($a, 0.95), $at($b, 0.5), $at($b, 0.95), $at($added, 0.5), $at($b, 0.95) - $at($a, 0.95));
     }
+}
+if ($isSlow) {
+    echo "Too slow: a page must take less than 1 ms longer.\n";
+    exit(1);
 }

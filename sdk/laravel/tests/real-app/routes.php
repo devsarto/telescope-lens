@@ -17,6 +17,7 @@ Route::get('/lens/normal/{id}', function (int $id) {
     return "order {$id}";
 });
 Route::get('/lens/error', fn () => throw new RuntimeException('it broke'));
+Route::get('/lens/invite/{token}', fn () => 'welcome');
 Route::get('/lens/view', fn () => view('lens-broken'));
 Route::get('/lens/validation', fn (Request $request) => $request->validate(['name' => 'required']));
 Route::get('/lens/sql', function () {

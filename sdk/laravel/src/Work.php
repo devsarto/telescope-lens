@@ -2,16 +2,15 @@
 
 namespace Lens\Laravel;
 
+use Lens\Message;
+
 /**
- * What happened during one request, kept in memory with a limit on everything. Past a limit the
+ * What happened during one piece of work, kept in memory with a limit on everything. Past a limit the
  * oldest goes: the last steps are the nearest to the error.
  */
 final class Work
 {
-    private const MAX_QUERIES = 200;   // different statements
-    private const MAX_ERRORS  = 10;
-    private const MAX_STEPS   = 501;   // one more than is sent, which tells Message that some are missing
-    private const MAX_TEXT    = 16_000;   // bytes of a statement or a log line. Much is masked before it is cut to its final length
+    private const MAX_TEXT = 16_000;   // bytes of a statement or a log line. Much is masked before it is cut to its final length
 
     /** @var array<string, array{n: int, ms: float, driver: string}> by statement */
     private array $queries = [];
@@ -24,36 +23,42 @@ final class Work
 
     private int $errorCount = 0;
 
+    /** Whether something is missing. */
+    private bool $isCut = false;
+
     public function query(string $sql, float $ms, string $driver): void
     {
         $sql = self::cut($sql);
         $this->queries[$sql] ??= ['n' => 0, 'ms' => 0.0, 'driver' => $driver];
         $this->queries[$sql]['n']++;
         $this->queries[$sql]['ms'] += $ms;
-        self::trim($this->queries, self::MAX_QUERIES);
+        $this->trim($this->queries, Message::MAX_QUERIES);
         $this->step('query', $sql, $ms);
     }
 
     /** @param non-empty-list<array> $errors a reported one, and the ones that led to it */
-    public function errors(array $errors): void
+    public function errors(array $errors, bool $isCut): void
     {
         $this->step('error', $this->errorCount);
         foreach ($errors as $error) {
             $this->errors[$this->errorCount++] = $error;
         }
-        self::trim($this->errors, self::MAX_ERRORS);
+        $this->trim($this->errors, Message::MAX_ERRORS);
+        $this->isCut = $this->isCut || $isCut;
     }
 
     public function step(string $type, string|int $of, float $ms = 0): void
     {
         $this->steps[] = ['type' => $type, 'at' => microtime(true) * 1000 - $ms, 'ms' => $ms, 'of' => is_string($of) ? self::cut($of) : $of];
-        self::trim($this->steps, self::MAX_STEPS);
+        $this->trim($this->steps, Message::MAX_STEPS);
     }
 
-    /** @return array{queries: list<array>, errors: list<array>, timeline: list<array>} as Message wants them */
+    /** @return array{queries: list<array>, errors: list<array>, timeline: list<array>, details_dropped: bool} as Message wants them */
     public function toArray(float $startedAt): array
     {
-        $errors = array_slice($this->errors, -self::MAX_ERRORS, null, true);
+        // Of too many queries and steps Message keeps the last, but of too many errors the first.
+        $errors  = array_slice($this->errors, -Message::MAX_ERRORS, null, true);
+        $isCut   = $this->isCut || count($errors) < count($this->errors);
         // Statements that differ only in the values written into them are one.
         $queries = $places = [];
         foreach ($this->queries as $sql => $query) {
@@ -78,7 +83,7 @@ final class Work
                 : ['text' => Sql::message((string) $step['of'])]);
         }
 
-        return ['queries' => array_values($queries), 'errors' => array_values($errors), 'timeline' => $timeline];
+        return ['queries' => array_values($queries), 'errors' => array_values($errors), 'timeline' => $timeline, 'details_dropped' => $isCut];
     }
 
     private static function cut(string $text): string
@@ -87,10 +92,11 @@ final class Work
     }
 
     /** Only at twice the limit, so that a long list is not copied at every step. */
-    private static function trim(array &$list, int $limit): void
+    private function trim(array &$list, int $limit): void
     {
         if (count($list) > 2 * $limit) {
             $list = array_slice($list, -$limit, null, true);
+            $this->isCut = true;
         }
     }
 }

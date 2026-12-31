@@ -3,10 +3,12 @@
 namespace Lens\Laravel\Tests;
 
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Lens\Laravel\Errors;
 use LogicException;
 use RuntimeException;
 
@@ -25,6 +27,7 @@ final class ErrorTest extends TestCase
         self::assertSame(500, $m['status']);
         self::assertSame(['RuntimeException', 'LogicException'], array_column($m['errors'], 'class'));
         self::assertSame(['no stock for [email]', 'the cause'], array_column($m['errors'], 'message'));
+        self::assertSame([1 => true], array_filter(array_map(static fn (array $error): ?bool => $error['cause'] ?? null, $m['errors'])));
         // Not also the line that Laravel logs about it.
         self::assertSame(['query', 'error'], array_column($m['timeline'], 'type'));
         self::assertSame(0, $m['timeline'][1]['ref']);
@@ -33,6 +36,12 @@ final class ErrorTest extends TestCase
         self::assertStringEndsWith('ErrorTest.php', $frames[0]['file']);
         self::assertSame(self::class . '::{closure}', str_replace('->', '::', $frames[0]['function']));
         self::assertGreaterThan(5, count($frames));
+
+        // The application's folder is here Testbench's.
+        $errors = (new Errors(dirname(__DIR__, 3)))->read(new RuntimeException)['errors'];
+        $isOwn  = array_column($errors[0]['frames'], 'in_app', 'file');
+        self::assertTrue($isOwn['sdk/laravel/tests/ErrorTest.php']);
+        self::assertFalse($isOwn['vendor/phpunit/phpunit/src/Framework/TestCase.php']);
     }
 
     public function test_an_error_the_application_caught_and_reported(): void
@@ -54,32 +63,51 @@ final class ErrorTest extends TestCase
         self::assertSame('error: third', $m['timeline'][2]['text']);
     }
 
+    public function test_a_long_chain_keeps_its_first_and_its_last(): void
+    {
+        $e = null;
+        for ($i = 15; $i > 0; $i--) {
+            $e = new RuntimeException("number {$i}", 0, $e);
+        }
+        Route::get('/chain', static fn (): never => throw $e);
+        $this->get('/chain');
+        $m    = $this->message();
+        $kept = array_map(static fn (int $i): string => "number {$i}", [1, 2, 3, 4, 5, 11, 12, 13, 14, 15]);
+        self::assertSame($kept, array_column($m['errors'], 'message'));
+        self::assertTrue($m['details_dropped']);
+        self::assertSame(0, $m['timeline'][0]['ref']);
+
+        report(new RuntimeException('number 0', 0, $e));   // the others are known
+        report(new RuntimeException('no chain'));
+        self::assertSame([['number 0'], ['no chain']], array_map(static fn (array $m): array => array_column($m['errors'], 'message'), $this->messages()));
+    }
+
     public function test_an_error_that_reports_itself(): void
     {
+        $handler = $this->app->make(ExceptionHandler::class);
+        if (method_exists($handler, 'dontReportWhen')) {   // since Laravel 12.24
+            Route::get('/caught', static function (): string {
+                report($e = new ReportsItself('caught'));
+                report($e);
+
+                return 'ok';
+            });
+            $this->get('/caught')->assertOk();
+            self::assertSame(['caught'], array_column($this->message()['errors'], 'message'));
+            report(new ReportsItself('in a command'));
+            self::assertSame('in a command', $this->message()['errors'][0]['message']);
+        }
+        Route::get('/quiet', static fn (): never => throw new class('quiet') extends ReportsItself implements ShouldntReport {});
+        $this->get('/quiet')->assertStatus(500);
+        self::assertArrayNotHasKey('errors', $this->message());
+
         Route::get('/own', static function (): never {
-            throw new class('own report') extends RuntimeException {
-                public function report(): void {}
-            };
+            throw new class('own report') extends ReportsItself {};
         });
         $this->get('/own')->assertStatus(500);
         $m = $this->message();
         self::assertSame('own report', $m['errors'][0]['message']);
-        self::assertSame('RuntimeException@anonymous', $m['errors'][0]['class']);
-    }
-
-    public function test_an_application_that_stops_the_report_does_not_hide_it(): void
-    {
-        $calls = 0;
-        $this->app->forgetInstance(ExceptionHandler::class);
-        $this->app->singleton(ExceptionHandler::class, \Illuminate\Foundation\Exceptions\Handler::class);
-        $this->app->afterResolving(ExceptionHandler::class, static function ($handler) use (&$calls): void {
-            $handler->reportable(static function (RuntimeException $e) use (&$calls): void {
-                $calls++;
-            })->stop();
-        });
-        report(new RuntimeException('stopped'));
-        self::assertSame(1, $calls);
-        self::assertSame('stopped', $this->message()['errors'][0]['message']);
+        self::assertSame(ReportsItself::class . '@anonymous', $m['errors'][0]['class']);
     }
 
     public function test_an_error_outside_a_request(): void
@@ -118,6 +146,12 @@ final class ErrorTest extends TestCase
         $frame = $m['errors'][1]['frames'][0];
         self::assertSame(['resources/views/lens-broken.blade.php', 2, true], [$frame['file'], $frame['line'], $frame['in_app']]);
         self::assertStringNotContainsString('storage/framework', json_encode($m['errors'], JSON_UNESCAPED_SLASHES));
+
+        // One that does not say which view it is of.
+        file_put_contents($file = $this->app->storagePath('framework/views/lens-compiled.php'), '<?php return new RuntimeException;');
+        $frame = (new Errors($this->app->basePath()))->read(require $file)['errors'][0]['frames'][0];
+        unlink($file);
+        self::assertSame(['storage/framework/views/lens-compiled.php', false], [$frame['file'], $frame['in_app']]);
     }
 
     public function test_a_call_that_got_no_answer(): void

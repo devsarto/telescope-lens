@@ -1,12 +1,12 @@
 #!/bin/sh
 # What the package adds to a page of a real application, under PHP-FPM and nginx with opcache: run.sh [laravel]
-# Needs Docker and Composer. Takes about 2 minutes. Run it on a machine that does nothing else.
+# Fails at 1 ms or more, except for the first page of a worker. Needs Docker and Composer. Takes about 2 minutes. Run it on a machine that does nothing else.
 set -eu
 laravel=${1:-13}
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 name="lens-bench-$$"
-trap 'docker rm -f "$name" > /dev/null 2>&1 || true; docker run --rm -v "$work:/apps" php:8.4-fpm-alpine sh -c "rm -rf /apps/*"; rm -rf "$work"' EXIT
+trap 'docker rm -f "$name" > /dev/null 2>&1 || true; docker rmi lens-bench > /dev/null 2>&1 || true; docker run --rm -v "$work:/apps" php:8.4-fpm-alpine sh -c "rm -rf /apps/*"; rm -rf "$work"' EXIT
 
 "$here/../real-app/make.sh" "$laravel" "$work/with"
 cp -r "$work/with" "$work/without"
