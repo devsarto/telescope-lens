@@ -64,16 +64,39 @@ func createPrivate(path string) error {
 	return file.Close()
 }
 
-// prepare changes the file itself only after upgrade has seen that it is ours.
+// prepare changes the file, its mode too, only after it has seen that it is ours.
 func prepare(db *sql.DB, path string, steps []string) error {
-	if err := upgrade(db, steps); err != nil {
+	h, err := scanHeader(db.QueryRow(readHeader))
+	if err != nil {
 		return err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := h.check(len(steps)); err != nil {
+		return err
+	}
+	if err := makePrivate(path); err != nil {
+		return err
+	}
+	// SQLite opens a file without write permission for reading only, and stays with that. Closing the
+	// connection makes the next statement open the files again.
+	db.SetMaxIdleConns(0)
+	db.SetMaxIdleConns(1)
+
+	if err := upgrade(db, steps); err != nil {
 		return err
 	}
 	if err := turnOnWAL(db); err != nil {
 		return fmt.Errorf("turn on WAL: %w", err)
+	}
+	return nil
+}
+
+// makePrivate includes SQLite's two helper files, which copy the mode of the first when they are made
+// and stay behind when the program is killed.
+func makePrivate(path string) error {
+	for _, file := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(file, 0o600); err != nil && !(file != path && errors.Is(err, fs.ErrNotExist)) {
+			return err
+		}
 	}
 	return nil
 }

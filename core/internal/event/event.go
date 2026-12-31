@@ -45,7 +45,7 @@ type Event struct {
 
 	// DetailsDropped says that there was more than is kept here. The SDK sets it when it leaves out
 	// Timeline, Queries, Input or the errors after the first to fit the line, Check when it drops
-	// Queries, Timeline or Input because they break a rule.
+	// Queries, Timeline, Input or a Cause because they break a rule.
 	DetailsDropped bool `json:"details_dropped"`
 }
 
@@ -65,6 +65,8 @@ type Error struct {
 	Class   string  `json:"class"`
 	Message string  `json:"message"`
 	Frames  []Frame `json:"frames"`
+	// Cause says that this error led to the one before it in the list. Never set on the first.
+	Cause bool `json:"cause"`
 }
 
 type Frame struct {
