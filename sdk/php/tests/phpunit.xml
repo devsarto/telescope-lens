@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="../../../vendor/autoload.php" colors="true" cacheDirectory="../../../.phpunit.cache"
+         failOnWarning="true" failOnNotice="true" failOnDeprecation="true" failOnRisky="true">
+    <testsuites>
+        <testsuite name="sdk/php">
+            <directory>.</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

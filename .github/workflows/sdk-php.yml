@@ -1,0 +1,45 @@
+name: PHP SDK
+
+on:
+  push:
+    branches: [main]
+    paths: ['sdk/php/**', 'protocol/**', 'core/internal/event/**', 'composer.json', '.github/workflows/sdk-php.yml']
+  pull_request:
+    paths: ['sdk/php/**', 'protocol/**', 'core/internal/event/**', 'composer.json', '.github/workflows/sdk-php.yml']
+
+concurrency:
+  group: sdk-php-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: composer install --no-interaction --no-progress
+      - name: Make a very small disk
+        run: |
+          sudo mkdir /mnt/small
+          sudo mount -t tmpfs -o size=256k,mode=1777 tmpfs /mnt/small
+      - name: Tests
+        run: vendor/bin/phpunit -c sdk/php/tests --fail-on-skipped
+        env:
+          LENS_SMALL_DISK: /mnt/small
+      - name: The core reads every message
+        run: sdk/php/tests/check-with-core.sh

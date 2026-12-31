@@ -1,0 +1,183 @@
+<?php
+
+namespace Lens\Tests;
+
+use Lens\Mask;
+use Lens\Message;
+use PHPUnit\Framework\TestCase;
+
+final class MessageTest extends TestCase
+{
+    private const APP = ['release' => '1.4.0', 'environment' => 'production', 'sdk' => ['name' => 'lens-php', 'version' => '2.0.0']];
+
+    /** Every message made here is also read by the core's own parser: see check-with-core.sh. */
+    private static function make(array $data): array
+    {
+        $line    = Message::line($data + ['app' => self::APP]);
+        $message = Format::check($line);
+        if (($file = getenv('LENS_MESSAGES')) !== false) {
+            file_put_contents($file, $line . "\n", FILE_APPEND);
+        }
+
+        return $message;
+    }
+
+    public function test_a_request_with_everything(): void
+    {
+        $data = [
+            'kind' => 'request', 'time' => 1798740000123, 'trace' => '4bf92f3577b34da6a3ce929d0e0e4736', 'name' => 'GET /orders/{id}',
+            'path' => '/orders/7', 'outcome' => 'failed', 'status' => 500, 'ms' => 84.213, 'user' => 42,
+            'input' => ['coupon' => 'SPRING', 'card' => '4242 4242 4242 4242'],
+            'errors' => [['class' => 'PaymentDeclined', 'message' => 'No card for jane@example.com', 'frames' => [
+                ['file' => 'app/Gateway.php', 'line' => 88, 'function' => 'Gateway->charge', 'in_app' => true],
+                ['function' => 'array_map', 'file' => null, 'line' => null],
+                [],
+            ]]],
+            'queries'  => [['sql' => 'select * from orders where id = ?', 'n' => 3, 'ms' => 0.42]],
+            'timeline' => [
+                ['type' => 'query', 'at' => 3.1, 'ms' => 0.42, 'ref' => 0],
+                ['type' => 'log', 'at' => 7.5, 'text' => 'warning: password=hunter2'],
+                ['type' => 'error', 'at' => 70, 'ref' => 0],
+            ],
+        ];
+        $message = self::make($data);
+        self::assertNotSame($message['id'], self::make($data)['id']);
+        unset($message['id']);
+
+        self::assertEquals([
+            'v' => 1, 'kind' => 'request', 'time' => 1798740000123, 'trace' => '4bf92f3577b34da6a3ce929d0e0e4736', 'app' => self::APP,
+            'name' => 'GET /orders/{id}', 'path' => '/orders/7', 'outcome' => 'failed', 'status' => 500, 'ms' => 84.21, 'user' => '42',
+            'input' => ['coupon' => 'SPRING', 'card' => '[redacted]'],
+            'errors' => [['class' => 'PaymentDeclined', 'message' => 'No card for [email]', 'frames' => [
+                ['file' => 'app/Gateway.php', 'line' => 88, 'function' => 'Gateway->charge', 'in_app' => true],
+                ['function' => 'array_map'],
+                [],
+            ]]],
+            'queries'  => [['sql' => 'select * from orders where id = ?', 'n' => 3, 'ms' => 0.42]],
+            'timeline' => [
+                ['type' => 'query', 'at' => 3.1, 'ms' => 0.42, 'ref' => 0],
+                ['type' => 'log', 'at' => 7.5, 'text' => 'warning: password=[redacted]'],
+                ['type' => 'error', 'at' => 70, 'ref' => 0],
+            ],
+        ], $message);
+    }
+
+    public function test_the_other_kinds(): void
+    {
+        self::assertSame('ok', self::make(['kind' => 'job', 'name' => 'SendInvoice', 'ms' => 5])['outcome']);
+        self::assertSame('failed', self::make(['kind' => 'command', 'name' => 'import', 'errors' => [['class' => 'E']]])['outcome']);
+        self::assertSame(0, self::make(['kind' => 'cron', 'name' => 'backup', 'outcome' => 'skipped', 'ms' => 9])['ms']);
+        self::assertSame('ok', self::make(['kind' => 'command', 'name' => 'import', 'outcome' => 'skipped'])['outcome']);
+        self::assertSame('ok', self::make(['kind' => 'request', 'name' => 'GET /', 'status' => 404, 'errors' => [['class' => 'E']]])['outcome']);
+        self::assertSame('failed', self::make(['kind' => 'request', 'name' => 'GET /', 'status' => 503])['outcome']);
+        // The format has no meaning for these on an error.
+        self::make(['kind' => 'error', 'errors' => [['class' => 'E']], 'outcome' => 'failed', 'ms' => 3, 'status' => 500]);
+    }
+
+    public function test_nothing_to_send(): void
+    {
+        self::assertNull(Message::line([]));
+        self::assertNull(Message::line(['kind' => 'visit', 'name' => 'x', 'app' => self::APP]));
+        self::assertNull(Message::line(['kind' => 'error', 'app' => self::APP]));
+        self::assertNull(Message::line(['kind' => 'job', 'name' => '', 'app' => self::APP]));
+        self::assertNull(Message::line(['kind' => 'job', 'name' => 'x', 'errors' => 'not a list', 'app' => self::APP]));
+    }
+
+    public function test_the_query_string_is_never_sent(): void
+    {
+        self::assertSame('/orders/7', self::make(['kind' => 'request', 'name' => 'GET /orders/{id}', 'path' => '/orders/7?code=abc#x'])['path']);
+    }
+
+    public function test_everything_too_long_is_cut(): void
+    {
+        foreach (['x', 'é', '漢', '😀', "\xFF", "\x01", '"'] as $character) {
+            $long  = str_repeat($character, 20_000);
+            $error = ['class' => $long, 'message' => $long, 'frames' => array_fill(0, 150, ['file' => $long, 'function' => $long, 'line' => PHP_INT_MAX, 'column' => -5])];
+            $m     = self::make([
+                'kind' => 'request', 'name' => $long, 'path' => $long, 'user' => $long, 'status' => 9000, 'ms' => INF, 'time' => 1798740000,
+                'trace' => $long, 'outcome' => $long, 'input' => ['a' => $long, $long => $long],
+                'app' => ['release' => $long, 'environment' => $long, 'sdk' => ['name' => $long, 'version' => $long]],
+                'errors' => array_fill(0, 12, $error),
+                'queries' => array_fill(0, 250, ['sql' => $long, 'n' => 0, 'ms' => NAN]),
+                'timeline' => array_fill(0, 600, ['type' => $long, 'text' => $long, 'at' => -INF, 'ms' => -1]),
+            ]);
+            self::assertTrue($m['details_dropped']);
+            self::assertGreaterThan(190, strlen($m['name']));
+        }
+    }
+
+    public function test_details_are_dropped_in_order(): void
+    {
+        $long   = str_repeat("\x01", 1000);   // 6 times as long in JSON
+        $frames = fn (int $n): array => ['class' => 'E', 'frames' => array_fill(0, $n, ['file' => $long])];
+        $make   = fn (array $errors, int $queries, int $steps): array => self::make([
+            'kind' => 'job', 'name' => 'x', 'input' => ['a' => 1], 'errors' => $errors,
+            'queries' => array_fill(0, $queries, ['sql' => $long, 'n' => 1]), 'timeline' => array_fill(0, $steps, ['type' => 'log', 'text' => $long]),
+        ]);
+        $left = static fn (array $m): array => array_values(array_intersect(['timeline', 'queries', 'input', 'errors', 'details_dropped'], array_keys($m)));
+
+        self::assertSame(['timeline', 'queries', 'input', 'errors'], $left($make([$frames(1)], 10, 10)));
+        self::assertSame(['queries', 'input', 'errors', 'details_dropped'], $left($make([$frames(1)], 100, 100)));
+        self::assertSame(['input', 'errors', 'details_dropped'], $left($make([$frames(80)], 100, 100)));
+        $m = $make([$frames(100), $frames(100)], 1, 1);
+        self::assertSame(['errors', 'details_dropped'], $left($m));
+        self::assertCount(1, $m['errors']);
+        self::assertTrue(self::make(['kind' => 'error', 'errors' => [$frames(100), $frames(100)]])['details_dropped']);
+    }
+
+    public function test_steps_point_only_to_what_is_sent(): void
+    {
+        $m = self::make([
+            'kind' => 'job', 'name' => 'x', 'errors' => [['class' => '']], 'queries' => array_fill(0, 201, ['sql' => '', 'n' => 1]),
+            'timeline' => [['type' => 'query', 'ref' => 199], ['type' => 'query', 'ref' => 200], ['type' => 'query'], ['type' => 'error', 'ref' => 1], ['type' => '']],
+        ]);
+        self::assertCount(1, $m['timeline']);
+        self::assertCount(200, $m['queries']);
+        self::assertTrue($m['details_dropped']);
+    }
+
+    public function test_input_is_an_object_with_every_name_once(): void
+    {
+        $make = static fn (array $input): array => self::make(['kind' => 'job', 'name' => 'x', 'input' => $input]);
+
+        self::assertArrayNotHasKey('input', $make([]));
+        self::assertSame(['a', 'b'], $make(['a', 'b'])['input']);
+        self::assertCount(1, $make(["\xFF" => 1, "\xFE" => 2, "\u{FFFD}" => 3])['input']);
+        self::assertCount(1, $make(['a@example.com' => 1, 'b@example.com' => 2])['input']);
+        $make(['a' => ["\0b" => NAN, '' => INF, 'c' => STDIN, 'd' => []]]);
+        $make(array_fill(0, 5000, "\x01"));
+        $make(array_fill(0, 5000, PHP_INT_MIN));
+        $make(array_fill(0, 5000, [-1.2345678901234567e-300]));
+        $deep = [];
+        $deep['again'] = &$deep;
+        $make($deep);
+    }
+
+    public function test_random_bytes(): void
+    {
+        $text = static fn (): string => random_bytes(random_int(1, 3000));
+        for ($i = 0; $i < 200; $i++) {
+            self::make([
+                'kind' => ['request', 'job', 'command', 'cron', 'error'][$i % 5], 'name' => 'x' . $text(), 'path' => $text(), 'user' => $text(),
+                'input' => [$text() => $text(), 'list' => [$text(), [$text() => $text()]]],
+                'errors' => [['class' => $text(), 'message' => $text(), 'frames' => [['file' => $text(), 'function' => $text()]]]],
+                'queries' => [['sql' => $text(), 'n' => random_int(0, PHP_INT_MAX)]], 'timeline' => [['type' => $text(), 'text' => $text()], ['type' => 'query', 'ref' => 0]],
+            ]);
+        }
+    }
+
+    public function test_text_that_cannot_be_masked_is_not_sent(): void
+    {
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '1');
+        try {
+            $line = (string) Message::line(['kind' => 'error', 'app' => self::APP, 'path' => '/a?b=secret-one', 'input' => ['note' => 'password=secret-two'],
+                'errors' => [['class' => 'E', 'message' => 'password=secret-three']]]);
+        } finally {
+            ini_restore('pcre.jit');
+            ini_restore('pcre.backtrack_limit');
+        }
+        self::assertStringNotContainsString('secret-', $line);
+        self::assertStringContainsString(Mask::FAILED, $line);
+    }
+}
