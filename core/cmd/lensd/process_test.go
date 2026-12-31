@@ -133,6 +133,7 @@ func TestFilesDeletedWhileRunning(t *testing.T) {
 			}
 
 			l = start(t, p)
+			l.waitForLog(t, "lensd started") // the inbox can be empty already, and a stop before this kills it
 			eventually(t, func() bool {
 				entries, err := os.ReadDir(p.inbox)
 				return err == nil && len(entries) == 0

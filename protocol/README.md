@@ -135,12 +135,16 @@ What happened during the work, in order.
 
 ## Examples
 
-Every program that reads or writes this format is tested with these files. Each holds one message,
-as it would be in the inbox.
+Every program that reads or writes this format is tested with these files. Each file in the folders holds one
+message, as it would be in the inbox.
 
 - `valid/`: must be accepted. `highest-limits` and `lowest-limits` have every value at its limit.
 - `invalid/`: must be refused. The name of the file says what is wrong with it.
 - `repaired/`: accepted without the bad detail, with `details_dropped` set. An SDK must not send these.
+
+`masking.json` is for masking: `text` must become `masked`. The PHP SDK masks what an application sends, and
+the core what a browser sends, which nobody masked before. They follow the same rules; where the core differs
+on purpose, `core` has its result and `why` the reason. A new rule needs an example here, and code in both.
 
 Two things have no file, because they would be very large. A test makes them itself: a line of 1 MiB
 and one byte more, and one error with every value at its limit and escaped.
