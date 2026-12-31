@@ -1,0 +1,33 @@
+package event
+
+import (
+	"bufio"
+	"bytes"
+	"os"
+	"testing"
+)
+
+// Reads the messages the PHP tests made. It is put in this package only while it runs.
+func TestMessagesFromPHP(t *testing.T) {
+	file, err := os.Open(os.Getenv("LENS_MESSAGES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	lines := bufio.NewScanner(file)
+	lines.Buffer(nil, 2*MaxLine)
+	count := 0
+	for lines.Scan() {
+		count++
+		e, err := Parse(lines.Bytes())
+		if err != nil {
+			t.Errorf("message %d: %v: %.200s", count, err, lines.Bytes())
+		} else if e.DetailsDropped != bytes.Contains(lines.Bytes(), []byte(`"details_dropped":true`)) {
+			t.Errorf("message %d: details dropped by the core: %v", count, firstError(e.validateDetails(), e.validateInput()))
+		}
+	}
+	if lines.Err() != nil || count < 200 {
+		t.Fatalf("read %d messages, error: %v", count, lines.Err())
+	}
+	t.Logf("%d messages accepted", count)
+}

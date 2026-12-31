@@ -25,5 +25,21 @@
     },
     "require": {
         "php": "^8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Lens\\": "sdk/php/src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Lens\\Tests\\": "sdk/php/tests/"
+        }
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "scripts": {
+        "test": "phpunit -c sdk/php/tests"
     }
 }
