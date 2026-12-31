@@ -1,0 +1,1 @@
+{"v":1,"id":"000000000000000000000000000000a8","kind":"request","time":1798740000123,"app":{"sdk":{"name":"example-sdk","version":"2.0.0"}},"name":"GET /طلبات/{id}","outcome":"ok","status":200,"ms":0,"timeline":[{"type":"log","at":-0.2,"text":"تم الدفع ✅"}]}

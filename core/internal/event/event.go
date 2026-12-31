@@ -1,0 +1,100 @@
+package event
+
+import "encoding/json/jsontext"
+
+// Version is the one version of the format this program reads.
+const Version = 1
+
+type Kind string
+
+const (
+	Request Kind = "request"
+	Job     Kind = "job"
+	Command Kind = "command"
+	Cron    Kind = "cron"
+	Failure Kind = "error"
+)
+
+type Outcome string
+
+const (
+	OK     Outcome = "ok"
+	Failed Outcome = "failed"
+	// Skipped is a job or a cron run that was due and did not run.
+	Skipped Outcome = "skipped"
+)
+
+type Event struct {
+	V        int     `json:"v"`
+	ID       string  `json:"id"`
+	Kind     Kind    `json:"kind"`
+	Time     int64   `json:"time"` // unix milliseconds
+	Trace    string  `json:"trace"`
+	App      App     `json:"app"`
+	Name     string  `json:"name"`
+	Outcome  Outcome `json:"outcome"`
+	Status   int     `json:"status"`
+	Ms       float64 `json:"ms"`
+	User     string  `json:"user"`
+	Errors   []Error `json:"errors"`
+	Queries  []Query `json:"queries"`
+	Timeline []Step  `json:"timeline"`
+
+	Path  string         `json:"path"`
+	Input jsontext.Value `json:"input"` // a JSON object as it was sent, or nil
+
+	// DetailsDropped says that there was more than is kept here. The SDK sets it when it leaves out
+	// Timeline, Queries, Input or the errors after the first to fit the line, Check when it drops
+	// Queries, Timeline or Input because they break a rule.
+	DetailsDropped bool `json:"details_dropped"`
+}
+
+type App struct {
+	Release     string `json:"release"`
+	Environment string `json:"environment"`
+	SDK         SDK    `json:"sdk"`
+}
+
+type SDK struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// Error is one error and its call stack; the first frame is where it was thrown.
+type Error struct {
+	Class   string  `json:"class"`
+	Message string  `json:"message"`
+	Frames  []Frame `json:"frames"`
+}
+
+type Frame struct {
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Column   int    `json:"column"`
+	Function string `json:"function"`
+	InApp    bool   `json:"in_app"`
+}
+
+// Query is one statement, however often it ran.
+type Query struct {
+	SQL string  `json:"sql"`
+	N   int     `json:"n"`
+	Ms  float64 `json:"ms"` // of all runs together
+}
+
+type StepType string
+
+// The types with a meaning of their own. Others are allowed.
+const (
+	StepQuery StepType = "query"
+	StepError StepType = "error"
+)
+
+// Step is one thing that happened during the work.
+type Step struct {
+	Type StepType `json:"type"`
+	At   float64  `json:"at"` // milliseconds since the event's Time
+	Ms   float64  `json:"ms"`
+	Ref  *int     `json:"ref"` // place in Queries or Errors; a pointer because 0 is a place too
+	Text string   `json:"text"`
+}

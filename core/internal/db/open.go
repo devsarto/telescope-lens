@@ -1,0 +1,98 @@
+package db
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+// These belong to a connection. Every transaction takes the write lock when it begins: one that
+// starts by reading and then writes would fail at once if another process wrote in between, however
+// long busy_timeout is.
+const settings = "?_txlock=immediate&_busy_timeout=5000&_synchronous=NORMAL&_pragma=cache_size(-8000)"
+
+// Open opens the database, creating it or upgrading its tables when needed. Only the user who runs
+// the program can read the file. It has one connection: do not query it inside a transaction or an
+// open rows loop, which would wait forever.
+func Open(path string) (*sql.DB, error) {
+	db, err := open(path, steps)
+	if err != nil {
+		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	return db, nil
+}
+
+func open(path string, steps []string) (*sql.DB, error) {
+	if err := createPrivate(path); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+settings)
+	if err != nil {
+		return nil, err
+	}
+	// One connection keeps memory low and is simple. WAL would let others read during a write: raise
+	// this if a slow page ever holds up storing. Until then, a query on the database inside an open
+	// transaction or a rows.Next loop waits forever: use the transaction, or read all rows first.
+	db.SetMaxOpenConns(1)
+
+	if err := prepare(db, path, steps); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
+}
+
+// createPrivate makes the file before SQLite does, which would let everybody read it.
+func createPrivate(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+// prepare changes the file itself only after upgrade has seen that it is ours.
+func prepare(db *sql.DB, path string, steps []string) error {
+	if err := upgrade(db, steps); err != nil {
+		return err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		return err
+	}
+	if err := turnOnWAL(db); err != nil {
+		return fmt.Errorf("turn on WAL: %w", err)
+	}
+	return nil
+}
+
+// turnOnWAL tries for 5 seconds, because here SQLite does not wait itself: busy_timeout has no effect
+// when two processes that start together both change the journal mode. A file that already has WAL
+// is left as it is.
+func turnOnWAL(db *sql.DB) error {
+	var err error
+	for range 250 {
+		if _, err = db.Exec("PRAGMA journal_mode = WAL"); !isBusy(err) {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
+}
+
+func isBusy(err error) bool {
+	var failure *sqlite.Error
+	return errors.As(err, &failure) && failure.Code()&0xff == sqlite3.SQLITE_BUSY
+}

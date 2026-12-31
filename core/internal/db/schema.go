@@ -1,0 +1,47 @@
+package db
+
+// steps build the tables, in order. A database's user_version is the number of steps it has had, so
+// a step that was released is never changed: add a new one below it.
+//
+// All times are unix milliseconds.
+var steps = []string{
+	`CREATE TABLE issues (
+		id          INTEGER PRIMARY KEY,
+		fingerprint TEXT    NOT NULL UNIQUE,
+		class       TEXT    NOT NULL,
+		message     TEXT    NOT NULL,
+		place       TEXT    NOT NULL, -- file:line shown for the issue
+		status      TEXT    NOT NULL DEFAULT 'open',
+		count       INTEGER NOT NULL,
+		first_seen  INTEGER NOT NULL,
+		last_seen   INTEGER NOT NULL
+	) STRICT;
+
+	CREATE TABLE metrics (
+		kind     TEXT    NOT NULL, -- what is counted: request, query
+		key      TEXT    NOT NULL, -- which one: a route, a statement
+		hour     INTEGER NOT NULL, -- when the hour began
+		count    INTEGER NOT NULL,
+		failed   INTEGER NOT NULL,
+		total_ms REAL    NOT NULL,
+		max_ms   REAL    NOT NULL,
+		PRIMARY KEY (kind, key, hour)
+	) STRICT, WITHOUT ROWID;
+
+	CREATE TABLE events (
+		id         INTEGER PRIMARY KEY,
+		kind       TEXT    NOT NULL, -- request: a whole message; occurrence: one error of an issue
+		message_id TEXT    NOT NULL, -- the id of the message it came from
+		issue_id   INTEGER,          -- only for an occurrence
+		time       INTEGER NOT NULL,
+		data       TEXT    NOT NULL  -- JSON
+	) STRICT;
+	CREATE INDEX events_message ON events (message_id);
+	CREATE INDEX events_issue ON events (issue_id, id) WHERE issue_id IS NOT NULL;
+	CREATE INDEX events_age ON events (kind, time);
+
+	CREATE TABLE state (
+		key   TEXT PRIMARY KEY,
+		value ANY  NOT NULL -- a number, or JSON as text
+	) STRICT, WITHOUT ROWID;`,
+}

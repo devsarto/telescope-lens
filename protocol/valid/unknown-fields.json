@@ -1,0 +1,1 @@
+{"v":1,"id":"000000000000000000000000000000a9","kind":"request","time":1798740000123,"app":{"sdk":{"name":"example-sdk","version":"2.0.0","build":7},"host":"web-1"},"name":"GET /","outcome":"ok","status":200,"ms":0,"region":{"name":"eu"},"KIND":"not the field kind"}
