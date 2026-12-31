@@ -26,6 +26,7 @@ const (
 
 type Issue struct {
 	ID        int64
+	Mixed     bool // various errors of one function that had too many issues; the text is only the newest one
 	Class     string
 	Message   string // of the newest occurrence, as Place
 	Place     string // file:line
@@ -128,6 +129,7 @@ func (h happening) timeline() []event.Step {
 type issueGroup struct {
 	fingerprint string
 	spot        string
+	mixed       bool        // see stayWithinLimit
 	happenings  []happening // sorted by time
 }
 
@@ -164,7 +166,7 @@ func group(batch []event.Event) []*issueGroup {
 func (g *issueGroup) stayWithinLimit(ctx context.Context, tx *sql.Tx) error {
 	ok, err := hasRoom(ctx, tx, g)
 	if err == nil && !ok {
-		g.fingerprint = restOf(g.spot)
+		g.fingerprint, g.mixed = restOf(g.spot), true
 	}
 	return err
 }

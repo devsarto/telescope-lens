@@ -9,6 +9,7 @@ var steps = []string{
 		id          INTEGER PRIMARY KEY,
 		fingerprint TEXT    NOT NULL UNIQUE,
 		spot        TEXT    NOT NULL, -- the class and function it came from, hashed: one spot has a limited number of issues
+		mixed       INTEGER NOT NULL DEFAULT 0, -- 1: various errors, what its spot had over the limit
 		class       TEXT    NOT NULL,
 		message     TEXT    NOT NULL,
 		place       TEXT    NOT NULL, -- file:line shown for the issue

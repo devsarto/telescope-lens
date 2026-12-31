@@ -14,16 +14,17 @@ import (
 var ErrNotFound = errors.New("no such issue")
 
 // In DO UPDATE a name alone is the value from before this statement. Messages can arrive late, so the text
-// changes only when this one is newer, and only one that began after the issue was resolved opens it again.
-const upsertIssue = `INSERT INTO issues (fingerprint, spot, class, message, place, count, first_seen, last_seen)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+// changes only when this one is newer, and only one that began after the issue was resolved opens it again. A mixed issue has not regressed then: it can be
+// another error.
+const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
 		count      = count + excluded.count,
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
 		first_seen = min(first_seen, excluded.first_seen),
 		last_seen  = max(last_seen, excluded.last_seen),
-		regressed  = iif(status = 'resolved' AND excluded.last_seen > resolved_at, 1, regressed),
+		regressed  = iif(NOT mixed AND status = 'resolved' AND excluded.last_seen > resolved_at, 1, regressed),
 		status     = iif(status = 'resolved' AND excluded.last_seen > resolved_at, 'open', status)
 	RETURNING id`
 
@@ -41,7 +42,7 @@ func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error
 func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (id int64, err error) {
 	last := g.last()
 	e := last.errors[0]
-	err = tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, e.Class, e.Message, place(e),
+	err = tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
 		len(g.happenings), g.first().in.Time, last.in.Time).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
@@ -94,7 +95,7 @@ func (i *Issues) DeleteOld(ctx context.Context, before time.Time) (some bool, er
 }
 
 const (
-	issueFields       = "SELECT id, class, message, place, status, regressed, count, first_seen, last_seen FROM issues "
+	issueFields       = "SELECT id, mixed, class, message, place, status, regressed, count, first_seen, last_seen FROM issues "
 	selectIssue       = issueFields + "WHERE id = ?"
 	selectIssues      = issueFields + "WHERE status = ? ORDER BY last_seen DESC, id DESC LIMIT ?"
 	selectOccurrences = "SELECT message_id, coalesce(trace, ''), time, data FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC"
@@ -103,7 +104,7 @@ const (
 // scanIssue takes a row's Scan, of one row or of several.
 func scanIssue(scan func(...any) error) (i Issue, err error) {
 	var first, last int64
-	err = scan(&i.ID, &i.Class, &i.Message, &i.Place, &i.Status, &i.Regressed, &i.Count, &first, &last)
+	err = scan(&i.ID, &i.Mixed, &i.Class, &i.Message, &i.Place, &i.Status, &i.Regressed, &i.Count, &first, &last)
 	i.FirstSeen, i.LastSeen = time.UnixMilli(first), time.UnixMilli(last)
 	return i, err
 }

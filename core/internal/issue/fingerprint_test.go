@@ -1,7 +1,9 @@
 package issue
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"lensd/internal/event"
 )
@@ -78,6 +80,10 @@ func TestMessages(t *testing.T) {
 		{`refused {"id":5}`, `refused {"id":7,"name":"Ann"}`},
 		{"it can't open 'a'", "it can't open 'b'"},
 		{"relation 5 broken", "relation 6 broken"},
+		{"in ($1, $2)", "in ($1, $2, $3)"},
+		{"open(/tmp/phpAbCdEf)", "open(/tmp/phpXyZwQr)"},
+		{"it's no user 'Ann', it's 'Bob'", "it's no user 'Eve', it's 'Tom'"},
+		{"no answer: status 404 for 7 pages", "no answer: status 404 for 81 pages"},
 	} {
 		for _, message := range same[1:] {
 			if a, b := withoutValues(same[0]), withoutValues(message); a != b {
@@ -98,6 +104,12 @@ func TestMessages(t *testing.T) {
 		{"HTTP 404", "HTTP 500"},
 		{"HTTP/1.1 404 for https://a.example.com", "HTTP/1.1 500 for https://a.example.com"},
 		{"status: 404", "status: 500"},
+		{`Class "App\A" not found`, `Class "App\B" not found`},
+		{"Unknown column 'total' in 'field list'", "Unknown column 'price' in 'field list'"},
+		{"HTTP error 404", "HTTP error 500"},
+		{"status_code: 404", "status_code: 500"},
+		{"Server returned 404", "Server returned 500"},
+		{"cURL error 28: x", "cURL error 6: x"},
 		{"it can't open the door", "it can't close the door"},
 		{"connection refused", "connection reset by peer", "connection timed out"},
 		{"", "no"},
@@ -115,6 +127,21 @@ func TestMessages(t *testing.T) {
 
 // An SDK cuts long messages. Where it cut must not matter.
 func TestCutMessages(t *testing.T) {
+	words := strings.Repeat("and then it went on with something else ", 20)
+	for _, quotes := range [][2]string{{`"`, `"`}, {"'", "'"}, {"“", "”"}, {"„", "“"}, {"«", "»"}, {"https://a.example/", ""}} {
+		value := func(length int) string { return quotes[0] + strings.Repeat("x", length) + quotes[1] }
+		// The value ends before the first 500 bytes, after them, and after twice as many.
+		want := withoutValues("no page " + value(5) + " " + words)
+		for _, length := range []int{490, 990, 1200} {
+			if got := withoutValues("no page " + value(length) + " " + words); got != want {
+				t.Errorf("%s of %d bytes: got\n%s\nwant\n%s", quotes[0], length, got, want)
+			}
+		}
+		if a, b := withoutValues(("no page " + value(3000))[:2000]), withoutValues("no page "+value(5)); a != b {
+			t.Errorf("%s cut off: got\n%s\nwant\n%s", quotes[0], a, b)
+		}
+	}
+
 	const text = "select a from orders where b = 5 and c = 'x' "
 	long := func(id string) string {
 		message := "no " + id
@@ -155,9 +182,35 @@ func TestPlace(t *testing.T) {
 	}
 }
 
+// What people can put in a message must not slow Lens down. The work may grow with the text, not with its square:
+// 8 times the text is then 8 times the work, and not 64 times.
+func TestWorkGrowsWithTheText(t *testing.T) {
+	for _, part := range []string{"%1", "%D8%A7", "1 ", "a1 ", "a.", "a.1", "a+1@", "a@b ", "a@b.c ", "a://b ", "'", "' ", "'x'y 1 ", `"`, `"a`, `'x'y "a" `,
+		"“", "“a„b«c", "#", "# ", "# and ", "(1), ", "(", "from ", `from "a`, "status ", "error 1", "deadbeef", "deadbeef-", "1-a", "/tmp/a ", "Mon ", "# Jan ", "?", " ?", "ا1", "ا", "$1", "\x00", "\xff"} {
+		short, long := fastest(part, 5_000), fastest(part, 40_000)
+		if long > 24*short {
+			t.Fatalf("%q: %v for a short text, %v for one 8 times as long", part, short, long)
+		}
+	}
+}
+
+// fastest is the least disturbed of several tries.
+func fastest(part string, length int) time.Duration {
+	text := strings.Repeat(part, length/len(part))
+	best := time.Hour
+	for range 3 {
+		began := time.Now()
+		withoutValues(text)
+		best = min(best, time.Since(began))
+	}
+	return best
+}
+
 func BenchmarkWithoutValues(b *testing.B) {
 	for name, message := range map[string]string{
-		"short": "The order could not be loaded",
+		"short":   "The order could not be loaded",
+		"hostile": strings.Repeat("%1", 1000),
+		"arabic":  strings.Repeat("%D8%A7", 333),
 		"sql": "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '?' for key 'users.email' (SQL: insert into `users` " +
 			"(`name`, `email`, `password`, `updated_at`, `created_at`) values (?, ?, ?, ?, ?))",
 	} {

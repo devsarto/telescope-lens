@@ -359,12 +359,34 @@ func TestOneFunctionHasALimitedNumberOfIssues(t *testing.T) {
 			t.Errorf("batches of %d: %d issues that count %d, want %d and %d", size, issues, count, maxAtSpot+2, slugs+2)
 		}
 		list, err := i.List(t.Context(), Open, 2)
-		if err != nil || list[0].Message != "no page paaa" || list[0].Count != 2 || list[1].Count != slugs-maxAtSpot || list[1].Message != "no page pjjj" {
+		if err != nil || list[0].Message != "no page paaa" || list[0].Count != 2 || list[1].Count != slugs-maxAtSpot || list[1].Message != "no page pjjj" || !list[1].Mixed || list[0].Mixed {
 			t.Errorf("batches of %d: got %+v %v", size, list, err)
 		}
 		if got := occurrences(t, i, list[1].ID); len(got) != keepOccurrences {
 			t.Errorf("batches of %d: %d occurrences of the rest", size, len(got))
 		}
+	}
+}
+
+// What arrives after a mixed issue was resolved can be another error, so it is open again but not regressed.
+func TestResolvedMixedIssue(t *testing.T) {
+	i, _ := setUp(t)
+	page := func(at int64, n int) event.Event { return failure(at, "no page "+string(rune('a'+n))) }
+	for n := range maxAtSpot + 1 {
+		process(t, i, page(1, n))
+	}
+	list, err := i.List(t.Context(), Open, 100)
+	if err != nil || len(list) != maxAtSpot+1 {
+		t.Fatalf("%d issues %v", len(list), err)
+	}
+	for _, one := range list {
+		if err := i.Resolve(t.Context(), one.ID, time.UnixMilli(start+10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	process(t, i, page(20, maxAtSpot+1))
+	if got := only(t, i, Open); !got.Mixed || got.Regressed || got.Count != 2 {
+		t.Errorf("got %+v", got)
 	}
 }
 

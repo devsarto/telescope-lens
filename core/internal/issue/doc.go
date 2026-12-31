@@ -6,10 +6,12 @@
 //   - the class of the error
 //   - the file and function of the first frame that is the application's own, or else of the first frame.
 //     Never the line: it moves when something above it is edited.
-//   - the message without its values, such as numbers, ids, dates and text in quotes: see message.go
+//   - the message without its values, such as numbers, ids, dates and text in quotes. A number
+//     that says what kind of error it is stays, such as status 404: see message.go
 //
 // Some values cannot be recognised, such as a name without quotes. So one class in one function has at most
-// 20 issues: every new message after that is counted in one more issue, for all the rest.
+// 20 issues: every new message after that is counted in one more issue, marked as mixed.
+// When that one is resolved and something new arrives it opens again, but not as a regression.
 //
 // An error that led to another one is no issue of its own. It is kept with the error it led to.
 //

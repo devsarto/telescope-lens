@@ -76,7 +76,7 @@ type written struct {
 func (p place) keepWriting(t *testing.T, writer int, end *atomic.Bool) (w written) {
 	for n := 0; !end.Load(); n++ {
 		id := newID(writer, n)
-		text := "\n" + messageOfCause(id, n%causes) + "\n"
+		text := "\n" + messageOfCause(id, n%causes, n/causes%texts) + "\n"
 		if n%50 == 7 {
 			text += "\n" + message(id)[:100]
 			w.cutOff++
@@ -102,8 +102,17 @@ func (p place) keepWriting(t *testing.T, writer int, end *atomic.Bool) (w writte
 // causes is how many different routes and errors the messages have.
 const causes = 5
 
-func messageOfCause(id string, cause int) string {
+// texts is how many different messages the first cause has, all from one function: more than get an issue of
+// their own.
+const texts = 25
+
+func messageOfCause(id string, cause, text int) string {
+	slug := ""
+	if cause == 0 {
+		slug = ": page " + string(rune('a'+text))
+	}
 	return strings.NewReplacer(
+		"could not be loaded", "could not be loaded"+slug,
 		"GET /orders/{id}", fmt.Sprintf("GET /orders/%d/{id}", cause),
 		"RuntimeException", fmt.Sprintf("RuntimeException%d", cause),
 	).Replace(message(id))
@@ -133,13 +142,15 @@ func checkNumbers(t *testing.T, p place, all []written) {
 		}
 		total += want
 		class, name := fmt.Sprintf("RuntimeException%d", cause), fmt.Sprintf("GET /orders/%d/{id}", cause)
-		check(class, want, "SELECT count FROM issues WHERE class = ?", class)
-		check(class+", occurrences", min(want, 50), "SELECT count(*) FROM events JOIN issues ON issues.id = issue_id WHERE class = ?", class)
+		check(class, want, "SELECT sum(count) FROM issues WHERE class = ?", class)
+		check(class+", occurrences", 0, `SELECT count(*) FROM issues WHERE class = ?
+			AND min(count, 50) <> (SELECT count(*) FROM events WHERE issue_id = issues.id)`, class)
 		check(name, want, "SELECT sum(count) FROM metrics WHERE kind = 'request' AND key = ?", name)
 		check(name+", failed", want, "SELECT sum(failed) FROM metrics WHERE kind = 'request' AND key = ?", name)
 		check(name+", total of 0.1 ms", 417*want, "SELECT CAST(round(sum(total_ms) * 10) AS INTEGER) FROM metrics WHERE kind = 'request' AND key = ?", name)
 	}
-	check("issues", causes, "SELECT count(*) FROM issues")
+	check("issues", causes-1+21, "SELECT count(*) FROM issues")
+	check("mixed issues", 1, "SELECT count(*) FROM issues WHERE mixed")
 	check("routes", causes, "SELECT count(DISTINCT key) FROM metrics WHERE kind = 'request'")
 	for i := range 15 {
 		check(fmt.Sprintf("statement %d", i), int64(i+1)*total, "SELECT sum(count) FROM metrics WHERE kind = 'query' AND instr(key, ?) > 0", fmt.Sprintf("orders_%d where", i))
