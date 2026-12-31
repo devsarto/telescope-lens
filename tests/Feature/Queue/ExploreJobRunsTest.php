@@ -55,7 +55,10 @@ it('lists each run of a queued job as that job, opening its own batch', function
     ]);
 
     $rows = test()->getJson('/telescope-lens/entries?index_only=1')->json('entries');
-    expect($rows[1]['batch_stats'])->toBe(['exception' => 1, 'query' => 3])   // the run's own batch
+    // The run's own batch. How many queries the worker makes to end a job differs by Laravel version and database.
+    $stored = storedEntries()->where('batch_id', $run(FailingJob::class))->countBy('type')->all();
+    expect($stored)->toHaveKeys(['exception', 'query'])
+        ->and($rows[1]['batch_stats'])->toEqual($stored)
         ->and($rows[1]['batch_id'])->toBe(storedJob(FailingJob::class)->batch_id);
 });
 
