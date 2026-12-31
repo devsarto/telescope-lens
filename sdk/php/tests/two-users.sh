@@ -88,6 +88,7 @@ PHP
     cat > /swap.php <<"PHP"
 <?php
 [, $folder, $target] = $argv;
+@unlink("$folder/link");   // of the one before, which was killed at any moment
 while (true) {
     foreach (["inbox.ndjson", "dropped"] as $name) {
         @symlink($target, "$folder/link") && @rename("$folder/link", "$folder/$name");
