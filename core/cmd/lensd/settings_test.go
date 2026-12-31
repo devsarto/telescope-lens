@@ -8,7 +8,7 @@ import (
 
 func TestBadSettingsAreRefused(t *testing.T) {
 	t.Parallel()
-	for _, bad := range []string{"-keep=0", "-keep=-1h", "-memory-mb=0", "-reserve-mb=-1"} {
+	for _, bad := range []string{"-keep=0", "-keep=-1h", "-memory-mb=0", "-reserve-mb=-1", "-reserve-mb=1", "-reserve-mb=15"} {
 		l := start(t, newPlace(t), bad)
 		if err := l.waitForEnd(t); err == nil || !strings.Contains(l.log.String(), "must be") {
 			t.Errorf("%s: got %v\n%s", bad, err, l.log)

@@ -12,7 +12,7 @@ language or framework is on the other side.
 - The core ignores fields it does not know, so new ones can be added to version 1. A change in the
   meaning of an existing field needs a new version.
 - A message that breaks a rule on this page is refused as a whole, with one exception: `queries`,
-  `timeline` and `input` are only details, see "Dropped details". The SDK must follow every rule
+  `timeline`, `input` and `cause` are only details, see "Dropped details". The SDK must follow every rule
   all the same, and cut long values and long lists before it sends.
 - The SDK masks passwords, tokens and personal data. The core stores what it gets.
 
@@ -37,8 +37,9 @@ The core never loses an error because of a bad detail:
 
 - If anything in `queries` or `timeline` breaks a rule, the core drops both and keeps the rest.
 - If `input` is not an object, is too long or is nested too deep, the core drops it and keeps the rest.
+- If the first error has `cause`, the core takes that mark away.
 
-Both set `details_dropped` on what is stored.
+Each sets `details_dropped` on what is stored.
 
 Some mistakes make the message unreadable, and still refuse all of it, in these fields too:
 
@@ -92,6 +93,7 @@ An error during a request, job, command or cron run goes in the `errors` of that
 | `class` | string | yes | 300 | Type of the error |
 | `message` | string | no | 2,000 | |
 | `frames` | list | no | 100 | The call stack. The first frame is where the error was thrown, the last is the outermost caller |
+| `cause` | boolean | no | | `true` when this error led to the one before it in the list, such as a lost connection that was caught and thrown again as another error. Both are then shown as one problem. Never on the first error |
 
 Each frame:
 
@@ -102,6 +104,10 @@ Each frame:
 | `column` | integer | no | 0 to 1,000,000,000 | 0 or left out: not known |
 | `function` | string | no | 300 | |
 | `in_app` | boolean | no | | `true` for the application's own code, `false` or left out for a library. Only the SDK can know this: the core never guesses it from a path |
+
+Errors are grouped by `class`, by `file` and `function` of the first frame with `in_app` (or else the first frame),
+and by `message` without its values. So `class` and `function` must be the same each time: when a language puts a file, a line or a hash
+into the name of a class or function that has none of its own, the SDK takes it out, and `{closure}` is left.
 
 ## `queries`
 

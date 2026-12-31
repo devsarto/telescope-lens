@@ -16,9 +16,12 @@ import (
 	"sync"
 	"syscall"
 
+	"lensd/internal/clean"
 	"lensd/internal/db"
 	"lensd/internal/intake"
 	"lensd/internal/intake/inbox"
+	"lensd/internal/issue"
+	"lensd/internal/metric"
 	"lensd/internal/pipeline"
 	"lensd/internal/trace"
 )
@@ -69,8 +72,9 @@ func run(s settings, log *slog.Logger) error {
 		return err
 	}
 
-	traces := trace.New(store, log, s.keep)
-	pipe := pipeline.New(store, file, log, traces)
+	traces, issues := trace.New(store), issue.New(store)
+	pipe := pipeline.New(store, file, log, traces, issues, metric.New(store))
+	cleaner := clean.New(store, file, log, s.keep, traces, issues)
 	box := inbox.New(s.inbox, store, log)
 	sources := []intake.Source{box}
 
@@ -79,7 +83,7 @@ func run(s settings, log *slog.Logger) error {
 		"cores", runtime.GOMAXPROCS(0), "memory_mb", debug.SetMemoryLimit(-1)>>20)
 	var running sync.WaitGroup
 	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
-	running.Go(func() { traces.Run(ctx) })
+	running.Go(func() { cleaner.Run(ctx) })
 	running.Go(func() { serveStatus(ctx, s.port, log, pipe.Counts, box.Counts) })
 	for _, source := range sources {
 		running.Go(func() {

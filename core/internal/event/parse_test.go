@@ -113,6 +113,7 @@ func TestInvalidExamples(t *testing.T) {
 
 func TestRepairedExamples(t *testing.T) {
 	checkReasons(t, "repaired", map[string]string{
+		"error-first-is-a-cause":   "errors[0].cause: ",
 		"input-not-an-object":      "input: must",
 		"input-too-deep":           "input: more than 20 levels",
 		"input-too-long":           "input: 16385 bytes",
@@ -140,7 +141,7 @@ func TestRepairedExamples(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return firstError(e.validateDetails(), e.validateInput())
+		return firstError(e.validateDetails(), e.validateInput(), e.validateCause())
 	})
 
 	for name, line := range readExamples(t, "repaired") {
@@ -149,7 +150,7 @@ func TestRepairedExamples(t *testing.T) {
 			t.Errorf("%s: refused: %v", name, err)
 			continue
 		}
-		if !e.DetailsDropped || e.Queries != nil || e.Timeline != nil || e.Input != nil {
+		if !e.DetailsDropped || e.Queries != nil || e.Timeline != nil || e.Input != nil || e.validateCause() != nil {
 			t.Errorf("%s: details were not dropped: %+v", name, e)
 		}
 	}
@@ -259,7 +260,7 @@ func TestParseReadsEveryField(t *testing.T) {
 		"app":{"release":"1.4.0","environment":"production","sdk":{"name":"example","version":"2.0.0"}},
 		"name":"GET /orders/{id}","outcome":"failed","status":500,"ms":84.5,"user":"42",
 		"path":"/orders/7","input":{"a":[1]},"details_dropped":true,
-		"errors":[{"class":"Declined","message":"No","frames":[{"file":"a.x","line":8,"column":3,"function":"pay","in_app":true}]}],
+		"errors":[{"class":"Declined","message":"No","frames":[{"file":"a.x","line":8,"column":3,"function":"pay","in_app":true}]},{"class":"Timeout","cause":true}],
 		"queries":[{"sql":"select ?","n":3,"ms":1.5}],
 		"timeline":[{"type":"query","at":3.5,"ms":0.5,"ref":0,"text":"t"}]}`
 	first := 0
@@ -270,7 +271,7 @@ func TestParseReadsEveryField(t *testing.T) {
 		Name:  "GET /orders/{id}", Outcome: Failed, Status: 500, Ms: 84.5, User: "42",
 		Path: "/orders/7", Input: jsontext.Value(`{"a":[1]}`), DetailsDropped: true,
 		Errors: []Error{{Class: "Declined", Message: "No", Frames: []Frame{
-			{File: "a.x", Line: 8, Column: 3, Function: "pay", InApp: true}}}},
+			{File: "a.x", Line: 8, Column: 3, Function: "pay", InApp: true}}}, {Class: "Timeout", Cause: true}},
 		Queries:  []Query{{SQL: "select ?", N: 3, Ms: 1.5}},
 		Timeline: []Step{{Type: StepQuery, At: 3.5, Ms: 0.5, Ref: &first, Text: "t"}},
 	}
@@ -307,7 +308,7 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if err := firstError(e.validate(), e.validateDetails(), e.validateInput()); err != nil {
+		if err := firstError(e.validate(), e.validateDetails(), e.validateInput(), e.validateCause()); err != nil {
 			t.Errorf("Parse returned an event that is not valid: %v", err)
 		}
 	})

@@ -36,11 +36,14 @@ jobs:
             run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
           # -count=1: Go does not see that protocol/ changed, as it is outside the module, and would
           # report the cached result.
-          # The first line lets the full disk test mount a small disk of its own.
+          # The first line lets the full disk test mount a small disk of its own. The last one fails when the
+          # test with the real PHP writer did not run.
           - name: Tests with the race detector
             run: |
               sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
-              go test -race -count=1 ./...
+              go test -race -count=1 -v ./... > "$RUNNER_TEMP/tests.log" || { cat "$RUNNER_TEMP/tests.log"; exit 1; }
+              grep -E '^(ok|FAIL)|--- SKIP|php_test.go|TestWithThePHPInbox' "$RUNNER_TEMP/tests.log"
+              grep -q '^--- PASS: TestWithThePHPInbox' "$RUNNER_TEMP/tests.log"
           - name: Build for linux/amd64
             run: |
               CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=ci" -o "$RUNNER_TEMP/lensd" ./cmd/lensd
