@@ -1,0 +1,49 @@
+name: Core
+
+on:
+  push:
+    branches: [main]
+    paths: ['core/**', 'protocol/**', '.github/workflows/core.yml']
+  pull_request:
+    paths: ['core/**', 'protocol/**', '.github/workflows/core.yml']
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: core
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Format and vet
+            run: |
+              unformatted=$(gofmt -l .)
+              test -z "$unformatted" || { echo "Run gofmt on: $unformatted"; exit 1; }
+              go vet ./...
+          # Not in go.mod: the program does not need it.
+          - name: Staticcheck
+            run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          - name: Tests with the race detector
+            run: go test -race ./...
+          - name: Build for linux/amd64
+            run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...
+          - name: Build for linux/arm64
+            run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: ${{ matrix.run }}

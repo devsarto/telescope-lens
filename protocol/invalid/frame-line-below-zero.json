@@ -1,0 +1,1 @@
+{"v":1,"id":"000000000000000000000000000000a6","kind":"error","time":1798740002500,"trace":"4bf92f3577b34da6a3ce929d0e0e4736","app":{"release":"1.4.0","environment":"production","sdk":{"name":"example-browser-sdk","version":"11.30.0"}},"name":"/checkout","user":"42","errors":[{"class":"Error","frames":[{"file":"a.x","line":-1}]}]}
