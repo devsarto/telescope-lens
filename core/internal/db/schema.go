@@ -30,7 +30,7 @@ var steps = []string{
 
 	CREATE TABLE events (
 		id         INTEGER PRIMARY KEY,
-		kind       TEXT    NOT NULL, -- request: a whole message; occurrence: one error of an issue
+		kind       TEXT    NOT NULL, -- request, job, command, cron: a whole message; occurrence: one error of an issue
 		message_id TEXT    NOT NULL, -- the id of the message it came from
 		issue_id   INTEGER,          -- only for an occurrence
 		time       INTEGER NOT NULL,

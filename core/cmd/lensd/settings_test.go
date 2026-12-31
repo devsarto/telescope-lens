@@ -1,0 +1,28 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBadSettingsAreRefused(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{"-keep=0", "-keep=-1h", "-memory-mb=0", "-reserve-mb=-1"} {
+		l := start(t, newPlace(t), bad)
+		if err := l.waitForEnd(t); err == nil || !strings.Contains(l.log.String(), "must be") {
+			t.Errorf("%s: got %v\n%s", bad, err, l.log)
+		}
+	}
+}
+
+func TestLogSaysWhatIsUsed(t *testing.T) {
+	t.Parallel()
+	folder := newPlace(t)
+	l := prepare(folder, "-inbox", "in", "-db", "data/lens.sqlite", "-memory-mb", "50")
+	l.Dir = filepath.Dir(folder.inbox)
+	l.begin(t)
+	for _, text := range []string{"inbox=" + l.Dir + "/in ", "db=" + l.Dir + "/data/lens.sqlite ", "cores=1 ", "memory_mb=50"} {
+		l.waitForLog(t, text)
+	}
+}

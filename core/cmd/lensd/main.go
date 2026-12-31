@@ -1,0 +1,96 @@
+// Command lensd is the core of Lens: it reads the messages an application leaves in a local folder and
+// stores them in its own SQLite file.
+//
+// main.go only builds the parts and connects them. The other files here are about the process itself:
+// its settings, its limits, its locks, its log and its status page.
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"runtime"
+	"runtime/debug"
+	"sync"
+	"syscall"
+
+	"lensd/internal/db"
+	"lensd/internal/intake"
+	"lensd/internal/intake/inbox"
+	"lensd/internal/pipeline"
+	"lensd/internal/trace"
+)
+
+// version is set when a release is built: -ldflags "-X main.version=2.0.0".
+var version = "dev"
+
+func main() {
+	s := readSettings()
+	if s.showVersion {
+		fmt.Println("lensd", version)
+		return
+	}
+	log := slog.New(newQuietHandler(slog.NewTextHandler(os.Stderr, nil)))
+	if err := run(s, log); err != nil {
+		log.Error("lensd stopped", "error", err)
+		os.Exit(1)
+	}
+	log.Info("lensd stopped")
+}
+
+func run(s settings, log *slog.Logger) error {
+	if err := s.complete(); err != nil {
+		return err
+	}
+	signals, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
+	ctx, stop := context.WithCancelCause(signals)
+	defer stop(nil)
+
+	if err := giveWay(s.memoryMB << 20); err != nil {
+		log.Warn("cannot set the lowest priority", "error", err)
+	}
+
+	locks, err := lockAll(s.inbox, s.database)
+	if err != nil {
+		return err
+	}
+	defer locks.close()
+
+	store, err := db.Open(s.database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	file, err := db.Watch(s.database, s.reserveMB<<20)
+	if err != nil {
+		return err
+	}
+
+	traces := trace.New(store, log, s.keep)
+	pipe := pipeline.New(store, file, log, traces)
+	box := inbox.New(s.inbox, store, log)
+	sources := []intake.Source{box}
+
+	// The limits are asked back from Go, to show what is really in use.
+	log.Info("lensd started", "version", version, "inbox", s.inbox, "db", s.database,
+		"cores", runtime.GOMAXPROCS(0), "memory_mb", debug.SetMemoryLimit(-1)>>20)
+	var running sync.WaitGroup
+	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
+	running.Go(func() { traces.Run(ctx) })
+	running.Go(func() { serveStatus(ctx, s.port, log, pipe.Counts, box.Counts) })
+	for _, source := range sources {
+		running.Go(func() {
+			if err := source.Run(ctx, pipe); err != nil {
+				log.Error("a source stopped", "error", err)
+			}
+		})
+	}
+	running.Wait()
+	if signals.Err() != nil {
+		return nil
+	}
+	return context.Cause(ctx)
+}
