@@ -73,7 +73,7 @@ type written struct {
 }
 
 func (p place) keepWriting(t *testing.T, writer int, end *atomic.Bool) (w written) {
-	for n := 0; !end.Load(); n++ {
+	for n := 0; !end.Load() || n < causes*texts; n++ { // checkNumbers wants each text once
 		id := newID(writer, n)
 		text := "\n" + messageOfCause(id, n%causes, n/causes%texts) + "\n"
 		if n%50 == 7 {

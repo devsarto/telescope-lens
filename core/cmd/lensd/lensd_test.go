@@ -63,7 +63,8 @@ func (o *output) String() string {
 
 type lensd struct {
 	*exec.Cmd
-	log *output
+	place place
+	log   *output
 }
 
 func start(t *testing.T, p place, more ...string) *lensd {
@@ -75,7 +76,7 @@ func start(t *testing.T, p place, more ...string) *lensd {
 
 func prepare(p place, more ...string) *lensd {
 	args := append([]string{"-inbox", p.inbox, "-db", p.database, "-port", "0"}, more...)
-	l := &lensd{exec.Command(os.Args[0], args...), &output{}}
+	l := &lensd{exec.Command(os.Args[0], args...), p, &output{}}
 	l.Env = append(os.Environ(), actAsLensd+"=1")
 	l.Stdout, l.Stderr = l.log, l.log
 	return l
@@ -96,11 +97,25 @@ func (l *lensd) begin(t *testing.T) {
 // waitForEnd is for a program that should stop by itself.
 func (l *lensd) waitForEnd(t *testing.T) error {
 	t.Helper()
-	late := time.AfterFunc(30*time.Second, func() { _ = l.Process.Kill() })
-	err := l.Wait()
-	if !late.Stop() {
-		t.Fatalf("it did not stop by itself\n%s", l.log)
-	}
+	ended := make(chan error, 1)
+	go func() { ended <- l.Wait() }()
+	var err error
+	done := false
+	defer func() {
+		if !done { // the test has failed, and only one may wait for the program
+			_ = l.Process.Kill()
+			<-ended
+		}
+	}()
+	l.eventually(t, func() bool {
+		select {
+		case err = <-ended:
+			done = true
+			return true
+		default:
+			return false
+		}
+	}, func() string { return "it did not stop by itself" })
 	return err
 }
 
@@ -130,6 +145,7 @@ type status struct {
 	Refused       int64 `json:"refused"`
 	Dropped       int64 `json:"dropped"`
 	DroppedErrors int64 `json:"dropped_errors"`
+	Unreachable   bool  `json:"db_limit_unreachable"`
 }
 
 func (l *lensd) status() (status, error) {
@@ -142,6 +158,9 @@ func (l *lensd) status() (status, error) {
 		return status{}, err
 	}
 	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		return status{}, fmt.Errorf("the status page answered %s", answer.Status)
+	}
 	var s status
 	err = json.UnmarshalRead(answer.Body, &s)
 	return s, err
@@ -166,34 +185,101 @@ func (l *lensd) page(t *testing.T) map[string]any {
 func (l *lensd) waitForPage(t *testing.T, name string, want any) {
 	t.Helper()
 	var page map[string]any
-	eventually(t, func() bool { page = l.page(t); return page[name] == want },
-		func() string { return fmt.Sprintf("status %v, want %s to be %v\n%s", page, name, want, l.log) })
+	l.eventually(t, func() bool { page = l.page(t); return page[name] == want },
+		func() string { return fmt.Sprintf("status %v, want %s to be %v", page, name, want) })
 }
 
-// waitFor asks until the status is what it should be.
+// waitFor asks until the status is what it should be. More than that is wrong at once.
 func (l *lensd) waitFor(t *testing.T, want status) {
 	t.Helper()
-	var got status
-	var err error
-	eventually(t, func() bool {
-		got, err = l.status()
-		return err == nil && got == want
-	}, func() string { return fmt.Sprintf("status %+v %v, want %+v\n%s", got, err, want, l.log) })
+	var got status // the last one that could be read
+	var problem error
+	until(t, func() string { return fmt.Sprint(got) }, func() bool {
+		now, err := l.status()
+		if problem = err; err != nil {
+			return false
+		}
+		if got = now; got.isOver(want) {
+			t.Fatalf("status %+v is over %+v\n%s", got, want, l.state())
+		}
+		return got == want
+	}, func() string { return fmt.Sprintf("status %+v %v, want %+v\n%s", got, problem, want, l.state()) })
+}
+
+func (s status) isOver(want status) bool {
+	return s.Stored > want.Stored || s.Failed > want.Failed || s.Refused > want.Refused ||
+		s.Dropped > want.Dropped || s.DroppedErrors > want.DroppedErrors
 }
 
 func (l *lensd) waitForLog(t *testing.T, text string) {
 	t.Helper()
-	eventually(t, func() bool { return strings.Contains(l.log.String(), text) },
-		func() string { return fmt.Sprintf("%q is not in the log:\n%s", text, l.log) })
+	l.eventually(t, func() bool { return strings.Contains(l.log.String(), text) },
+		func() string { return fmt.Sprintf("%q is not in the log", text) })
+}
+
+// eventually is for anything lensd does: it may take long as long as something can be seen to move.
+func (l *lensd) eventually(t *testing.T, ok func() bool, problem func() string) {
+	t.Helper()
+	var last status
+	moved := func() string {
+		if now, err := l.status(); err == nil {
+			last = now
+		}
+		return fmt.Sprint(last, len(l.log.String()), l.files())
+	}
+	until(t, moved, ok, func() string { return problem() + "\n" + l.state() })
+}
+
+// files lists the database and what is in the inbox, with sizes.
+func (l *lensd) files() string {
+	var list strings.Builder
+	inbox, _ := filepath.Glob(filepath.Join(l.place.inbox, "*"))
+	for _, path := range append(inbox, l.place.database, l.place.database+"-wal") {
+		if info, err := os.Stat(path); err == nil {
+			fmt.Fprintf(&list, "%s: %d bytes\n", filepath.Base(path), info.Size())
+		}
+	}
+	return list.String()
+}
+
+// state is what helps to find out why something did not happen: the log has each text only a few times a minute.
+func (l *lensd) state() string {
+	return fmt.Sprintf("files:\n%spositions: %s\nlog:\n%s", l.files(), l.place.positions(), l.log)
+}
+
+func (p place) positions() string {
+	store, err := db.Open(p.database)
+	if err != nil {
+		return err.Error()
+	}
+	defer store.Close()
+	var all string
+	if err := store.QueryRow("SELECT coalesce(group_concat(key || ' ' || value, ', '), 'none') FROM state WHERE key LIKE 'inbox.position.%'").Scan(&all); err != nil {
+		return err.Error()
+	}
+	return all
 }
 
 func eventually(t *testing.T, ok func() bool, problem func() string) {
 	t.Helper()
-	// Long, because the race detector makes storing 20 times slower.
-	for end := time.Now().Add(2 * time.Minute); !ok(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal(problem())
+	until(t, func() string { return "" }, ok, problem)
+}
+
+// until gives up when nothing has moved for 30 seconds, and not after a time in all: lensd runs at the lowest
+// priority, so on a busy machine it can need minutes for what is done in a second otherwise.
+func until(t *testing.T, moved func() string, ok func() bool, problem func() string) {
+	t.Helper()
+	const limit = 30 * time.Second
+	last, since := "", time.Now()
+	for !ok() {
+		if now := moved(); now != last {
+			last, since = now, time.Now()
 		}
+		still := time.Since(since)
+		if still > limit {
+			t.Fatalf("nothing has moved for %v: %s", still.Round(time.Second), problem())
+		}
+		time.Sleep(min(max(still/20, 10*time.Millisecond), 250*time.Millisecond)) // asking costs lensd time too
 	}
 }
 

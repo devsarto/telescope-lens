@@ -9,48 +9,37 @@ import (
 )
 
 var (
-	ErrReplaced = errors.New("a database file was deleted or replaced while it was open")
+	ErrReplaced = errors.New("the database file was deleted or replaced while it was open")
 	ErrNoRoom   = errors.New("storing waits, the disk is almost full")
 )
 
-// File watches the database's files from outside, for what SQLite does not see: it goes on writing to a
+// File watches the database's file from outside, for what SQLite does not see: it goes on writing to a
 // file that was deleted, it needs free space even to delete rows, and it grows without end.
 type File struct {
 	path    string
-	opened  map[string]os.FileInfo // by path: the database and its -wal file
+	opened  os.FileInfo
 	reserve int64
 	limit   limit
 }
 
-// Watch is called just after Open. reserve is how many bytes of the disk must stay free, and maxSize how many
-// the database may take; 0 turns either off.
+// Watch is called just after Open. reserve is how many bytes of the disk must stay free; 0 turns that off. maxSize
+// is how many the database may take.
 func Watch(path string, reserve, maxSize int64) (*File, error) {
-	f := &File{path: path, opened: map[string]os.FileInfo{}, reserve: reserve, limit: limit{max: maxSize}}
-	for _, file := range []string{path, path + "-wal"} {
-		info, err := os.Stat(file)
-		if file != path && errors.Is(err, os.ErrNotExist) {
-			continue // some file systems cannot have one, and SQLite does without
-		}
-		if err != nil {
-			return nil, fmt.Errorf("watch the database: %w", err)
-		}
-		f.opened[file] = info
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("watch the database: %w", err)
 	}
-	size, err := f.Size()
-	f.limit.least = size
-	return f, err
+	return &File{path: path, opened: info, reserve: reserve, limit: limit{max: maxSize}}, nil
 }
 
-// CheckSame returns ErrReplaced when a path no longer leads to the file that was opened. Only a
+// CheckSame returns ErrReplaced when the path no longer leads to the file that was opened. Only a
 // restart helps then.
 func (f *File) CheckSame() error {
-	for path, opened := range f.opened {
-		now, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) || err == nil && !os.SameFile(opened, now) {
-			return fmt.Errorf("%w: %s", ErrReplaced, path)
-		}
+	now, err := os.Stat(f.path)
+	if err == nil && os.SameFile(f.opened, now) || err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%w: %s", ErrReplaced, f.path)
 }
 
 // CheckRoom returns ErrNoRoom when less than the reserve is free.

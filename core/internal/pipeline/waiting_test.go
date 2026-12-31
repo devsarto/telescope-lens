@@ -57,7 +57,6 @@ func TestNothingIsStoredAtTheSizeLimit(t *testing.T) {
 	if p.file, err = db.Watch(path, 0, 1); err != nil {
 		t.Fatal(err)
 	}
-	// It is allowed to be as large as it was, and some room more.
 	exec(t, p.db, "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 20) INSERT INTO source SELECT zeroblob(1000000) FROM n")
 	if err := p.Store(t.Context(), messages("a"), nil); !errors.Is(err, db.ErrTooLarge) {
 		t.Errorf("got %v", err)

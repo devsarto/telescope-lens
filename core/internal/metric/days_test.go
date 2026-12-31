@@ -66,6 +66,17 @@ func TestHoursToDays(t *testing.T) {
 	compare(t, store, slices.Insert(want, 3, "request -12 GET /c: 1 0 1 1")...)
 }
 
+func TestEveryKindBecomesDays(t *testing.T) {
+	m, store := setUp(t)
+	first := 0
+	e := run(event.Request, "a", hour, 1, event.OK)
+	e.Queries = []event.Query{{SQL: "a", N: 1, Ms: 1}}
+	e.Timeline = []event.Step{{Type: event.StepQuery, Ref: &first, Ms: 1}}
+	process(t, m, e, run(event.Job, "a", 2*hour, 1, event.OK), run(event.Command, "a", 3*hour, 1, event.OK), run(event.Cron, "a", 4*hour, 1, event.OK))
+	allToDays(t, m, noon.Add(2*keepHours))
+	compare(t, store, "command -12 a: 1 0 1 1", "cron -12 a: 1 0 1 1", "job -12 a: 1 0 1 1", "query -12 a: 1 0 1 1", "request -12 a: 1 0 1 1")
+}
+
 // At every step, and in any range of whole days or of hours that are still apart, the numbers are the same.
 func TestRangesStayRightWhileHoursAreAdded(t *testing.T) {
 	m, _ := setUp(t)

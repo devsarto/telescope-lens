@@ -426,7 +426,7 @@ func TestOtherThingsThanFiles(t *testing.T) {
 func TestOpensOnlyOrdinaryFiles(t *testing.T) {
 	folder := t.TempDir()
 	link, pipe := filepath.Join(folder, "link"), filepath.Join(folder, "pipe")
-	if err := errors.Join(os.Symlink("/dev/null", link), syscall.Mkfifo(pipe, 0o600)); err != nil {
+	if err := errors.Join(os.WriteFile(folder+"/file", []byte("a"), 0o600), os.Symlink("file", link), syscall.Mkfifo(pipe, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{link, pipe, folder, "/dev/null"} {
@@ -434,5 +434,70 @@ func TestOpensOnlyOrdinaryFiles(t *testing.T) {
 			file.Close()
 			t.Errorf("%s was opened", path)
 		}
+	}
+}
+
+// A file without permission to read it keeps its name, so that it does not grow for ever, and the others go on.
+func TestFileThatCannotBeRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	for _, name := range []string{messagesFile, messagesFile + takenMark + "1"} {
+		t.Run(name, func(t *testing.T) {
+			i, s := setUp(t)
+			write(t, i, name, message("a")+"\n")
+			path := filepath.Join(i.folder, name)
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			write(t, i, droppedFile, "m")
+			want := []string(nil)
+			if name != messagesFile {
+				write(t, i, messagesFile, message("b")+"\n")
+				want = []string{"b"}
+			}
+			for range 2 {
+				if err := i.pass(t.Context(), s); !errors.Is(err, os.ErrPermission) {
+					t.Errorf("got %v", err)
+				}
+			}
+			check(t, i, s, want, 0, 1, 0)
+			if left := files(t, i); !slices.Equal(left, []string{name}) {
+				t.Errorf("the folder has %v", left)
+			}
+			if reason, since := i.Waiting(); reason == "" || since.IsZero() {
+				t.Errorf("got %q since %v", reason, since)
+			}
+
+			if err := os.Chmod(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			mustPass(t, i, s)
+			check(t, i, s, append(want, "a"), 0, 1, 0)
+			if reason, _ := i.Waiting(); reason != "" {
+				t.Errorf("got %q", reason)
+			}
+		})
+	}
+}
+
+// Another file must not come in between: the position is saved for one.
+func TestFileThatWasReadInPartComesFirst(t *testing.T) {
+	i, s := setUp(t)
+	i.log = slog.New(slog.DiscardHandler)
+	var text strings.Builder
+	for range maxBatchMessages + 1 {
+		text.WriteString(message("a") + "\n")
+	}
+	write(t, i, messagesFile+takenMark+"2", text.String())
+	s.failAt = 2
+	if err := i.pass(t.Context(), s); !errors.Is(err, errSink) {
+		t.Fatal(err)
+	}
+	write(t, i, messagesFile+takenMark+"1", message("b")+"\n")
+	mustPass(t, i, s)
+	mustPass(t, i, s)
+	if n := len(s.stored); n != maxBatchMessages+2 || s.stored[n-1] != "b" {
+		t.Errorf("%d stored, the last is %q", n, s.stored[n-1])
 	}
 }

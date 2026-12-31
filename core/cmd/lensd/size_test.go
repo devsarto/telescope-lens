@@ -40,13 +40,16 @@ func (p place) size(t *testing.T) (size int64) {
 func (l *lensd) waitWithinLimit(t *testing.T, p place, stored int64) {
 	t.Helper()
 	var got status
-	eventually(t, func() bool {
+	l.eventually(t, func() bool {
 		if size := p.size(t); size > smallestMB<<20 {
 			t.Fatalf("it takes %d bytes", size)
 		}
 		got, _ = l.status()
+		if got.Unreachable {
+			t.Fatal("the limit is said to be unreachable, and there is more to delete")
+		}
 		return got == status{Stored: stored}
-	}, func() string { return fmt.Sprintf("status %+v, want %d stored\n%s", got, stored, l.log) })
+	}, func() string { return fmt.Sprintf("status %+v, want %d stored", got, stored) })
 }
 
 // ordinary is a request without an error, of about 14 KB.
@@ -154,7 +157,7 @@ func TestSizeLimitWithNumbersOnly(t *testing.T) {
 	if err := p.put(inboxFile, all.String()); err != nil {
 		t.Fatal(err)
 	}
-	l.waitFor(t, status{Stored: count})
+	l.waitFor(t, status{Stored: count, Unreachable: true})
 	l.stop(t)
 	if after := p.read(t, "SELECT sum(count) FROM metrics WHERE key LIKE '%xxxx'"); after != before {
 		t.Errorf("counted %d before and %d after", before, after)
@@ -176,11 +179,12 @@ func seedErrors(issues, times int, begin time.Time) string {
 		issues, times, begin.UnixMilli(), begin.UnixMilli())
 }
 
-// The limit is set, or made lower, when there is far more already. New messages do not wait for all of that to go.
+// The limit is set, or made lower, when there is far more already. Requests go first: no error does here.
 func TestLimitUnderWhatIsThere(t *testing.T) {
 	t.Parallel()
 	p := newPlace(t)
-	p.change(t, seedMessages(16_000, time.Now().Add(-time.Hour)))
+	const oldErrors = 10 * 20 // older than the requests
+	p.change(t, seedMessages(16_000, time.Now().Add(-time.Hour)), seedErrors(10, 20, time.Now().Add(-2*time.Hour)))
 	if size := p.size(t); size < 2*smallestMB<<20 {
 		t.Fatalf("only %d bytes, so this proves nothing", size)
 	}
@@ -191,12 +195,18 @@ func TestLimitUnderWhatIsThere(t *testing.T) {
 		p.putMessage(t, ids[n])
 	}
 	l.waitFor(t, status{Stored: int64(len(ids))})
-	eventually(t, func() bool { return p.size(t) < smallestMB<<20*3/4 }, l.log.String)
+	l.eventually(t, func() bool { return p.size(t) < smallestMB<<20*3/4 }, func() string { return "it is still too large" })
 	l.waitForPage(t, "waiting", "")
-	if strings.Contains(l.log.String(), "storing waits") {
-		t.Errorf("it waited:\n%s", l.log)
+	if l.page(t)["db_limit_unreachable"] != false {
+		t.Error("there is more to delete")
 	}
 	l.stop(t)
+	if n := p.read(t, "SELECT count(*) FROM events WHERE message_id LIKE 'old%' AND kind = 'occurrence'"); n != oldErrors {
+		t.Errorf("%d old errors are left, want all %d: requests go first", n, oldErrors)
+	}
+	if n := p.read(t, "SELECT count(*) FROM events WHERE message_id LIKE 'old%' AND kind = 'request'"); n == 0 {
+		t.Error("every old request was deleted, so this proves nothing")
+	}
 	for _, id := range ids {
 		if n := p.read(t, "SELECT count(*) FROM events WHERE kind = 'request' AND message_id = ?", id); n != 1 {
 			t.Errorf("message %s is there %d times", id, n)
@@ -254,7 +264,7 @@ func TestKilledWhileMakingRoom(t *testing.T) {
 	l := start(t, p, "-max-db-mb", smallest)
 	w := written[0]
 	l.waitFor(t, status{Stored: int64(len(w.ids)), Refused: w.cutOff, Dropped: w.dropped, DroppedErrors: w.dropped})
-	eventually(t, func() bool { return p.size(t) < smallestMB<<20*3/4 }, l.log.String)
+	l.eventually(t, func() bool { return p.size(t) < smallestMB<<20*3/4 }, func() string { return "it is still too large" })
 	l.stop(t)
 
 	if got := numbers(); got != want {
@@ -270,6 +280,49 @@ func TestKilledWhileMakingRoom(t *testing.T) {
 	checkNumbers(t, p, written[:], issues)
 	storedTimes(t, p) // checks that the file is in order
 	t.Logf("%d kills while adding hours, %d while deleting", adding, deleting)
+}
+
+// A shell or a backup that reads the database keeps its files from getting smaller. The limit holds all the same,
+// and what waits is stored afterwards.
+func TestAnotherProgramReads(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	p.change(t, seedMessages(2000, time.Now().Add(-time.Hour)))
+	l := start(t, p, "-max-db-mb", smallest)
+	l.waitFor(t, status{})
+	other, err := db.Open(p.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	rows, err := other.Query("SELECT id FROM events")
+	if err != nil || !rows.Next() {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	const count = 6000
+	var all strings.Builder
+	for n := range count {
+		all.WriteString(ordinary(n, time.Now().UnixMilli()) + "\n")
+	}
+	if err := p.put(inboxFile, all.String()); err != nil {
+		t.Fatal(err)
+	}
+	l.waitForPage(t, "waiting", "size limit")
+	l.waitForLog(t, "another program is reading")
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		page := l.page(t)
+		if size := p.size(t); size > smallestMB<<20 || page["waiting"] != "size limit" || page["db_limit_unreachable"] != false {
+			t.Fatalf("it takes %d bytes, status %v", size, page)
+		}
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	l.waitWithinLimit(t, p, count)
+	l.waitForPage(t, "waiting", "")
+	l.stop(t)
 }
 
 func TestStatusSaysWhyStoringWaits(t *testing.T) {

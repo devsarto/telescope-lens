@@ -37,7 +37,7 @@ func setUp(t *testing.T, reserve int64) (*Cleaner, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	file, err := db.Watch(path, reserve, 0)
+	file, err := db.Watch(path, reserve, 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}

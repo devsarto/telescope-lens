@@ -11,50 +11,42 @@ import (
 func TestSizeLimit(t *testing.T) {
 	const mb = 1 << 20
 	path := filepath.Join(t.TempDir(), "lens.sqlite")
-	resize := func(size int64) {
-		t.Helper()
-		if err := errors.Join(os.WriteFile(path, nil, 0o600), os.WriteFile(path+"-wal", nil, 0o600),
-			os.Truncate(path, (size-1)*mb), os.Truncate(path+"-wal", mb)); err != nil {
-			t.Fatal(err)
-		}
+	if err := errors.Join(os.WriteFile(path, nil, 0o600), os.WriteFile(path+"-wal", nil, 0o600)); err != nil {
+		t.Fatal(err)
 	}
-	resize(150)
-	file, err := Watch(path, 0, 100*mb) // deleting begins over 76 and ends at 68, storing waits over 84
+	file, err := Watch(path, 0, 100*mb) // deleting ends at 68 and begins over 76, storing waits over 84
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
-		what        string
-		size        int64
-		shrunk      bool // deleting has ended there
+		main, wal   int64
+		stays       int64
 		must, waits bool
-		stuck       bool
+		longWAL     bool
 	}{
-		{what: "larger than the limit from the start", size: 150, must: true},
-		{what: "new data comes faster than old data goes", size: 167, must: true, waits: true},
-		{what: "it gets smaller", size: 120, must: true},
-		{what: "and larger again", size: 137, must: true, waits: true},
-		{what: "small enough", size: 68, shrunk: true},
-		{what: "grows", size: 76},
-		{what: "grows more", size: 77, must: true},
-		{what: "no room for a batch", size: 85, must: true, waits: true},
-		{what: "nothing left to delete", size: 85, shrunk: true, stuck: true},
-		{what: "some room above that", size: 93, stuck: true},
-		{what: "that is used up", size: 94, must: true, stuck: true},
-		{what: "that is used up fast", size: 102, must: true, waits: true, stuck: true},
-		{what: "what stays has grown", size: 102, shrunk: true, stuck: true},
-		{what: "some room above that again", size: 110, stuck: true},
-		{what: "deleted because of its age", size: 50, stuck: true},
-		{what: "and grown again", size: 85, must: true, waits: true, stuck: true},
-		{what: "enough could be deleted", size: 60, shrunk: true},
+		{main: 75, wal: 1},
+		{main: 75, wal: 2, must: true},
+		{main: 83, wal: 1, must: true},
+		{main: 84, wal: 1, must: true, waits: true},
+		{main: 150, wal: 1, must: true, waits: true},
+		{main: 70, wal: 8, must: true},
+		{main: 70, wal: 9, must: true, longWAL: true},
+		{main: 70, wal: 90, must: true, waits: true, longWAL: true},
+		// 85 MB always stay, so there is as much room above that.
+		{main: 92, wal: 1, stays: 85},
+		{main: 93, wal: 1, stays: 85, must: true},
+		{main: 101, wal: 1, stays: 85, must: true, waits: true},
+		{main: 75, wal: 2, must: true},
 	} {
-		resize(step.size)
-		if step.shrunk {
-			if err := file.Shrunk(); err != nil {
-				t.Fatal(err)
-			}
+		if err := errors.Join(os.Truncate(path, step.main*mb), os.Truncate(path+"-wal", step.wal*mb)); err != nil {
+			t.Fatal(err)
 		}
+		file.SetStays(step.stays * mb)
 		must, err := file.MustShrink()
+		if err != nil {
+			t.Fatal(err)
+		}
+		longWAL, err := file.HasLongWAL()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,20 +54,8 @@ func TestSizeLimit(t *testing.T) {
 		if err != nil && !errors.Is(err, ErrTooLarge) {
 			t.Fatal(err)
 		}
-		if must != step.must || (err != nil) != step.waits || file.Stuck() != step.stuck {
-			t.Errorf("%s: must shrink %v, waits %v, stuck %v", step.what, must, err, file.Stuck())
+		if must != step.must || (err != nil) != step.waits || longWAL != step.longWAL || file.LimitUnreachable() != (step.stays > 0) {
+			t.Errorf("%+v: must shrink %v, waits %v, long -wal %v, unreachable %v", step, must, err, longWAL, file.LimitUnreachable())
 		}
-	}
-}
-
-func TestNoSizeLimit(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "lens.sqlite")
-	mustOpen(t, path, steps)
-	file, err := Watch(path, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if must, err := file.MustShrink(); must || err != nil || file.CheckSize() != nil {
-		t.Errorf("got %v %v %v", must, err, file.CheckSize())
 	}
 }

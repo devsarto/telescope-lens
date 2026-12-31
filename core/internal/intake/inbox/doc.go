@@ -22,6 +22,7 @@
 //  4. delete the file, and only then let go of the lock
 //
 // Only ordinary files are read. A link or a pipe with one of the names is removed, and a folder is stepped over.
+// A file without permission to read it keeps its name until that is put right.
 //
 // Killed at any point, it goes on from the saved position. A power cut is different: the last
 // seconds can be lost, because neither the writer nor the database waits for the disk on every

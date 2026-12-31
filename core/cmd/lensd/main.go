@@ -88,7 +88,8 @@ func run(s settings, log *slog.Logger) error {
 	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
 	running.Go(func() { cleaner.Run(ctx) })
 	running.Go(func() {
-		serveStatus(ctx, s.port, log, statusPage{pipe, file, []counts{pipe.Counts, box.Counts, remote.Counts}})
+		serveStatus(ctx, s.port, log, statusPage{file: file, pipe: pipe,
+			waiting: []waiting{pipe.Waiting, box.Waiting}, parts: []counts{pipe.Counts, box.Counts, remote.Counts}})
 	})
 	for _, source := range sources {
 		running.Go(func() {

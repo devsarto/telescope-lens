@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,53 +17,92 @@ const takenMark = ".taken-"
 
 // take returns a file that no writer can write to any more, or nil when nothing waits. A file that
 // was not finished earlier comes before a new one. Closing the file lets go of the lock.
-func (i *Inbox) take(name string) (*os.File, error) {
-	path, err := i.findTaken(name)
+//
+// There can be a file and an error: one that was taken earlier cannot be read, and must not hold up the others.
+func (i *Inbox) take(ctx context.Context, name string) (*os.File, error) {
+	path, unreadable, err := i.findTaken(ctx, name)
 	if err == nil && path == "" {
 		path, err = i.takeAway(filepath.Join(i.folder, name))
 	}
 	if err != nil || path == "" {
-		return nil, err
+		return nil, errors.Join(unreadable, err)
 	}
 	file, err := openOrdinary(path)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(unreadable, err)
 	}
 	if err := lock(file); err != nil {
-		return nil, errors.Join(err, file.Close())
+		return nil, errors.Join(unreadable, err, file.Close())
 	}
-	return file, nil
+	return file, unreadable
 }
 
-func (i *Inbox) findTaken(name string) (string, error) {
+// findTaken prefers the file that was read in part, even when it cannot be read now: only one position is saved, and
+// with another file in between its messages would be stored twice. Of the others it passes over what cannot be read.
+func (i *Inbox) findTaken(ctx context.Context, name string) (path string, unreadable, err error) {
+	paths, err := i.listTaken(name)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, path := range paths {
+		if offset, err := readOffset(ctx, i.db, name, filepath.Base(path)); offset > 0 || err != nil {
+			return path, nil, err
+		}
+	}
+	for _, path := range paths {
+		err := canRead(path)
+		if err == nil {
+			return path, unreadable, nil
+		}
+		unreadable = errors.Join(unreadable, err)
+	}
+	return "", unreadable, nil
+}
+
+func (i *Inbox) listTaken(name string) (paths []string, err error) {
 	entries, err := os.ReadDir(i.folder)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil // the SDK makes the folder when it has something to write
+		return nil, nil // the SDK makes the folder when it has something to write
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), name+takenMark) {
 			continue
 		}
 		path := filepath.Join(i.folder, entry.Name())
-		if info, err := i.lookAt(path); info != nil || err != nil {
-			return path, err
+		info, err := i.lookAt(path)
+		if err != nil {
+			return nil, err
+		}
+		if info != nil {
+			paths = append(paths, path)
 		}
 	}
-	return "", nil
+	return paths, nil
 }
 
 // takeAway renames the file. The new name is never used twice, because the saved position belongs to
-// a name.
+// a name. A file that cannot be read keeps its name: then the SDK's limit for its size still counts.
 func (i *Inbox) takeAway(path string) (string, error) {
 	info, err := i.lookAt(path)
 	if err != nil || info == nil || info.Size() == 0 {
 		return "", err
 	}
+	if err := canRead(path); err != nil {
+		return "", err
+	}
 	taken := path + takenMark + strconv.FormatInt(time.Now().UnixNano(), 10)
 	return taken, os.Rename(path, taken)
+}
+
+func canRead(path string) error {
+	file, err := openOrdinary(path)
+	if err != nil {
+		return err
+	}
+	return file.Close()
 }
 
 // lookAt returns nil when there is no ordinary file. Whatever else has its name must not stop storing: a link

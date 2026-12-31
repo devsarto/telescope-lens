@@ -1,9 +1,12 @@
 package issue
 
 import (
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"lensd/internal/event"
 )
@@ -192,27 +195,42 @@ func TestPlace(t *testing.T) {
 }
 
 // What people can put in a message must not slow Lens down. The work may grow with the text, not with its square:
-// 8 times the text is then 8 times the work, and not 64 times.
+// one text that is 8 times as long is then as much work as 8 short ones, and not 8 times as much.
 func TestWorkGrowsWithTheText(t *testing.T) {
+	runtime.LockOSThread() // cpuTime is of a thread
+	defer runtime.UnlockOSThread()
 	for _, part := range []string{"%1", "%D8%A7", "a1 ", "a.", "a+1@", "a@b.c ", "a://b ", "' ", "'x'y 1 ", `"a`, `'x'y "a" `, `key "`, `key "a`, `method "a" `, "field 'a' ", "“a„b«c",
 		"# ", "(1), ", `from "a`, "status ", "deadbeef-", "deadbeefé", "1-a", "/tmp/a ", "Mon ", " ?", "ا1", "\xff"} {
-		short, long := fastest(part, 2_000), fastest(part, 16_000)
-		if long > 24*short {
-			t.Fatalf("%q: %v for a short text, %v for one 8 times as long", part, short, long)
+		short, long := strings.Repeat(part, 2_000/len(part)), strings.Repeat(part, 16_000/len(part))
+		eight, one := time.Hour, time.Hour // the least disturbed of several tries
+		for try := 0; try < 3 || try < 20 && one > 3*eight; try++ {
+			eight = min(eight, cpuTime(t, func() {
+				for range 8 {
+					withoutValues(short)
+				}
+			}))
+			one = min(one, cpuTime(t, func() { withoutValues(long) }))
+		}
+		if one > 3*eight {
+			t.Errorf("%q: %v for 8 short texts, %v for one as long as all of them", part, eight, one)
 		}
 	}
 }
 
-// fastest is the least disturbed of several tries.
-func fastest(part string, length int) time.Duration {
-	text := strings.Repeat(part, length/len(part))
-	best := time.Hour
-	for range 3 {
-		began := time.Now()
-		withoutValues(text)
-		best = min(best, time.Since(began))
+// cpuTime does not count what other programs do meanwhile.
+func cpuTime(t *testing.T, work func()) time.Duration {
+	t.Helper()
+	used := func() time.Duration {
+		const ofThisThread = 3 // CLOCK_THREAD_CPUTIME_ID
+		var at syscall.Timespec
+		if _, _, err := syscall.Syscall(syscall.SYS_CLOCK_GETTIME, ofThisThread, uintptr(unsafe.Pointer(&at)), 0); err != 0 {
+			t.Fatal(err)
+		}
+		return time.Duration(at.Nano())
 	}
-	return best
+	began := used()
+	work()
+	return used() - began
 }
 
 func BenchmarkWithoutValues(b *testing.B) {

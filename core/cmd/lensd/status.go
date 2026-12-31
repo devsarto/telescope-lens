@@ -16,19 +16,23 @@ import (
 
 type counts func(ctx context.Context) (map[string]int64, error)
 
-// statusTimeout is short, so that the page can still answer when the database cannot.
+// statusTimeout is short, so that the page can still answer when the database cannot. It is the only thing that ends
+// a query: a client that leaves must not, because the driver then closes the one connection.
 const statusTimeout = 3 * time.Second
 
 type statusPage struct {
-	pipe  *pipeline.Pipeline
-	file  *db.File
-	parts []counts
+	file    *db.File
+	pipe    *pipeline.Pipeline
+	waiting []waiting // the first that has a reason is shown
+	parts   []counts
 }
 
+// waiting says why messages wait, and since when. The reason is empty when they do not.
+type waiting func() (reason string, since time.Time)
+
 // serveStatus answers GET /status as JSON until ctx is done: the numbers of each part, whether storing waits, and
-// how large the database is. Only this
-// server can reach it, and it shows nothing from inside a message, because it has no login. When the
-// port is taken the program goes on without it: storing messages matters more.
+// how large the database is. Only this server can reach it, and it shows nothing from inside a message, because it
+// has no login. When the port is taken the program goes on without it: storing messages matters more.
 func serveStatus(ctx context.Context, port int, log *slog.Logger, page statusPage) {
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
@@ -66,14 +70,16 @@ func onlyLocal(next http.Handler) http.Handler {
 func (p statusPage) write(w http.ResponseWriter, r *http.Request) {
 	all := map[string]any{}
 	code := http.StatusOK
-	if err := errors.Join(p.readCounts(r.Context(), all), p.readSize(all)); err != nil {
+	if err := errors.Join(p.readCounts(context.WithoutCancel(r.Context()), all), p.readSize(all)); err != nil {
 		code = http.StatusInternalServerError
 		all["error"] = err.Error()
 	}
-	reason, since := p.pipe.Waiting()
-	all["waiting"] = reason
-	if reason != "" {
-		all["waiting_since"] = since.UTC().Format(time.RFC3339)
+	all["waiting"] = ""
+	for _, part := range p.waiting {
+		if reason, since := part(); reason != "" {
+			all["waiting"], all["waiting_since"] = reason, since.UTC().Format(time.RFC3339)
+			break
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -102,6 +108,6 @@ func (p statusPage) readSize(all map[string]any) error {
 		return err
 	}
 	all["db_bytes"], all["db_max_bytes"] = size, p.file.MaxSize()
-	all["db_limit_unreachable"] = p.file.Stuck() // only what always stays is left, and it is too large
+	all["db_limit_unreachable"] = p.file.LimitUnreachable()
 	return nil
 }

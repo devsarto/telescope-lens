@@ -3,6 +3,7 @@ package clean
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -42,10 +43,27 @@ func usedBytes(ctx context.Context, db *sql.DB) (n int64, err error) {
 }
 
 // shrinkFiles moves what was done into the database's file. Until then the disk has no more room than
-// before, and when storing waits for room nothing else would do this.
-func shrinkFiles(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		return fmt.Errorf("make the database's files smaller: %w", err)
+// before, and when storing waits for room nothing else would do this. It returns false when another program is
+// in the middle of reading the database, and does not wait for it: nothing could be stored meanwhile.
+func shrinkFiles(ctx context.Context, db *sql.DB) (done bool, err error) {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return false, fmt.Errorf("make the database's files smaller: %w", err)
 	}
-	return nil
+	defer conn.Close()
+	var wait, busy, unused int
+	if err := conn.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&wait); err != nil {
+		return false, fmt.Errorf("read how long the database waits: %w", err)
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
+		return false, fmt.Errorf("turn off waiting: %w", err)
+	}
+	err = conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &unused, &unused)
+	if _, back := conn.ExecContext(context.WithoutCancel(ctx), fmt.Sprintf("PRAGMA busy_timeout = %d", wait)); back != nil {
+		return false, errors.Join(err, fmt.Errorf("turn on waiting: %w", back))
+	}
+	if err != nil {
+		return false, fmt.Errorf("make the database's files smaller: %w", err)
+	}
+	return busy == 0, nil
 }

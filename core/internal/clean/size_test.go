@@ -59,8 +59,8 @@ func TestKeepSize(t *testing.T) {
 	if err := c.keepSize(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, c); n != 5100 || !c.file.Stuck() {
-		t.Errorf("%d rows are left, stuck %v", n, c.file.Stuck())
+	if n := count(t, c); n != 5100 || !c.file.LimitUnreachable() {
+		t.Errorf("%d rows are left, unreachable %v", n, c.file.LimitUnreachable())
 	}
 	if err := c.file.CheckSize(); err != nil {
 		t.Errorf("storing must go on: %v", err)
@@ -80,5 +80,54 @@ func TestSummarizes(t *testing.T) {
 	}
 	if err := c.deleteBefore(t.Context(), time.UnixMilli(1)); err != nil || left != 0 {
 		t.Errorf("%d steps left %v", left, err)
+	}
+}
+
+// While another program reads, nothing is deleted for nothing, and the connection is free again at once.
+func TestKeepSizeWhileAnotherProgramReads(t *testing.T) {
+	c, path := setUpWithLimit(t)
+	insert(t, c, 5000, "a", time.Now().UnixMilli())
+	other, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	rows, err := other.Query("SELECT id FROM events")
+	if err != nil || !rows.Next() {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	insert(t, c, 1, "a", time.Now().UnixMilli())
+	began := time.Now()
+	if err := c.keepSize(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	if n := count(t, c); n != 5001 || c.file.LimitUnreachable() {
+		t.Errorf("%d rows are left, unreachable %v", n, c.file.LimitUnreachable())
+	}
+	var wait int
+	if err := c.db.QueryRow("PRAGMA busy_timeout").Scan(&wait); err != nil || wait != 5000 {
+		t.Errorf("the database waits %d ms %v", wait, err)
+	}
+
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.keepSize(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if size := fileSize(t, path); size > c.file.Target() || c.file.LimitUnreachable() {
+		t.Errorf("%d bytes, unreachable %v", size, c.file.LimitUnreachable())
+	}
+}
+
+func TestStaysCanGetSmallEnough(t *testing.T) {
+	c, _ := setUpWithLimit(t)
+	c.file.SetStays(1 << 30)
+	if err := c.checkStays(t.Context()); err != nil || c.file.LimitUnreachable() {
+		t.Errorf("unreachable %v %v", c.file.LimitUnreachable(), err)
 	}
 }
