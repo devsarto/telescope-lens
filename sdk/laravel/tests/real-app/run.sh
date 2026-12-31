@@ -1,6 +1,7 @@
 #!/bin/sh
 # Makes a new Laravel application, installs this package as a user would, sends it real requests and reads
-# the messages with the core's own parser: run.sh 12 [port]. Needs Composer and Go.
+# the messages with the core's own parser. Then it sends errors of many sorts, and lensd itself has to make the right
+# issues of them: run.sh 12 [port]. Needs Composer and Go.
 set -eu
 laravel=$1
 port=${2:-58100}
@@ -8,7 +9,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 work=$(mktemp -d)
 server=
-trap 'test -z "$server" || kill "$server"; rm -rf "$work"' EXIT
+lensd=
+trap 'test -z "$server" || kill "$server"; test -z "$lensd" || kill "$lensd"; rm -rf "$work"' EXIT
 
 app="$work/app"
 "$here/make.sh" "$laravel" "$app"
@@ -45,3 +47,14 @@ inbox=storage/lens/inbox/inbox.ndjson
 php "$here/check.php" "$inbox" || { tail -n 40 "$work/server.log"; exit 1; }
 test ! -e storage/lens/inbox/dropped
 "$root/sdk/php/tests/parse-with-core.sh" "$app/$inbox" 13
+
+# Each error twice, with another value, and all of them from one function.
+rm "$inbox"
+for what in $(php "$here/issues.php"); do
+    get "/lens/issue/$what/77"
+    get "/lens/issue/$what/1234"
+done
+(cd "$root/core" && go build -o "$work/lensd" ./cmd/lensd)
+"$work/lensd" -port 0 -inbox storage/lens/inbox -db "$work/lens.sqlite" 2> "$work/lensd.log" &
+lensd=$!
+php "$here/issues.php" "$work/lens.sqlite" || { cat "$work/lensd.log"; exit 1; }

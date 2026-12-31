@@ -51,7 +51,7 @@ final class Errors
     {
         return [
             'class'   => self::className($e::class),
-            'message' => $e instanceof QueryException ? Sql::error($e) : Sql::message($e->getMessage()),
+            'message' => $e instanceof QueryException ? Sql::error($e) : Sql::message(self::withoutPlaces($e->getMessage())),
             'frames'  => $this->frames($e),
         ];
     }
@@ -128,6 +128,12 @@ final class Errors
         }
 
         return isset($call['class']) ? self::className($call['class']) . ($call['type'] ?? '->') . $function : $function;
+    }
+
+    /** A message can name an anonymous class or a closure, and PHP puts the file and the line into those names. */
+    private static function withoutPlaces(string $message): string
+    {
+        return preg_replace(['/@anonymous\0[^$]*+\$[0-9a-f]++/', '/(\{closure:(?:[^{}]++|(?1))*+\})/'], ['@anonymous', '{closure}'], $message) ?? $message;
     }
 
     /** The name of an anonymous class goes on with a zero byte, its file and its line. */

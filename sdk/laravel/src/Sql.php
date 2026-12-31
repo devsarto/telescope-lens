@@ -72,8 +72,10 @@ final class Sql
             // A number, but not in a name (users2, "2fa", $1).
             '/(?<![\w.$"`\]:])\d++(?:\.\d++)?(?![\w"`\[])/',
             '/\(\s*+\?(?:\s*+,\s*+\?)++\s*+\)/',
+            // One value in a list and many, one new row and many: it is the same statement, and its error the same problem.
+            '/\bin\s*+\(\s*+\?\s*+\)/i',
             '/(\((?:\?|\?, \.\.\.)\))(?:\s*+,\s*+\((?:\?|\?, \.\.\.)\))++/',
-        ], ['?', '(?, ...)', '$1, ...'], $sql);
+        ], ['?', '(?, ...)', 'in (?, ...)', '$1'], $sql);
 
         return $sql === null ? self::NOT_SENT : trim($sql);
     }

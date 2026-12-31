@@ -3,7 +3,7 @@ name: Laravel SDK
 on:
   push:
     branches: [main]
-    paths: &paths ['sdk/**', 'core/internal/event/**', 'composer.json', '.gitattributes', '.github/workflows/sdk-laravel.yml']
+    paths: &paths ['sdk/**', 'core/**', 'composer.json', '.gitattributes', '.github/workflows/sdk-laravel.yml']
   pull_request:
     paths: *paths
 

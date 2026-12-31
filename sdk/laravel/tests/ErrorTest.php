@@ -105,6 +105,14 @@ final class ErrorTest extends TestCase
         }
     }
 
+    public function test_a_message_does_not_say_where_a_class_or_function_without_a_name_is(): void
+    {
+        $class = (new class extends LogicException {})::class;
+        report(new RuntimeException("[{$class}] is not [{$class}] {closure:/srv/a.php:5}, {closure:{closure:/srv/a.php:5}:6} or {closure}"));
+        $name = 'LogicException@anonymous';
+        self::assertSame("[{$name}] is not [{$name}] {closure}, {closure} or {closure}", $this->message()['errors'][0]['message']);
+    }
+
     public function test_it_says_when_errors_are_missing(): void
     {
         $work = new Work;
