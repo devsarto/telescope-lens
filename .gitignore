@@ -7,15 +7,12 @@ composer.lock
 .env.*
 !.env.example
 
-# Laravel / build artefacts
+# Build and test output
 /build/
 /dist/
 .phpunit.result.cache
 .phpunit.cache/
 coverage/
-.php-cs-fixer.cache
-.phpstan.cache/
-.psalm.cache/
 
 # IDE / editor
 .vscode/
@@ -32,15 +29,11 @@ coverage/
 .DS_Store
 Thumbs.db
 
-# Logs / runtime
+# Logs
 *.log
-/storage/logs/
 
-# Node (only used by IDE extensions, not this package)
+# Node
 node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
 
 # Session/agent local state
 AGENTS.md
@@ -50,6 +43,3 @@ docs/MANUAL_REVIEW_GUIDE.md
 .claude/
 .opencode/
 .code-review-graph/
-
-# Workbench demo app (composer serve)
-/workbench/database/*.sqlite*
