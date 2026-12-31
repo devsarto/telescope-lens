@@ -132,6 +132,12 @@ final class Mask
             . self::IS . self::VALUE . '/is';
     }
 
+    /** --password two, --db-password "two words". Not the option that follows: --password --force */
+    private static function optionPattern(): string
+    {
+        return '/(?<![\w-])--(?:[a-z\d]++-){0,5}?' . self::nameInText() . '\s++(?!--?[a-z])' . self::VALUE . '/is';
+    }
+
     /** "InvalidPasswordException: ..." is a class, and "tokens: 512" a count. */
     private static function nameInText(): string
     {
@@ -159,9 +165,12 @@ final class Mask
 
     private static function mask(string $text): ?string
     {
-        // Few texts have such a pair, and the pattern takes long to compile.
+        // Few texts have these two, and the patterns take long to compile.
         if (stripos($text, 'value') !== false) {
             $text = preg_replace(self::pairPattern(), self::MASKED, $text);
+        }
+        if ($text !== null && str_contains($text, '--')) {
+            $text = preg_replace(self::optionPattern(), self::MASKED, $text);
         }
         $text = $text === null ? null : preg_replace(array_keys(self::patterns()), array_values(self::patterns()), $text);
 

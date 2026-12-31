@@ -41,6 +41,8 @@ final class MaskTest extends TestCase
             'bracket in quotes'   => ['{"password":{"a":"x}hun\"ter2"}},"ok":1}', '{"password":[redacted]},"ok":1}'],
             'inside a secret'     => ['{"password":{"a":{"b":"x"},"c":["y"]},"ok":1}', '{"password":[redacted],"ok":1}'],
             'name and value'      => ['{"name":"password","value":"two words"}', '{"name":"password","value":"[redacted]"}'],
+            'option'              => ['mysqldump --password hunter2 --db-token  abc123 shop', 'mysqldump --password [redacted] --db-token  [redacted] shop'],
+            'option in quotes'    => ['run --api-key "two words" --smtp-pass \'it is\' now', 'run --api-key "[redacted]" --smtp-pass \'[redacted]\' now'],
             'one-time code'       => ['otp: 482913', 'otp: [redacted]'],
             'URL'                 => ['mysql://root:s3cret!@localhost:3306/app', 'mysql://root:[redacted]@localhost:3306/app'],
             'Stripe'              => ['using sk_live_abcdefghijklmnop1234 today', 'using [key] today'],
@@ -87,6 +89,7 @@ final class MaskTest extends TestCase
             'bypass=always', 'compass: north', 'tokens=512', 'unexpected token "catch"', 'token === null',
             'Target class [App\\Http\\Controllers\\VeryLongNamedAdministrationOrdersController] does not exist.',
             'order 4242 4242 4242 4241', '',
+            'run --password --force', 'run --password -v', 'run --no-interaction shop --passes three', 'a password -- the new one',
         ]);
     }
 
@@ -196,7 +199,7 @@ final class MaskTest extends TestCase
     /** @return array<string, array{string}> */
     public static function hostile(): array
     {
-        $parts = ['{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-',
+        $parts = ['--', '--a-', '--password ', '--password "', '--a', '{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-',
             'a', '1', 'A1', 'a.', 'a@', 'a@a.', 'a%40', '1 ', '1-', '4242 ', '_a', 'sk_', 'sk-a', 'eyJ', 'eyJaaaaaaaa.', '://', '://a:', 'Bearer ',
             'password', 'password ', 'password=', 'password="', "password='", 'password\\', 'password=\\"', 'password"\'`]', 'token:', 'token::',
             '"', '\\', '\\"', ' ', "\n", '-', '-----', '-----BEGIN PRIVATE KEY-----', '-----BEGIN ', 'cookie', 'cookie: ', 'f', 'aB3', "\xC3\xA9", "\xFF"];
