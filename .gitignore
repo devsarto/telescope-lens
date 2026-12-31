@@ -21,10 +21,6 @@ coverage/
 *.sublime-workspace
 *.iml
 
-# Sibling IDE projects (live in their own repos)
-/ide/
-/extensions/
-
 # OS
 .DS_Store
 Thumbs.db

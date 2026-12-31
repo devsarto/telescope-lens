@@ -12,7 +12,16 @@ The released 1.x versions still install:
 composer require devsarto/telescope-lens:^1.3
 ```
 
-Their code and documentation are on the [`1.x` branch](https://github.com/devsarto/telescope-lens/tree/1.x).
+See the [v1.3.0 documentation](https://github.com/devsarto/telescope-lens/tree/v1.3.0#readme). The code is on the
+[`1.x` branch](https://github.com/devsarto/telescope-lens/tree/1.x).
+
+**Limit who can open the dashboard.** In v1.3.0, with no `allowed_emails` and no `viewTelescope` gate, any
+signed-in user can open it in every environment not named `production`. Publish the config with
+`php artisan vendor:publish --tag=telescope-lens-config`, then set `authorization.allowed_emails` in
+`config/telescope-lens.php`.
+
+v1.3.0 has other known problems that are fixed only on the `1.x` branch: see
+[its changelog](https://github.com/devsarto/telescope-lens/blob/1.x/CHANGELOG.md).
 
 ## What 2.0 will be
 

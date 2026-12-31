@@ -2,9 +2,10 @@
 *.png binary
 
 # Left out of the archive Composer downloads: the PHP package does not need them to run.
-# The first line covers every file and folder in the root whose name starts with a dot.
+# The first line covers every file and folder in the root whose name starts with a dot,
+# the last one every tests folder at any depth.
 /.*         export-ignore
 /core       export-ignore
 /protocol   export-ignore
 /docs       export-ignore
-/tests      export-ignore
+tests       export-ignore
