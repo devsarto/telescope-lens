@@ -35,6 +35,9 @@ v1.3.0 has other known problems that are fixed only on the `1.x` branch: see
 - **Laravel first:** errors, requests, jobs, commands and scheduled tasks, with alerts to the
   services your team uses. Browser errors come after that.
 
+If you use `php artisan config:cache`, run it again after you install Lens or change a `LENS_` setting. Laravel does
+not read `.env` while that cache is there.
+
 This is a plan, not a list of what works. The [changelog](CHANGELOG.md) shows what is done.
 
 ## Security

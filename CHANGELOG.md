@@ -4,6 +4,10 @@
 
 2.0 is written from scratch and is not usable yet.
 
+### Added
+
+- The Laravel SDK records requests and errors, on Laravel 11, 12 and 13. There is no program to read them yet.
+
 ### Removed
 
 - All 1.x code. It stays on the [`1.x` branch](https://github.com/devsarto/telescope-lens/tree/1.x).

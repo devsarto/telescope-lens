@@ -289,4 +289,13 @@ final class MessageTest extends TestCase
         self::assertStringNotContainsString('secret-', $line);
         self::assertStringContainsString(Mask::FAILED, $line);
     }
+
+    public function test_what_the_caller_says_about_the_list_of_errors(): void
+    {
+        $line = Message::line(['kind' => 'error', 'app' => ['sdk' => ['name' => 'a', 'version' => '1']], 'details_dropped' => true,
+            'errors' => [['class' => 'A', 'cause' => true], ['class' => 'B', 'cause' => true], ['class' => 'C', 'cause' => 'yes']]]);
+        $m = Format::check($line);
+        self::assertTrue($m['details_dropped']);
+        self::assertSame([['class' => 'A'], ['class' => 'B', 'cause' => true], ['class' => 'C']], $m['errors']);
+    }
 }

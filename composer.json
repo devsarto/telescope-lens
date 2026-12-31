@@ -24,22 +24,36 @@
         "source": "https://github.com/devsarto/telescope-lens"
     },
     "require": {
-        "php": "^8.2"
+        "php": "^8.2",
+        "illuminate/support": "^11.0 || ^12.0 || ^13.0"
     },
     "autoload": {
         "psr-4": {
-            "Lens\\": "sdk/php/src/"
+            "Lens\\": "sdk/php/src/",
+            "Lens\\Laravel\\": "sdk/laravel/src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Lens\\Tests\\": "sdk/php/tests/"
+            "Lens\\Tests\\": "sdk/php/tests/",
+            "Lens\\Laravel\\Tests\\": "sdk/laravel/tests/"
         }
     },
     "require-dev": {
+        "orchestra/testbench": "^9.0 || ^10.0 || ^11.0",
         "phpunit/phpunit": "^11.5"
     },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Lens\\Laravel\\LensServiceProvider"
+            ]
+        }
+    },
     "scripts": {
-        "test": "phpunit -c sdk/php/tests"
+        "test": [
+            "phpunit -c sdk/php/tests",
+            "phpunit -c sdk/laravel/tests"
+        ]
     }
 }
