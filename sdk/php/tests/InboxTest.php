@@ -93,6 +93,28 @@ final class InboxTest extends TestCase
         self::assertSame('mmmm', file_get_contents($this->folder . '/' . Inbox::DROPPED));
     }
 
+    public function test_a_signal_waits_until_the_message_is_written(): void
+    {
+        $umask = $seen = umask();
+        self::$beforeLock = static fn (): bool => posix_kill(getmypid(), SIGUSR1);
+        $wasAsync = pcntl_async_signals(true);
+        pcntl_signal(SIGUSR1, function () use (&$seen): void {
+            $seen = [umask(), $this->lines()];
+            throw new \DomainException('of the application');
+        });
+        try {
+            (new Inbox($this->folder))->put('{}', false);
+            self::fail('The exception is gone.');
+        } catch (\DomainException) {
+            self::assertSame([$umask, ['{}']], $seen);
+            self::assertSame($umask, umask());
+            self::assertTrue(pcntl_async_signals());
+        } finally {
+            pcntl_signal(SIGUSR1, SIG_DFL);
+            pcntl_async_signals($wasAsync);
+        }
+    }
+
     public function test_ordinary_messages_are_dropped_first_and_counted(): void
     {
         $inbox = new Inbox($this->folder, 100);

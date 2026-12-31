@@ -3,9 +3,9 @@ name: Core
 on:
   push:
     branches: [main]
-    paths: ['core/**', 'protocol/**', 'sdk/php/src/Inbox.php', '.github/workflows/core.yml']
+    paths: ['core/**', 'protocol/**', 'sdk/php/src/Inbox.php', 'sdk/php/src/Rights.php', 'sdk/php/src/Signals.php', '.github/workflows/core.yml']
   pull_request:
-    paths: ['core/**', 'protocol/**', 'sdk/php/src/Inbox.php', '.github/workflows/core.yml']
+    paths: ['core/**', 'protocol/**', 'sdk/php/src/Inbox.php', 'sdk/php/src/Rights.php', 'sdk/php/src/Signals.php', '.github/workflows/core.yml']
 
 concurrency:
   group: core-${{ github.ref }}

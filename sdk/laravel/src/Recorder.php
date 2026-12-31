@@ -9,6 +9,7 @@ use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Log\Events\MessageLogged;
 use Lens\Inbox;
 use Lens\Message;
+use Lens\Signals;
 use Throwable;
 
 /**
@@ -27,10 +28,12 @@ final class Recorder
     /** Monitoring never becomes the application's problem. */
     public static function safely(Closure $work): void
     {
-        try {
-            $work();
-        } catch (Throwable) {
-        }
+        Signals::later(static function () use ($work): void {
+            try {
+                $work();
+            } catch (Throwable) {
+            }
+        });
     }
 
     public function begin(): void

@@ -26,7 +26,9 @@ $at = static function (array $times, float $part): float {
     return $times[(int) (count($times) * $part)];
 };
 
-printf("%-32s %21s   %21s   %s\n", '', 'without, median/p95', 'with, median/p95', 'added (ms): median of the pairs, and between the p95');
+// Each page is asked for with and without the package, one right after the other: a pair. The two p95 are of all pages with
+// and all pages without, so their difference says how much slower the slow pages are, and can be less than the median.
+printf("%-48s %15s   %15s   %s\n", 'milliseconds', 'without: median / p95', 'with: median / p95', 'added: median of the pairs | p95 with minus p95 without');
 foreach ([['normal page', '/lens/normal/7', 8001, 1500], ['error page', '/lens/error', 8001, 1500],
     ['normal page, new worker', '/lens/normal/7', 8003, 300], ['error page, new worker', '/lens/error', 8003, 300]] as [$name, $path, $port, $times]) {
     $with = $without = [];
@@ -46,7 +48,7 @@ foreach ([['normal page', '/lens/normal/7', 8001, 1500], ['error page', '/lens/e
         [$a, $b] = [array_column($without, $place), array_column($with, $place)];
         $added    = array_map(static fn (float $with, float $without): float => $with - $without, $b, $a);
         $isSlow   = ($isSlow ?? false) || ($port === 8001 && $at($added, 0.5) >= 1);
-        printf("%-24s%-24s %6.2f / %6.2f   %6.2f / %6.2f   %+.2f / %+.2f\n", $name, $what, $at($a, 0.5), $at($a, 0.95), $at($b, 0.5), $at($b, 0.95), $at($added, 0.5), $at($b, 0.95) - $at($a, 0.95));
+        printf("%-24s%-24s %6.2f / %6.2f   %6.2f / %6.2f   %+.2f | %+.2f\n", $name, $what, $at($a, 0.5), $at($a, 0.95), $at($b, 0.5), $at($b, 0.95), $at($added, 0.5), $at($b, 0.95) - $at($a, 0.95));
     }
 }
 if ($isSlow) {

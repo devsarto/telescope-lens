@@ -2,10 +2,10 @@
 # Several users write to one inbox: root (cron, a container), the user who deploys and the web server. Needs Docker.
 set -eu
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-docker run --rm -v "$root/sdk/php/src:/src:ro" php:8.4-cli-alpine sh -euc '
+docker run --rm -v "$root/sdk/php/src:/src:ro" -v "$root/sdk/php/tests:/tests:ro" php:8.4-cli-alpine sh -euc '
     cat > /put.php <<"PHP"
 <?php
-require "/src/Inbox.php";
+require "/tests/load.php";
 exit((new Lens\Inbox($argv[1]))->put($argv[2], $argv[2] === "e") ? 0 : 1);
 PHP
     refused() { if "$@"; then echo "Not refused: $*"; exit 1; fi; }   # set -e takes no notice of "! command"
@@ -57,7 +57,7 @@ PHP
         for target in /safe/file /safe/new; do
             rm -rf $inbox/* && as_web "ln -s $target $inbox/$name"
             if [ $name = dropped ]; then root_put $inbox; else refused root_put $inbox; fi
-            refused php -r "require \"/src/Inbox.php\"; exit((new Lens\Inbox(\$argv[1]))->put(null, true) ? 0 : 1);" $inbox
+            refused php -r "require \"/tests/load.php\"; exit((new Lens\Inbox(\$argv[1]))->put(null, true) ? 0 : 1);" $inbox
             unharmed "$name is a link to $target"
         done
     done
@@ -99,7 +99,7 @@ while (true) {
 PHP
     cat > /many.php <<"PHP"
 <?php
-require "/src/Inbox.php";
+require "/tests/load.php";
 $inbox = new Lens\Inbox($argv[1]);
 for ($end = microtime(true) + 4, $kept = $all = 0; microtime(true) < $end; $all++) {
     $kept += (int) $inbox->put("{}", $all % 2 === 0);

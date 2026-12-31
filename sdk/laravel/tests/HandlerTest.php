@@ -8,6 +8,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Lottery;
 use InvalidArgumentException;
+use Lens\Laravel\Recorder;
 use LogicException;
 use RuntimeException;
 use Throwable;
@@ -58,6 +59,19 @@ final class HandlerTest extends TestCase
         Route::get('/silenced', static fn (): never => throw new class('not this one') extends ReportsItself {});
         $this->get('/silenced')->assertStatus(500);
         self::assertArrayNotHasKey('errors', $this->message());
+    }
+
+    public function test_what_a_signal_handler_throws_is_not_swallowed(): void
+    {
+        $wasAsync = pcntl_async_signals(true);
+        pcntl_signal(SIGUSR1, static fn (): never => throw new LogicException('stop'));
+        $this->expectExceptionMessage('stop');
+        try {
+            Recorder::safely(static fn (): bool => posix_kill(getmypid(), SIGUSR1));
+        } finally {
+            pcntl_signal(SIGUSR1, SIG_DFL);
+            pcntl_async_signals($wasAsync);
+        }
     }
 
     /** As before Laravel 12.24: such an error is seen only in the response, and only when that is a failure. */
