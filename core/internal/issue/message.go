@@ -30,11 +30,11 @@ var values = []struct {
 	{"„", regexp.MustCompile(`„[^„“”]*(?:[“”]|$)`)},
 	{"«", regexp.MustCompile(`«[^«»]*(?:»|$)`)},
 	{"/tmp/", regexp.MustCompile(`/tmp/[^\s"'<>)\],:;]+`)},
+	// A UUID, or a hash of letters only: one with a digit is found below.
+	{"", regexp.MustCompile(`\b[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\b|\b(?:[a-f]{8,}|[A-F]{8,})\b`)},
 	{"", regexp.MustCompile(
-		// A number straight after one of these words is a kind of error.
-		`((?i:(?:\b|_)(?:code|status|http(?:/[\d.]+)?)[ :=]+|\b(?:error|returned) )\d{1,5}\b)` +
-			// A UUID, or a hash of letters only.
-			`|\b[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\b|\b(?:[0-9a-f]{8,}|[0-9A-F]{8,})\b` +
+		// A number straight after one of these words is a kind of error. After returned only an HTTP status is.
+		`((?i:(?:\b|_)(?:code|status|http(?:/[\d.]+)?)[ :=]+|\berror )\d{1,5}\b|\b(?i:returned) [1-5]\d\d\b)` +
 			// Any word with a digit in it: a number, a hash, an id. Several joined by . , : + or - are one, such as
 			// a date. $1 and ? are places for values in a statement.
 			`|[-$]?[\pL_]*\d[\pL\d_]*(?:[.,:+-][\pL_]*\d[\pL\d_]*)*|\B\?`)},

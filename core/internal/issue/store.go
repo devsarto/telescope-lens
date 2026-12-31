@@ -14,8 +14,8 @@ import (
 var ErrNotFound = errors.New("no such issue")
 
 // In DO UPDATE a name alone is the value from before this statement. Messages can arrive late, so the text
-// changes only when this one is newer, and only one that began after the issue was resolved opens it again. A mixed issue has not regressed then: it can be
-// another error.
+// changes only when this one is newer, and only one that began after the issue was resolved opens it again.
+// A mixed issue has not regressed then: it can be another error.
 const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET

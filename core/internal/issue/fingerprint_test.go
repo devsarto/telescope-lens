@@ -80,6 +80,8 @@ func TestMessages(t *testing.T) {
 		{`refused {"id":5}`, `refused {"id":7,"name":"Ann"}`},
 		{"it can't open 'a'", "it can't open 'b'"},
 		{"relation 5 broken", "relation 6 broken"},
+		{"returned 37 rows", "returned 38 rows", "returned 1200 rows"},
+		{"12345678.5 is too much", "1234.5 is too much"},
 		{"in ($1, $2)", "in ($1, $2, $3)"},
 		{"open(/tmp/phpAbCdEf)", "open(/tmp/phpXyZwQr)"},
 		{"it's no user 'Ann', it's 'Bob'", "it's no user 'Eve', it's 'Tom'"},
@@ -186,7 +188,7 @@ func TestPlace(t *testing.T) {
 // 8 times the text is then 8 times the work, and not 64 times.
 func TestWorkGrowsWithTheText(t *testing.T) {
 	for _, part := range []string{"%1", "%D8%A7", "a1 ", "a.", "a+1@", "a@b.c ", "a://b ", "' ", "'x'y 1 ", `"a`, `'x'y "a" `, "“a„b«c",
-		"# ", "(1), ", `from "a`, "status ", "deadbeef-", "1-a", "/tmp/a ", "Mon ", " ?", "ا1", "\xff"} {
+		"# ", "(1), ", `from "a`, "status ", "deadbeef-", "deadbeefé", "1-a", "/tmp/a ", "Mon ", " ?", "ا1", "\xff"} {
 		short, long := fastest(part, 2_000), fastest(part, 16_000)
 		if long > 24*short {
 			t.Fatalf("%q: %v for a short text, %v for one 8 times as long", part, short, long)
