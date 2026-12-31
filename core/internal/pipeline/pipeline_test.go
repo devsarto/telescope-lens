@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,16 +36,21 @@ func (w writer) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) er
 	return nil
 }
 
-func setUp(t *testing.T, fails map[string]func() error) (*Pipeline, *sql.DB) {
+func setUp(t *testing.T, fails map[string]func() error) (*Pipeline, *sql.DB, string) {
 	t.Helper()
-	store, err := db.Open(filepath.Join(t.TempDir(), "lens.sqlite"))
+	path := filepath.Join(t.TempDir(), "lens.sqlite")
+	store, err := db.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
 	exec(t, store, "CREATE TABLE first (name); CREATE TABLE second (name UNIQUE); CREATE TABLE source (name)")
 	log := slog.New(slog.DiscardHandler)
-	return New(store, log, writer{table: "first"}, writer{"second", fails}), store
+	file, err := db.Watch(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(store, file, log, writer{table: "first"}, writer{"second", fails}), store, path
 }
 
 func exec(t *testing.T, store *sql.DB, query string) {
@@ -83,7 +89,7 @@ func check(t *testing.T, p *Pipeline, want string, stored, failed int64) {
 }
 
 func TestStore(t *testing.T) {
-	p, _ := setUp(t, nil)
+	p, _, _ := setUp(t, nil)
 	for _, batch := range [][]event.Event{messages("a", "b"), nil, messages("c")} {
 		if err := p.Store(t.Context(), batch, fromSource); err != nil {
 			t.Fatal(err)
@@ -101,7 +107,7 @@ func TestOneOddMessageDoesNotStopTheOthers(t *testing.T) {
 		"panic": func() error { panic("odd") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, _ := setUp(t, map[string]func() error{"odd": fail})
+			p, _, _ := setUp(t, map[string]func() error{"odd": fail})
 			if err := p.Store(t.Context(), messages("a", "odd", "b", "a"), fromSource); err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +118,7 @@ func TestOneOddMessageDoesNotStopTheOthers(t *testing.T) {
 }
 
 func TestSourceFailsThenNothingIsSaved(t *testing.T) {
-	p, _ := setUp(t, nil)
+	p, _, _ := setUp(t, nil)
 	odd := errors.New("odd")
 	if err := p.Store(t.Context(), messages("a"), func(*sql.Tx) error { return odd }); !errors.Is(err, odd) {
 		t.Errorf("got %v", err)
@@ -123,7 +129,7 @@ func TestSourceFailsThenNothingIsSaved(t *testing.T) {
 // A stop in the middle of a message is not that message's fault.
 func TestStopLeavesNothingOut(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
-	p, _ := setUp(t, map[string]func() error{"b": func() error { stop(); return ctx.Err() }})
+	p, _, _ := setUp(t, map[string]func() error{"b": func() error { stop(); return ctx.Err() }})
 	if err := p.Store(ctx, messages("a", "b"), fromSource); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
 	}
@@ -131,7 +137,7 @@ func TestStopLeavesNothingOut(t *testing.T) {
 }
 
 func TestFullDatabaseLeavesNothingOut(t *testing.T) {
-	p, store := setUp(t, nil)
+	p, store, _ := setUp(t, nil)
 	var names []string
 	for i := range 20 {
 		names = append(names, fmt.Sprintf("%d%s", i, strings.Repeat("x", 9000)))
@@ -148,4 +154,30 @@ func TestFullDatabaseLeavesNothingOut(t *testing.T) {
 	}
 	all := strings.Join(names, " ")
 	check(t, p, all+"|"+all+"|1", 20, 0)
+}
+
+// Deleted while a batch is being stored: the batch is saved, but in a file nobody can open again. The
+// source must hear that, and nothing may be stored after it.
+func TestReplacedDatabaseIsAFailure(t *testing.T) {
+	var path string
+	p, _, made := setUp(t, map[string]func() error{"a": func() error { return os.Remove(path) }})
+	path = made
+	for _, name := range []string{"a", "b"} {
+		if err := p.Store(t.Context(), messages(name), fromSource); !errors.Is(err, db.ErrReplaced) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	check(t, p, "a|a|1", 1, 0)
+}
+
+func TestNothingIsStoredOnAnAlmostFullDisk(t *testing.T) {
+	p, _, path := setUp(t, nil)
+	var err error
+	if p.file, err = db.Watch(path, 1<<60); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Store(t.Context(), messages("a"), fromSource); !errors.Is(err, db.ErrNoRoom) {
+		t.Errorf("got %v", err)
+	}
+	check(t, p, "||0", 0, 0)
 }

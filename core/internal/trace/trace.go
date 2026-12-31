@@ -54,7 +54,7 @@ func (t *Trace) Run(ctx context.Context) {
 // DeleteBefore deletes the messages that began before a time and gives their space back to the disk. It
 // does so in small steps, and storing goes on between them.
 func (t *Trace) DeleteBefore(ctx context.Context, before time.Time) error {
-	for {
+	for changed := false; ; changed = true {
 		deleted, err := deleteSome(ctx, t.db, before.UnixMilli())
 		if err != nil {
 			return err
@@ -63,8 +63,12 @@ func (t *Trace) DeleteBefore(ctx context.Context, before time.Time) error {
 		if err != nil {
 			return err
 		}
-		if !deleted && !freed {
-			return nil
+		if deleted || freed {
+			continue
 		}
+		if changed {
+			return shrinkFiles(ctx, t.db)
+		}
+		return nil
 	}
 }

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"runtime/debug"
@@ -19,27 +20,41 @@ type Processor interface {
 
 type Pipeline struct {
 	db         *sql.DB
+	file       *db.File
 	log        *slog.Logger
 	processors []Processor
 }
 
-func New(db *sql.DB, log *slog.Logger, processors ...Processor) *Pipeline {
-	return &Pipeline{db: db, log: log, processors: processors}
+func New(store *sql.DB, file *db.File, log *slog.Logger, processors ...Processor) *Pipeline {
+	return &Pipeline{db: store, file: file, log: log, processors: processors}
 }
 
 // Store saves the batch and what also writes, all or nothing. also can be nil.
+//
+// The file is checked again after saving. When it was replaced, the batch went into a file that nobody
+// will open again, so the source must not let go of its messages.
 func (p *Pipeline) Store(ctx context.Context, batch []event.Event, also func(tx *sql.Tx) error) error {
-	err := p.store(ctx, batch, also, p.together)
+	if err := errors.Join(p.file.CheckSame(), p.file.CheckRoom()); err != nil {
+		return err
+	}
+	if err := p.save(ctx, batch, also); err != nil {
+		return err
+	}
+	return p.file.CheckSame()
+}
+
+func (p *Pipeline) save(ctx context.Context, batch []event.Event, also func(tx *sql.Tx) error) error {
+	err := p.inTransaction(ctx, batch, also, p.together)
 	if err == nil || len(batch) == 0 || isTrouble(ctx, err) {
 		return err
 	}
-	return p.store(ctx, batch, also, p.oneByOne)
+	return p.inTransaction(ctx, batch, also, p.oneByOne)
 }
 
 // A way of processing a batch returns how many messages it left out.
 type way func(ctx context.Context, tx *sql.Tx, batch []event.Event) (failed int, err error)
 
-func (p *Pipeline) store(ctx context.Context, batch []event.Event, also func(tx *sql.Tx) error, process way) error {
+func (p *Pipeline) inTransaction(ctx context.Context, batch []event.Event, also func(tx *sql.Tx) error, process way) error {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -50,7 +65,10 @@ func (p *Pipeline) store(ctx context.Context, batch []event.Event, also func(tx 
 	if err != nil {
 		return err
 	}
-	if err := count(tx, len(batch)-failed, failed); err != nil {
+	if err := db.Count(tx, countStored, len(batch)-failed); err != nil {
+		return err
+	}
+	if err := db.Count(tx, countFailed, failed); err != nil {
 		return err
 	}
 	if also != nil {

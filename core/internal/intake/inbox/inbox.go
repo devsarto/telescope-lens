@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"lensd/internal/db"
 	"lensd/internal/intake"
 )
 
@@ -31,10 +32,10 @@ type Inbox struct {
 	every  time.Duration
 }
 
-// New makes a reader of the folder. db is for reading where it had got to; everything is written
+// New makes a reader of the folder. store is for reading where it had got to; everything is written
 // through the Sink.
-func New(folder string, db *sql.DB, log *slog.Logger) *Inbox {
-	return &Inbox{folder: folder, db: db, log: log, every: time.Second}
+func New(folder string, store *sql.DB, log *slog.Logger) *Inbox {
+	return &Inbox{folder: folder, db: store, log: log, every: time.Second}
 }
 
 // Run looks in the folder once a second. Looking more often would cost more for each message, because
@@ -80,6 +81,8 @@ func (i *Inbox) finish(ctx context.Context, name string, out intake.Sink, read f
 	if err := read(ctx, file, offset, out); err != nil {
 		return fmt.Errorf("read %s: %w", name, err)
 	}
+	// The file must still be open here: closing it lets go of the lock, and a writer that opened it before
+	// it was renamed could then add messages between that moment and the deleting.
 	return os.Remove(file.Name())
 }
 
@@ -97,7 +100,7 @@ func (i *Inbox) readMessages(ctx context.Context, file *os.File, offset int64, o
 			return err
 		}
 		err = out.Store(ctx, b.events, func(tx *sql.Tx) error {
-			if err := add(tx, keyRefused, int64(len(b.refused))); err != nil {
+			if err := db.Count(tx, countRefused, len(b.refused)); err != nil {
 				return err
 			}
 			return saveOffset(tx, messagesFile, filepath.Base(file.Name()), b.end)
@@ -117,12 +120,12 @@ func (i *Inbox) countDropped(ctx context.Context, file *os.File, offset int64, o
 	if err != nil || len(letters) == 0 {
 		return err
 	}
-	withError := int64(bytes.Count(letters, []byte("e")))
+	withError := bytes.Count(letters, []byte("e"))
 	return out.Store(ctx, nil, func(tx *sql.Tx) error {
-		if err := add(tx, keyDroppedErrors, withError); err != nil {
+		if err := db.Count(tx, countDroppedErrors, withError); err != nil {
 			return err
 		}
-		if err := add(tx, keyDropped, int64(len(letters))-withError); err != nil {
+		if err := db.Count(tx, countDropped, len(letters)-withError); err != nil {
 			return err
 		}
 		return saveOffset(tx, droppedFile, filepath.Base(file.Name()), offset+int64(len(letters)))

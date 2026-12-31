@@ -68,10 +68,21 @@ type lensd struct {
 
 func start(t *testing.T, p place, more ...string) *lensd {
 	t.Helper()
+	l := prepare(p, more...)
+	l.begin(t)
+	return l
+}
+
+func prepare(p place, more ...string) *lensd {
 	args := append([]string{"-inbox", p.inbox, "-db", p.database, "-port", "0"}, more...)
 	l := &lensd{exec.Command(os.Args[0], args...), &output{}}
 	l.Env = append(os.Environ(), actAsLensd+"=1")
 	l.Stdout, l.Stderr = l.log, l.log
+	return l
+}
+
+func (l *lensd) begin(t *testing.T) {
+	t.Helper()
 	if err := l.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +91,17 @@ func start(t *testing.T, p place, more ...string) *lensd {
 			l.kill(t)
 		}
 	})
-	return l
+}
+
+// waitForEnd is for a program that should stop by itself.
+func (l *lensd) waitForEnd(t *testing.T) error {
+	t.Helper()
+	late := time.AfterFunc(30*time.Second, func() { _ = l.Process.Kill() })
+	err := l.Wait()
+	if !late.Stop() {
+		t.Fatalf("it did not stop by itself\n%s", l.log)
+	}
+	return err
 }
 
 func (l *lensd) stop(t *testing.T) {

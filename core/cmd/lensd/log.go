@@ -9,7 +9,7 @@ import (
 
 // Each text can be logged this often in this time.
 const (
-	quietLines = 10
+	quietLines = 3
 	quietTime  = time.Minute
 )
 

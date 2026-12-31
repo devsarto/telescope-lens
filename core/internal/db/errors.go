@@ -14,7 +14,11 @@ func IsUnusable(err error) bool {
 	if !errors.As(err, &failure) {
 		return false
 	}
-	switch failure.Code() & 0xff {
+	return isUnusable(failure.Code())
+}
+
+func isUnusable(code int) bool {
+	switch code & 0xff { // the rest is detail
 	case sqlite3.SQLITE_ERROR, sqlite3.SQLITE_CONSTRAINT, sqlite3.SQLITE_MISMATCH, sqlite3.SQLITE_TOOBIG, sqlite3.SQLITE_RANGE:
 		return false
 	}

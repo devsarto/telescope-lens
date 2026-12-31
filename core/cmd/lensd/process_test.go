@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +15,7 @@ import (
 func TestVersion(t *testing.T) {
 	t.Parallel()
 	l := start(t, newPlace(t), "-version")
-	if err := l.Wait(); err != nil || l.log.String() != "lensd dev\n" {
+	if err := l.waitForEnd(t); err != nil || l.log.String() != "lensd dev\n" {
 		t.Errorf("got %q %v", l.log, err)
 	}
 }
@@ -28,7 +30,7 @@ func TestSecondLensdRefusesToStart(t *testing.T) {
 		"same database": {other.inbox, first.database},
 	} {
 		second := start(t, p)
-		if err := second.Wait(); err == nil || !strings.Contains(second.log.String(), "another lensd is using") {
+		if err := second.waitForEnd(t); err == nil || !strings.Contains(second.log.String(), "another lensd is using") {
 			t.Errorf("%s: got %v\n%s", name, err, second.log)
 		}
 	}
@@ -70,6 +72,79 @@ func TestStatusPageIsOnlyForThisServer(t *testing.T) {
 	if conn, err := net.DialTimeout("tcp", "127.0.0.2:"+port, time.Second); err == nil {
 		conn.Close()
 		t.Error("it listens on more than 127.0.0.1")
+	}
+}
+
+func TestStatusPageRefusesOtherNames(t *testing.T) {
+	t.Parallel()
+	l := start(t, newPlace(t))
+	l.waitFor(t, status{})
+	for host, want := range map[string]int{
+		"127.0.0.1": 200, "localhost": 200, "localhost:4870": 200, "lens.example.com": 403, "127.0.0.1.example.com:4870": 403,
+	} {
+		request, err := http.NewRequest("GET", statusURL.FindString(l.log.String()), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		answer, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer.Body.Close()
+		if answer.StatusCode != want {
+			t.Errorf("%s: got %d, want %d", host, answer.StatusCode, want)
+		}
+	}
+}
+
+// The files are taken from under the running program. It has to stop, and what is written from then on
+// has to be in the new database.
+func TestFilesDeletedWhileRunning(t *testing.T) {
+	t.Parallel()
+	for name, remove := range map[string]func(p place) error{
+		"database": func(p place) error {
+			return errors.Join(os.Remove(p.database), os.Remove(p.database+"-wal"), os.Remove(p.database+"-shm"))
+		},
+		"lock":         func(p place) error { return os.Remove(p.database + ".lock") },
+		"inbox folder": func(p place) error { return os.RemoveAll(p.inbox) },
+		"everything":   func(p place) error { return os.RemoveAll(filepath.Dir(p.inbox)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPlace(t)
+			l := start(t, p)
+			p.putMessage(t, newID(0, 0))
+			l.waitFor(t, status{Stored: 1})
+			if err := remove(p); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(p.inbox, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for n := range 20 {
+				ids = append(ids, newID(1, n))
+				p.putMessage(t, ids[n])
+				time.Sleep(50 * time.Millisecond)
+			}
+			if err := l.waitForEnd(t); err == nil || !strings.Contains(l.log.String(), "deleted or replaced") {
+				t.Errorf("got %v\n%s", err, l.log)
+			}
+
+			l = start(t, p)
+			eventually(t, func() bool {
+				entries, err := os.ReadDir(p.inbox)
+				return err == nil && len(entries) == 0
+			}, l.log.String)
+			l.stop(t)
+			times := storedTimes(t, p)
+			for _, id := range ids {
+				if times[id] != 1 {
+					t.Errorf("message %s is stored %d times", id, times[id])
+				}
+			}
+		})
 	}
 }
 

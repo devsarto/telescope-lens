@@ -9,16 +9,19 @@ import (
 	"testing"
 )
 
-// The database is on a small disk that fills up. Making a disk needs rights, so the test runs itself
-// again in a namespace of its own, where it has them.
-func TestFullDisk(t *testing.T) {
+// onSmallDisk runs the test with a disk of its own, given as a folder. Making one needs rights, so the test
+// is run again in a namespace of its own, where it has them.
+func onSmallDisk(t *testing.T, size string, test func(t *testing.T, disk string)) {
 	const smallDisk = "LENS_TEST_SMALL_DISK"
 	if disk := os.Getenv(smallDisk); disk != "" {
-		fullDisk(t, disk)
+		if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size="+size); err != nil {
+			t.Fatal(err)
+		}
+		test(t, disk)
 		return
 	}
 	t.Parallel()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestFullDisk$")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
 	cmd.Env = append(os.Environ(), smallDisk+"="+t.TempDir())
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
@@ -34,29 +37,53 @@ func TestFullDisk(t *testing.T) {
 	}
 }
 
-func fullDisk(t *testing.T, disk string) {
-	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size=4m"); err != nil {
-		t.Fatal(err)
-	}
-	p := newPlace(t)
-	p.database = filepath.Join(disk, "lens.sqlite")
-	l := start(t, p)
-	l.waitFor(t, status{})
+// Something else fills the disk completely, and later makes room again.
+func TestFullDisk(t *testing.T) {
+	onSmallDisk(t, "4m", func(t *testing.T, disk string) {
+		p := newPlace(t)
+		p.database = filepath.Join(disk, "lens.sqlite")
+		l := start(t, p, "-reserve-mb", "0")
+		l.waitFor(t, status{})
 
-	rest := filepath.Join(disk, "rest")
-	fill(t, rest)
-	var ids []string
-	for n := range 60 { // about 0.5 MB
-		ids = append(ids, newID(0, n))
-		p.putMessage(t, ids[n])
-	}
-	l.waitForLog(t, "disk is full")
-	if err := os.Remove(rest); err != nil {
-		t.Fatal(err)
-	}
-	l.waitFor(t, status{Stored: int64(len(ids))})
-	l.stop(t)
-	checkEachOnce(t, p, ids)
+		rest := filepath.Join(disk, "rest")
+		fill(t, rest)
+		var ids []string
+		for n := range 60 { // about 0.5 MB
+			ids = append(ids, newID(0, n))
+			p.putMessage(t, ids[n])
+		}
+		l.waitForLog(t, "disk is full")
+		if err := os.Remove(rest); err != nil {
+			t.Fatal(err)
+		}
+		l.waitFor(t, status{Stored: int64(len(ids))})
+		l.stop(t)
+		checkEachOnce(t, p, ids)
+	})
+}
+
+// Lens itself fills the disk. It must stop in time to be able to delete its old messages, and go on
+// when that has made room.
+func TestLensFillsTheDisk(t *testing.T) {
+	onSmallDisk(t, "20m", func(t *testing.T, disk string) {
+		const count = 2400 // 20 MB, so not all of them fit
+		p := newPlace(t)
+		p.database = filepath.Join(disk, "lens.sqlite")
+		for n := range count {
+			p.putMessage(t, newID(0, n))
+		}
+		l := start(t, p, "-reserve-mb", "6")
+		l.waitForLog(t, "disk is almost full")
+		if got, err := l.status(); err != nil || got.Stored == 0 || got.Stored == count || got.Failed != 0 {
+			t.Errorf("status %+v %v", got, err)
+		}
+		l.stop(t)
+
+		// Started again so that the messages are old at once: cleaning up is done once a minute.
+		l = start(t, p, "-reserve-mb", "6", "-keep", "1ms")
+		l.waitFor(t, status{Stored: count})
+		l.stop(t)
+	})
 }
 
 func fill(t *testing.T, path string) {

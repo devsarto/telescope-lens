@@ -1,6 +1,7 @@
 package trace
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -124,7 +125,7 @@ func TestDeleteBefore(t *testing.T) {
 	if _, err := store.Exec("INSERT INTO events (kind, message_id, issue_id, time, data) VALUES ('occurrence', 'a', 1, 1, '{}')"); err != nil {
 		t.Fatal(err)
 	}
-	before := fileSize(t, store, path)
+	before := fileSize(t, path)
 
 	done := make(chan error, 1)
 	go func() { done <- tr.DeleteBefore(t.Context(), limit) }()
@@ -147,7 +148,7 @@ func TestDeleteBefore(t *testing.T) {
 	if got := count(t, store); got != kept+1 {
 		t.Errorf("%d rows left, want %d", got, kept+1)
 	}
-	if after := fileSize(t, store, path); after > before/10 {
+	if after := fileSize(t, path); after > before/10 {
 		t.Errorf("the file had %d bytes and still has %d", before, after)
 	}
 	if _, err := tr.Get(t.Context(), batch[old].ID); err != nil {
@@ -155,15 +156,36 @@ func TestDeleteBefore(t *testing.T) {
 	}
 }
 
-// fileSize moves the last writes from SQLite's second file into the first.
-func fileSize(t *testing.T, store *sql.DB, path string) int64 {
+// fileSize includes SQLite's second file, where writes go first.
+func fileSize(t *testing.T, path string) int64 {
 	t.Helper()
-	if _, err := store.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+	var size int64
+	for _, file := range []string{path, path + "-wal"} {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size += info.Size()
+	}
+	return size
+}
+
+// Without auto_vacuum there is free space that cannot be given back.
+func TestDeleteBeforeEndsWithoutAutoVacuum(t *testing.T) {
+	tr, store, _ := setUp(t)
+	// The setting changes only when the whole file is written again, and not in WAL mode.
+	for _, query := range []string{"PRAGMA journal_mode = DELETE", "PRAGMA auto_vacuum = NONE", "VACUUM"} {
+		if _, err := store.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	process(t, tr, event.Event{ID: "a", Kind: event.Job, Time: 1, Path: strings.Repeat("x", 90_000)})
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	if err := tr.DeleteBefore(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
+	if free, err := freePages(t.Context(), store); err != nil || free == 0 {
+		t.Errorf("%d free pages %v, so this proves nothing", free, err)
 	}
-	return info.Size()
 }

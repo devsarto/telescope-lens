@@ -26,11 +26,27 @@ func serveStatus(ctx context.Context, port int, log *slog.Logger, parts ...count
 
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) { writeStatus(w, r, parts) })
-	server := &http.Server{Handler: routes, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
+	server := &http.Server{Handler: onlyLocal(routes), ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
 	context.AfterFunc(ctx, func() { server.Close() })
 	if err := server.Serve(listener); err != nil && ctx.Err() == nil {
 		log.Error("the status page stopped", "error", err)
 	}
+}
+
+// onlyLocal refuses a web page that reaches this port through a domain of its own, which it can point at
+// 127.0.0.1. The browser still sends that domain's name.
+func onlyLocal(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = r.Host // without a port
+		}
+		if host != "127.0.0.1" && host != "localhost" {
+			http.Error(w, "only for this server", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeStatus(w http.ResponseWriter, r *http.Request, parts []counts) {

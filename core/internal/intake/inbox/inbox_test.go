@@ -27,12 +27,16 @@ type sink struct {
 	failAt int // the call that fails, the first is 1; 0: none
 	dieAt  int // the call that saves everything and then fails, as if the program was killed there
 	calls  int
+	during func() // runs while the file is being read
 }
 
 var errSink = errors.New("the sink failed")
 
 func (s *sink) Store(ctx context.Context, batch []event.Event, also func(tx *sql.Tx) error) error {
 	s.calls++
+	if s.during != nil {
+		s.during()
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -266,6 +270,51 @@ func TestFileThatCannotBeDeletedIsNotReadTwice(t *testing.T) {
 	check(t, i, s, []string{"a", "b"}, 1, 3, 1)
 	if left := files(t, i); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// A writer opened the file before it was renamed, and tries again and again to lock it. When it gets the
+// lock the file must be deleted already, or what it writes is lost. The moment that a wrong order would
+// leave is short, so this is tried many times.
+func TestLockIsHeldUntilTheFileIsDeleted(t *testing.T) {
+	i, s := setUp(t)
+	for _, name := range []string{messagesFile, droppedFile} {
+		for range 100 {
+			write(t, i, name, message("a")+"\n")
+			writer, err := os.OpenFile(filepath.Join(i.folder, name), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			links := make(chan uint64, 1)
+			s.during = func() {
+				go func() {
+					for syscall.Flock(int(writer.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
+					}
+					var info syscall.Stat_t
+					_ = syscall.Fstat(int(writer.Fd()), &info)
+					links <- uint64(info.Nlink)
+				}()
+			}
+			mustPass(t, i, s)
+			if n := <-links; n != 0 {
+				t.Fatalf("a writer got into %s before it was deleted", name)
+			}
+			writer.Close()
+		}
+	}
+}
+
+func TestLargeMessagesMakeSmallBatches(t *testing.T) {
+	const size = 100 << 10
+	text := message("a")
+	text += strings.Repeat(" ", size-1-len(text)) + "\n"
+	l, err := newLines(strings.NewReader(strings.Repeat(text, 100)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := l.nextBatch()
+	if err != nil || b.end < maxBatchBytes || b.end > maxBatchBytes+size || maxBatchBytes > 4<<20 {
+		t.Errorf("a batch of %d bytes, %v", b.end, err)
 	}
 }
 
