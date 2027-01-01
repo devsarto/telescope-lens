@@ -6,7 +6,8 @@
 // not delete stays: when that alone is too large, storing goes on all the same.
 //
 // While another program reads the database, SQLite cannot make its files smaller. Nothing more is deleted then, and
-// at the limit storing waits until that program has finished.
+// storing waits before the limit until that program has finished: what was added meanwhile needs its room twice when it
+// is moved into the database.
 //
 // It must not know what is stored: each feature deletes its own rows.
 package clean

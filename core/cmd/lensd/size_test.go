@@ -21,19 +21,21 @@ const (
 	smallestMB = 64
 )
 
-func (p place) size(t *testing.T) (size int64) {
+func (p place) size(t *testing.T) int64 {
 	t.Helper()
-	for _, path := range []string{p.database, p.database + "-wal", p.database + "-shm"} {
-		info, err := os.Stat(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		size += info.Size()
+	return sizeOf(t, p.database) + sizeOf(t, p.database+"-wal") + sizeOf(t, p.database+"-shm")
+}
+
+func sizeOf(t *testing.T, path string) int64 {
+	t.Helper()
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0
 	}
-	return size
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Size()
 }
 
 // waitWithinLimit waits until everything is stored, and looks all the time at how large the database gets.
@@ -283,6 +285,25 @@ func TestKilledWhileMakingRoom(t *testing.T) {
 	t.Logf("%d kills while adding hours, %d while deleting", adding, deleting)
 }
 
+// beginReading reads the database as a shell or a backup does, until the returned function is called.
+func (p place) beginReading(t *testing.T) (end func()) {
+	t.Helper()
+	other, err := db.Open(p.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Close() })
+	rows, err := other.Query("SELECT id FROM events")
+	if err != nil || !rows.Next() {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A shell or a backup that reads the database keeps its files from getting smaller. The limit holds all the same,
 // and what waits is stored afterwards.
 func TestAnotherProgramReads(t *testing.T) {
@@ -291,16 +312,7 @@ func TestAnotherProgramReads(t *testing.T) {
 	p.change(t, seedMessages(2000, time.Now().Add(-time.Hour)))
 	l := start(t, p, "-max-db-mb", smallest)
 	l.waitFor(t, status{})
-	other, err := db.Open(p.database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	rows, err := other.Query("SELECT id FROM events")
-	if err != nil || !rows.Next() {
-		t.Fatal(err)
-	}
-	defer rows.Close()
+	endFirst := p.beginReading(t)
 
 	const count = 6000
 	var all strings.Builder
@@ -312,18 +324,32 @@ func TestAnotherProgramReads(t *testing.T) {
 	}
 	l.waitForPage(t, "waiting", "size limit")
 	l.waitForLog(t, "another program is reading")
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	before := sizeOf(t, p.database)
+	l.staysWithinLimit(t, p)
+
+	// When the first ends, the -wal file is moved into the database. While a second reads it cannot get shorter after
+	// that, so all of it is there twice, and for long enough to be seen.
+	endSecond := p.beginReading(t)
+	endFirst()
+	l.staysWithinLimit(t, p)
+	if after := sizeOf(t, p.database); after <= before {
+		t.Errorf("the database had %d bytes and has %d: nothing was moved into it, so this proves nothing", before, after)
+	}
+	endSecond()
+	l.waitWithinLimit(t, p, count)
+	l.waitForPage(t, "waiting", "")
+	l.stop(t)
+}
+
+// staysWithinLimit looks for some seconds while storing waits for another program.
+func (l *lensd) staysWithinLimit(t *testing.T, p place) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		page := l.page(t)
 		if size := p.size(t); size > smallestMB<<20 || page["waiting"] != "size limit" || page["db_limit_unreachable"] != false {
 			t.Fatalf("it takes %d bytes, status %v", size, page)
 		}
 	}
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
-	}
-	l.waitWithinLimit(t, p, count)
-	l.waitForPage(t, "waiting", "")
-	l.stop(t)
 }
 
 func TestStatusSaysWhyStoringWaits(t *testing.T) {

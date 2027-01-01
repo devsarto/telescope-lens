@@ -30,8 +30,12 @@ func TestSizeLimit(t *testing.T) {
 		{main: 84, wal: 1, must: true, waits: true},
 		{main: 150, wal: 1, must: true, waits: true},
 		{main: 70, wal: 8, must: true},
-		{main: 70, wal: 9, must: true, longWAL: true},
+		{main: 68, wal: 9, must: true, longWAL: true},
 		{main: 70, wal: 90, must: true, waits: true, longWAL: true},
+		// Small now, but the -wal file is there twice when it is moved into the database.
+		{main: 30, wal: 24, longWAL: true},
+		{main: 30, wal: 26, must: true, longWAL: true},
+		{main: 30, wal: 30, must: true, waits: true, longWAL: true},
 		// 85 MB always stay, so there is as much room above that.
 		{main: 92, wal: 1, stays: 85},
 		{main: 93, wal: 1, stays: 85, must: true},
