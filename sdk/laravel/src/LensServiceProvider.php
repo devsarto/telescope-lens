@@ -2,12 +2,27 @@
 
 namespace Lens\Laravel;
 
+use Closure;
+use Illuminate\Console\Events\CommandFinished;
+use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
+use Illuminate\Console\Events\ScheduledTaskFailed;
+use Illuminate\Console\Events\ScheduledTaskFinished;
+use Illuminate\Console\Events\ScheduledTaskSkipped;
+use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Events\Looping;
+use Illuminate\Queue\Queue;
 use Illuminate\Support\ServiceProvider;
 use Lens\Inbox;
 use Lens\Laravel\Console\InstallCommand;
@@ -28,7 +43,7 @@ final class LensServiceProvider extends ServiceProvider
             $config = $this->settings();
             $this->app['config']->set('lens', $config);   // the commands need the same ones
             if ($config['enabled']) {
-                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath())), (array) $config['ignore_paths']);
+                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath())), $config);
             }
         });
     }
@@ -46,14 +61,17 @@ final class LensServiceProvider extends ServiceProvider
     {
         $config = array_filter((array) $this->app['config']['lens'], static fn (mixed $value): bool => $value !== null);
 
-        return isset($config['enabled'], $config['inbox'], $config['ignore_paths']) ? $config : $config + require self::CONFIG;
+        return isset($config['enabled'], $config['inbox'], $config['ignore_paths'], $config['ignore_jobs'], $config['ignore_commands']) ? $config : $config + require self::CONFIG;
     }
 
-    /** @param list<string> $ignorePaths */
-    private function record(Recorder $recorder, array $ignorePaths): void
+    private function record(Recorder $recorder, array $config): void
     {
-        $requests = new Requests($recorder, $ignorePaths);
+        $requests = new Requests($recorder, (array) $config['ignore_paths']);
         $this->app->instance(Requests::class, $requests);
+        // These are made when the first of their events comes: most requests have none.
+        $this->app->singleton(Jobs::class, static fn (): Jobs => new Jobs($recorder, (array) $config['ignore_jobs']));
+        $this->app->singleton(Commands::class, static fn (): Commands => new Commands($recorder, (array) $config['ignore_commands']));
+        $this->app->singleton(Crons::class, static fn (): Crons => new Crons($recorder, (array) $config['ignore_commands']));
         $this->listen($recorder);
         $this->callAfterResolving(Kernel::class, static function (object $kernel): void {
             if (method_exists($kernel, 'prependMiddleware')) {
@@ -62,29 +80,55 @@ final class LensServiceProvider extends ServiceProvider
         });
 
         if ($this->app->runningInConsole() || isset($_SERVER['LARAVEL_OCTANE'])) {
-            // One process, many requests. Last, so that what others do after the response is seen.
-            $this->app->booted(fn () => $this->app->terminating(static fn () => Recorder::safely($requests->flush(...))));
+            // One process, many requests. Last, so that what others do after the response is seen: a job that is
+            // dispatched after the response is added to this list during the request, so this adds itself behind it.
+            $flush = static fn () => Recorder::safely($requests->flush(...));
+            $this->app->booted(fn () => $this->app->terminating(static fn () => app()->terminating($flush)));
+            register_shutdown_function(static fn () => Recorder::safely($recorder->stop(...)));
         } else {
-            // One process, one request. Providers run queries before it is known, so this begins at once. It also
-            // ends after exit(), dd() and a fatal error, when Laravel's terminate does not run.
-            $recorder->begin();
-            register_shutdown_function(static fn () => Recorder::safely($requests->shutdown(...)));
+            // One process, one request, and this begins at once. It also ends after exit(), dd() and a fatal error, when
+            // Laravel's terminate does not run.
+            $requests->open();
+            register_shutdown_function(static function () use ($recorder, $requests): void {
+                Recorder::safely($recorder->stop(...));
+                Recorder::safely($requests->shutdown(...));
+            });
         }
     }
 
     private function listen(Recorder $recorder): void
     {
-        // No listener returns a value: false would keep the event from the application's own listeners.
-        $events = $this->app['events'];
-        $events->listen(QueryExecuted::class, static function (QueryExecuted $event) use ($recorder): void {
-            Recorder::safely(static fn () => $recorder->query($event));
-        });
-        $events->listen(MessageLogged::class, static function (MessageLogged $event) use ($recorder): void {
-            Recorder::safely(static fn () => $recorder->log($event));
-        });
-        $events->listen([ResponseReceived::class, ConnectionFailed::class], static function (ResponseReceived|ConnectionFailed $event) use ($recorder): void {
-            Recorder::safely(static fn () => $recorder->http($event));
-        });
+        // Nothing is returned: false would keep the event from the application's own listeners, and stop a worker.
+        $on = function (string|array $event, Closure $do): void {
+            $this->app['events']->listen($event, static function (object $event) use ($do): void {
+                Recorder::safely(static fn () => $do($event));
+            });
+        };
+        $on(QueryExecuted::class, $recorder->query(...));
+        $on(MessageLogged::class, $recorder->log(...));
+        $on([ResponseReceived::class, ConnectionFailed::class], $recorder->http(...));
+
+        $on(JobProcessing::class, static fn (JobProcessing $event) => app(Jobs::class)->start($event));
+        $on(JobFailed::class, static fn (JobFailed $event) => app(Jobs::class)->failed($event));
+        $on([JobProcessed::class, JobExceptionOccurred::class], static fn (object $event) => app(Jobs::class)->finish($event));
+        $on(JobTimedOut::class, static fn (JobTimedOut $event) => app(Jobs::class)->timeout($event));
+        $on(Looping::class, $recorder->settle(...));   // a worker, before it asks for the next job
+        $this->callAfterResolving('queue', static fn () => Queue::createPayloadUsing(static function (): array {
+            $stamp = [];
+            Recorder::safely(static function () use (&$stamp): void {
+                $stamp = app(Jobs::class)->stamp();
+            });
+
+            return $stamp;
+        }));
+
+        $on(CommandStarting::class, static fn (CommandStarting $event) => app(Commands::class)->start($event));
+        $on(CommandFinished::class, static fn (CommandFinished $event) => app(Commands::class)->finish($event));
+
+        $on(ScheduledTaskStarting::class, static fn (ScheduledTaskStarting $event) => app(Crons::class)->start($event));
+        $on([ScheduledTaskFinished::class, ScheduledTaskFailed::class], static fn (object $event) => app(Crons::class)->finish($event));
+        $on(ScheduledTaskSkipped::class, static fn (ScheduledTaskSkipped $event) => app(Crons::class)->skip($event));
+        $on(ScheduledBackgroundTaskFinished::class, static fn (ScheduledBackgroundTaskFinished $event) => app(Crons::class)->finishInBackground($event));
 
         $error = static function (Throwable $e) use ($recorder): void {
             Recorder::safely(static fn () => $recorder->error($e));

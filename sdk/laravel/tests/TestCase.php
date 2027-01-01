@@ -23,7 +23,7 @@ abstract class TestCase extends Testbench
     {
         parent::resolveApplicationConfiguration($app);
         $this->inbox = sys_get_temp_dir() . '/lens-laravel-' . bin2hex(random_bytes(6));
-        $app['config']->set('lens', ['enabled' => true, 'inbox' => $this->inbox, 'ignore_paths' => ['up', 'admin/*']]);
+        $app['config']->set('lens', ['enabled' => true, 'inbox' => $this->inbox, 'ignore_paths' => ['up', 'admin/*'], 'ignore_jobs' => ['*Ignored*'], 'ignore_commands' => ['ignored:*']]);
         $app['config']->set('database.default', 'testing');
         $app['config']->set('app.key', 'base64:' . base64_encode(str_repeat('k', 32)));
     }

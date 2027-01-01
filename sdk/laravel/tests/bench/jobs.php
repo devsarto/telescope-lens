@@ -1,0 +1,34 @@
+<?php
+
+// What one worker needs for 10,000 small jobs: jobs.php folder-of-the-application. With and without Lens: LENS_ENABLED=false.
+// The jobs are in the application's database, which is SQLite in a new application.
+
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+
+require $argv[1] . '/vendor/autoload.php';
+$app = require $argv[1] . '/bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+
+DB::table('jobs')->delete();
+dispatch(new App\LensTask('done'));
+$job = (array) DB::table('jobs')->first();
+DB::table('jobs')->delete();
+foreach (array_chunk(array_fill(0, 10_000, ['id' => null] + $job), 500) as $jobs) {
+    DB::table('jobs')->insert($jobs);
+}
+unset($jobs);
+
+$count = $began = $memory = 0;
+app('events')->listen(JobProcessed::class, static function () use (&$count, &$began, &$memory): void {
+    if (++$count === 1000) {
+        gc_collect_cycles();
+        [$began, $memory] = [hrtime(true), memory_get_usage()];
+    }
+});
+Artisan::call('queue:work', ['--stop-when-empty' => true, '--memory' => 1000]);
+$ms = (hrtime(true) - $began) / 1e6 / ($count - 1000);
+gc_collect_cycles();
+printf("%s: %d jobs, %.3f ms each, memory after the first 1000 grew by %d bytes\n", config('lens.enabled') ? 'with Lens' : 'without', $count, $ms, memory_get_usage() - $memory);

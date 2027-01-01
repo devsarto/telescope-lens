@@ -310,7 +310,7 @@ final class RequestTest extends TestCase
         self::assertSame(range(0, 9), array_column(array_filter($m['timeline'], static fn (array $step): bool => $step['type'] === 'error'), 'ref'));
 
         $before = memory_get_usage();
-        $work   = new Work;
+        $work   = new Work([], 0);
         for ($i = 0; $i < 5000; $i++) {
             $work->query("select {$i}" . str_repeat(' ', 1000), 1.0, 'sqlite');
         }

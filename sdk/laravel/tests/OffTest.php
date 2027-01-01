@@ -40,11 +40,11 @@ final class OffTest extends TestCase
                 }
             }
         };
-        self::assertSame(['enabled' => true, 'inbox' => storage_path('lens/inbox'), 'ignore_paths' => ['up']], $read(['APP_ENV' => 'production']));
+        self::assertSame(['enabled' => true, 'inbox' => storage_path('lens/inbox'), 'ignore_paths' => ['up'], 'ignore_jobs' => [], 'ignore_commands' => []], $read(['APP_ENV' => 'production']));
         self::assertFalse($read(['APP_ENV' => 'testing'])['enabled']);
-        self::assertSame(['enabled' => false, 'inbox' => '/var/lens', 'ignore_paths' => ['up', 'admin/*']],
-            $read(['LENS_ENABLED' => 'false', 'LENS_INBOX' => '/var/lens', 'LENS_IGNORE_PATHS' => 'up, admin/*,']));
+        self::assertSame(['enabled' => false, 'inbox' => '/var/lens', 'ignore_paths' => ['up', 'admin/*'], 'ignore_jobs' => ['App\\Jobs\\Ping'], 'ignore_commands' => ['a', 'b:*']],
+            $read(['LENS_ENABLED' => 'false', 'LENS_INBOX' => '/var/lens', 'LENS_IGNORE_PATHS' => 'up, admin/*,', 'LENS_IGNORE_JOBS' => 'App\\Jobs\\Ping', 'LENS_IGNORE_COMMANDS' => 'a,b:*']));
         self::assertSame(['database' => '/a', 'program' => '/b', 'port' => '1', 'memory_mb' => '2', 'keep_hours' => '3'],
-            array_slice($read(['LENS_DATABASE' => '/a', 'LENS_PROGRAM' => '/b', 'LENS_PORT' => '1', 'LENS_MEMORY_MB' => '2', 'LENS_KEEP_HOURS' => '3']), 3));
+            array_slice($read(['LENS_DATABASE' => '/a', 'LENS_PROGRAM' => '/b', 'LENS_PORT' => '1', 'LENS_MEMORY_MB' => '2', 'LENS_KEEP_HOURS' => '3']), 5));
     }
 }

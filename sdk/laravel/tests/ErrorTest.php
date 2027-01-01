@@ -115,10 +115,10 @@ final class ErrorTest extends TestCase
 
     public function test_it_says_when_errors_are_missing(): void
     {
-        $work = new Work;
+        $work = new Work([], 0);
         for ($i = 1; $i <= 11; $i++) {
             $work->errors([['class' => 'E', 'cause' => false]], false);
-            self::assertSame($i > 10, $work->toArray(0)['details_dropped']);
+            self::assertSame($i > 10, $work->toArray()['details_dropped']);
         }
     }
 

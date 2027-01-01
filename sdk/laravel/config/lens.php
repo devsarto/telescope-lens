@@ -14,6 +14,12 @@ return [
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.
     'ignore_paths' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_PATHS', 'up')))),
 
+    // Queued jobs and artisan commands, scheduled or not, that get no message of their own, in the same way:
+    // "App\Jobs\Ping,telescope:*". Their errors are still sent. What runs without an end, such as queue:work, and what
+    // every deploy runs, such as config:cache, is never recorded.
+    'ignore_jobs' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_JOBS')))),
+    'ignore_commands' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_COMMANDS')))),
+
     // The rest is for the Lens program, lensd. After a change, run "php artisan lens:install" again: it restarts lensd.
     // Empty means what is said here.
 
