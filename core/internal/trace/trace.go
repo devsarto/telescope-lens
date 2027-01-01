@@ -16,11 +16,12 @@ const (
 )
 
 type Trace struct {
-	db        *sql.DB
-	maxLooked int
+	db         *sql.DB
+	maxLooked  int
+	maxLooking time.Duration
 }
 
-func New(db *sql.DB) *Trace { return &Trace{db: db, maxLooked: maxLooked} }
+func New(db *sql.DB) *Trace { return &Trace{db: db, maxLooked: maxLooked, maxLooking: maxLooking} }
 
 // Process stores each message that has a timeline page.
 func (t *Trace) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {

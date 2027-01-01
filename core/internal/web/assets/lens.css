@@ -207,7 +207,7 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .loud { color: var(--back); font-weight: 650; }
 .wrong, .numbers .wrong { color: var(--bad); font-weight: 650; }
 .error + .error { margin-top: calc(var(--gap) * 4); }
-.error h3 { margin-top: 0; }
+.error > h3:first-child { margin-top: 0; }
 .error .said { margin-top: 0; margin-bottom: calc(var(--gap) * 1.5); }
 
 .links li { padding-block: var(--gap); border-top: 1px solid var(--line); display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; gap: 0 calc(var(--gap) * 2); }

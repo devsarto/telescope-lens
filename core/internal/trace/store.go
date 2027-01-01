@@ -153,7 +153,7 @@ func (t *Trace) Newest(ctx context.Context, s Search) (f Found, err error) {
 			f.Older = f.List[s.Limit-1].Position
 			return f, nil
 		}
-		if f.Looked == int64(t.maxLooked) || f.Looked > 0 && time.Since(began) > maxLooking {
+		if f.Looked == int64(t.maxLooked) || f.Looked > 0 && time.Since(began) > t.maxLooking {
 			f.Older, f.Cut = last, true
 			return f, nil
 		}

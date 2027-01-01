@@ -329,6 +329,20 @@ func TestNewestStopsAndGoesOn(t *testing.T) {
 	}
 }
 
+// With very large messages the time ends a search. It still gets one message further each time.
+func TestNewestStopsAfterSomeTime(t *testing.T) {
+	tr, _ := setUp(t)
+	tr.maxLooking = 0
+	process(t, tr, event.Event{ID: "old", Kind: event.Request, Time: 1}, event.Event{ID: "new", Kind: event.Request, Time: 2})
+	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10})
+	if err != nil || f.ids() != "new" || !f.Cut || f.Looked != 1 {
+		t.Errorf("got %+v %v", f, err)
+	}
+	if f, err = tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10, After: f.Older}); err != nil || f.ids() != "old" || f.Cut {
+		t.Errorf("going on: got %+v %v", f, err)
+	}
+}
+
 func TestOldest(t *testing.T) {
 	tr, _ := setUp(t)
 	if at, ok, err := tr.Oldest(t.Context(), event.Request); ok || err != nil {
