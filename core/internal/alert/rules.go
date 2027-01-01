@@ -66,6 +66,9 @@ func (a *Alerts) SetRules(ctx context.Context, id string, rules Rules) error {
 		if err != nil {
 			return err
 		}
+		if kind, err := a.kindOf(c); err == nil && kind.MakesTasks() { // it hears of nothing
+			return ErrNoConnection
+		}
 		if rules, err = rules.checked(); err != nil {
 			return &WrongError{Err: err}
 		}

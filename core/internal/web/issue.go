@@ -31,6 +31,8 @@ type issuePage struct {
 	NoWork       string            // why Own has little, when the whole message is not there
 	Trace        sameTrace
 	Server       *work // for an error in a browser: the request of the same trace that says most about it
+	Tasks        []issueTask
+	TaskLater    bool // there were too many tries just now
 }
 
 // showIssue is /issues/<id>, and with ?error=<id> an older error of it.
@@ -41,6 +43,9 @@ func (w *Web) showIssue(r *http.Request) (view, error) {
 	}
 	p := issuePage{}
 	if p.Issue, err = w.issues.Get(r.Context(), id); err != nil {
+		return view{}, err
+	}
+	if p.Tasks, err = w.tasksOf(r.Context(), id); err != nil {
 		return view{}, err
 	}
 	if err := w.chooseError(r, &p); err != nil {

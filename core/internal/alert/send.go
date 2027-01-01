@@ -116,9 +116,9 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	if len(notes) == 0 { // news first: a summary that fails must not hold it up
 		return a.sendSummary(ctx, now, c, p)
 	}
-	channel, err := a.channel(c)
+	kind, settings, err := a.opened(c)
 	if err == nil {
-		err = channel.Send(ctx, a.notice(notes))
+		err = kind.Connect(settings, c.Near).Send(ctx, a.notice(notes))
 	}
 	switch {
 	case err == nil, isPartly(err):

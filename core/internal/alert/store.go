@@ -17,7 +17,9 @@ import (
 // connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing;
 // "alert.result." and the id of the connection, for how sending went last; "alert.rules." and the id of the connection,
 // for what it hears of and when: one without this row hears of everything; "alert.summary." and the id of the connection,
-// for its next daily summary; "alert.counts." and the id of the connection, for how often each issue had happened at the last.
+// for its next daily summary; "alert.counts." and the id of the connection, for how often each issue had happened at the last;
+// "alert.task.", the id of the issue, "." and the id of the connection, for the task that was made. Those stay when the
+// connection is removed, as the task does.
 const (
 	keyConnection = "alert.connection."
 	inConnections = "key > 'alert.connection.' AND key < 'alert.connection/'" // / comes after .
@@ -29,6 +31,9 @@ const (
 	inWaiting  = "key > 'alert.waiting.' AND key < 'alert.waiting/'"
 
 	keyResult = "alert.result."
+
+	keyTask = "alert.task."
+	inTasks = "key > 'alert.task.' || ?1 || '.' AND key < 'alert.task.' || ?1 || '/'"
 
 	keyRules = "alert.rules."
 
@@ -334,4 +339,37 @@ func (a *Alerts) Counts(ctx context.Context) (map[string]int64, error) {
 	waiting, err := readNumber(ctx, a.db, "SELECT coalesce(sum(CAST(value AS INTEGER)), 0) FROM state WHERE "+inWaiting)
 	counts["alerts_waiting"] = int64(waiting)
 	return counts, err
+}
+
+// readTasks returns the tasks of an issue by the id of their connection. In a row that is damaged nobody can read whether
+// there is a task.
+func readTasks(ctx context.Context, from db.Querier, issue int64) (map[string]storedTask, error) {
+	tasks := map[string]storedTask{}
+	_, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (none struct{}, err error) {
+		var key, row string
+		if err := rows.Scan(&key, &row); err != nil {
+			return none, err
+		}
+		var task storedTask
+		if json.Unmarshal([]byte(row), &task) != nil {
+			task = storedTask{State: TaskUnsure}
+		}
+		tasks[key[strings.LastIndex(key, ".")+1:]] = task
+		return none, nil
+	}, "SELECT key, value FROM state WHERE "+inTasks, fmt.Sprint(issue))
+	if err != nil {
+		return nil, fmt.Errorf("read the tasks of issue %d: %w", issue, err)
+	}
+	return tasks, nil
+}
+
+func storeTask(ctx context.Context, tx *sql.Tx, issue int64, connection string, task storedTask) error {
+	row, err := json.Marshal(task)
+	if err != nil {
+		return fmt.Errorf("write a task as JSON: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, upsert, fmt.Sprint(keyTask, issue, ".", connection), string(row)); err != nil {
+		return fmt.Errorf("store the task of issue %d: %w", issue, err)
+	}
+	return nil
 }

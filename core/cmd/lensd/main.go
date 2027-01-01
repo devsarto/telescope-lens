@@ -1,6 +1,6 @@
 // Command lensd is the core of Lens: it reads the messages an application leaves in a local folder,
 // and those browsers send when that is turned on, stores them in its own SQLite file, and shows them on its dashboard.
-// It can tell Slack and others about new issues.
+// It can tell Slack and others about new issues, and have tasks made in Jira and ClickUp.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
 // what it inherits, its limits, its locks, its log, its status page and the commands that add users and connections.
@@ -20,6 +20,8 @@ import (
 
 	"lensd/internal/alert"
 	"lensd/internal/clean"
+	"lensd/internal/connect/clickup"
+	"lensd/internal/connect/jira"
 	"lensd/internal/connect/mail"
 	"lensd/internal/connect/slack"
 	"lensd/internal/connect/webhook"
@@ -38,8 +40,11 @@ import (
 // version is set when a release is built: -ldflags "-X main.version=2.0.0".
 var version = "dev"
 
-// kinds are the services that can be told about issues. A new one is a folder in connect, and a name here.
-func kinds() []alert.Kind { return []alert.Kind{slack.Kind(), webhook.Kind(), mail.Kind()} }
+// kinds are the services that can be told about issues, and those that make tasks. A new one is a folder in connect, and
+// a name here.
+func kinds() []alert.Kind {
+	return []alert.Kind{slack.Kind(), webhook.Kind(), mail.Kind(), jira.Kind(), clickup.Kind()}
+}
 
 func main() {
 	commands := map[string]func(words []string, in *os.File, out io.Writer) error{"user": userCommand, "connection": connectionCommand}

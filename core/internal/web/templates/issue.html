@@ -14,6 +14,7 @@
   <div><dt>Last seen</dt><dd>{{template "when" .Issue.LastSeen}}</dd></div>
   <div><dt>First seen</dt><dd>{{template "when" .Issue.FirstSeen}}</dd></div>
 </dl>
+{{if .Tasks}}{{template "tasks" .}}{{end}}
 
 {{if .Error}}
 <nav class="which" aria-label="The errors of this issue">
@@ -51,3 +52,21 @@
 </div>
 {{else}}<p class="plain part">No single error of this issue is kept any more, only its numbers.</p>{{end}}
 {{end}}{{end}}
+
+{{define "tasks"}}<section class="tasks" aria-label="Tasks">
+  {{if .TaskLater}}<div class="notice bad" role="alert"><p><b>Nothing was sent.</b> There were many tries in the last minute. Wait a minute, then press the button again.</p></div>{{end}}
+  <ul>{{$issue := .Issue.ID}}{{range .Tasks}}<li>
+    {{if eq .State "made"}}{{if .Link}}<p>Task in <bdi>{{.Where}}</bdi>: <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{.Key}} (opens a new page)</a></p>
+    {{else}}<p>A task was created in <bdi>{{.Where}}</bdi>, but it came back without an address that Lens can trust. Look for <bdi class="code">{{.Mark}}</bdi> there.</p>{{end}}
+    {{else if eq .State "making"}}<p>A task is being created in <bdi>{{.Where}}</bdi>. <a href="/issues/{{$issue}}">Look again</a> in a moment.</p>
+    {{else if eq .State "unsure"}}<div class="notice bad">
+      <p><b>It is not known whether a task was created in <bdi>{{.Where}}</bdi>.</b> {{with .Reason}}{{sentence .}}{{else}}Lens was stopped before the answer came.{{end}}</p>
+      {{if .Gone}}<p>Lens cannot look for it any more, because the connection was removed or cannot be used. Look there yourself{{with .Mark}}: the task has <bdi class="code">{{.}}</bdi> in its text{{end}}.</p>
+      {{else}}<p>Look there first{{with .Mark}}: the task has <bdi class="code">{{.}}</bdi> in its text{{end}}. The button looks for it too, and creates one only when it finds none. It can take some minutes until a new task is found, so wait a few minutes before you press it, or there can be two.</p>
+      <p>The button looks only where the connection leads now. When that was changed since the last try, look in the old place yourself.</p>
+      <form method="post" action="/issues/{{$issue}}/tasks/{{.Connection}}"><input type="hidden" name="again" value="yes"><button>Look for it, or create it</button></form>{{end}}
+    </div>
+    {{else}}{{if .Reason}}<div class="notice bad"><p><b>No task was created in <bdi>{{.Where}}</bdi>.</b> {{sentence .Reason}}</p></div>{{end}}
+    <form method="post" action="/issues/{{$issue}}/tasks/{{.Connection}}"><button>Create a task in <bdi>{{.Where}}</bdi></button></form>{{end}}
+  </li>{{end}}</ul>
+</section>{{end}}

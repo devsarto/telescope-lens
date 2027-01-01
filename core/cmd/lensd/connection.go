@@ -43,9 +43,9 @@ func numbers(ctx context.Context, tx *sql.Tx, before map[int64]int64, most int) 
 	return n, err
 }
 
-const connectionUsage = `lensd connection add [-db path] <kind> <name>     tells a service about new issues and those that come back
+const connectionUsage = `lensd connection add [-db path] <kind> <name>     adds a service that is told about issues, or that makes tasks
 lensd connection list [-db path]
-lensd connection try [-db path] <id>             sends a made-up issue
+lensd connection try [-db path] <id>             sends a made-up issue; one for tasks is only checked
 lensd connection remove [-db path] <id>
 
 The kinds and what add reads from standard input, each on a line of its own:`
@@ -134,7 +134,7 @@ func addConnection(ctx context.Context, alerts *alert.Alerts, words []string, in
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Added as %s. lensd connection try sends it a made-up issue.\n", id)
+	fmt.Fprintf(out, "Added as %s. lensd connection try shows whether it works.\n", id)
 	return nil
 }
 
@@ -167,7 +167,11 @@ func listConnections(ctx context.Context, alerts *alert.Alerts, _ []string, _ *o
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "ID\tKIND\tNAME\tPROBLEM\tHEARS OF")
 	for _, c := range all {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", c.ID, c.Kind, c.Name, c.Problem, c.Hears())
+		hears := c.Hears()
+		if placeForTasks(alerts, c) != "" {
+			hears = "Nothing, it is for tasks."
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", c.ID, c.Kind, c.Name, c.Problem, hears)
 	}
 	return table.Flush()
 }
@@ -175,17 +179,33 @@ func listConnections(ctx context.Context, alerts *alert.Alerts, _ []string, _ *o
 func tryConnection(ctx context.Context, alerts *alert.Alerts, words []string, _ *os.File, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	c, err := alerts.Connection(ctx, words[0])
+	if err != nil {
+		return err
+	}
 	failure := alerts.Try(ctx, words[0])
 	if _, partly := errors.AsType[*alert.PartlyError](failure); partly {
 		failure = fmt.Errorf("it took the made-up issue, but not for everybody: %w", failure)
 	}
-	if c, err := alerts.Connection(ctx, words[0]); err == nil && !c.QuietUntil.IsZero() {
+	if !c.QuietUntil.IsZero() {
 		fmt.Fprintf(out, "Quiet hours are on until %s. A test is sent all the same, alerts wait.\n", c.QuietUntil.Format("15:04 (MST)"))
 	}
-	if failure == nil {
+	if place := placeForTasks(alerts, c); failure == nil && place != "" {
+		fmt.Fprintf(out, "The login works, and Lens found %s. No task was created.\n", place)
+	} else if failure == nil {
 		fmt.Fprintln(out, "It took the made-up issue.")
 	}
 	return failure
+}
+
+// placeForTasks is where a connection makes tasks, in words, or empty for one that hears of issues.
+func placeForTasks(alerts *alert.Alerts, c alert.Connection) string {
+	for _, kind := range alerts.Kinds() {
+		if kind.Name == c.Kind && kind.MakesTasks() {
+			return kind.Place
+		}
+	}
+	return ""
 }
 
 func removeConnection(ctx context.Context, alerts *alert.Alerts, words []string, _ *os.File, out io.Writer) error {

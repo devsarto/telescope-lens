@@ -6,7 +6,11 @@
 // makes an alert.Channel of them. The command and the dashboard show what Kind says, so they need no change; encrypting,
 // waiting and trying again are alert's.
 //
-// Everything that connects uses Dialer, with the near that Connect is given. It keeps what somebody enters on the
+// A service that makes tasks, such as jira and clickup, has Tasks in its Kind and not Connect. api.go asks such a service
+// with a login and reads its answers, and task.go has the text of a task. An error says whether the service has surely
+// done nothing, because after a lost answer there can be a task all the same.
+//
+// Everything that connects uses Dialer, with the near that Connect or Tasks is given. It keeps what somebody enters on the
 // dashboard out of this machine and the private networks behind it, and everything out of link-local addresses. It looks
 // at the address that is really connected to, so a name cannot hide it. What goes through a proxy of this server, which
 // is only so for what the command added, is not checked behind that proxy.

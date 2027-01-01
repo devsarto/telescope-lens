@@ -87,9 +87,9 @@ func (a *Alerts) sendSummary(ctx context.Context, now time.Time, c stored, p *pr
 	if numbers.Counts == nil {
 		return nil
 	}
-	channel, err := a.channel(c)
+	kind, settings, err := a.opened(c)
 	if err == nil {
-		err = channel.Send(ctx, a.summary(t, numbers, last.Location()))
+		err = kind.Connect(settings, c.Near).Send(ctx, a.summary(t, numbers, last.Location()))
 	}
 	switch {
 	case err == nil, isPartly(err):

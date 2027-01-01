@@ -449,11 +449,12 @@ func TestConnectionsOnTheDashboard(t *testing.T) {
 }
 
 // A kind that forgets this would send a stored password to any server that somebody enters on the dashboard.
+// ClickUp has no field for it: its address is fixed, which TestTheTokenGoesOnlyToClickUp checks.
 func TestEveryKindSaysWhereItsSecretsGo(t *testing.T) {
 	for _, kind := range kinds() {
 		hasSecret := slices.ContainsFunc(kind.Fields, func(f alert.Field) bool { return f.Secret })
 		hasTarget := slices.ContainsFunc(kind.Fields, func(f alert.Field) bool { return f.Target })
-		if hasSecret && !hasTarget || kind.Title == "" || kind.Help == "" {
+		if hasSecret && !hasTarget && kind.Name != "clickup" || kind.Title == "" || kind.Help == "" {
 			t.Errorf("%s: a field needs Target, or Title or Help is empty", kind.Name)
 		}
 	}
