@@ -4,7 +4,7 @@
   color-scheme: light dark;
 
   --page:        light-dark(#f8fafa, #15191c);
-  --raised:      light-dark(#ffffff, #1d2327); /* fields, buttons, an open row */
+  --raised:      light-dark(#ffffff, #1d2327); /* fields, buttons, the application's own calls */
   --hover:       light-dark(#eef3f3, #1a2023);
   --line:        light-dark(#dde4e5, #2a3236);
   --edge:        light-dark(#85959a, #64747a); /* around what can be typed in or pressed */
@@ -15,6 +15,7 @@
   --back:        light-dark(#7c4700, #f0c075); /* it came back after it was resolved */
   --back-ground: light-dark(#fdebcd, #3b2c12);
   --bad:         light-dark(#a3242b, #f29a98);
+  --bad-ground:  light-dark(#fbe7e6, #3a1f20); /* the error itself, in what happened */
 
   --text:  system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --code:  ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
@@ -31,6 +32,7 @@
 
   --column-times: 5rem;
   --column-time:  7.5rem;
+  --aside: 19rem; /* on the page of an issue: what it happened in */
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -77,17 +79,15 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 /* The list of issues. Its rows, its column names and its groups share one grid. */
 .issues { --columns: minmax(0, 1fr) var(--column-times) var(--column-time) var(--column-time); --inset: calc(var(--gap) * 1.5); margin-inline: calc(var(--inset) * -1); }
 .issues ul { list-style: none; }
-.columns, .issue summary { display: grid; grid-template-columns: var(--columns); column-gap: calc(var(--gap) * 2); padding-inline: var(--inset); }
+.columns, .issue { display: grid; grid-template-columns: var(--columns); column-gap: calc(var(--gap) * 2); padding-inline: var(--inset); }
 .columns { color: var(--quiet); font-size: var(--size-small); text-align: right; margin-bottom: -1.5rem; }
 .issues h2 { padding: 0 var(--inset) var(--gap); border-bottom: 1px solid var(--line); }
 .issues section + section h2 { margin-top: calc(var(--gap) * 4); }
 .issues li { border-bottom: 1px solid var(--line); }
 
-.issue summary { cursor: pointer; list-style: none; padding-block: var(--row-space); }
-.issue summary::-webkit-details-marker { display: none; }
-.issue summary:hover { background: var(--hover); }
-.issue summary:focus-visible { outline-offset: -2px; }
-.issue[open] summary { background: var(--raised); }
+.issue { padding-block: var(--row-space); color: inherit; text-decoration: none; }
+.issue:hover { background: var(--hover); }
+.issue:focus-visible { outline-offset: -2px; }
 .what { display: grid; min-width: 0; line-height: 1.42; }
 .names { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--gap); min-width: 0; }
 .class, .place { font-family: var(--code); font-size: var(--size-small); font-variant-ligatures: none; min-width: 0; }
@@ -109,11 +109,80 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 .long bdi { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .long .end { flex: none; max-width: 100%; }
 
-/* An open row cuts nothing. */
-.issue[open] .long { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
-.issue[open] .message { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
-
 .paging { display: flex; gap: calc(var(--gap) * 1.5); margin-top: calc(var(--gap) * 3); }
+
+/* The page of one issue: what happened on the left, where it happened on the right */
+.title { display: flex; align-items: start; justify-content: space-between; gap: calc(var(--gap) * 2); }
+.title h1 { overflow-wrap: anywhere; }
+.title .whole, .code { font-family: var(--code); font-variant-ligatures: none; }
+.title .before { color: var(--quiet); font-weight: 400; }
+.title form { flex: none; }
+.said { font-size: 1rem; max-width: 80ch; margin-top: var(--gap); white-space: pre-wrap; overflow-wrap: anywhere; }
+.said + .calls, .plain + .queries { margin-top: calc(var(--gap) * 1.5); }
+.part .said { font-size: var(--size); }
+.said.none { color: var(--quiet); }
+.numbers { display: flex; flex-wrap: wrap; gap: var(--gap) calc(var(--gap) * 4); margin: calc(var(--gap) * 2) 0 0; }
+.numbers div { display: flex; gap: var(--gap); }
+.numbers dt, .facts dt { color: var(--quiet); }
+.numbers dd, .facts dd { margin: 0; }
+.numbers dd { font-weight: 600; }
+.which { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap) calc(var(--gap) * 2); margin-top: calc(var(--gap) * 2); padding-block: var(--gap); border-block: 1px solid var(--line); }
+.which .beside { display: flex; gap: calc(var(--gap) * 2); margin-left: auto; }
+
+.parts { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside); column-gap: calc(var(--gap) * 5); align-items: start; }
+.parts > * { grid-column: 1; min-width: 0; }
+.parts > aside { grid-column: 2; grid-row: 1 / span 20; }
+.part { margin-top: calc(var(--gap) * 4); }
+.part h2 { font-size: 1.0625rem; margin-bottom: var(--gap); }
+.part h3 { font-size: var(--size); margin: calc(var(--gap) * 2.5) 0 var(--gap); overflow-wrap: anywhere; }
+.part ol, .links { list-style: none; }
+.part > p { max-width: 80ch; }
+.plain { color: var(--quiet); }
+.code { font-size: var(--size-small); overflow-wrap: anywhere; }
+details > summary { cursor: pointer; color: var(--accent); width: fit-content; padding-block: calc(var(--gap) / 2); }
+details > summary:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* The calls. The application's own stand out, the others are folded. */
+.calls { border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
+.calls li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 calc(var(--gap) * 2); padding: calc(var(--gap) * 0.75) calc(var(--gap) * 1.5); font-family: var(--code); font-size: var(--size-small); font-variant-ligatures: none; overflow-wrap: anywhere; }
+.calls li > * { min-width: 0; }
+.calls .own li { background: var(--raised); font-weight: 650; }
+.calls .own + *, .calls .others + * { border-top: 1px solid var(--line); }
+.calls .own li + li { border-top: 1px solid var(--line); }
+.calls .others li { color: var(--quiet); padding-block: calc(var(--gap) / 4); }
+.calls .others summary { color: var(--quiet); font-size: var(--size-small); padding-inline: calc(var(--gap) * 1.5); }
+.calls .others[open] { padding-bottom: calc(var(--gap) / 2); }
+.calls .file { font-weight: 400; color: var(--accent); }
+.calls .others .file { color: inherit; }
+.more > summary { margin-top: calc(var(--gap) / 2); }
+
+/* What happened, in order */
+.steps li { display: grid; grid-template-columns: 5rem 4rem minmax(0, 1fr) auto; gap: 0 calc(var(--gap) * 1.5); padding: calc(var(--gap) / 2) var(--gap); border-bottom: 1px solid var(--line); font-size: var(--size-small); }
+.steps .at, .steps .took { text-align: right; white-space: nowrap; color: var(--quiet); }
+.steps .type { color: var(--quiet); overflow: hidden; text-overflow: ellipsis; }
+.steps .text { overflow-wrap: anywhere; }
+.steps .text a { color: inherit; text-decoration: none; }
+.steps .text a:hover { color: var(--accent); text-decoration: underline; }
+.steps .bad .type, .steps .bad .text { color: var(--bad); }
+.steps .this { background: var(--bad-ground); font-weight: 600; }
+
+.queries { width: 100%; border-collapse: collapse; font-size: var(--size-small); }
+.queries th { text-align: right; font-weight: 400; color: var(--quiet); padding: 0 var(--gap) calc(var(--gap) / 2); white-space: nowrap; }
+.queries th:first-child { text-align: left; }
+.queries td { text-align: right; vertical-align: top; padding: calc(var(--gap) * 0.75) var(--gap); border-top: 1px solid var(--line); white-space: nowrap; }
+.queries td:first-child { text-align: left; white-space: normal; width: 100%; }
+.queries :target { background: var(--back-ground); }
+.queries .loud { color: var(--back); font-weight: 650; }
+
+.links li { padding-block: var(--gap); border-top: 1px solid var(--line); display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; gap: 0 calc(var(--gap) * 2); }
+.links .where, .links .when { color: var(--quiet); font-size: var(--size-small); }
+.links .text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.behind { border-top: 2px solid var(--line); padding-top: calc(var(--gap) * 2); }
+
+.facts { margin: 0; }
+.facts dd { overflow-wrap: anywhere; margin-bottom: var(--gap); }
+.facts dt { font-size: var(--size-small); }
+.parts pre { font-family: var(--code); font-size: var(--size-small); background: var(--raised); border: 1px solid var(--line); border-radius: var(--round); padding: var(--gap); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* No issues, an error, and the login: text with room around it */
 .empty { max-width: 36rem; padding-block: calc(var(--gap) * 4); }
@@ -136,13 +205,29 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
   .bar { gap: calc(var(--gap) * 2); }
   .who { display: none; }
   .columns { display: none; }
-  .issue summary { grid-template-columns: auto auto 1fr; row-gap: calc(var(--gap) / 2); }
+  .issue { grid-template-columns: auto auto 1fr; row-gap: calc(var(--gap) / 2); }
   .what { grid-column: 1 / -1; }
   .message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-  .issue[open] .message { display: block; }
   .place .end { white-space: normal; overflow-wrap: anywhere; } /* the line number is at its end */
   .times, .last, .first { text-align: left; font-size: var(--size-small); }
   .label { position: static; clip-path: none; width: auto; height: auto; font-weight: 400; }
-  .login input, .issue summary { font-size: 1rem; }
-  .message { font-size: var(--size); }
+  .login input { font-size: 1rem; }
+  .steps li { grid-template-columns: 4rem minmax(0, 1fr) auto; }
+  .steps .text { grid-column: 1 / -1; grid-row: 2; }
+  .steps .type { text-align: left; }
+  .links li { grid-template-columns: minmax(0, 1fr) auto; }
+  .links .what { grid-column: 1 / -1; grid-row: 2; }
+  .queries, .queries tbody { display: block; }
+  .queries thead { display: none; }
+  .queries tr { display: flex; flex-wrap: wrap; gap: 0 calc(var(--gap) * 2); border-top: 1px solid var(--line); padding-block: calc(var(--gap) * 0.75); }
+  .queries td { display: block; border: 0; padding: 0; text-align: left; }
+  .queries td::after { content: " " attr(data-name); color: var(--quiet); font-weight: 400; }
+  .which .beside { margin-left: 0; }
+}
+
+@media (max-width: 64rem) {
+  .parts { grid-template-columns: minmax(0, 1fr); }
+  .parts > aside { grid-column: 1; grid-row: auto; }
+  .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: calc(var(--gap) / 2) calc(var(--gap) * 2); }
+  .facts dd { margin: 0; }
 }

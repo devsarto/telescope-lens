@@ -27,9 +27,7 @@
 {{end}}
 {{end}}{{end}}
 
-{{/* Opening a row shows the whole text: a list cuts it, and there is no page of one issue yet. */}}
-{{define "issue"}}<details class="issue">
-  <summary>
+{{define "issue"}}<a class="issue" href="/issues/{{.ID}}">
     <span class="what">
       <span class="names">
         <span class="class">{{template "long" class .Class}}</span>
@@ -42,8 +40,7 @@
     <span class="times">{{number .Count}}<span class="label"> {{if eq .Count 1}}time{{else}}times{{end}}</span></span>
     <span class="last"><span class="label">last </span><time datetime="{{iso .LastSeen}}" title="{{exact .LastSeen}}">{{ago .LastSeen}}</time></span>
     <span class="first"><span class="label">first </span><time datetime="{{iso .FirstSeen}}" title="{{exact .FirstSeen}}">{{ago .FirstSeen}}</time></span>
-  </summary>
-</details>{{end}}
+</a>{{end}}
 
 {{define "no issues"}}<div class="empty">
   {{if .Later}}
