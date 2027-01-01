@@ -15,12 +15,16 @@ const (
 	maxPlace   = 100
 	maxShort   = 40
 	maxSubject = 100 // the class in the subject
+	maxReason  = 500
 )
 
 // subject has no message: that is often long, and can contain what should not be read on a locked telephone.
 func subject(n alert.Notice) string {
 	if n.Summary != nil {
 		return connect.Numbers(*n.Summary)
+	}
+	if n.Message != nil {
+		return n.Message.Title
 	}
 	if len(n.Issues) != 1 || n.More > 0 {
 		return connect.Many(n)
@@ -37,6 +41,8 @@ func text(n alert.Notice, missing []string) string {
 	var parts []string
 	if n.Summary != nil {
 		parts = summary(n)
+	} else if n.Message != nil {
+		parts = message(*n.Message)
 	} else if len(n.Issues) == 1 && n.More == 0 {
 		parts = single(n.Issues[0])
 	} else {
@@ -57,6 +63,17 @@ func summary(n alert.Notice) []string {
 	}
 	if n.Link != "" {
 		parts = append(parts, "All issues: "+n.Link)
+	}
+	return parts
+}
+
+func message(m alert.Message) []string {
+	parts := []string{m.Title, m.Text}
+	if m.Reason != "" {
+		parts = append(parts, "Reason: "+clean(m.Reason, maxReason))
+	}
+	if m.Link != "" {
+		parts = append(parts, "Open it in Lens: "+m.Link)
 	}
 	return parts
 }

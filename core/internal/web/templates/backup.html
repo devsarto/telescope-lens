@@ -66,6 +66,7 @@
     <input id="keep" name="keep" type="number" min="1" max="10000" required value="{{.Keep}}" aria-describedby="about-keep">{{end}}
     {{if .Plan.KeepAll}}<p class="note">This Lens was restored. When the storage has more than that, the next good copy raises this number, so that none of them goes.</p>{{end}}
     <p class="note" id="about-keep">Older ones are deleted only after a new copy was made and checked. 14 gives you two weeks to notice that something went wrong.</p>
+    <p class="note">When all tries of a night have failed, or there is no good copy for 3 days, your <a href="/connections">connections</a> are told once, again each week, and when it works again. Jira and ClickUp are not.</p>
     <p class="actions"><button>Save</button></p>
   </form>
 </section>

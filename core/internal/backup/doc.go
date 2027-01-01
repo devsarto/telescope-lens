@@ -37,6 +37,14 @@
 // Everything that a page shows comes from Look: the table state, and the last list of the copies, which is kept in memory
 // and read in the background. So no page waits for the storage. Only Set does, which tries it.
 //
+// # Telling people
+//
+// Who does not look at the page hears of it through Tell, which main connects with the alerts. There are two reasons: all
+// tries of a night have failed, or there was no good copy for 3 days, whatever the cause is, such as a restored server or
+// settings that cannot be read, or a key file that keeps each try from beginning. Nothing is told when somebody chose no hour. It is told once, again each week, and once when
+// there is a good copy again. backup.told says that, and is written in the transaction that tells it, so a restart neither
+// loses nor repeats it. Whether a copy is another one than the last one then goes by its name: a clock can be wrong.
+//
 // # Deleting old copies
 //
 // This can destroy what somebody needs, so it happens only after a new copy was sent and checked, and only when the
@@ -64,7 +72,7 @@
 // # The settings
 //
 // They are rows of the table state: backup.storage, backup.plan, backup.history with what the last copies did,
-// backup.restored, and backup.upload. with the name of each upload that is not known to be good.
+// backup.restored, backup.told, and backup.upload. with the name of each upload that is not known to be good.
 //
 // An address that was entered on the dashboard may not lead to this machine or a private network, or who can log in there
 // could look around in it. The command on the server may use one, and the page keeps it.
