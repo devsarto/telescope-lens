@@ -51,6 +51,7 @@ artisan lens:install --no-interaction --from="$from" || fail 'not installed'
 says 'its SHA-256 sum is right'
 says "The dashboard, while lensd runs: http://$dashboard"
 says 'php artisan lens:user you@example.com'
+says "Errors are stored with the Git commit of the application: $(git rev-parse HEAD)"   # commit.sh made it
 says 'php runs as'   # the server of this application was found
 test "$(ls -A "$lens" | tr '\n' ' ')" = '.gitignore inbox lensd ' || fail 'other files'
 before=$(stat -c '%i %y' "$lens/lensd")
@@ -82,6 +83,8 @@ says 'The password was changed.'
 login 'another horse 2'
 issues 'it broke' || fail 'the new password'
 ! grep -rq 'horse' storage/logs "$lens" || fail 'the password is in a file'
+curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard$(sed -n 's/.*href="\(\/issues\/[0-9]*\)".*/\1/p' "$work/page" | head -n 1)"
+grep -qF "title=\"$(git rev-parse HEAD)\"" "$work/page" || fail 'the error does not show its commit'
 echo 'ok    a user was added before the first start, logs in and sees the error of the application'
 
 ! artisan lens:start || fail 'a second one runs'

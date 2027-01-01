@@ -85,7 +85,8 @@ final class JobTest extends TestCase
         self::assertSame(['job', Task::class, 'ok', self::ID], [$job['kind'], $job['name'], $job['outcome'], $job['trace']]);
         self::assertSame(self::ID, $request['trace']);
         self::assertContains('select * from "users" where "email" = ?', array_column($job['queries'], 'sql'));
-        self::assertSame(['attempt 1, queue mails on database'], self::texts($job, 'job'));
+        self::assertSame(['queue' => 'mails', 'connection' => 'database', 'attempt' => 1, 'max_tries' => 1], $job['facts']);
+        self::assertSame([], self::texts($job, 'job'));
         self::assertSame(['info: invoice for [email]'], self::texts($job, 'log'));
         self::assertGreaterThan(0, $job['ms']);
         self::assertGreaterThanOrEqual($request['time'], $job['time']);
@@ -101,8 +102,23 @@ final class JobTest extends TestCase
             self::assertSame(['job', 'failed', ['no paper']], [$m['kind'], $m['outcome'], array_column($m['errors'], 'message')]);
         }
         self::assertSame($first['trace'], $second['trace']);
-        self::assertSame(['attempt 1, queue default on database', 'released, to be tried again'], self::texts($first, 'job'));
-        self::assertSame(['attempt 2, queue default on database'], self::texts($second, 'job'));
+        self::assertSame(['released, to be tried again'], self::texts($first, 'job'));
+        self::assertSame([], self::texts($second, 'job'));
+        self::assertSame([[1, 2], [2, 2]], array_map(static fn (array $m): array => [$m['facts']['attempt'], $m['facts']['max_tries']], [$first, $second]));
+    }
+
+    public function test_a_job_that_does_not_say_how_often_it_may_be_tried(): void
+    {
+        Queue::push(Old::class . '@handle', ['a' => 1]);
+        $this->work();
+        self::assertSame(['queue' => 'default', 'connection' => 'database', 'attempt' => 1], $this->message()['facts']);
+    }
+
+    public function test_the_address_of_an_amazon_queue_is_cut_to_its_name(): void
+    {
+        Task::dispatch(static fn () => null)->onQueue($queue = 'https://sqs.eu-west-1.amazonaws.com/123456789012/mails');
+        $this->work($queue);
+        self::assertSame('mails', $this->message()['facts']['queue']);
     }
 
     public function test_an_error_that_is_not_reported_is_not_in_it(): void
@@ -122,8 +138,9 @@ final class JobTest extends TestCase
         $this->work();
         [$released, $done] = $this->messages();
         self::assertSame(['ok', 'ok'], [$released['outcome'], $done['outcome']]);
-        self::assertSame(['attempt 1, queue default on database', 'released, to be tried again'], self::texts($released, 'job'));
-        self::assertSame(['attempt 2, queue default on database'], self::texts($done, 'job'));
+        self::assertSame(['released, to be tried again'], self::texts($released, 'job'));
+        self::assertSame([], self::texts($done, 'job'));
+        self::assertSame([1, 2], [$released['facts']['attempt'], $done['facts']['attempt']]);
 
         Task::dispatch(static fn (Task $job) => $job->delete());
         Task::dispatch(static fn (Task $job) => $job->fail(new RuntimeException('no such customer')));
@@ -144,7 +161,7 @@ final class JobTest extends TestCase
         $this->work();
         self::assertCount(1, $messages);
         self::assertSame(['failed', ['failed() has failed']], [$messages[0]['outcome'], array_column($messages[0]['errors'], 'message')]);
-        self::assertSame(['attempt 1, queue default on database'], self::texts($messages[0], 'job'));
+        self::assertSame([], self::texts($messages[0], 'job'), 'It is not tried again.');
         self::assertSame('ok', $this->message()['outcome']);
     }
 
@@ -198,6 +215,8 @@ final class JobTest extends TestCase
         self::assertCount(2, $request['queries']);
         self::assertCount(1, $outer['queries']);
         self::assertSame([$request['trace'], $request['trace']], [$inner['trace'], $outer['trace']]);
+        self::assertSame(['sync', 1], [$outer['facts']['connection'], $outer['facts']['attempt']]);
+        self::assertArrayNotHasKey('facts', $request);
     }
 
     public function test_the_error_of_a_job_that_runs_at_once_is_the_requests(): void

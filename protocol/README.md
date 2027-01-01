@@ -12,7 +12,7 @@ language or framework is on the other side.
 - The core ignores fields it does not know, so new ones can be added to version 1. A change in the
   meaning of an existing field needs a new version.
 - A message that breaks a rule on this page is refused as a whole, with one exception: `queries`,
-  `timeline`, `input` and `cause` are only details, see "Dropped details". The SDK must follow every rule
+  `timeline`, `input`, `facts` and `cause` are only details, see "Dropped details". The SDK must follow every rule
   all the same, and cut long values and long lists before it sends.
 - The SDK masks passwords, tokens and personal data. The core stores what it gets.
 
@@ -37,15 +37,16 @@ The core never loses an error because of a bad detail:
 
 - If anything in `queries` or `timeline` breaks a rule, the core drops both and keeps the rest.
 - If `input` is not an object, is too long or is nested too deep, the core drops it and keeps the rest.
+- If anything in `facts` breaks a rule, the core drops all of them and keeps the rest.
 - If the first error has `cause`, the core takes that mark away.
 
 Each sets `details_dropped` on what is stored.
 
 Some mistakes make the message unreadable, and still refuse all of it, in these fields too:
 
-- a wrong JSON type, such as text where a number belongs (only `input` may be of another type)
+- a wrong JSON type, such as text where a number belongs (only `input`, `facts` and what is in them may be of another type)
 - a number that does not fit its type, such as an `n` of 9223372036854775808 or an `ms` of 1e999
-- the same name twice in one object, inside `input` too
+- the same name twice in one object, inside `input` and `facts` too
 - JSON nested more than 10,000 levels deep
 
 ## Message
@@ -65,6 +66,7 @@ Some mistakes make the message unreadable, and still refuse all of it, in these 
 | `ms` | number | yes, except for `error` | 0 to 31,536,000,000 (a year) | How long it took, in milliseconds |
 | `user` | string | no | 200 | Id of the signed-in user |
 | `input` | object | no | 16,384 as JSON, as it is written in the message, and 20 levels deep: `{"a":{"b":1}}` has 2 | What was sent to the application, already masked. Leave it out when empty: an empty list `[]` is not an object |
+| `facts` | object | no | 20 facts | A few more things that are known of the work, see below |
 | `errors` | list | for `error`, at least one | 10 | See below |
 | `queries` | list | no | 200 | See below |
 | `timeline` | list | no | 500 | See below |
@@ -80,11 +82,30 @@ An error during a request, job, command or cron run goes in the `errors` of that
 
 | Field | Type | Required | Limit | Meaning |
 |---|---|---|---|---|
-| `release` | string | no | 200 | Version of the application that is running |
+| `release` | string | no | 200 | Version of the application that is running: the name it was given, or else its Git commit |
+| `commit` | string | no | 40 or 64 characters, `0-9a-f` | The whole hash of the Git commit that is running, when `release` is another name |
 | `environment` | string | no | 100 | Such as `production` |
 | `sdk` | object | yes | | What wrote the message |
 | `sdk.name` | string | yes | 100 | |
 | `sdk.version` | string | yes | 100 | |
+
+With its commit an error leads to the code that ran, and a name such as `1.4.0` does not say which one that is. So an
+SDK that knows both sends both. When `release` is a whole hash itself, `commit` is left out. Both are of the code that the
+process runs, which after a deploy can be older than what is on the disk.
+
+## `facts`
+
+One flat object: `{"queue":"mails","attempt":2,"max_tries":3}`. The core knows none of the names. It keeps the facts of a
+request, a job, a command and a cron run, and its page lists them in this order. An `error` has no page of its own, so its
+facts are not kept.
+
+| Part | Type | Limit | Meaning |
+|---|---|---|---|
+| name | string | 1 to 50 | In small letters, with `_` between words: `exit_code` |
+| value | string, number or boolean | 200, for a number as it is written | The SDK masks it in the same way as `input` |
+
+What the message says elsewhere is not a fact: no outcome, no user. Nor is what happened during the work: that belongs in
+`timeline`.
 
 ## `errors`
 

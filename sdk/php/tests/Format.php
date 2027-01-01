@@ -25,6 +25,10 @@ final class Format
         self::number($m['time'], 1_000_000_000_000, 9_999_999_999_999);
         self::texts($m, self::MESSAGE);
         self::texts($m['app'], ['release' => 200, 'environment' => 100]);
+        if (isset($m['app']['commit'])) {
+            Assert::assertMatchesRegularExpression('/^([0-9a-f]{40}|[0-9a-f]{64})$/D', $m['app']['commit']);
+            Assert::assertDoesNotMatchRegularExpression('/^([0-9a-f]{40}|[0-9a-f]{64})$/D', $m['app']['release']);
+        }
         self::texts($m['app']['sdk'], ['name' => 100, 'version' => 100]);
         Assert::assertArrayHasKey('name', $m['app']['sdk']);
         Assert::assertArrayHasKey('version', $m['app']['sdk']);
@@ -49,9 +53,23 @@ final class Format
             Assert::assertNotNull(json_decode($input, true, 20), 'input is more than 20 levels deep');
         }
         self::errors($m['errors'] ?? []);
+        self::facts($m, $line);
         self::details($m);
 
         return $m;
+    }
+
+    private static function facts(array $m, string $line): void
+    {
+        if (! isset($m['facts'])) {
+            return;
+        }
+        Assert::assertIsObject(json_decode($line)->facts);
+        Assert::assertLessThanOrEqual(20, count($m['facts']));
+        foreach ($m['facts'] as $name => $value) {
+            Assert::assertTrue(is_scalar($value) && $value !== '');
+            self::texts(['name' => (string) $name, 'value' => is_string($value) ? $value : json_encode($value)], ['name' => 50, 'value' => 200]);
+        }
     }
 
     private static function errors(array $errors): void
