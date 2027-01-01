@@ -13,6 +13,9 @@ import (
 
 var ErrNotFound = errors.New("no such issue")
 
+// issueColumns are what scanIssue reads.
+const issueColumns = "id, mixed, class, message, place, status, regressed, count, first_seen, last_seen"
+
 // openAgain is for an error that began after the issue was resolved: messages can arrive late. A mixed issue has not
 // regressed then: it can be another error.
 const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed
@@ -27,7 +30,7 @@ const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, messag
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
 		first_seen = min(first_seen, excluded.first_seen),
 		last_seen  = max(last_seen, excluded.last_seen)
-	RETURNING ` + issueFields
+	RETURNING ` + issueColumns
 
 // selectRoom is true when the issue is there already, or can be added.
 const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
@@ -105,9 +108,9 @@ func (i *Issues) DeleteOld(ctx context.Context, before time.Time) (some bool, er
 }
 
 const (
-	issueFields       = "id, mixed, class, message, place, status, regressed, count, first_seen, last_seen"
-	selectIssue       = "SELECT " + issueFields + " FROM issues WHERE id = ?"
-	selectIssues      = "SELECT " + issueFields + " FROM issues WHERE status = ? ORDER BY last_seen DESC, id DESC LIMIT ?"
+	issueFields       = "SELECT " + issueColumns + " FROM issues "
+	selectIssue       = issueFields + "WHERE id = ?"
+	selectIssues      = issueFields + "WHERE status = ? ORDER BY last_seen DESC, id DESC LIMIT ?"
 	selectOccurrences = "SELECT message_id, coalesce(trace, ''), time, data FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC"
 )
 
