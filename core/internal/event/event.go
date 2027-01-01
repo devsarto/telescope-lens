@@ -77,7 +77,23 @@ type Frame struct {
 	Column   int    `json:"column"`
 	Function string `json:"function"`
 	InApp    bool   `json:"in_app"`
+
+	// What lensd adds to a place in a script of a browser: see the package sourcemap. Parse drops what a message has here.
+	Code     string `json:"code"`      // the lines around Line, with a newline between them
+	CodeFrom int    `json:"code_from"` // the number of the first
+	NoMap    NoMap  `json:"no_map"`    // why this is still a place in the script, and not in its source
+	DebugID  string `json:"-"`         // of the script, when the browser knows it
 }
+
+// NoMap is empty when a source map was used, or when nobody looked for one.
+type NoMap string
+
+const (
+	NoMapThere      NoMap = "none"
+	NoMapSurelyFits NoMap = "unsure" // there is one for a script with this name, which can be of another build
+	MapHasNoPlace   NoMap = "place"  // the map says nothing about this place
+	MapNotReadable  NoMap = "unreadable"
+)
 
 // Query is one statement, however often it ran.
 type Query struct {

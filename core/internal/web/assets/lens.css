@@ -204,6 +204,11 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .calls .others[open] { padding-bottom: calc(var(--gap) / 2); }
 .calls .file { font-weight: 400; color: var(--accent); }
 .calls .others .file { color: inherit; }
+/* The lines around a place, when a source map had them. They scroll: a line that wraps is harder to read. */
+.calls .source { flex-basis: 100%; margin-top: calc(var(--gap) / 2); overflow-x: auto; white-space: pre; overflow-wrap: normal; tab-size: 4; font-weight: 400; }
+.calls .source span { display: inline-block; min-width: 100%; }
+.calls .source .number { min-width: 3.5em; padding-right: var(--gap); text-align: right; color: var(--quiet); user-select: none; }
+.calls .source .this { background: var(--bad-ground); font-weight: 650; }
 .more > summary { margin-top: calc(var(--gap) / 2); }
 
 /* What happened, in order */

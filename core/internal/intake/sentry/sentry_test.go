@@ -305,6 +305,17 @@ func TestBreadcrumbs(t *testing.T) {
 	}
 }
 
+func TestDebugIDsOfScripts(t *testing.T) {
+	e := read(t, envelope(`{"exception":{"values":[{"type":"Error","stacktrace":{"frames":[
+		{"filename":"https://shop.example.com/b.js?v=2","lineno":1},{"filename":"https://shop.example.com/a.js?v=1","lineno":1}]}}]},
+		"debug_meta":{"images":[7,{"type":"sourcemap","code_file":"https://shop.example.com/a.js?v=1","debug_id":"85314830-023F-4cf1-a267-535f4e37bb17"},
+			{"type":"sourcemap","code_file":"https://shop.example.com/b.js","debug_id":"no id"}]}}`))
+	frames := e.Errors[0].Frames
+	if frames[0].DebugID != "85314830023f4cf1a267535f4e37bb17" || frames[1].DebugID != "" {
+		t.Errorf("got %+v", frames)
+	}
+}
+
 func TestPage(t *testing.T) {
 	for address, want := range map[string]string{
 		"https://shop.example.com/orders/7?token=x#y": "/orders/7",
@@ -380,6 +391,11 @@ func TestEveryTextIsMasked(t *testing.T) {
 	maskEvent(&e)
 	// These are never what a page wrote: made here, or checked to be an id. Queries are never filled.
 	e.ID, e.Kind, e.Trace, e.Outcome, e.Queries = "", "", "", "", nil
+	for _, failure := range e.Errors {
+		for i := range failure.Frames { // an id, and what comes from a source map later
+			failure.Frames[i].DebugID, failure.Frames[i].Code, failure.Frames[i].NoMap = "", "", ""
+		}
+	}
 	if text := fmt.Sprintf("%+v", e); strings.Contains(text, secret) || strings.Count(text, "[email]") < 15 {
 		t.Errorf("got %s", text)
 	}

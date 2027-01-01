@@ -38,6 +38,15 @@ type payload struct {
 	Contexts maybe[struct {
 		Trace maybe[link] `json:"trace"`
 	}] `json:"contexts"`
+	DebugMeta maybe[struct {
+		Images last[image] `json:"images"`
+	}] `json:"debug_meta"`
+}
+
+// image says which build a script is of, when the build tool put an id into it.
+type image struct {
+	CodeFile text `json:"code_file"`
+	DebugID  text `json:"debug_id"`
 }
 
 type sdk struct {
@@ -112,6 +121,7 @@ func (p *payload) translate(head envelopeHeader, now time.Time) (event.Event, er
 	if e.ID == "" {
 		e.ID = newID()
 	}
+	p.addDebugIDs(&e)
 	maskEvent(&e)
 	e.Cut()
 	return e, e.Check()
@@ -159,6 +169,19 @@ func (p *payload) errors() []event.Error {
 		list = []event.Error{{Class: classMessage, Message: said}}
 	}
 	return list
+}
+
+// addDebugIDs is called while the names of the files are still those that the SDK sent.
+func (p *payload) addDebugIDs(e *event.Event) {
+	ids := map[string]string{}
+	for _, one := range p.DebugMeta.value.Images.list {
+		ids[string(withoutQuery(one.CodeFile))] = hexID(one.DebugID)
+	}
+	for _, failure := range e.Errors {
+		for i := range failure.Frames {
+			failure.Frames[i].DebugID = ids[failure.Frames[i].File]
+		}
+	}
 }
 
 func (x exception) translate() event.Error {

@@ -278,6 +278,32 @@ git rev-parse HEAD > REVISION
 
 `lens:install` says which commit it found.
 
+#### Errors from browsers
+
+A build makes one long line of your scripts, and an error in a browser names a place in that line. With the source maps of
+the build Lens shows your own file, line and function instead, and the same error stays one issue after the next build.
+Let Vite make them, with `build: { sourcemap: 'hidden' }` in `vite.config.js`. `hidden` leaves the address of the map out
+of the script. Then add this to the deploy, after `npm run build` and before the release goes live:
+
+```bash
+sudo -u www-data /srv/shop/storage/lens/lensd maps -delete -db /srv/shop/storage/lens/lens.sqlite public/build
+```
+
+It says how many maps it took. It has to run as the user of `lensd`, and needs the database: start `lensd` once before.
+The user who deploys needs the right for this command too, as for the one above.
+
+- **`-delete` deletes the `.map` files from the folder afterwards.** Without that every visitor can read your source. The
+  user of `lensd` needs the right to write there. If it has not, leave `-delete` out and delete them in the next line, as
+  the user who built: `find public/build -name '*.map' -delete`.
+- **Names without a hash**, such as `app.js`, are the same in each build. Then give `-release 1.4.0`, and let the page send
+  the same `release`. Without it Lens shows the place in the script, because it cannot know which build it is from.
+- **Several front ends**: give all folders in one command.
+- The maps are in `storage/lens/lens.sqlite.maps`, with at most 500 MB (`-max-mb`). They go 30 days after a newer build
+  came (`-keep`), and those of the newest build stay. The backup does not have them: run the command again after a restore.
+
+Run it before visitors get the new scripts: an error that comes before its map is not changed later. The build has to be on
+the server of `lensd`; maps cannot be sent from another one yet.
+
 #### Several releases in folders
 
 Envoyer, Deployer and others make a new folder for each release, and a link `current` to the newest. Then:

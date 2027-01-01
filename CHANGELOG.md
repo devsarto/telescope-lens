@@ -18,6 +18,8 @@
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and
   `lensd restore` brings a lost server back with it.
+- `lensd maps` takes the source maps of a build, and errors from browsers then show the real file, line and function, and
+  stay one issue over several builds.
 - [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed

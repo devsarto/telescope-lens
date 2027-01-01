@@ -27,6 +27,7 @@
 <div class="parts">
   <section class="part">
     <h2>{{if .InBrowser}}Calls in the browser{{else}}Calls{{end}}</h2>
+    {{with .Minified}}<p class="plain">{{.}}</p>{{end}}
     {{range .Chain}}{{template "stack" .}}{{else}}<p class="plain">It came without its calls.</p>{{end}}
   </section>
 

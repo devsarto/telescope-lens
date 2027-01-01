@@ -44,9 +44,9 @@ jobs:
               go test -race -count=1 -v ./... > "$RUNNER_TEMP/tests.log" || { cat "$RUNNER_TEMP/tests.log"; exit 1; }
               grep -E '^(ok|FAIL)|--- SKIP|php_test.go|TestWithThePHPInbox' "$RUNNER_TEMP/tests.log"
               grep -q '^--- PASS: TestWithThePHPInbox' "$RUNNER_TEMP/tests.log"
-          # Sentry's own SDK in browsers that are part of the runner. It downloads the SDK from npm.
+          # Sentry's own SDK in browsers that are part of the runner. It downloads the SDK from npm, and the build tools.
           - name: Errors from real browsers
-            run: LENS_TEST_BROWSERS="google-chrome firefox" go test -count=1 -v -run TestRealBrowser ./cmd/lensd
+            run: LENS_TEST_BROWSERS="google-chrome firefox" go test -count=1 -v -run 'TestRealBrowser|TestRealBuilds' ./cmd/lensd
           # A test that skips itself is no success here. This system has no time zones, so those in the program are used.
           - name: The files that root makes
             run: |
@@ -68,6 +68,10 @@ jobs:
               grep -q '^--- PASS: TestRealStorage' "$RUNNER_TEMP/s3.log"
           - name: Fuzz the browser message
             run: go test -run '^$' -fuzz FuzzRead -fuzztime 30s ./internal/intake/sentry
+          - name: Fuzz the source maps
+            run: |
+              go test -run '^$' -fuzz FuzzMap -fuzztime 20s ./internal/sourcemap
+              go test -run '^$' -fuzz FuzzForm -fuzztime 20s ./internal/sourcemap
           - name: Build for linux/amd64
             run: |
               CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=ci" -o "$RUNNER_TEMP/lensd" ./cmd/lensd

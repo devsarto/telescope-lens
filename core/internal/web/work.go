@@ -160,6 +160,43 @@ func stacks(chain []event.Error) []stack {
 	return list
 }
 
+// codeLine is one of the lines around a place.
+type codeLine struct {
+	Number int
+	Text   string
+	IsThis bool
+}
+
+func codeLines(f event.Frame) []codeLine {
+	var list []codeLine
+	for text := range strings.SplitSeq(f.Code, "\n") {
+		number := f.CodeFrom + len(list)
+		list = append(list, codeLine{Number: number, Text: text, IsThis: number == f.Line})
+	}
+	return list
+}
+
+// whyMinified says why an error in a browser shows a place in the script, and what to do. It goes by the call that a
+// person looks at first, and is empty when that one is a place in a source.
+func whyMinified(chain []event.Error) string {
+	frames := firstError(chain).Frames
+	at := max(0, slices.IndexFunc(frames, func(f event.Frame) bool { return f.InApp }))
+	if at >= len(frames) {
+		return ""
+	}
+	switch frames[at].NoMap {
+	case event.NoMapThere:
+		return "This is the place in the script that the browser ran, because Lens had no source map for it when the error came: run \"lensd maps\" after each build, and later errors show the real file and line."
+	case event.NoMapSurelyFits:
+		return "This is the place in the script that the browser ran, because Lens cannot be sure that its source map for this name is from the same build: give the scripts a hash in their names, or send the same release from the page that \"lensd maps -release\" gets."
+	case event.MapHasNoPlace:
+		return "This is the place in the script that the browser ran, because its source map says nothing about it: most likely the build tool made this code itself."
+	case event.MapNotReadable:
+		return "This is the place in the script that the browser ran, because Lens could not read its source map: the log of lensd says why, and \"lensd maps\" makes it again after the next build."
+	}
+	return ""
+}
+
 func groupFrames(frames []event.Frame) []frameGroup {
 	var groups []frameGroup
 	for i, f := range frames {
