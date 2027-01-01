@@ -182,6 +182,16 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// No setting decides where the token goes, so none has to be a Target.
+func TestTheTokenGoesOnlyToClickUp(t *testing.T) {
+	for _, list := range []string{"124", "@evil.example", "//evil.example", "https://evil.example"} {
+		settings := map[string]string{"token": token, "list": list, "address": "https://evil.example", "site": "https://evil.example"}
+		if got := Kind().Tasks(settings, false).(clickUp); got.Address != "https://api.clickup.com/api/v2" {
+			t.Errorf("%s: the token goes to %s", list, got.Address)
+		}
+	}
+}
+
 func TestSettings(t *testing.T) {
 	for _, test := range []struct {
 		token, list string
