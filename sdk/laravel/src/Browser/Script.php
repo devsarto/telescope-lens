@@ -67,7 +67,7 @@ final class Script
         $text    = (string) file_get_contents(self::FOLDER . $name);
         $headers = ['Content-Type' => 'text/javascript; charset=utf-8', 'Cache-Control' => $keep, 'Vary' => 'Accept-Encoding', 'X-Content-Type-Options' => 'nosniff'];
         if (function_exists('gzencode') && ! ini_get('zlib.output_compression') && in_array('gzip', $request->getEncodings(), true)) {
-            return new Response(gzencode($text, 9), 200, $headers + ['Content-Encoding' => 'gzip']);
+            return new Response(gzencode($text), 200, $headers + ['Content-Encoding' => 'gzip']);
         }
 
         return new Response($text, 200, $headers);

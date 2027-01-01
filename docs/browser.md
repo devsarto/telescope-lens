@@ -26,7 +26,7 @@ LENS_BROWSER=true
 ```
 
 `APP_URL` must be the address that people open, such as `https://shop.example.com`: only pages from there may send. Then, as
-after each change of a setting, on a server as the user of `lensd`:
+after each change of a setting; [Deploys](server.md#deploys) says as which user:
 
 ```bash
 php artisan config:cache
@@ -34,8 +34,8 @@ php artisan route:cache
 php artisan lens:install
 ```
 
-Leave out a cache that you do not use, as on a laptop. If you started `lensd` in a terminal, stop it with Ctrl+C and start it again:
-`php artisan lens:start`.
+Leave out a cache that you do not use, as on a laptop. If you started `lensd` in a terminal, stop it with Ctrl+C and start
+it again: `php artisan lens:start`.
 
 The rest is set up by the package. The public key that pages need is made from `APP_KEY`, and `lensd` gets it, the address
 and the origin whenever the package starts it, with systemd, Supervisor, the scheduler or by hand.
@@ -76,7 +76,7 @@ app.config.errorHandler = (error) => reportError(error);
 ```
 
 `reportError` is a function of every browser. It is also how you send an error that you caught. React hands on what no error
-boundary caught by itself *(React was not tried)*.
+boundary caught by itself *(Vue was tried, React and Inertia were not)*.
 
 Use one of the two, not both on one page. A page with neither is not changed at all.
 
@@ -126,7 +126,7 @@ handle /lens-browser/api/* {
 php artisan lens:browser
 ```
 
-It follows the way of an error: whether this is on, whether `lensd` runs with the settings of now, whether it listens, and
+Run it as the user of `lensd` too. It follows the way of an error: whether this is on, whether `lensd` runs with the settings of now, whether it listens, and
 whether nginx passes on. At the first thing that is missing it stops and says what to do. At the end it prints a link,
 good for an hour, to a page with a button that sends a test error, and that says what became of it. With
 `php artisan serve` put `http://127.0.0.1:8000` in front of the link.
