@@ -31,11 +31,11 @@ final class Mails
         }
     }
 
-    /** A subject can hold somebody's name, which masking cannot know. So it is used only when there is no class. */
+    /** Never its subject: that can hold somebody's name, which masking cannot know. */
     private static function nameOf(MessageSent $event): string
     {
         $class = $event->data['__laravel_mailable'] ?? null;
 
-        return is_string($class) ? Errors::className($class) : '"' . ($event->message->getSubject() ?? '') . '"';
+        return is_string($class) ? Errors::className($class) : 'a mail without a class';
     }
 }

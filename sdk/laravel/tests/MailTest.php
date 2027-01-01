@@ -12,11 +12,13 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Notifications\NotificationSender;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification as Notifications;
 use Illuminate\Support\Facades\Route;
+use Lens\Message;
 use RuntimeException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
@@ -73,13 +75,11 @@ final class MailTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/Jane|example\.com|dear|secret\.txt|email/', json_encode($m));
     }
 
-    public function test_a_mail_without_a_class_has_its_subject_masked(): void
+    public function test_a_mail_without_a_class_does_not_send_its_subject(): void
     {
-        [$m] = $this->page(static function (): void {
-            Mail::raw('dear Jane', static fn ($mail) => $mail->to('jane@example.com')->subject('Welcome jane@example.com, password: hunter2'));
-            Mail::raw('dear Jane', static fn ($mail) => $mail->to('jane@example.com'));
-        });
-        self::assertSame(['mail: "Welcome [email], password: [redacted]" to 1 receiver', 'mail: "" to 1 receiver'], self::steps($m));
+        [$m] = $this->page(static fn () => Mail::raw('dear Jane', static fn ($mail) => $mail->to('jane@example.com')->subject('Hi Jane Doe')));
+        self::assertSame(['mail: a mail without a class to 1 receiver'], self::steps($m));
+        self::assertDoesNotMatchRegularExpression('/Jane|Doe|example\.com/i', json_encode($m));
     }
 
     public function test_the_mailer_that_writes_to_the_log_gives_no_mail_away(): void
@@ -128,6 +128,83 @@ final class MailTest extends TestCase
         self::assertGreaterThan(701 * 0.05, $m['timeline'][1]['ms'], 'The time of all of them.');
         self::assertArrayNotHasKey('details_dropped', $m);
         self::assertStringNotContainsString('example.com', json_encode($m));
+    }
+
+    public function test_the_steps_of_its_receivers_do_not_push_a_notification_out(): void
+    {
+        [$m] = $this->page(static function (): void {
+            Log::info('before');
+            Notifications::send(self::receivers(600), new InvoicePaid(['mail', TestChannel::class], queries: true));
+            Log::info('after');
+        });
+        $steps = self::steps($m);
+        self::assertCount(Message::MAX_STEPS, $steps);
+        self::assertSame([
+            'notification: ' . self::PAID . ' via mail to 600 receivers',
+            'notification: ' . self::PAID . ' via Lens\Laravel\Tests\TestChannel to 600 receivers',
+            'query: ',
+        ], array_slice($steps, 0, 3));
+        self::assertSame(['query: ', 'log: info: after'], array_slice($steps, -2));
+        self::assertTrue($m['details_dropped'], 'Steps are missing.');
+        self::assertSame(600, $m['queries'][0]['n']);
+    }
+
+    public function test_long_log_lines_do_not_push_a_notification_out(): void
+    {
+        [$m] = $this->page(static function (): void {
+            self::receivers(1)[0]->notify(new InvoicePaid(['mail']));
+            for ($i = 0; $i < 100; $i++) {
+                Log::info(str_repeat('word ', 190));
+            }
+        });
+        self::assertSame('notification: ' . self::PAID . ' via mail to 1 receiver', self::steps($m)[0]);
+        self::assertTrue($m['details_dropped'], 'There is a limit to how much text is masked.');
+    }
+
+    public function test_a_notification_stands_where_it_began(): void
+    {
+        [$m] = $this->page(static function (): void {
+            Log::info('before');
+            self::receivers(1)[0]->notify(new InvoicePaid([TestChannel::class], queries: true));
+            Log::info('between');
+            self::receivers(1)[0]->notify(new InvoicePaid(['mail']));
+            self::receivers(1)[0]->notify(new InvoicePaid([TestChannel::class]));
+        });
+        self::assertSame([
+            'log: info: before',
+            'notification: ' . self::PAID . ' via Lens\Laravel\Tests\TestChannel to 2 receivers',
+            'query: ',
+            'log: info: between',
+            'notification: ' . self::PAID . ' via mail to 1 receiver',
+        ], self::steps($m));
+        self::assertArrayNotHasKey('details_dropped', $m);
+    }
+
+    public function test_there_is_a_limit_to_different_notifications(): void
+    {
+        [$m] = $this->page(static function (): void {
+            for ($i = 0; $i < 120; $i++) {
+                Notifications::extend("channel{$i}", static fn (): TestChannel => new TestChannel);
+                self::receivers(1)[0]->notify(new InvoicePaid(["channel{$i}"]));
+            }
+            self::receivers(1)[0]->notify(new InvoicePaid(['channel0']));
+        });
+        $steps = self::steps($m);
+        self::assertCount(50, $steps);
+        self::assertSame('notification: ' . self::PAID . ' via channel0 to 2 receivers', $steps[0]);
+        self::assertTrue($m['details_dropped']);
+    }
+
+    public function test_a_channel_can_be_an_enum(): void
+    {
+        if (version_compare($this->app->version(), '13', '<')) {
+            self::markTestSkipped('Laravel takes an enum since 13.');
+        }
+        foreach (['sms', 'Pager'] as $name) {
+            Notifications::extend($name, static fn (): TestChannel => new TestChannel);
+        }
+        [$m] = $this->page(static fn () => self::receivers(1)[0]->notify(new InvoicePaid([BackedChannel::Text, PlainChannel::Pager])));
+        self::assertSame(['notification: ' . self::PAID . ' via sms to 1 receiver', 'notification: ' . self::PAID . ' via Pager to 1 receiver'], self::steps($m));
     }
 
     public function test_a_notification_with_a_mail_of_its_own_class_is_one_step(): void
@@ -195,7 +272,7 @@ final class TestReceiver
 
 class InvoicePaid extends Notification
 {
-    public function __construct(private array $channels, private ?Mailable $mail = null, public bool $throws = false, public bool $tells = false) {}
+    public function __construct(private array $channels, private ?Mailable $mail = null, public bool $throws = false, public bool $tells = false, public bool $queries = false) {}
 
     public function via(): array
     {
@@ -213,11 +290,24 @@ final class QueuedInvoicePaid extends InvoicePaid implements ShouldQueue
     use Queueable;
 }
 
+enum BackedChannel: string
+{
+    case Text = 'sms';
+}
+
+enum PlainChannel
+{
+    case Pager;
+}
+
 final class TestChannel
 {
     public function send(TestReceiver $receiver, InvoicePaid $notification): void
     {
         usleep(50);
+        if ($notification->queries) {
+            DB::table('users')->count();
+        }
         if ($notification->throws) {
             throw new RuntimeException('no connection');
         }
