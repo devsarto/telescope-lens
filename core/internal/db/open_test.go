@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -307,5 +308,60 @@ func TestReaderBesideAWriter(t *testing.T) {
 	}
 	if _, err := reader.Exec("DELETE FROM state"); err == nil {
 		t.Error("the reader can write")
+	}
+}
+
+func TestOpenKnown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lens.sqlite")
+	if _, err := OpenKnown(t.Context(), path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("none: %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("it made a file: %v", err)
+	}
+	for name, test := range map[string]struct {
+		steps []string
+		want  error
+	}{"an older one": {steps[:1], ErrOlder}, "a newer one": {append(slices.Clone(steps), "CREATE TABLE later (x)"), ErrNewer}} {
+		other := filepath.Join(t.TempDir(), "lens.sqlite")
+		mustOpen(t, other, test.steps).Close()
+		before := contents(t, other)
+		if _, err := OpenKnown(t.Context(), other); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !slices.Equal(before, contents(t, other)) {
+			t.Errorf("%s has changed", name)
+		}
+	}
+	empty := filepath.Join(t.TempDir(), "lens.sqlite")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenKnown(t.Context(), empty); !errors.Is(err, ErrOlder) {
+		t.Errorf("an empty file: %v", err)
+	}
+
+	writer := mustOpen(t, path, steps)
+	if err := addOne(writer); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenKnown(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if got := one[int](t, reader, "SELECT count(*) FROM state"); got != 1 {
+		t.Errorf("%d rows", got)
+	}
+	if _, err := reader.Exec("DELETE FROM state"); err == nil {
+		t.Error("it can write")
+	}
+	if os.Getuid() != 0 {
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenKnown(t.Context(), path); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("unreadable: %v", err)
+		}
 	}
 }

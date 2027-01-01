@@ -204,6 +204,57 @@ func TestLongAnswers(t *testing.T) {
 	}
 }
 
+// A list that does not fit says where to go on, and nothing is missing or there twice.
+func TestGoingOnInALongList(t *testing.T) {
+	const all = 120
+	lens := filled("x", 1)
+	lens.Runs = func(_ context.Context, s RunSearch) (f FoundRuns, err error) {
+		for n := all; n > 0 && len(f.List) < s.Limit; n-- {
+			if s.Before == (Position{}) || int64(n) < s.Before.ID {
+				f.List = append(f.List, Run{Kind: s.Kind, ID: anID, Row: int64(n), Time: time.UnixMilli(5), Name: fmt.Sprintf("GET /%d/", n), Path: strings.Repeat("p", 200)})
+				f.Older = Position{time.UnixMilli(5), int64(n)}
+			}
+		}
+		if f.Older.ID == 1 {
+			f.Older = Position{}
+		}
+		return f, nil
+	}
+	lens.Issues = func(_ context.Context, s IssueSearch) (f Found[Issue], err error) {
+		for n := all; n > 0 && len(f.List) < s.Limit; n-- {
+			if s.Before == (Position{}) || int64(n) < s.Before.ID {
+				f.List = append(f.List, Issue{ID: int64(n), Class: fmt.Sprintf("GET /%d/", n), Message: strings.Repeat("m", 300), LastSeen: time.UnixMilli(5)})
+				f.Older = Position{time.UnixMilli(5), int64(n)}
+			}
+		}
+		if f.Older.ID == 1 {
+			f.Older = Position{}
+		}
+		return f, nil
+	}
+	c := connect(t, lens)
+	for _, tool := range []string{"list_runs", "list_issues"} {
+		before, want := "", all
+		for range all {
+			answer := c.use(tool, `{"limit":50`+before+`}`).text()
+			for _, name := range regexp.MustCompile(`«GET /(\d+)/»`).FindAllStringSubmatch(answer, -1) {
+				if name[1] != fmt.Sprint(want) {
+					t.Fatalf("%s: got %s, want %d", tool, name[1], want)
+				}
+				want--
+			}
+			next := regexp.MustCompile(`before: ("[^"]+")`).FindStringSubmatch(answer)
+			if next == nil {
+				break
+			}
+			before = `,"before":` + next[1]
+		}
+		if want != 0 {
+			t.Errorf("%s: %d are missing", tool, want)
+		}
+	}
+}
+
 // Every argument that a tool describes is one that it takes, and no other.
 func TestArguments(t *testing.T) {
 	lens := filled("x", 1)
