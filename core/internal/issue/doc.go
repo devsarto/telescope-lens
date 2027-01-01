@@ -23,7 +23,8 @@
 // real file and function into the frames before Process gets the message, and decides in_app again from the real file.
 // An error without a map that fits is grouped by the minified ones, and is a new issue after each build.
 //
-// Find looks for a text in the class, the newest message and the place of each issue. These have no index.
+// Find looks for a text in the class, the newest message and the place of each issue, and for its environments. These have
+// no index.
 //
 // Each issue has the environments it happened in, 50 at most. One more is never news. They begin again when an issue that
 // was resolved comes back: it is news in production then, also when it came back on staging first. An error that began
