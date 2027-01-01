@@ -305,6 +305,8 @@ page:
 - Quiet hours, such as from 22:00 to 08:00, in a time zone that you choose. What happens then waits, and comes as one
   message afterwards. At most 1,000 alerts wait for each connection; what comes after that is not sent, and the page says
   how many those were. A test is sent in quiet hours too.
+- A daily summary, at an hour that you choose: how many issues are new, came back and are open, and which happened most
+  since the last one. It is about all environments.
 
 When a mail server takes an alert for some of the addresses only, the page, the log and `connection try` say for which not.
 The others have it, so it is not sent again.

@@ -53,9 +53,10 @@ type Channel interface {
 
 // Notice is what people are told at once.
 type Notice struct {
-	Issues []Issue
-	More   int    // how many there are besides Issues
-	Link   string // to all issues on the dashboard; empty when nobody has said where that is
+	Issues  []Issue
+	More    int      // how many there are besides Issues
+	Link    string   // to all issues on the dashboard; empty when nobody has said where that is
+	Summary *Summary // the numbers of a day; nil for news
 }
 
 // Issue is how an issue was when it appeared or came back. Fields without a value are not known.
@@ -70,13 +71,16 @@ type Issue struct {
 	CameBack    bool      `json:"came_back"` // it was resolved
 	FirstSeen   time.Time `json:"first_seen"`
 	Count       int64     `json:"count"`
-	Link        string    `json:"link,omitzero"` // set when it is sent, so that what waits gets the address of today
+	AtLeast     bool      `json:"at_least,omitzero"` // Count is not all, only in a summary
+	Link        string    `json:"link,omitzero"`     // set when it is sent, so that what waits gets the address of today
 }
 
 type Settings struct {
 	Database string // its file: the key for the secrets is beside it
 	WebURL   string // where people open the dashboard, such as https://lens.example.com; empty: notices have no links
 	Kinds    []Kind
+	// Numbers are those of all issues, and up to so many of the most frequent since a time. nil: no summaries are sent.
+	Numbers func(ctx context.Context, since time.Time, most int) (Numbers, error)
 	// OnServer is only for the command that somebody runs on the server: what is added or moved may then reach this machine
 	// and private networks. Never set it for the dashboard.
 	OnServer bool
@@ -106,6 +110,9 @@ func (a *Alerts) Note(ctx context.Context, tx *sql.Tx, issues []Issue) error {
 		return err
 	}
 	for _, c := range connections {
+		if err := tallyUp(ctx, tx, c, issues); err != nil {
+			return err
+		}
 		if err := a.noteFor(ctx, tx, c, issues); err != nil {
 			return err
 		}

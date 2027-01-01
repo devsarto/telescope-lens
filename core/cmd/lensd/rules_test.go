@@ -99,3 +99,36 @@ func TestAReceiverThatIsRefusedIsNamed(t *testing.T) {
 		t.Errorf("%d mails", len(mails))
 	}
 }
+
+// The numbers of a summary are there after each kill, and it comes when its hour was missed.
+func TestTheDailySummary(t *testing.T) {
+	t.Parallel()
+	const rounds = 10
+	p, h := newPlace(t), &hook{}
+	l := start(t, p)
+	l.waitForLog(t, "lensd started")
+	id := p.connect(t, "webhook", "hook", h.serve(t))
+	p.setRules(t, id, alert.Rules{Environments: []string{"none"}, Summary: "09:00", Zone: "UTC"})
+	for round := range rounds {
+		p.putError(t, newID(0, round), fmt.Sprint("Error", round%4))
+		if round%2 == 0 {
+			time.Sleep(time.Duration(rand.IntN(100_000)) * time.Microsecond)
+		} else {
+			l.waitFor(t, status{Stored: int64(round + 1)})
+		}
+		l.kill(t)
+		l = start(t, p)
+	}
+	l.waitFor(t, status{Stored: rounds})
+	l.kill(t)
+	p.change(t, "UPDATE state SET value = json_set(value, '$.since', 1000, '$.done', 1000) WHERE key LIKE 'alert.summary.%'") // in 1970
+	l = start(t, p)
+	got := h.waitForNotices(t, l, 1)[0]
+	if got.Summary.New != 4 || got.Summary.Open != 4 || len(got.Issues) != 4 || got.Issues[0].Class != "Error1" || got.Issues[0].Count != 3 {
+		t.Errorf("got %+v", got)
+	}
+	l.stop(t)
+	if len(h.notices()) != 1 {
+		t.Errorf("got %+v", h.notices())
+	}
+}

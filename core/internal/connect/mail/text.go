@@ -19,6 +19,9 @@ const (
 
 // subject has no message: that is often long, and can contain what should not be read on a locked telephone.
 func subject(n alert.Notice) string {
+	if n.Summary != nil {
+		return connect.Numbers(*n.Summary)
+	}
 	if len(n.Issues) != 1 || n.More > 0 {
 		return many(n)
 	}
@@ -32,7 +35,9 @@ func subject(n alert.Notice) string {
 
 func text(n alert.Notice, missing []string) string {
 	var parts []string
-	if len(n.Issues) == 1 && n.More == 0 {
+	if n.Summary != nil {
+		parts = summary(n)
+	} else if len(n.Issues) == 1 && n.More == 0 {
 		parts = single(n.Issues[0])
 	} else {
 		parts = list(n)
@@ -44,6 +49,26 @@ func text(n alert.Notice, missing []string) string {
 }
 
 // What an application wrote is never at the beginning of a line, where the words of Lens are.
+
+func summary(n alert.Notice) []string {
+	parts := []string{connect.Numbers(*n.Summary), connect.Since(n)}
+	for _, issue := range n.Issues {
+		parts = append(parts, item("", issue))
+	}
+	if n.Link != "" {
+		parts = append(parts, "All issues: "+n.Link)
+	}
+	return parts
+}
+
+// item is one issue of several.
+func item(what string, issue alert.Issue) string {
+	text := "- " + what + clean(connect.Title(issue), maxTitle) + "\n  " + facts(issue)
+	if issue.Link != "" {
+		text += "\n  " + issue.Link
+	}
+	return text
+}
 
 func single(issue alert.Issue) []string {
 	title := "New issue"
@@ -60,11 +85,7 @@ func single(issue alert.Issue) []string {
 func list(n alert.Notice) []string {
 	parts := []string{many(n)}
 	for _, issue := range n.Issues {
-		part := "- " + what(issue) + ": " + clean(connect.Title(issue), maxTitle) + "\n  " + facts(issue)
-		if issue.Link != "" {
-			part += "\n  " + issue.Link
-		}
-		parts = append(parts, part)
+		parts = append(parts, item(what(issue)+": ", issue))
 	}
 	if n.More > 0 {
 		more := fmt.Sprintf("and %d more", n.More)
@@ -99,10 +120,7 @@ func facts(issue alert.Issue) string {
 	if issue.Release != "" {
 		all = append(all, "release "+clean(issue.Release, maxShort))
 	}
-	if issue.Count == 1 {
-		return strings.Join(append(all, "once"), ", ")
-	}
-	return strings.Join(append(all, fmt.Sprintf("%d times", issue.Count)), ", ")
+	return strings.Join(append(all, connect.Times(issue)), ", ")
 }
 
 // clean makes one line of text from an application, without signs that cannot be seen, such as one that turns the

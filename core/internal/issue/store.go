@@ -206,6 +206,40 @@ func (i *Issues) Occurrences(ctx context.Context, issue int64) ([]Occurrence, er
 	return list, nil
 }
 
+// Often is how often an issue happened since a time.
+type Often struct {
+	Issue   Issue
+	Times   int64
+	AtLeast bool // it can have been more: only the newest occurrences are kept
+}
+
+// selectOften counts the occurrences that are kept. All of them are when the issue is new, or when one from before that
+// time is there. Of those with the same number, the one whose occurrences are closer together comes first.
+const selectOften = `SELECT ` + issueColumns + `, iif(first_seen >= ?1, count, kept) AS times,
+		first_seen < ?1 AND NOT EXISTS (SELECT 1 FROM events WHERE issue_id = issues.id AND time < ?1)
+	FROM (SELECT issue_id, count(*) AS kept, min(time) AS oldest FROM events WHERE kind = 'occurrence' AND time >= ?1 GROUP BY issue_id)
+	JOIN issues ON id = issue_id ORDER BY times DESC, oldest DESC, id LIMIT ?2`
+
+// MostSince returns the issues that happened most since a time, open or resolved.
+func (i *Issues) MostSince(ctx context.Context, since time.Time, limit int) ([]Often, error) {
+	list, err := db.ReadAll(ctx, i.db, func(rows *sql.Rows) (o Often, err error) {
+		o.Issue, err = scanIssue(func(into ...any) error { return rows.Scan(append(into, &o.Times, &o.AtLeast)...) })
+		return o, err
+	}, selectOften, since.UnixMilli(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("read which issues happened most: %w", err)
+	}
+	return list, nil
+}
+
+// CountOpen says how many issues are open.
+func (i *Issues) CountOpen(ctx context.Context) (n int64, err error) {
+	if err := i.db.QueryRowContext(ctx, "SELECT count(*) FROM issues WHERE status = 'open'").Scan(&n); err != nil {
+		return 0, fmt.Errorf("count the open issues: %w", err)
+	}
+	return n, nil
+}
+
 // Kept returns the ids of the occurrences that are kept, the newest first.
 func (i *Issues) Kept(ctx context.Context, issue int64) ([]int64, error) {
 	ids, err := db.ReadAll(ctx, i.db, func(rows *sql.Rows) (id int64, err error) {

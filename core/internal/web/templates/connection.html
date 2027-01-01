@@ -55,10 +55,13 @@
       <input id="from" name="from" type="time" value="{{.Quiet.From}}">
       <label for="to">To</label>
       <input id="to" name="to" type="time" value="{{.Quiet.To}}">
-      <label for="zone">Time zone</label>
-      <select id="zone" name="zone">{{template "choices" .Zones}}</select>
     </fieldset>
     <p class="note" id="about-quiet">Each day, also over midnight. What happens then waits, and comes as one message afterwards. At most 1,000 alerts wait. What comes after that is never sent, only counted here. Leave both times empty for no quiet hours.</p>
+    <label for="summary">Daily summary at</label>
+    <input id="summary" name="summary" type="time" value="{{.Summary}}" aria-describedby="about-summary">
+    <p class="note" id="about-summary">One message a day with how many issues are new, came back and are open, and which happened most since the last one. It is about all environments. In quiet hours it waits until they end. Empty means none.</p>
+    <label for="zone">Time zone of these times</label>
+    <select id="zone" name="zone">{{template "choices" .Zones}}</select>
     <p class="actions"><button>Save what it hears of</button></p>
   </form>{{end}}
 </section>{{end}}

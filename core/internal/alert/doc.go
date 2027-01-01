@@ -27,6 +27,12 @@
 //     changes needs no rule: it is an hour longer or shorter. The time zones are in the program (time/tzdata).
 //   - A test is sent whatever the rules say.
 //
+// A connection can get a summary once a day: how many issues are new and came back since the last one, how many are open,
+// and which happened most. summary.go has it. It is about all environments, whatever the other rules say. What is new and
+// came back is counted in the transaction that stores it, and only the rest is read when it is sent, through Numbers from
+// main. It comes when no alert waits and it is not quiet. One that could not be sent is tried until the next day, and its
+// numbers are in the next one.
+//
 // Rules have a row of their own. So a change of them leaves the connection, its secrets, where it may go and how
 // sending went as they are. They are read together with the connections, in one query, and only when there is news.
 //
