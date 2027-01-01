@@ -142,11 +142,20 @@ func (w *Web) logout(rw http.ResponseWriter, r *http.Request) {
 
 // userOf returns the e-mail of who is logged in, or nothing.
 func (w *Web) userOf(ctx context.Context, r *http.Request) (email string, err error) {
-	cookie, err := r.Cookie(cookieName)
-	if err != nil {
+	session := sessionOf(r)
+	if session == "" {
 		return "", nil
 	}
-	return readSession(ctx, w.reader, hashToken(cookie.Value), time.Now())
+	return readSession(ctx, w.reader, session, time.Now())
+}
+
+// sessionOf returns the name of the session in the database, which does not have to be there, or nothing.
+func sessionOf(r *http.Request) string {
+	cookie, err := r.Cookie(cookieName)
+	if err != nil {
+		return ""
+	}
+	return hashToken(cookie.Value)
 }
 
 func hashToken(token string) string {

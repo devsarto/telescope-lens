@@ -6,11 +6,13 @@ import (
 	"embed"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"time"
 
 	"lensd/internal/issue"
@@ -106,6 +108,11 @@ func (w *Web) change(do func(*http.Request) (to string, err error)) http.Handler
 // to the login, which leads back.
 func (w *Web) forUser(answer func(rw http.ResponseWriter, r *http.Request, user string) error) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
+		session := sessionOf(r)
+		if wait := w.loaded.Look(session, time.Now()); wait > 0 {
+			tooManyPages(rw, wait)
+			return
+		}
 		ctx, cancel := limited(r)
 		defer cancel()
 		user, err := w.userOf(ctx, r)
@@ -121,10 +128,24 @@ func (w *Web) forUser(answer func(rw http.ResponseWriter, r *http.Request, user 
 			http.Redirect(rw, r, to, http.StatusSeeOther)
 			return
 		}
+		w.loaded.Take(session, time.Now()) // only here, so that made-up sessions fill no memory
 		if err := answer(rw, r.WithContext(ctx), user); err != nil {
 			w.fail(rw, user, err)
 		}
 	}
+}
+
+// tooManyPages is plain text, because this answer must cost next to nothing.
+func tooManyPages(rw http.ResponseWriter, wait time.Duration) {
+	seconds := int(wait/time.Second) + 1
+	rw.Header().Set("Retry-After", strconv.Itoa(seconds))
+	http.Error(rw, fmt.Sprintf("Too many pages in one minute. Try again in %d seconds.", seconds), http.StatusTooManyRequests)
+}
+
+// refuseForm answers a form that came from another site, or that looks so.
+func (w *Web) refuseForm(rw http.ResponseWriter, _ *http.Request) {
+	w.show(rw, http.StatusForbidden, "", view{Template: "error.html", Title: "This form came from another address",
+		Data: "Open Lens at its own address and try again there. A proxy in front of it must pass on the Host header."})
 }
 
 // show makes the whole page before it sends any of it, so that an error can still have its own.

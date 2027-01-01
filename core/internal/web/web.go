@@ -16,7 +16,8 @@ import (
 
 const (
 	maxConnections = 200
-	maxFailed      = 10 // logins in a minute for each client address
+	maxFailed      = 10  // logins in a minute for each client address
+	maxPages       = 600 // in a minute for each session: pages loaded without a pause take the time that storing needs
 	// queryTimeout is for all that one page reads, or a login writes.
 	queryTimeout = 5 * time.Second
 )
@@ -37,7 +38,8 @@ type Web struct {
 	changes  *issue.Issues // writes; the two above only read
 
 	failed      *client.PerMinute
-	checking    chan struct{} // holds one: a password is being checked
+	loaded      *client.PerMinute // pages, by session
+	checking    chan struct{}     // holds one: a password is being checked
 	connections atomic.Int64
 }
 
@@ -47,6 +49,7 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 		settings: settings, reader: reader, writer: writer, log: log,
 		issues: issue.New(reader), traces: trace.New(reader), changes: issue.New(writer),
 		failed:   client.NewPerMinute(maxFailed),
+		loaded:   client.NewPerMinute(maxPages),
 		checking: make(chan struct{}, 1),
 	}
 }
@@ -65,18 +68,21 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))
 	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
-	return withHeaders(http.NewCrossOriginProtection().Handler(routes))
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(w.refuseForm))
+	return withHeaders(protection.Handler(routes))
 }
 
 // withHeaders: the browser may load nothing but our own style sheet and pictures, and no other site may show a page
-// of ours inside its own.
+// of ours inside its own. With the policy "no-referrer" a browser would not say where our own forms come from, and
+// without HTTPS they would then be refused as those of another site.
 func withHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		h := rw.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "+
 			"form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 		next.ServeHTTP(rw, r)
 	})

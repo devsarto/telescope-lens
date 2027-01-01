@@ -103,8 +103,8 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 	l.stop(t)
 }
 
-// More browsers read than there are connections to the database. The short pause leaves the other tests, which run at the
-// same time, some of the machine.
+// More browsers read than there are connections to the database. One of them never pauses, as a script would, and can
+// be refused after some pages. The others pause, to leave some of the machine to the tests that run at the same time.
 func TestStoresWhilePagesAreRead(t *testing.T) {
 	t.Parallel()
 	p := newPlace(t)
@@ -117,7 +117,7 @@ func TestStoresWhilePagesAreRead(t *testing.T) {
 
 	done, ended := make(chan struct{}), make(chan error)
 	const readers = 4
-	for range readers {
+	for reader := range readers {
 		go func() {
 			for {
 				select {
@@ -130,7 +130,7 @@ func TestStoresWhilePagesAreRead(t *testing.T) {
 				if err == nil {
 					_, _ = io.Copy(io.Discard, answer.Body)
 					answer.Body.Close()
-					if answer.StatusCode != 200 {
+					if answer.StatusCode != 200 && answer.StatusCode != http.StatusTooManyRequests {
 						err = fmt.Errorf("a page answered %s", answer.Status)
 					}
 				}
@@ -138,7 +138,9 @@ func TestStoresWhilePagesAreRead(t *testing.T) {
 					ended <- err
 					return
 				}
-				time.Sleep(10 * time.Millisecond)
+				if reader > 0 {
+					time.Sleep(10 * time.Millisecond)
+				}
 			}
 		}()
 	}
