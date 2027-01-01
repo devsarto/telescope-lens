@@ -2,6 +2,7 @@
 
 namespace Lens\Laravel\Browser;
 
+use Illuminate\Foundation\Vite;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Middleware\ValidateSignature;
@@ -45,8 +46,10 @@ final class Script
         return self::element($request, '/page/' . self::VERSION, $nonce);
     }
 
-    private static function element(Request $request, string $path, ?string $nonce): string
+    private static function element(Request $request, string $path, ?string $nonce = null): string
     {
+        $nonce ??= app()->resolved(Vite::class) ? app(Vite::class)->cspNonce() : null;
+
         return '<script defer src="' . e($request->getBaseUrl() . '/' . Settings::PATH . $path) . '"' . ($nonce === null ? '' : ' nonce="' . e($nonce) . '"') . '></script>';
     }
 
@@ -75,7 +78,7 @@ final class Script
 
     public function test(Request $request): Response
     {
-        $tags = self::element($request, '/test-script', null) . Page::script();
+        $tags = self::element($request, '/test-script') . Page::script();
 
         return new Response(<<<HTML
             <!doctype html>

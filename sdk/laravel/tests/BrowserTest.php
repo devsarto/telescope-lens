@@ -65,6 +65,7 @@ final class BrowserTest extends TestCase
         Vite::useCspNonce('of-vite');
         $this->page('@lensBrowserScript');
         self::assertStringContainsString(' nonce="of-vite">', $this->get('/page')->getContent());
+        self::assertSame(2, substr_count($this->get(Script::testPath())->getContent(), ' nonce="of-vite">'));
     }
 
     public function test_values_cannot_end_the_script(): void

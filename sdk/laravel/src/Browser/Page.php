@@ -2,8 +2,6 @@
 
 namespace Lens\Laravel\Browser;
 
-use Illuminate\Foundation\Vite;
-use Illuminate\Http\Request;
 use Lens\Laravel\Recorder;
 use Lens\Laravel\Requests;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,11 +28,7 @@ final class Page
     /** @lensBrowserScript: for a page without a build. A page with a strict Content-Security-Policy may need the nonce. */
     public static function script(?string $nonce = null): string
     {
-        return self::write(static function (self $page) use ($nonce): string {
-            $nonce ??= app()->resolved(Vite::class) ? app(Vite::class)->cspNonce() : null;
-
-            return $page->tags($page->requests->trace()) . Script::tag(app('request'), $nonce);
-        });
+        return self::write(static fn (self $page): string => $page->tags($page->requests->trace()) . Script::tag(app('request'), $nonce));
     }
 
     /** A view must not fail because of Lens. */
