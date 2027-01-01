@@ -10,6 +10,8 @@
 - Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
 - `lensd` stores them in a file of its own, and shows them on a dashboard with a login and search.
 - The dashboard has a page to set up alerts about new issues by Slack, mail or a webhook; `lensd connection` does too. With `LENS_WEB_URL` they have links.
+- A button on the page of an issue creates a task in Jira Cloud or ClickUp, once for each issue, and a link to the task
+  takes its place.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
   dashboard is taken.
 - [A guide](docs/server.md) for a laptop and a server.

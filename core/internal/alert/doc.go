@@ -39,5 +39,11 @@
 // and named in the log and the list: it must not stop an error from being stored. The others go on. A secret is never logged, shown, or given back by the
 // functions here.
 //
+// Some services do not hear about issues: in these a person has a task made for one, from its page (tasks.go). There is
+// one task for each issue and connection. A row in state is written before the service is asked, so that two people who
+// press at once make one. Nothing can make that certain when an answer gets lost, because the services cannot be told
+// that two requests are the same. Then the row says that nobody knows, and the next try needs a person who was told so,
+// and looks for the first task before it makes another. No transaction is open while a service is asked.
+//
 // It must not know a service: connect/* does, and each has a Kind. It must not import issue: main connects the two.
 package alert

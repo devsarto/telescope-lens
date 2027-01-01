@@ -24,6 +24,9 @@
 // service somewhere, so it holds nothing that others need, has an end before the answer is cut off, and has a limit for
 // each session and for all together.
 //
+// tasks.go is the button on the page of an issue that has a task made in such as Jira. It waits as a test does, and
+// has a limit for each session. What came of it is in the database, so everybody sees it.
+//
 // It reads through connections of its own, so that a slow page does not hold up storing, and each session has a number of
 // pages in a minute: storing and pages share one processor core. Only a login, a logout,
 // a new password, and what somebody changes write, through the one connection that everything is written with.

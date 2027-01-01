@@ -32,9 +32,9 @@ func tellOf(alerts *alert.Alerts) issue.Tell {
 	}
 }
 
-const connectionUsage = `lensd connection add [-db path] <kind> <name>     tells a service about new issues and those that come back
+const connectionUsage = `lensd connection add [-db path] <kind> <name>     adds a service that is told about issues, or that makes tasks
 lensd connection list [-db path]
-lensd connection try [-db path] <id>             sends a made-up issue
+lensd connection try [-db path] <id>             sends a made-up issue; one for tasks is only checked
 lensd connection remove [-db path] <id>
 
 The kinds and what add reads from standard input, each on a line of its own:`
@@ -123,7 +123,7 @@ func addConnection(ctx context.Context, alerts *alert.Alerts, words []string, in
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Added as %s. lensd connection try sends it a made-up issue.\n", id)
+	fmt.Fprintf(out, "Added as %s. lensd connection try shows whether it works.\n", id)
 	return nil
 }
 
@@ -167,8 +167,21 @@ func tryConnection(ctx context.Context, alerts *alert.Alerts, words []string, _ 
 	if err := alerts.Try(ctx, words[0]); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "It took the made-up issue.")
+	c, err := alerts.Connection(ctx, words[0])
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, worked(alerts.Kinds(), c.Kind))
 	return nil
+}
+
+func worked(kinds []alert.Kind, name string) string {
+	for _, kind := range kinds {
+		if kind.Name == name && kind.MakesTasks() {
+			return "The login works, and Lens found " + kind.Place + ". No task was created."
+		}
+	}
+	return "It took the made-up issue."
 }
 
 func removeConnection(ctx context.Context, alerts *alert.Alerts, words []string, _ *os.File, out io.Writer) error {

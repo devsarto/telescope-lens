@@ -110,9 +110,9 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	if err != nil || len(notes) == 0 {
 		return err
 	}
-	channel, err := a.channel(c)
+	kind, settings, err := a.opened(c)
 	if err == nil {
-		err = channel.Send(ctx, a.notice(notes))
+		err = kind.Connect(settings, c.Near).Send(ctx, a.notice(notes))
 	}
 	switch {
 	case err == nil:

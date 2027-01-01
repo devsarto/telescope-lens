@@ -177,12 +177,12 @@ func (g given) again(form connectionForm, wrong *alert.WrongError) connectionFor
 		}
 	}
 	// An address can be a secret that was put in the wrong place.
-	safe := func(name, text string) bool {
-		return !slices.Contains(wrong.Hide, name) && !strings.Contains(text, "://") &&
+	safe := func(name, text string, isPlace bool) bool {
+		return !slices.Contains(wrong.Hide, name) && (isPlace || !strings.Contains(text, "://")) &&
 			!slices.ContainsFunc(secrets, func(secret string) bool { return alert.Repeats(text, secret) })
 	}
 	form.Problem, form.Name = wrong.Error(), ""
-	if safe(alert.NameField, g.name) {
+	if safe(alert.NameField, g.name, false) {
 		form.Name = g.name
 	}
 	for i := range form.Fields {
@@ -190,7 +190,7 @@ func (g given) again(form connectionForm, wrong *alert.WrongError) connectionFor
 		typed := g.settings[f.Name]
 		f.Forget = slices.Contains(g.forget, f.Name)
 		switch {
-		case !f.Hidden && safe(f.Name, typed):
+		case !f.Hidden && safe(f.Name, typed, f.Target):
 			f.Value = typed
 		case typed != "":
 			f.Value, f.Note = "", "Enter this again: what you typed here was not kept."

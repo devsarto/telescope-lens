@@ -171,6 +171,14 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 .which { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap) calc(var(--gap) * 2); margin-top: calc(var(--gap) * 2); padding-block: var(--gap); border-block: 1px solid var(--line); }
 .which .beside { display: flex; gap: calc(var(--gap) * 2); margin-left: auto; }
 
+.tasks { max-width: 80ch; margin-top: calc(var(--gap) * 2); overflow-wrap: anywhere; }
+.tasks ul { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap) calc(var(--gap) * 2); }
+.tasks li:has(.notice) { flex: 1 0 100%; }
+.tasks button { overflow-wrap: anywhere; }
+.tasks .notice:last-child { margin-bottom: 0; }
+.tasks .notice form { margin-top: var(--gap); }
+.tasks .notice + form { margin-top: calc(var(--gap) * -1); }
+
 .parts { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside); column-gap: calc(var(--gap) * 5); align-items: start; }
 .parts > * { grid-column: 1; min-width: 0; }
 .parts > aside { grid-column: 2; grid-row: 1 / span 20; }

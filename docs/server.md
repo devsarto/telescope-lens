@@ -15,7 +15,8 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 
 - [On a laptop](#on-a-laptop)
 - [On a server](#on-a-server): [the user](#which-user), [keep it running](#keep-lensd-running),
-  [the dashboard](#the-dashboard-from-elsewhere), [deploys](#deploys), [alerts](#alerts), [backup](#backup)
+  [the dashboard](#the-dashboard-from-elsewhere), [deploys](#deploys), [alerts](#alerts),
+  [tasks](#tasks-in-jira-and-clickup), [backup](#backup)
 - [A week beside Telescope](#a-week-beside-telescope)
 - [Take it out](#take-it-out)
 - [When something is wrong](#when-something-is-wrong)
@@ -313,21 +314,46 @@ The paths are written out because only `www-data` may look into that folder. Wit
 that `try` and `remove` take, here `sugskpau`. `try` sends a made-up issue. `connection -h` has what each kind
 asks for. *(A webhook was tried for this guide; Slack and a mail server were not.)*
 
-For links in alerts, Lens must know where people open the dashboard. It cannot find that out behind nginx, so set it in
-`.env` when you have both alerts and a name for the dashboard, and then do as after each change of a setting:
+For links in alerts, and in tasks, Lens must know where people open the dashboard. It cannot find that out behind nginx,
+so set it in `.env` when you have a name for the dashboard, and then do as after each change of a setting:
 
 ```ini
 LENS_WEB_URL=https://lens.example.com
 ```
 
-Without it alerts come without links. Nothing else needs it.
+Without it alerts and tasks come without links. Nothing else needs it.
+
+### Tasks in Jira and ClickUp
+
+Add `jira` or `clickup` on the page "Connections". Then the page of each issue has a button that creates a task there,
+with the error, the place, the environment, the release, how often and when it happened, and a link to the issue. After
+that the page has a link to the task instead, for everybody. Lens creates no task by itself, and tells these services
+nothing else: a status or a comment is not copied in either direction.
+
+*(Both were tried against stand-ins made from the public documentation, not against Jira or ClickUp.)*
+
+| | What it asks for |
+|---|---|
+| Jira Cloud | The address, such as `https://example.atlassian.net`. The e-mail of an account and [an API token](https://id.atlassian.com/manage-profile/security/api-tokens) of it, made with "Create API token" and not "with scopes". The project key, such as `SHOP`, and the type of task, such as `Task` |
+| ClickUp | An API token, in ClickUp under your picture, Settings, Apps. The number of the list: the last one in the link that "Copy link" gives for the list |
+
+- **Use an account that can do little.** Lens can do in Jira or ClickUp what the account of the token can. In Jira it
+  needs to see the project and create tasks in it.
+- **A token of Jira ends**, after a year at most. Then the button says that Jira does not accept it: enter a new one.
+- **"Check it"** tries the login, and looks for the project and the type, or the list. It creates no task.
+- **Fields that your project requires:** Lens fills in the title and the description. When Jira wants more, the page
+  shows what Jira says, and the field must be optional for that type of task. ClickUp does not insist on its required
+  fields here.
+- **When the answer got lost**, the page says that nobody knows whether there is a task. Each task has a word of its own
+  in its text, such as `lens4kq7…`. The button then looks for that word first. It can miss a task that was made a moment
+  ago, or in ClickUp one that somebody moved to another list, so look there yourself before you press it again.
 
 ### Backup
 
 Two files matter, both in `storage/lens`:
 
 - `lens.sqlite` has everything: issues, numbers, users and connections.
-- `lens.sqlite.key` is there when you have alerts. The addresses and passwords of connections are encrypted with it.
+- `lens.sqlite.key` is there when you have connections. Their addresses, passwords and tokens are encrypted with it.
   **Keep it in another place than the database**, such as your password manager or another server: who has both can read
   them.
 
@@ -353,7 +379,7 @@ sudo install -o www-data -g www-data -m 600 /path/to/lens.sqlite.key /srv/shop/s
 sudo systemctl start lens-shop
 ```
 
-Without alerts there is no key: leave that line out. If the server still had the key, it is now
+Without connections there is no key: leave that line out. If the server still had the key, it is now
 `/srv/shop/storage/lens/before/lens.sqlite.key`. When a step failed after `lensd` was stopped, put right what it says, and
 go on from that line.
 

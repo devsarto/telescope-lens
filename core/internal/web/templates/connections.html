@@ -4,10 +4,10 @@
   {{if .Data}}<a class="button" href="/connections/add">Add a connection</a>{{end}}
 </div>
 {{if .Data}}
-<p class="plain">Each of these is told when a new issue appears, and when a resolved one comes back.</p>
+<p class="plain">Each of these is told when a new issue appears, and when a resolved one comes back, unless it is for tasks.</p>
 <ul class="connections">
   {{range .Data}}<li>
-    <h2><a href="{{.Address}}"><bdi>{{.Name}}</bdi></a> <span class="mark">{{.Service.Title}}</span></h2>
+    <h2><a href="{{.Address}}"><bdi>{{.Name}}</bdi></a> <span class="mark">{{.Service.Title}}{{if .Service.MakesTasks}}, tasks{{end}}</span></h2>
     {{template "connection state" .}}
     {{template "facts" .Facts}}
   </li>{{end}}
@@ -15,7 +15,7 @@
 {{else}}
 <div class="empty">
   <h2>Nobody is told about new issues yet</h2>
-  <p>Lens can write to a channel of Slack, or to another service, when a new issue appears or a resolved one comes back.</p>
+  <p>Lens can write to a channel of Slack, or to another service, when a new issue appears or a resolved one comes back. It can also create tasks in Jira or ClickUp when you press a button.</p>
   <ol>
     <li>Add a connection, and choose the service.</li>
     <li>Fill in what it asks for. The page says where you find that.</li>

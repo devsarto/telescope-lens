@@ -3,19 +3,23 @@
   <h1><bdi>{{.Name}}</bdi> <span class="mark">{{.Service.Title}}</span></h1>
   <p><a href="/connections">All connections</a></p>
 </div>
-{{if .Saved}}<div class="notice good" role="status"><p><b>It is saved.</b> Send a test to see whether it works.</p></div>
+{{if .Saved}}<div class="notice good" role="status"><p><b>It is saved.</b> {{if .Service.MakesTasks}}Check now whether it works.{{else}}Send a test to see whether it works.{{end}}</p></div>
 {{else if .TestLater}}<div class="notice bad" role="alert"><p><b>No test was sent.</b> There were many tests in the last minute. Wait a minute, then try again.</p></div>
 {{else if .TestFailed}}<div class="notice bad" role="alert">
-  <p><b>The test did not work.</b> {{sentence .TestFailed}}</p>
+  {{if .Service.MakesTasks}}<p><b>It does not work.</b> {{sentence .TestFailed}}</p>{{if .TestCut}}<p>The check waits only 12 seconds.</p>{{end}}
+  {{else}}<p><b>The test did not work.</b> {{sentence .TestFailed}}</p>
   {{if .TestCut}}<p>A test waits only 12 seconds. A real alert gets more time, so a slow service can still work.</p>{{end}}
-  <p>Put that right, then send another test. New alerts wait until it works. But they are given up after a day, and when the service refuses them already after 5 tries, in about 3 minutes. They stay in the list of issues.{{template "given up" .}}</p>
+  <p>Put that right, then send another test. New alerts wait until it works. But they are given up after a day, and when the service refuses them already after 5 tries, in about 3 minutes. They stay in the list of issues.{{template "given up" .}}</p>{{end}}
 </div>
+{{else if and .Tested .Service.MakesTasks}}<div class="notice good" role="status"><p><b>It works.</b> {{.Service.Title}} accepts the login, and Lens found {{.Service.Place}}. That is all that was checked, and no task was created.</p></div>
 {{else if .Tested}}<div class="notice good" role="status"><p><b>The test worked.</b> {{.Service.Title}} took the message “This is a test, nothing is wrong”. Check there that it came to the right place.</p></div>{{end}}
 
 {{if not (or .Tested .Saved)}}{{template "connection state" .}}{{end}}
 {{if .Service.Fields}}
-<form method="post" action="{{.Address}}/test"><button class="main">Send a test</button></form>
-<p class="plain">It sends a made-up issue now, and waits a few seconds for the answer.</p>
+{{if .Service.MakesTasks}}<form method="post" action="{{.Address}}/test"><button class="main">Check it</button></form>
+<p class="plain">This tries the login at {{.Service.Title}} and looks for {{.Service.Place}}. It creates no task.</p>
+{{else}}<form method="post" action="{{.Address}}/test"><button class="main">Send a test</button></form>
+<p class="plain">It sends a made-up issue now, and waits a few seconds for the answer.</p>{{end}}
 
 <section class="part">
   <h2>Name and settings</h2>
@@ -29,7 +33,7 @@
 {{end}}
 <section class="part">
   <h2>Remove</h2>
-  <p>It is told nothing any more. The next page asks whether you are sure.</p>
+  <p>{{if .Service.MakesTasks}}Nobody can create tasks with it any more.{{else}}It is told nothing any more.{{end}} The next page asks whether you are sure.</p>
   <p class="actions"><a class="button" href="{{.Address}}/remove">Remove this connection</a></p>
 </section>
 {{end}}{{end}}
