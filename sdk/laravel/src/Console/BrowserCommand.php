@@ -176,7 +176,7 @@ final class BrowserCommand extends Command
         if ($settings->others() === []) {
             return;
         }
-        $targets = json_encode([...$settings->apis(), $settings->application()], JSON_UNESCAPED_SLASHES);
+        $targets = json_encode([...$settings->apis(), ...array_values(array_diff($settings->origins(), $settings->others()))], JSON_UNESCAPED_SLASHES);
         $this->line('For ' . implode(', ', $settings->others()) . ', whose pages this application does not make:');
         $this->line(<<<TEXT
               import { browserTracingIntegration, init } from '@sentry/browser';
