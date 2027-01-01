@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"lensd/internal/db"
+	"lensd/internal/event"
 	"lensd/internal/intake/sentry"
 	"lensd/internal/issue"
 )
@@ -125,6 +126,11 @@ func TestBrowserErrorBecomesAnIssue(t *testing.T) {
 		sent, _, err := sentry.Read(strings.NewReader(recorded(t, names[found.Class])), time.Now())
 		if err != nil {
 			t.Fatal(err)
+		}
+		for _, failure := range sent.Errors {
+			for i := range failure.Frames {
+				failure.Frames[i].NoMap = event.NoMapThere // nobody gave lensd a map
+			}
 		}
 		kept, err := issues.Occurrences(t.Context(), found.ID)
 		if err != nil || len(kept) != 1 || found.Count != 1 {
