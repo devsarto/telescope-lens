@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -129,45 +128,42 @@ func TestStatusIsReadToTheEndForAClientThatLeft(t *testing.T) {
 	}
 }
 
-// A query that is stopped half-way makes the driver close the connection, and with it goes the -wal file.
-func TestClientsThatLeaveTheStatusPage(t *testing.T) {
+// A query that is stopped half-way makes the driver close the connection, which is the one that storing uses. So a real
+// client leaves while the page reads, and that must go on.
+func TestReadingTheStatusGoesOnWhenAClientLeaves(t *testing.T) {
 	t.Parallel()
 	p := newPlace(t)
-	l := start(t, p)
-	l.waitFor(t, status{})
-	before, err := os.Stat(p.database + "-wal")
+	store, err := db.Open(p.database) // makes the file
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := strings.TrimSuffix(strings.TrimPrefix(statusURL.FindString(l.log.String()), "http://"), "/status")
-	var clients sync.WaitGroup
-	for client := range 8 {
-		clients.Go(func() {
-			for n := range 100 {
-				conn, err := net.Dial("tcp", address)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				fmt.Fprint(conn, "GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n")
-				time.Sleep(time.Duration((n*8+client)%500) * time.Microsecond) // any moment of the answer
-				conn.Close()
-				// Wait for one answer. With hundreds in the queue the time limit of the page would stop a query, which closes the
-				// connection too, and is not what this is about.
-				if _, err := l.status(); err != nil {
-					t.Error(err)
-					return
-				}
-			}
-		})
+	defer store.Close()
+	file, err := db.Watch(p.database, 0, 1<<30)
+	if err != nil {
+		t.Fatal(err)
 	}
-	clients.Wait()
-	p.putMessage(t, newID(0, 0))
-	l.waitFor(t, status{Stored: 1})
-	if after, err := os.Stat(p.database + "-wal"); err != nil || !os.SameFile(before, after) {
-		t.Errorf("the connection was closed: the -wal file is another one %v", err)
+	reading, left, ended := make(chan bool), make(chan bool), make(chan error, 1)
+	page := statusPage{file: file, parts: []counts{func(ctx context.Context) (map[string]int64, error) {
+		close(reading)
+		<-left
+		ended <- ctx.Err()
+		return nil, nil
+	}}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		context.AfterFunc(r.Context(), func() { close(left) })
+		page.write(w, r)
+	}))
+	defer server.Close()
+	conn, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
 	}
-	l.stop(t)
+	fmt.Fprint(conn, "GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n")
+	<-reading
+	conn.Close()
+	if err := <-ended; errors.Is(err, context.Canceled) {
+		t.Error("the query ends with the client")
+	}
 }
 
 func TestStatusPageRefusesOtherNames(t *testing.T) {
