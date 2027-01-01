@@ -183,11 +183,15 @@ final class InstallCommand extends Command
         $commit  = Commit::isHash($release) ? $release : Commit::of($base);
         if ($commit !== null) {
             $this->info('Errors are stored with the Git commit of the application' . ($release === '' || $release === $commit ? '' : " and release {$release}") . ": {$commit}");
+            if ($release !== $commit && file_exists($base . '/.git')) {
+                $this->line("The web server's user must be able to read {$base}/.git too, or its errors have no commit.");
+            }
 
             return;
         }
-        $this->warn("No Git commit was found in {$base}, so errors do not say which one they came from. Let each deploy or image build set one of these to what \"git rev-parse HEAD\" prints:");
-        $this->line('  LENS_RELEASE in .env, or a file ' . $base . '/REVISION');
+        $this->warn("No Git commit was found in {$base}, so errors do not say which one they came from. Let each deploy or image build write what \"git rev-parse HEAD\" prints to this file:");
+        $this->line("  {$base}/REVISION");
+        $this->line('Or set LENS_RELEASE to it. After a deploy, restart schedule:work then: it hands the old one to its commands.');
     }
 
     private function checkWebServer(Lensd $lensd): void

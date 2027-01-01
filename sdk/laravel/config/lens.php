@@ -11,8 +11,15 @@ return [
     // cannot, and writes only where nobody but root can change anything: run it as the owner instead.
     'inbox' => env('LENS_INBOX') ?: storage_path('lens/inbox'),
 
-    // The version that runs: a name such as "1.4.0", or a Git commit. Empty, Lens takes the commit from .git or from a file
-    // REVISION in the folder of the application. Set it, to the whole hash, when neither is there, as in most images.
+    // A name for the version, such as "1.4.0". The Git commit is sent beside it: Lens takes it from .git, which the web
+    // server's user must be able to read, or where there is no .git from a file REVISION in the folder of the application,
+    // with the whole hash. When a deploy or an image has no .git, write that file. The whole hash can be here too, but
+    // schedule:work hands the one it started with to each command, also after a deploy.
+    //
+    // With opcache.validate_timestamps=0 the old code runs until PHP is reloaded. After "git pull" in the same folder,
+    // messages have no commit until then. They never have one when PHP cannot be asked when it started, because of
+    // opcache.restrict_api or disable_functions. A REVISION file does not show this: change it only in a new folder, or
+    // reload at once.
     'release' => env('LENS_RELEASE'),
 
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.

@@ -114,6 +114,13 @@ final class JobTest extends TestCase
         self::assertSame(['queue' => 'default', 'connection' => 'database', 'attempt' => 1], $this->message()['facts']);
     }
 
+    public function test_the_address_of_an_amazon_queue_is_cut_to_its_name(): void
+    {
+        Task::dispatch(static fn () => null)->onQueue($queue = 'https://sqs.eu-west-1.amazonaws.com/123456789012/mails');
+        $this->work($queue);
+        self::assertSame('mails', $this->message()['facts']['queue']);
+    }
+
     public function test_an_error_that_is_not_reported_is_not_in_it(): void
     {
         Task::dispatch(static fn () => throw new class('quiet') extends RuntimeException implements ShouldntReport {});

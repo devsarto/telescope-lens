@@ -67,6 +67,113 @@ final class CommitTest extends TestCase
         self::assertNull(Commit::of($this->folder));
     }
 
+    /** With umask 027 a branch file can be closed to the web server, and packed-refs, from before, open. */
+    public function test_an_older_commit_is_never_taken_for_one_that_cannot_be_read(): void
+    {
+        $this->needsRights();
+        $this->write(['HEAD' => 'ref: refs/heads/feature/one', 'refs/heads/feature/one' => self::B, 'packed-refs' => self::A . " refs/heads/feature/one\n"]);
+        self::assertSame(self::B, Commit::of($this->folder));
+        $git = "{$this->folder}/.git";
+        foreach (['refs/heads/feature/one', 'refs/heads/feature', 'refs/heads', 'refs'] as $closed) {
+            $rights = fileperms("{$git}/{$closed}");
+            chmod("{$git}/{$closed}", 0);
+            clearstatcache();
+            self::assertNull(Commit::of($this->folder), $closed);
+            chmod("{$git}/{$closed}", $rights);
+        }
+        unlink("{$git}/refs/heads/feature/one");
+        self::assertSame(self::A, Commit::of($this->folder));
+        rmdir("{$git}/refs/heads/feature");   // Git does that too
+        self::assertSame(self::A, Commit::of($this->folder));
+    }
+
+    public function test_revision_counts_only_when_git_has_nothing_to_say(): void
+    {
+        $git = "{$this->folder}/.git";
+        file_put_contents("{$this->folder}/REVISION", self::A);
+        foreach (["gitdir: /not/there\n", "gitdir: ../not/there\n"] as $nowhere) {
+            file_put_contents($git, $nowhere);
+            self::assertSame(self::A, Commit::of($this->folder), $nowhere);
+        }
+        unlink($git);
+        $this->write(['HEAD' => 'ref: refs/heads/.invalid', 'reftable/tables.list' => 'x']);
+        self::assertSame(self::A, Commit::of($this->folder), 'The new storage.');
+        $this->write(['HEAD' => 'ref: refs/heads/main']);
+        self::assertNull(Commit::of($this->folder), 'A branch that is not there.');
+
+        $this->needsRights();
+        $this->write(['HEAD' => self::B]);
+        mkdir("{$this->folder}/worktree");
+        file_put_contents("{$this->folder}/worktree/.git", 'gitdir: ../.git/inner');
+        file_put_contents("{$this->folder}/worktree/REVISION", self::A);
+        foreach (["{$git}/HEAD", $git] as $closed) {
+            $rights = fileperms($closed);
+            chmod($closed, 0);
+            clearstatcache();
+            self::assertNull(Commit::of($this->folder), $closed);
+            self::assertSame($closed === $git ? null : self::A, Commit::of("{$this->folder}/worktree"), $closed);
+            chmod($closed, $rights);
+        }
+        chmod("{$this->folder}/worktree/.git", 0);
+        self::assertNull(Commit::of("{$this->folder}/worktree"));
+    }
+
+    private function needsRights(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('Root can read everything.');
+        }
+    }
+
+    /** One process with opcache is as PHP-FPM between two reloads: it runs what was there when it started. */
+    public function test_a_deploy_into_the_folder_of_code_that_is_kept_in_memory(): void
+    {
+        if (! extension_loaded('Zend OPcache')) {
+            self::markTestSkipped('Needs opcache.');
+        }
+        $app = "{$this->folder}/app";
+        $this->git($this->folder, "init -q -b main {$app}");
+        putenv('GIT_COMMITTER_DATE=' . (time() - 3600) . ' +0000');   // an hour ago
+        $first = $this->commit($app);
+        putenv('GIT_COMMITTER_DATE');
+        touch("{$app}/.git/logs/HEAD", time() - 3600);
+        $deploy = 'git remote add origin /x && git -c user.name=x -c user.email=x@example.com commit -q --allow-empty -m second';   // the first also changes .git/config
+        $tell   = '$tell = static fn () => print((Lens\Commit::of($argv[1]) ?? "none") . "\n"); $tell();'
+            . 'chdir($argv[1]); exec($argv[2]); touch(".git/logs/HEAD", time() + 5); clearstatcache(); $tell();';
+        $run = function (string $settings, string $code) use ($app, $deploy): array {
+            exec(PHP_BINARY . " -d opcache.enable=1 {$settings} -d display_errors=1 -r " . escapeshellarg('require "' . dirname(__DIR__) . '/src/Commit.php"; set_error_handler(static function ($level, $text) { echo (error_reporting() & $level) === 0 ? "" : $text; }); ' . $code)
+                . ' ' . escapeshellarg($app) . ' ' . escapeshellarg($deploy) . ' 2>&1', $output);
+
+            return $output;
+        };
+        $kept = '-d opcache.enable_cli=1 -d opcache.validate_timestamps=0';
+        self::assertSame([$first, 'none'], $run($kept, $tell));
+        $second = $this->git($app, 'rev-parse HEAD');
+        touch("{$app}/.git/logs/HEAD", time() - 5);
+        self::assertSame([$second], $run($kept, '$tell = print((Lens\Commit::of($argv[1]) ?? "none"));'), 'After the reload.');
+
+        // A new folder for each release: its code was never in memory.
+        putenv('GIT_COMMITTER_DATE=' . (time() + 5) . ' +0000');
+        $this->git($this->folder, "clone -q {$app} new");
+        putenv('GIT_COMMITTER_DATE');
+        touch("{$this->folder}/new/.git/logs/HEAD", time() + 6);
+        $new = 'print(Lens\Commit::of($argv[1] . "/../new") ?? "none");';
+        self::assertSame([$second], $run($kept, $new));
+
+        // It looks at the files, or keeps nothing.
+        touch("{$app}/.git/logs/HEAD", time() + 60);
+        $now = 'print(Lens\Commit::of($argv[1]) ?? "none");';
+        self::assertSame(['none'], $run($kept, $now));
+        foreach (['-d opcache.enable_cli=1 -d opcache.validate_timestamps=1', '-d opcache.enable_cli=0 -d opcache.validate_timestamps=0',
+            '-d opcache.enable_cli=0 -d opcache.validate_timestamps=0 -d opcache.restrict_api=/not/here'] as $settings) {
+            self::assertSame([$second], $run($settings, $now), $settings);
+        }
+        // Nobody can say whether the code is older: nothing, and no warning.
+        foreach (['-d opcache.restrict_api=/not/here', '-d disable_functions=opcache_get_status'] as $closed) {
+            self::assertSame(['none'], $run("{$kept} {$closed}", $now), $closed);
+        }
+    }
+
     /** @return iterable<string, array{array<string, string>}> */
     public static function strange(): iterable
     {
