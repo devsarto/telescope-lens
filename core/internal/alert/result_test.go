@@ -167,3 +167,68 @@ func TestTheDashboardAllowsNothingNear(t *testing.T) {
 		}
 	}
 }
+
+// What is given up is counted for the connection, also what finds no room in its outbox.
+func TestWhatIsGivenUpIsCounted(t *testing.T) {
+	x := setUp(t)
+	x.service.answer = func(Notice) error { return ErrRefused }
+	x.note(1, 2)
+	for range maxRefusals {
+		x.after(time.Hour)
+	}
+	if c := x.connections()[0]; c.GivenUp != 2 || c.Waiting != 0 || c.Failed.IsZero() {
+		t.Errorf("after it was refused: %+v", c)
+	}
+	x.note(3, maxWaiting+5)
+	if c := x.connections()[0]; c.GivenUp != 2+3 || c.Waiting != maxWaiting {
+		t.Errorf("after there was no room: %+v", c)
+	}
+	x.service.answer = nil
+	x.after(time.Hour)
+	if c := x.connections()[0]; c.GivenUp != 5 || c.Worked.IsZero() {
+		t.Errorf("when it works again: %+v", c)
+	}
+	if err := x.Change(t.Context(), x.id, "one", map[string]string{"place": "one"}); err != nil || x.connections()[0].GivenUp != 0 {
+		t.Errorf("after a change: %v %+v", err, x.connections()[0])
+	}
+}
+
+func TestRepeats(t *testing.T) {
+	for _, test := range []struct {
+		text, secret string
+		want         bool
+	}{
+		{"chat.example/T0/B0", "https://chat.example/T0/B0", true}, {" see CHAT.example/T0/B0 ", "https://chat.example/T0/B0/", true},
+		{"https://chat.example/T0/B0", "https://chat.example/T0/B0", true}, {"chat.example", "https://chat.example/T0/B0", false},
+		{"my longpassword", "longpassword", true}, {"Team", "longpassword", false}, {"", "", false}, {"Team", "", false}, {"", "x", false},
+		{"lens", "lens", true}, {"lens@example.com", "lens", false}, // a short word is there by chance
+	} {
+		if got := Repeats(test.text, test.secret); got != test.want {
+			t.Errorf("%q and %q: %v", test.text, test.secret, got)
+		}
+	}
+}
+
+func TestAStoredSecretCanBeForgotten(t *testing.T) {
+	x := setUp(t)
+	x.settings.Kinds[0].Check = func(map[string]string) error { return nil }
+	if c := x.connections()[0]; fmt.Sprint(c.Stored) != "[token]" {
+		t.Errorf("stored: %v", c.Stored)
+	}
+	err := x.Change(t.Context(), x.id, "one", map[string]string{"place": "one"}, "token")
+	if c := x.connections()[0]; err != nil || len(c.Stored) != 0 || strings.Contains(x.result(x.id), "secret") {
+		t.Errorf("still stored: %v %+v", err, c)
+	}
+	if c, err := readConnection(t.Context(), x.db, x.id); err != nil || c.Secrets != nil {
+		t.Errorf("still in the row: %v", err)
+	}
+}
+
+// The command takes a choice as somebody types it. It is the same place then, so the secret stays.
+func TestAChoiceWithOtherCapitalsIsTheSame(t *testing.T) {
+	x := setUp(t)
+	x.settings.Kinds[0].Fields = []Field{{Name: "place", Target: true, Choices: []Choice{{Value: "one"}}}, {Name: "token", Secret: true}}
+	if err := x.Change(t.Context(), x.id, "one", map[string]string{"place": "ONE"}); err != nil || x.connections()[0].Settings["place"] != "one" {
+		t.Errorf("got %v %+v", err, x.connections()[0])
+	}
+}

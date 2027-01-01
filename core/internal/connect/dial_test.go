@@ -5,12 +5,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"testing"
 )
 
 func TestWhatCanBeReached(t *testing.T) {
+	none := func() ([]net.Addr, error) { return nil, nil }
 	for address, want := range map[string][2]error{ // from the dashboard, and from the command
 		"3.120.0.1": {}, "2606:4700::1": {}, "::ffff:3.120.0.1": {}, "64:ff9b::378:1": {},
 		"127.0.0.1": {errNear}, "127.9.9.9": {errNear}, "::1": {errNear}, "0.0.0.0": {errNear}, "::": {errNear}, "0.1.2.3": {errNear},
@@ -22,24 +22,29 @@ func TestWhatCanBeReached(t *testing.T) {
 		"::ffff:169.254.169.254": {errNever, errNever}, "64:ff9b::a9fe:a9fe": {errNever, errNever}, "224.0.0.1": {errNever, errNever}, "ff02::1": {errNever, errNever},
 	} {
 		at := net.JoinHostPort(address, "443")
-		if got := [2]error{checkReach(at, false), checkReach(at, true)}; got != want {
+		if got := [2]error{checkReach(at, false, none), checkReach(at, true, none)}; got != want {
 			t.Errorf("%s: got %v, want %v", address, got, want)
 		}
 	}
 }
 
+// A server often has a public address of its own, which is as near as 127.0.0.1.
 func TestTheAddressesOfThisMachineAreItsOwn(t *testing.T) {
-	all, err := net.InterfaceAddrs()
-	if err != nil || len(all) == 0 {
-		t.Skip("this machine has no address", err)
+	ours := func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("3.120.0.1"), Mask: net.CIDRMask(24, 32)}, &net.IPNet{IP: net.ParseIP("2606:4700::1"), Mask: net.CIDRMask(64, 128)}}, nil
 	}
-	for _, a := range all {
-		if own := netip.MustParsePrefix(a.String()).Addr().Unmap(); !isOurs(own) {
-			t.Errorf("%s is not known", own)
+	for address, want := range map[string]error{"3.120.0.1": errNear, "::ffff:3.120.0.1": errNear, "2606:4700::1": errNear, "3.120.0.2": nil, "2606:4700::2": nil} {
+		at := net.JoinHostPort(address, "443")
+		if got := checkReach(at, false, ours); got != want {
+			t.Errorf("%s: got %v, want %v", address, got, want)
+		}
+		if got := checkReach(at, true, ours); got != nil {
+			t.Errorf("%s from the command: got %v", address, got)
 		}
 	}
-	if isOurs(netip.MustParseAddr("203.0.113.77")) {
-		t.Error("a strange address is ours")
+	unknown := func() ([]net.Addr, error) { return nil, errors.New("no list") }
+	if checkReach("3.120.0.9:443", false, unknown) != errNear {
+		t.Error("when this machine does not know its addresses, everything is allowed")
 	}
 }
 

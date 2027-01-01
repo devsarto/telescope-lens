@@ -116,6 +116,9 @@ func (a *Alerts) noteFor(ctx context.Context, tx *sql.Tx, c stored, issues []Iss
 		return err
 	}
 	a.log.Error("alerts given up, too many are waiting", "connection", c.Name, "issues", over)
+	if err := changeResult(ctx, tx, c, func(r result) result { r.GivenUp += over; return r }); err != nil {
+		return err
+	}
 	return countGivenUp(tx, over)
 }
 

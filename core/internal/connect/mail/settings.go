@@ -33,9 +33,14 @@ func Kind() alert.Kind {
 			"and many providers want a password that you make there for one program, called an app password.",
 		Fields: []alert.Field{
 			{Name: "server", Label: "Mail server, such as smtp.example.com", Target: true},
-			{Name: "port", Label: "Port, mostly 465 for tls and 587 for starttls", Target: true},
-			{Name: "encryption", Label: "Encryption: tls, starttls or none", Target: true},
-			{Name: "user", Label: "User, empty when the server needs none"},
+			{Name: "port", Label: "Port, mostly 465 or 587", Target: true},
+			{Name: "encryption", Label: "Encryption", Target: true, Choices: []alert.Choice{
+				{Value: fromTheStart, Label: "From the start (TLS), mostly with port 465"},
+				{Value: startTLS, Label: "After a greeting (STARTTLS), mostly with port 587"},
+				{Value: none, Label: "None: everybody on the way can read the mails"},
+			}},
+			// Some services, such as Postmark, have one token for the user and the password.
+			{Name: "user", Label: "User, empty when the server needs none", CanBeSecret: true},
 			{Name: "password", Label: "Password, empty when there is no user", Secret: true},
 			{Name: "from", Label: "From, such as Lens <lens@example.com>"},
 			{Name: "to", Label: "To, one or more addresses with commas between them"},

@@ -19,10 +19,10 @@ var (
 // public internet. Each address is checked when it is connected to, and not when somebody enters its name: a name can
 // lead somewhere else a moment later.
 func Dialer(near bool) *net.Dialer {
-	return &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error { return checkReach(address, near) }}
+	return &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error { return checkReach(address, near, net.InterfaceAddrs) }}
 }
 
-func checkReach(address string, near bool) error {
+func checkReach(address string, near bool, ours func() ([]net.Addr, error)) error {
 	to, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return errNever
@@ -31,7 +31,7 @@ func checkReach(address string, near bool) error {
 	if ip.IsLinkLocalUnicast() || ip.IsMulticast() { // 169.254.169.254 gives away the keys of a server in a cloud
 		return errNever
 	}
-	if near || isPublic(ip) && !isOurs(ip) {
+	if near || isPublic(ip) && !isOurs(ip, ours) {
 		return nil
 	}
 	return errNear
@@ -69,8 +69,8 @@ func isPublic(ip netip.Addr) bool {
 }
 
 // isOurs finds the public address of this machine: a firewall in front of it does not see what comes from inside.
-func isOurs(ip netip.Addr) bool {
-	all, err := net.InterfaceAddrs()
+func isOurs(ip netip.Addr, ours func() ([]net.Addr, error)) bool {
+	all, err := ours()
 	return err != nil || slices.ContainsFunc(all, func(a net.Addr) bool {
 		own, err := netip.ParsePrefix(a.String())
 		return err == nil && own.Addr().Unmap() == ip

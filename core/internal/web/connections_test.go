@@ -60,10 +60,11 @@ var testKinds = []alert.Kind{{
 }, {
 	Name: "mail",
 	Fields: []alert.Field{{Name: "server", Label: "Mail server", Target: true}, {Name: "port", Label: "Port", Target: true},
-		{Name: "encryption", Label: "Encryption", Target: true}, {Name: "user", Label: "User"},
+		{Name: "encryption", Label: "Encryption", Target: true, Choices: []alert.Choice{{Value: "tls", Label: "From the start"}, {Value: "none", Label: "Not at all"}}},
+		{Name: "user", Label: "User", CanBeSecret: true},
 		{Name: "password", Label: "Password", Secret: true}, {Name: "from", Label: "From"}, {Name: "to", Label: "To"}},
 	Check: func(settings map[string]string) error {
-		if settings["to"] == "" || settings["password"] == "" {
+		if settings["to"] == "" || (settings["user"] == "") != (settings["password"] == "") {
 			return errors.New("it needs a password and somebody it goes to")
 		}
 		return nil
@@ -82,6 +83,17 @@ func forUser(t *testing.T) *site {
 var mailForm = url.Values{"name": {"Team"}, "field.server": {"smtp.example.com"}, "field.port": {"465"}, "field.encryption": {"tls"},
 	"field.user": {"lens"}, "field.password": {secret}, "field.from": {"lens@example.com"}, "field.to": {"team@example.com"}}
 
+// has is for what a page must say, and with a "!" in front for what it must not.
+func (s *site) has(a answer, texts ...string) {
+	s.t.Helper()
+	for _, text := range texts {
+		text, not := strings.CutPrefix(text, "!")
+		if strings.Contains(a.text, text) == not {
+			s.t.Errorf("%q on the page: %v\n%s", text, !not, a.text)
+		}
+	}
+}
+
 // with is the mail form with other values.
 func with(pairs ...string) url.Values {
 	form := url.Values{}
@@ -98,7 +110,7 @@ func with(pairs ...string) url.Values {
 func (s *site) add(kind string, form url.Values) string {
 	s.t.Helper()
 	a := s.send("POST", "/connections/add?kind="+kind, form)
-	to := a.Header.Get("Location")
+	to, _, _ := strings.Cut(a.Header.Get("Location"), "?")
 	if a.StatusCode != http.StatusSeeOther || !strings.HasPrefix(to, "/connections/") {
 		s.t.Fatalf("not added: %d to %q\n%s", a.StatusCode, to, a.text)
 	}
@@ -149,7 +161,7 @@ func TestAMistakeGivesNoSecretBack(t *testing.T) {
 		s.want(s.send("POST", path, with("field.to", "")), 422, "Nothing was saved.", "It needs a password and somebody it goes to.", `value="smtp.example.com"`, "Enter this again")
 		s.want(s.send("POST", path, with("name", "")), 422, "needs a name", `value="smtp.example.com"`)
 		s.want(s.send("POST", path, with("field.to", "", "field.user", "x "+secret)), 422, `value="smtp.example.com"`)
-		s.want(s.send("POST", path, with("name", "https://chat.example/"+secret, "field.password", "")), 422, "must not be an address")
+		s.want(s.send("POST", path, with("name", "https://chat.example/"+secret, "field.password", "")), 422, "a secret")
 		s.want(s.send("POST", path, with("field.user", strings.Repeat("x", maxForm))), 422, "too much text")
 	}
 	s.want(s.send("POST", "/connections/add?kind=chat", url.Values{"name": {"Team"}, "field.address": {secret}}), 422, "This is not an address", `value="Team"`)
@@ -289,7 +301,7 @@ func TestConnectionsThatCannotBeUsed(t *testing.T) {
 func TestFormsAreLabelled(t *testing.T) {
 	s := forUser(t)
 	to := s.add("mail", mailForm)
-	about, id := regexp.MustCompile(`aria-describedby="([^"]+)"`), regexp.MustCompile(`<input id="([^"]+)"`)
+	about, id := regexp.MustCompile(`aria-describedby="([^"]+)"`), regexp.MustCompile(`<(?:input|select) id="([^"]+)"`)
 	for _, path := range []string{"/connections/add?kind=mail", "/connections/add?kind=chat", to} {
 		page := s.get(path).text
 		for _, found := range about.FindAllStringSubmatch(page, -1) {

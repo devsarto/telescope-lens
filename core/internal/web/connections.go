@@ -45,16 +45,28 @@ func (w *Web) newConnection(c alert.Connection) connection {
 		shown.Service.Title = c.Kind
 	}
 	for _, f := range shown.Service.Fields {
-		one := fact{Name: f.Label, Value: c.Settings[f.Name]}
-		switch {
-		case f.Secret:
-			one.Value = "Secret, never shown"
-		case one.Value == "":
-			one.Value = "Empty"
-		}
-		shown.Facts = append(shown.Facts, one)
+		shown.Facts = append(shown.Facts, fact{Name: f.Label, Value: valueOf(f, c)})
 	}
 	return shown
+}
+
+// valueOf is what people see of a field.
+func valueOf(f alert.Field, c alert.Connection) string {
+	value := c.Settings[f.Name]
+	switch {
+	case slices.Contains(c.Stored, f.Name):
+		return "Secret, never shown"
+	case f.Secret && c.Problem != "":
+		return "Cannot be read"
+	case value == "":
+		return "Empty"
+	}
+	for _, choice := range f.Choices {
+		if strings.EqualFold(choice.Value, value) {
+			return choice.Label
+		}
+	}
+	return value
 }
 
 func (w *Web) service(name string) (alert.Kind, error) {
@@ -87,14 +99,54 @@ type connectionForm struct {
 
 type formField struct {
 	alert.Field
-	Value string // never that of a secret
-	Note  string
+	Hidden    bool   // it is a secret, or has the text of one
+	Value     string // never that of a secret
+	Note      string
+	CanForget bool // a secret is stored that the connection can be without
+	Forget    bool // the box for that is ticked
+}
+
+// Options are the choices, with the one that is set.
+func (f formField) Options() []choice {
+	var all []choice
+	for _, c := range f.Choices {
+		all = append(all, choice{c, strings.EqualFold(c.Value, f.Value)})
+	}
+	return all
+}
+
+type choice struct {
+	alert.Choice
+	Current bool
+}
+
+// newForm shows what is set. c is empty for a new connection.
+func newForm(kind alert.Kind, c alert.Connection) connectionForm {
+	form := connectionForm{Name: c.Name}
+	for _, f := range kind.Fields {
+		stored := slices.Contains(c.Stored, f.Name)
+		lost := f.Secret && !stored && c.Problem != ""
+		one := formField{Field: f, Hidden: f.Secret || stored, CanForget: (stored || lost) && !f.Target}
+		switch {
+		case stored:
+			one.Note = noteForStored(kind, f)
+		case lost:
+			one.Note = "What is stored cannot be read. Enter it again."
+		case f.Secret:
+			one.Note = "It is a secret: stored encrypted, and never shown again."
+		default:
+			one.Value = c.Settings[f.Name]
+		}
+		form.Fields = append(form.Fields, one)
+	}
+	return form
 }
 
 // given is what a browser has sent.
 type given struct {
 	name     string
 	settings map[string]string
+	forget   []string // the fields whose stored secret is not wanted any more
 }
 
 func readForm(rw http.ResponseWriter, r *http.Request) error {
@@ -109,36 +161,42 @@ func givenTo(kind alert.Kind, r *http.Request) given {
 	g := given{name: r.PostFormValue("name"), settings: map[string]string{}}
 	for _, f := range kind.Fields {
 		g.settings[f.Name] = r.PostFormValue("field." + f.Name)
+		if r.PostFormValue("forget."+f.Name) != "" {
+			g.forget = append(g.forget, f.Name)
+		}
 	}
 	return g
 }
 
 // again is the form for somebody who has to put something right. No secret goes back to the browser.
-func (g given) again(kind alert.Kind, problem error) connectionForm {
-	form := connectionForm{Name: g.safe(kind, g.name), Problem: problem.Error()}
-	for _, f := range kind.Fields {
-		one := formField{Field: f}
-		switch {
-		case !f.Secret:
-			one.Value = g.safe(kind, g.settings[f.Name])
-		case g.settings[f.Name] != "":
-			one.Note = "Enter this again: what you typed here was not kept."
+func (g given) again(form connectionForm, wrong *alert.WrongError) connectionForm {
+	var secrets []string
+	for _, f := range form.Fields {
+		if f.Hidden {
+			secrets = append(secrets, g.settings[f.Name])
 		}
-		form.Fields = append(form.Fields, one)
+	}
+	// An address can be a secret that was put in the wrong place.
+	safe := func(name, text string) bool {
+		return !slices.Contains(wrong.Hide, name) && !strings.Contains(text, "://") &&
+			!slices.ContainsFunc(secrets, func(secret string) bool { return alert.Repeats(text, secret) })
+	}
+	form.Problem, form.Name = wrong.Error(), ""
+	if safe(alert.NameField, g.name) {
+		form.Name = g.name
+	}
+	for i := range form.Fields {
+		f := &form.Fields[i]
+		typed := g.settings[f.Name]
+		f.Forget = slices.Contains(g.forget, f.Name)
+		switch {
+		case !f.Hidden && safe(f.Name, typed):
+			f.Value = typed
+		case typed != "":
+			f.Value, f.Note = "", "Enter this again: what you typed here was not kept."
+		}
 	}
 	return form
-}
-
-// safe is the text, or nothing when somebody has put a secret in the wrong place. An address can be one.
-func (g given) safe(kind alert.Kind, text string) string {
-	hasSecret := slices.ContainsFunc(kind.Fields, func(f alert.Field) bool {
-		secret := strings.TrimSpace(g.settings[f.Name])
-		return f.Secret && secret != "" && strings.Contains(text, secret)
-	})
-	if hasSecret || strings.Contains(text, "://") {
-		return ""
-	}
-	return text
 }
 
 type addPage struct {
@@ -154,14 +212,7 @@ func (w *Web) askConnection(r *http.Request) (view, error) {
 		return addView(addPage{Kinds: w.alerts.Kinds()}), nil
 	}
 	kind, err := w.service(name)
-	form := connectionForm{Name: kind.Title}
-	for _, f := range kind.Fields {
-		one := formField{Field: f}
-		if f.Secret {
-			one.Note = "It is a secret: stored encrypted, and never shown again."
-		}
-		form.Fields = append(form.Fields, one)
-	}
+	form := newForm(kind, alert.Connection{Name: kind.Title})
 	return addView(addPage{Kind: kind, Form: form}), err
 }
 
@@ -180,11 +231,11 @@ func (w *Web) addConnection(rw http.ResponseWriter, r *http.Request, who visitor
 		id, err = w.setUp.Add(r.Context(), kind.Name, g.name, g.settings)
 	}
 	if wrong, ok := errors.AsType[*alert.WrongError](err); ok {
-		w.show(rw, http.StatusUnprocessableEntity, who, addView(addPage{Kind: kind, Form: g.again(kind, wrong)}))
+		w.show(rw, http.StatusUnprocessableEntity, who, addView(addPage{Kind: kind, Form: g.again(newForm(kind, alert.Connection{}), wrong)}))
 		return nil
 	}
 	if err == nil {
-		http.Redirect(rw, r, connectionsPath+"/"+id, http.StatusSeeOther)
+		http.Redirect(rw, r, connectionsPath+"/"+id+"?saved=yes", http.StatusSeeOther)
 	}
 	return err
 }
@@ -192,6 +243,7 @@ func (w *Web) addConnection(rw http.ResponseWriter, r *http.Request, who visitor
 type connectionPage struct {
 	connection
 	Form       connectionForm
+	Saved      bool   // just now
 	Tested     bool   // just now
 	TestFailed string // why
 	TestCut    bool   // the time for a test was over
@@ -204,14 +256,7 @@ func (w *Web) readConnection(ctx context.Context, id string) (connectionPage, er
 		return connectionPage{}, err
 	}
 	p := connectionPage{connection: w.newConnection(c)}
-	p.Form.Name = c.Name
-	for _, f := range p.Service.Fields {
-		one := formField{Field: f, Value: c.Settings[f.Name]}
-		if f.Secret {
-			one.Value, one.Note = "", noteForStored(p.Service, f)
-		}
-		p.Form.Fields = append(p.Form.Fields, one)
-	}
+	p.Form = newForm(p.Service, c)
 	return p, nil
 }
 
@@ -236,6 +281,7 @@ func (p connectionPage) view() view {
 
 func (w *Web) showConnection(r *http.Request) (view, error) {
 	p, err := w.readConnection(r.Context(), r.PathValue("id"))
+	p.Saved = r.FormValue("saved") != ""
 	return p.view(), err
 }
 
@@ -247,15 +293,15 @@ func (w *Web) changeConnection(rw http.ResponseWriter, r *http.Request, who visi
 	err = readForm(rw, r)
 	g := givenTo(p.Service, r)
 	if err == nil {
-		err = w.setUp.Change(r.Context(), p.ID, g.name, g.settings)
+		err = w.setUp.Change(r.Context(), p.ID, g.name, g.settings, g.forget...)
 	}
 	if wrong, ok := errors.AsType[*alert.WrongError](err); ok {
-		p.Form = g.again(p.Service, wrong)
+		p.Form = g.again(p.Form, wrong)
 		w.show(rw, http.StatusUnprocessableEntity, who, p.view())
 		return nil
 	}
 	if err == nil {
-		http.Redirect(rw, r, p.Address(), http.StatusSeeOther)
+		http.Redirect(rw, r, p.Address()+"?saved=yes", http.StatusSeeOther)
 	}
 	return err
 }

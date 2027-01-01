@@ -2,11 +2,13 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"net"
 	"net/textproto"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 )
@@ -111,7 +113,7 @@ func TestMailOnTheDashboard(t *testing.T) {
 	post("Connections", "/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
 	form := url.Values{"name": {"Team"}, "field.server": {"localhost"}, "field.port": {port}, "field.encryption": {"none"}, "field.user": {"user"},
 		"field.password": {"secret-path"}, "field.from": {"lens@example.com"}, "field.to": {"team@example.com"}}
-	at := post("Nothing was sent", "/connections/add?kind=mail", form)
+	at := post("It is saved", "/connections/add?kind=mail", form)
 	post("lensd connection add", at+"/test", nil)
 	if len(mails) != 0 {
 		t.Error("the dashboard reached a mail server on this machine")
@@ -128,4 +130,24 @@ func TestMailOnTheDashboard(t *testing.T) {
 	post("entered again: Password", at, form)
 	l.checkNoSecret(t)
 	l.stop(t)
+}
+
+// Postmark and others have one token for both. It is nowhere to be read then.
+func TestMailWithOneToken(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	port, mails := serveMail(t)
+	l := start(t, p)
+	l.waitForLog(t, "lensd started")
+	settings := []string{"127.0.0.1", port, "none", "secret-path", "secret-path", "lens@example.com", "team@example.com"}
+	id := p.connect(t, "mail", "Team", strings.Join(settings, "\n"))
+	if out, err := lensdConnection(p, "", "try", id); err != nil || len(mails) != 1 {
+		t.Errorf("got %v %s", err, out)
+	}
+	l.stop(t)
+	for _, end := range []string{"", "-wal"} {
+		if data, err := os.ReadFile(p.database + end); err == nil && bytes.Contains(data, []byte("secret-path")) {
+			t.Errorf("the token can be read in the database%s", end)
+		}
+	}
 }

@@ -37,10 +37,35 @@ type Field struct {
 	Label  string // what a person is asked for
 	Secret bool   // stored encrypted, and never shown again
 	Target bool   // decides where the secrets are sent: after a change of it they have to be entered again
+	// CanBeSecret is for a field that can have the same text as a secret. Then it is stored as one; others are refused.
+	CanBeSecret bool
+	Choices     []Choice // what it can be; empty: any text. Check has to refuse the rest
+}
+
+// Choice is one value that a field can have.
+type Choice struct {
+	Value string // as it is stored
+	Label string // what it means
+}
+
+// chosen is the value as it is stored, when somebody has written a choice with other capitals.
+func (f Field) chosen(value string) string {
+	for _, c := range f.Choices {
+		if strings.EqualFold(c.Value, value) {
+			return c.Value
+		}
+	}
+	return value
 }
 
 // WrongError is for what a person has filled in and can put right. It repeats no value.
-type WrongError struct{ Err error }
+type WrongError struct {
+	Err  error
+	Hide []string // the fields with a secret that does not belong there, and NameField: do not show these again
+}
+
+// NameField is the name of the connection in WrongError.
+const NameField = ""
 
 func (e *WrongError) Error() string { return e.Err.Error() }
 func (e *WrongError) Unwrap() error { return e.Err }
@@ -52,8 +77,10 @@ type Connection struct {
 	Name     string            // given by a person
 	Settings map[string]string // without the secrets
 	Problem  string            // why it does not work until its secrets are entered again; empty when they can be read
+	Stored   []string          // the fields whose value is a secret that is stored; empty when it cannot be read
 	Near     bool              // it may reach this machine and private networks
 	Waiting  int               // issues
+	GivenUp  int               // issues, since it was added or changed
 	Worked   time.Time         // the last success since it was added or changed; zero: none
 	Failed   time.Time         // the first failure since then; zero: none
 	Reason   string            // of the last failure
@@ -112,12 +139,15 @@ func (a *Alerts) show(ctx context.Context, c stored) (Connection, error) {
 	shown := Connection{ID: c.ID, Kind: c.Kind, Name: c.Name, Settings: c.Settings, Near: c.Near}
 	if _, err := a.channel(c); err != nil {
 		shown.Problem = err.Error()
+	} else if secrets, err := a.secrets(c); err == nil {
+		shown.Stored = slices.Collect(maps.Keys(secrets))
 	}
 	last, err := readResult(ctx, a.db, c.ID)
 	if err != nil {
 		return shown, err
 	}
 	shown.Worked, shown.Failed, shown.Reason = timeOf(last.Worked), timeOf(last.Failed), last.Reason
+	shown.GivenUp = last.GivenUp
 	shown.Waiting, err = readWaiting(ctx, a.db, c.ID)
 	return shown, err
 }
@@ -134,22 +164,22 @@ func timeOf(ms int64) time.Time {
 func (a *Alerts) Add(ctx context.Context, kind, name string, settings map[string]string) (id string, err error) {
 	id = strings.ToLower(rand.Text()[:8]) // never used again, as a number would be
 	return id, inTransaction(ctx, a.db, func(tx *sql.Tx) error {
-		return a.save(ctx, tx, stored{ID: id, Kind: kind, Near: a.settings.OnServer}, name, settings)
+		return a.save(ctx, tx, stored{ID: id, Kind: kind, Near: a.settings.OnServer}, name, settings, nil)
 	})
 }
 
 // Change gives a connection another name and other settings. A secret that is left empty stays as it is, unless it would
-// go to another place now.
-func (a *Alerts) Change(ctx context.Context, id, name string, settings map[string]string) error {
+// go to another place now, or its field is one of those to forget.
+func (a *Alerts) Change(ctx context.Context, id, name string, settings map[string]string, forget ...string) error {
 	return inTransaction(ctx, a.db, func(tx *sql.Tx) error {
 		c, err := readConnection(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if c.damaged {
-			return &WrongError{errDamaged}
+			return &WrongError{Err: errDamaged}
 		}
-		return a.save(ctx, tx, c, name, settings)
+		return a.save(ctx, tx, c, name, settings, forget)
 	})
 }
 
@@ -175,16 +205,19 @@ func (a *Alerts) Try(ctx context.Context, id string) error {
 	if err != nil && ctx.Err() != nil {
 		return err // a notice gets more time than this, so it says nothing about the service
 	}
-	if problem := a.keepResult(ctx, c, err); problem != nil {
+	if problem := a.keepResult(ctx, c, err, 0); problem != nil {
 		a.log.Error("cannot keep how a test went", "connection", c.Name, "error", problem)
 	}
 	return err
 }
 
-func (a *Alerts) save(ctx context.Context, tx *sql.Tx, c stored, name string, settings map[string]string) error {
-	c, err := a.filledIn(c, name, settings)
+func (a *Alerts) save(ctx context.Context, tx *sql.Tx, c stored, name string, settings map[string]string, forget []string) error {
+	c, err := a.filledIn(c, name, settings, forget)
+	if wrong, ok := errors.AsType[*WrongError](err); ok {
+		return wrong
+	}
 	if err != nil {
-		return &WrongError{err}
+		return &WrongError{Err: err}
 	}
 	if err := deleteResult(ctx, tx, c.ID); err != nil { // it says nothing about the new settings
 		return err
@@ -193,12 +226,9 @@ func (a *Alerts) save(ctx context.Context, tx *sql.Tx, c stored, name string, se
 }
 
 // filledIn is c with what a person wants it to be.
-func (a *Alerts) filledIn(c stored, name string, settings map[string]string) (stored, error) {
+func (a *Alerts) filledIn(c stored, name string, settings map[string]string, forget []string) (stored, error) {
 	kind, err := a.kind(c.Kind)
 	if err != nil {
-		return c, err
-	}
-	if c.Name, err = checkName(name); err != nil {
 		return c, err
 	}
 	old, lost := a.secrets(c)
@@ -209,13 +239,14 @@ func (a *Alerts) filledIn(c stored, name string, settings map[string]string) (st
 	plain, secret := map[string]string{}, map[string]string{}
 	var again []string
 	for _, field := range kind.Fields {
-		value := strings.TrimSpace(settings[field.Name])
+		value := field.chosen(strings.TrimSpace(settings[field.Name]))
 		switch {
-		case !field.Secret:
-			plain[field.Name] = value
-		case value != "":
+		case value != "" && field.Secret:
 			secret[field.Name] = value
-		case lost != nil:
+		case value != "":
+			plain[field.Name] = value
+		case slices.Contains(forget, field.Name):
+		case lost != nil && field.Secret:
 			return c, lost
 		case old[field.Name] == "":
 		case moved:
@@ -224,11 +255,16 @@ func (a *Alerts) filledIn(c stored, name string, settings map[string]string) (st
 			secret[field.Name] = old[field.Name]
 		}
 	}
-	err = kind.Check(together(plain, secret))
-	if err != nil && len(again) > 0 {
-		return c, fmt.Errorf("it would go to another place now, so this has to be entered again: %s (%w)", strings.Join(again, "; "), err)
+	if err := separate(kind, name, plain, secret); err != nil {
+		return c, err
 	}
-	if err != nil {
+	if c.Name, err = checkName(name); err != nil {
+		return c, err
+	}
+	if len(again) > 0 {
+		return c, fmt.Errorf("it would go to another place now, so this has to be entered again: %s", strings.Join(again, "; "))
+	}
+	if err := kind.Check(together(plain, secret)); err != nil {
 		return c, err
 	}
 	c.Settings = plain
@@ -236,10 +272,49 @@ func (a *Alerts) filledIn(c stored, name string, settings map[string]string) (st
 	return c, err
 }
 
+// separate refuses a name or an open setting with a secret in it: these are shown, logged and stored as they are. A field
+// that can be one becomes a secret instead.
+func separate(kind Kind, name string, plain, secret map[string]string) error {
+	secrets := slices.Collect(maps.Values(secret))
+	repeats := func(text string) bool {
+		return slices.ContainsFunc(secrets, func(s string) bool { return Repeats(text, s) })
+	}
+	var hide, labels []string
+	if repeats(name) {
+		hide, labels = append(hide, NameField), append(labels, "Name")
+	}
+	for _, field := range kind.Fields {
+		switch {
+		case !repeats(plain[field.Name]):
+		case field.CanBeSecret:
+			secret[field.Name] = plain[field.Name]
+			delete(plain, field.Name)
+		default:
+			hide, labels = append(hide, field.Name), append(labels, field.Label)
+		}
+	}
+	if len(hide) == 0 {
+		return nil
+	}
+	return &WrongError{Hide: hide, Err: fmt.Errorf("this has the text of a secret in it, and everybody who can log in would see it there: %s", strings.Join(labels, "; "))}
+}
+
+// shortSecret is how long a text is that can be in another one by chance, such as the password lens in lens@example.com.
+const shortSecret = 8
+
+// Repeats is true when a text that is shown would give a secret away. An address is one without its https:// too.
+func Repeats(text, secret string) bool {
+	text, secret = strings.ToLower(strings.TrimSpace(text)), strings.ToLower(strings.TrimSpace(secret))
+	if _, rest, isAddress := strings.Cut(secret, "://"); isAddress {
+		secret = strings.TrimSuffix(rest, "/")
+	}
+	return secret != "" && (text == secret || len(secret) >= shortSecret && strings.Contains(text, secret))
+}
+
 // isMoved is true when the secrets would go to another place than before. A secret that is left empty is no change.
 func isMoved(kind Kind, before, settings map[string]string) bool {
 	return slices.ContainsFunc(kind.Fields, func(field Field) bool {
-		value := strings.TrimSpace(settings[field.Name])
+		value := field.chosen(strings.TrimSpace(settings[field.Name]))
 		return field.Target && value != before[field.Name] && (value != "" || !field.Secret)
 	})
 }

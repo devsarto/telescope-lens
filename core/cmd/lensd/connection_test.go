@@ -374,7 +374,7 @@ func TestConnectionCommand(t *testing.T) {
 
 	run(false, "say what to do", "", "secret-path")
 	run(false, "standard input", "", "add", "slack", "Team", address)
-	run(false, "must not be an address", address, "add", "slack", address)
+	run(false, "text of a secret", address, "add", "slack", address)
 	run(false, "one of: slack, webhook", address, "add", "secret-path", "Team")
 	run(false, "begins with https://", "ftp://example.com/secret-path\n", "add", "slack", "Team")
 	run(false, "read standard input", "", "add", "slack", "Team")
@@ -424,7 +424,7 @@ func TestConnectionsOnTheDashboard(t *testing.T) {
 	post("/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
 
 	page, at := post("/connections/add?kind=slack", url.Values{"name": {"Team"}, "field.address": {slack.URL + "/secret-path"}})
-	if !strings.Contains(page, "Nothing was sent") || strings.Contains(page, "secret-path") {
+	if !strings.Contains(page, "It is saved") || strings.Contains(page, "secret-path") {
 		t.Errorf("after adding, at %s:\n%s", at, page)
 	}
 	page, _ = post(at+"/test", url.Values{})
@@ -455,4 +455,22 @@ func TestEveryKindSaysWhereItsSecretsGo(t *testing.T) {
 			t.Errorf("%s: a field needs Target, or Title or Help is empty", kind.Name)
 		}
 	}
+}
+
+// What can be chosen is shown before it is asked for, and with the kinds.
+func TestTheCommandShowsTheChoices(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	if out, _ := lensdConnection(p, "", "add", "mail"); !strings.Contains(out, "Encryption, one of: tls, starttls, none") {
+		t.Errorf("got %s", out)
+	}
+	l := start(t, p)
+	l.waitForLog(t, "lensd started")
+	for encryption, want := range map[string]string{"StartTLS": "Added as", "ssl": "one of: tls, starttls, none"} {
+		lines := []string{"smtp.example.com", "587", encryption, "", "", "lens@example.com", "team@example.com"}
+		if out, _ := lensdConnection(p, strings.Join(lines, "\n"), "add", "mail", "Team"); !strings.Contains(out, want) {
+			t.Errorf("%s: got %s", encryption, out)
+		}
+	}
+	l.stop(t)
 }

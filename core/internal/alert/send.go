@@ -2,6 +2,7 @@ package alert
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -116,34 +117,30 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	switch {
 	case err == nil:
 		*p = progress{to: c.row, next: now.Add(sendEvery), sent: notes}
-		return errors.Join(a.removeSent(ctx, c, p), a.keepResult(ctx, c, nil))
+		return errors.Join(a.removeSent(ctx, c, p), a.keepResult(ctx, c, nil, 0))
 	case ctx.Err() != nil:
 		return nil // lensd stops: this says nothing about the service
 	}
-	return errors.Join(a.failed(ctx, now, c, p, notes, err), a.keepResult(ctx, c, err))
+	hopeless := a.failed(now, c, p, notes, err)
+	return errors.Join(a.giveUp(ctx, c, hopeless), a.keepResult(ctx, c, err, len(hopeless)))
 }
 
 // keepResult keeps for people how sending ended. It goes on when lensd stops, as removeSent does.
-func (a *Alerts) keepResult(ctx context.Context, c stored, failure error) error {
+func (a *Alerts) keepResult(ctx context.Context, c stored, failure error, givenUp int) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	a.turn.Lock()
 	defer a.turn.Unlock()
-	before, err := readResult(ctx, a.db, c.ID)
-	if err != nil {
-		return err
-	}
-	after := before.then(time.Now(), failure)
-	if after == before {
-		return nil
-	}
-	return storeResult(ctx, a.db, c, after)
+	return inTransaction(ctx, a.db, func(tx *sql.Tx) error {
+		return changeResult(ctx, tx, c, func(r result) result { return r.then(time.Now(), failure, givenUp) })
+	})
 }
 
 // then is the result after one more try. The same failure again changes nothing, so a dead service costs no writes.
-func (r result) then(now time.Time, failure error) result {
+func (r result) then(now time.Time, failure error, givenUp int) result {
+	r.GivenUp += givenUp
 	if failure == nil {
-		return result{Worked: now.UnixMilli()}
+		return result{Worked: now.UnixMilli(), GivenUp: r.GivenUp}
 	}
 	if r.Failed == 0 {
 		r.Failed = now.UnixMilli()
@@ -190,8 +187,8 @@ func (a *Alerts) notice(notes []note) Notice {
 	return n
 }
 
-// failed decides when to try again, and what to give up.
-func (a *Alerts) failed(ctx context.Context, now time.Time, c stored, p *progress, notes []note, reason error) error {
+// failed decides when to try again, and returns what to give up.
+func (a *Alerts) failed(now time.Time, c stored, p *progress, notes []note, reason error) (hopeless []note) {
 	pause := pauseAfter(p.failures)
 	if busy, ok := errors.AsType[*BusyError](reason); ok {
 		pause = min(max(pause, busy.Pause), maxPause)
@@ -199,7 +196,6 @@ func (a *Alerts) failed(ctx context.Context, now time.Time, c stored, p *progres
 	p.failures++
 	p.next = now.Add(pause)
 
-	var hopeless []note
 	for _, n := range notes {
 		if now.Sub(time.UnixMilli(n.Since)) >= giveUpAfter {
 			hopeless = append(hopeless, n)
@@ -219,6 +215,13 @@ func (a *Alerts) failed(ctx context.Context, now time.Time, c stored, p *progres
 		return nil
 	}
 	a.log.Error("alerts given up, they could not be sent", "connection", c.Name, "reason", reason, "issues", len(hopeless))
+	return hopeless
+}
+
+func (a *Alerts) giveUp(ctx context.Context, c stored, hopeless []note) error {
+	if len(hopeless) == 0 {
+		return nil
+	}
 	return a.remove(ctx, c, hopeless, givenUpCount)
 }
 

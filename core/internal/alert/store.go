@@ -112,9 +112,22 @@ func deleteConnection(ctx context.Context, tx *sql.Tx, id string) error {
 
 // result is how sending to a connection went, since it was added or changed. Times are unix milliseconds, 0 for never.
 type result struct {
-	Worked int64  `json:"worked,omitzero"` // the last time
-	Failed int64  `json:"failed,omitzero"` // the first time after that
-	Reason string `json:"reason,omitzero"` // of the last failure
+	Worked  int64  `json:"worked,omitzero"`   // the last time
+	Failed  int64  `json:"failed,omitzero"`   // the first time after that
+	Reason  string `json:"reason,omitzero"`   // of the last failure
+	GivenUp int    `json:"given_up,omitzero"` // issues
+}
+
+// changeResult writes only when something has changed.
+func changeResult(ctx context.Context, tx *sql.Tx, c stored, change func(result) result) error {
+	before, err := readResult(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
+	if after := change(before); after != before {
+		return storeResult(ctx, tx, c, after)
+	}
+	return nil
 }
 
 // readResult takes a damaged row for none: it is only for people, and the next result replaces it.
@@ -131,12 +144,12 @@ func readResult(ctx context.Context, from db.Querier, connection string) (r resu
 }
 
 // storeResult does nothing when the connection was removed or changed while it sent.
-func storeResult(ctx context.Context, store *sql.DB, c stored, r result) error {
+func storeResult(ctx context.Context, tx *sql.Tx, c stored, r result) error {
 	row, err := json.Marshal(r)
 	if err != nil {
 		return fmt.Errorf("write how a connection works as JSON: %w", err)
 	}
-	_, err = store.ExecContext(ctx, "INSERT INTO state SELECT ?, ? WHERE EXISTS (SELECT 1 FROM state WHERE key = ? AND value = ?) "+
+	_, err = tx.ExecContext(ctx, "INSERT INTO state SELECT ?, ? WHERE EXISTS (SELECT 1 FROM state WHERE key = ? AND value = ?) "+
 		"ON CONFLICT DO UPDATE SET value = excluded.value", keyResult+c.ID, string(row), keyConnection+c.ID, c.row)
 	if err != nil {
 		return fmt.Errorf("store how a connection works: %w", err)

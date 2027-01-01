@@ -15,7 +15,11 @@
 // up at once. While there is no connection nothing is written at all. Removing a connection removes what waits for it.
 //
 // How sending went last is kept for each connection, for people: since when it fails and why, or when it worked. The same
-// failure again is not written again. A change of the connection forgets it, because it says nothing about the new settings.
+// failure again is not written again. How many issues were given up is counted beside it. A change of the connection
+// forgets all of this, because it says nothing about the new settings.
+//
+// Only secrets are encrypted, so a name or another setting with the text of one in it is refused. A field that can have
+// the same text, because some mail services use one token as user and password, is stored as a secret then (CanBeSecret).
 //
 // A connection is near when it may reach this machine and private networks. Only the command on the server makes one
 // (Settings.OnServer), because who can log in to the dashboard must not get into the network behind it. Each Kind marks
