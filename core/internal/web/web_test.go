@@ -192,7 +192,7 @@ func TestHeaders(t *testing.T) {
 				t.Errorf("%s: no %s in %q", path, part, policy)
 			}
 		}
-		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Cache-Control") != "no-store" {
+		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "same-origin" || h.Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: %v", path, h)
 		}
 	}
@@ -387,9 +387,38 @@ func TestOtherSitesCannotPost(t *testing.T) {
 			if a.StatusCode != 403 {
 				t.Errorf("%s, %s: %d", name, path, a.StatusCode)
 			}
+			if !strings.Contains(a.text, "Open Lens at its own address") || a.Header.Get("Content-Security-Policy") == "" {
+				t.Errorf("%s, %s: it does not say what to do:\n%s", name, path, a.text)
+			}
 		}
 	}
 	s.wantIn()
+}
+
+func TestPagesAreLimited(t *testing.T) {
+	s := newSite(t)
+	s.addUser()
+	s.login()
+	s.loaded.Limit = 2
+	for range 2 {
+		s.wantIn()
+	}
+	a := s.get("/issues")
+	if a.StatusCode != 429 || a.Header.Get("Retry-After") == "" || !strings.Contains(a.text, "Too many pages") {
+		t.Errorf("got %d %v %s", a.StatusCode, a.Header, a.text)
+	}
+	if a := s.get("/assets/lens.css"); a.StatusCode != 200 {
+		t.Errorf("the style sheet: %d", a.StatusCode)
+	}
+	s.login() // another session
+	s.wantIn()
+	// Who is not logged in is always sent to the login, and is not counted.
+	for _, cookie := range []*http.Cookie{nil, {Name: cookieName, Value: "made up"}} {
+		s.cookie = cookie
+		for range 4 {
+			s.wantOut(s.get("/issues"))
+		}
+	}
 }
 
 func TestAfterLoginOnlyOurOwnPages(t *testing.T) {
