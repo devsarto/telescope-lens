@@ -19,9 +19,14 @@
 // A page says what its numbers and its list cover, and what it left out: lists that were cut, details that did not fit in
 // a message, and a search that stopped.
 //
+// connections.go sets up who is told about issues. Its form is made from what alert.Kind says, so a new service needs
+// nothing here. A secret never goes back to the browser, also not after a mistake in another field. A test waits for a
+// service somewhere, so it holds nothing that others need, has an end before the answer is cut off, and has a limit for
+// each session and for all together.
+//
 // It reads through connections of its own, so that a slow page does not hold up storing, and each session has a number of
-// pages in a minute: storing and pages share one processor core. Only a login, a logout and
-// a new password write, through the one connection that everything is written with.
+// pages in a minute: storing and pages share one processor core. Only a login, a logout,
+// a new password, and what somebody changes write, through the one connection that everything is written with.
 //
 // Users are made with the command "lensd user", never here. A session is a random number in a cookie. The database
 // has only its SHA-256, so who reads the database cannot log in with it. It ends after 14 days, at the logout, or when

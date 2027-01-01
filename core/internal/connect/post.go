@@ -35,9 +35,9 @@ func CheckAddress(address string) error {
 }
 
 // Post sends what as JSON, and returns the beginning of the answer, also beside an error. who is the service in words,
-// such as "Slack". Any 2xx is a success. A redirect is not followed: the notice would go to a place nobody has chosen.
+// such as "Slack". near is what Connect was given. Any 2xx is a success. A redirect is not followed: the notice would go to a place nobody has chosen.
 // No error contains any part of the address. The answer can: do not show it. It is empty when it was cut off.
-func Post(ctx context.Context, who, address string, what any) (text string, err error) {
+func Post(ctx context.Context, who, address string, near bool, what any) (text string, err error) {
 	data, err := json.Marshal(what)
 	if err != nil {
 		return "", fmt.Errorf("write the notice as JSON: %w", err)
@@ -50,7 +50,7 @@ func Post(ctx context.Context, who, address string, what any) (text string, err 
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", "lensd")
-	answer, err := newClient().Do(request)
+	answer, err := newClient(near).Do(request)
 	if err != nil {
 		return "", withoutAddress(who, err)
 	}
@@ -62,8 +62,12 @@ func Post(ctx context.Context, who, address string, what any) (text string, err 
 	return strings.TrimSpace(string(body)), check(who, answer)
 }
 
-func newClient() *http.Client {
+func newClient(near bool) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = Dialer(near).DialContext
+	if !near { // a proxy of this network would connect for us, to an address that nobody checks
+		transport.Proxy = nil
+	}
 	transport.DisableKeepAlives = true // the next notice may be days away
 	return &http.Client{
 		Transport:     transport,
@@ -93,10 +97,14 @@ func withoutAddress(who string, err error) error {
 	var certificate *tls.CertificateVerificationError
 	var network *net.OpError
 	switch {
+	case errors.Is(err, errNear):
+		return errNear
+	case errors.Is(err, errNever):
+		return errNever
 	case errors.As(err, &name):
 		return fmt.Errorf("the name of %s's server was not found", who)
 	case errors.As(err, &late) && late.Timeout():
-		return fmt.Errorf("%s did not answer in %v", who, timeout)
+		return fmt.Errorf("%s did not answer in time", who)
 	case errors.As(err, &certificate):
 		return fmt.Errorf("the certificate of %s's server is not valid", who)
 	case errors.As(err, &network):

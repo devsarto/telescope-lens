@@ -2,11 +2,17 @@
 // is a secret, and how text from an application is made harmless for a chat.
 //
 // A new service is a folder here with a function Kind, and a line in lensd's main.go. Kind says which settings a person
-// fills in and which of these are secrets, checks them, and makes an alert.Channel of them. The command, and later the
-// screens, show what Kind says; encrypting, waiting and trying again are alert's.
+// fills in, which of these are secrets and which decide where it is sent, and where to find them. It checks them, and
+// makes an alert.Channel of them. The command and the dashboard show what Kind says, so they need no change; encrypting,
+// waiting and trying again are alert's.
 //
-// The folder webhook is the shortest example. Mail is one that uses nothing from here but Title: it has several fields,
-// of which one is a secret, and speaks SMTP. Its answers of 5xx wrap alert.ErrRefused, those of 4xx do not.
+// Everything that connects uses Dialer, with the near that Connect is given. It keeps what somebody enters on the
+// dashboard out of this machine and the private networks behind it, and everything out of link-local addresses. It looks
+// at the address that is really connected to, so a name cannot hide it. What goes through a proxy of this server, which
+// is only so for what the command added, is not checked behind that proxy.
+//
+// The folder webhook is the shortest example. Mail is one that uses only Title and Dialer from here: it has several fields,
+// of which one is a secret and three decide where that goes, and speaks SMTP. Its answers of 5xx wrap alert.ErrRefused, those of 4xx do not.
 //
 // It must not know one service, or decide when something is sent again.
 package connect

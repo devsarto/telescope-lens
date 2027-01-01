@@ -12,14 +12,21 @@ import (
 // Kind is what a person sets up.
 func Kind() alert.Kind {
 	return alert.Kind{
-		Name:    "slack",
-		Fields:  []alert.Field{{Name: "address", Label: "Address of the incoming webhook, from Slack", Secret: true}},
+		Name:  "slack",
+		Title: "Slack",
+		Help: "Slack gives you an address for one channel, called an incoming webhook: make an app on Slack's site, " +
+			"turn on Incoming Webhooks in it, add one for your channel, and copy its address, which begins with https://hooks.slack.com/.",
+		Link:    "https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks",
+		Fields:  []alert.Field{{Name: "address", Label: "Address of the incoming webhook, from Slack", Secret: true, Target: true}},
 		Check:   func(settings map[string]string) error { return connect.CheckAddress(settings["address"]) },
-		Connect: func(settings map[string]string) alert.Channel { return slack{settings["address"]} },
+		Connect: func(settings map[string]string, near bool) alert.Channel { return slack{settings["address"], near} },
 	}
 }
 
-type slack struct{ address string }
+type slack struct {
+	address string
+	near    bool
+}
 
 // body: Slack must not open the links to show what is behind them. The dashboard is not for Slack.
 type body struct {
@@ -47,7 +54,7 @@ var reasons = map[string]string{
 }
 
 func (s slack) Send(ctx context.Context, n alert.Notice) error {
-	answer, err := connect.Post(ctx, "Slack", s.address, body{Text: text(n)})
+	answer, err := connect.Post(ctx, "Slack", s.address, s.near, body{Text: text(n)})
 	switch {
 	case err != nil && reasons[answer] != "":
 		return fmt.Errorf("%w (%s): %s", err, answer, reasons[answer])

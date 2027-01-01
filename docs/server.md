@@ -293,7 +293,11 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
 ### Alerts
 
 `lensd` can tell people about a new issue, and about one that was resolved and came back. There are three kinds:
-`slack`, `mail` and `webhook`. For now this is a command of `lensd` itself; a page in the dashboard comes.
+`slack`, `mail` and `webhook`. Add one on the page "Connections" of the dashboard, which says what it needs and can send a
+test.
+
+What is added there cannot go to this server itself or to a private network, and uses no proxy. For those, such as a mail
+server on the same machine, there is a command of `lensd`:
 
 ```bash
 sudo -u www-data /srv/shop/storage/lens/lensd connection add -db /srv/shop/storage/lens/lens.sqlite slack team

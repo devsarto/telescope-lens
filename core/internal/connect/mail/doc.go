@@ -14,8 +14,8 @@
 // it takes none, that is refused only if every answer was 5xx. The words of a server are never shown, as they can repeat
 // what it was told: only its numbers are.
 //
-// Each Send uses only the settings it was made with. A caller that changes the server, the port or the encryption has to
-// ask for the password again, or the old one would go to another server.
+// Each Send uses only the settings it was made with. The server, the port and the encryption decide where the password
+// goes, so each is a Target: after a change of one the password has to be entered again.
 //
 // It must not decide what is sent, when it is tried again or, later, who is told: alert does.
 package mail

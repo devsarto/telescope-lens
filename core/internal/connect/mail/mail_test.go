@@ -480,5 +480,21 @@ func TestThePasswordIsTheSecret(t *testing.T) {
 		if field.Secret != (field.Name == "password") {
 			t.Errorf("got %+v", field)
 		}
+		if field.Target != slices.Contains([]string{"server", "port", "encryption"}, field.Name) {
+			t.Errorf("it decides where the password goes, or not: %+v", field)
+		}
+	}
+}
+
+// What was entered on the dashboard does not reach a mail server on this machine, by whatever name.
+func TestTheDashboardReachesNoServerNearby(t *testing.T) {
+	server := (&standIn{encryption: none, offers: []string{"AUTH PLAIN"}}).start(t)
+	for _, name := range []string{"127.0.0.1", "localhost"} {
+		given := server.settings(user)
+		given["server"] = name
+		err := Kind().Connect(given, false).Send(t.Context(), one)
+		if commands, _ := server.got(); err == nil || !strings.Contains(err.Error(), "lensd connection add") || commands != "" {
+			t.Errorf("%s: got %v after %q", name, err, commands)
+		}
 	}
 }

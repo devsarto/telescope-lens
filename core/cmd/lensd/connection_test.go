@@ -8,14 +8,18 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"lensd/internal/alert"
 	"lensd/internal/db"
 	"lensd/internal/issue"
 )
@@ -199,7 +203,7 @@ func TestStoringGoesOnWhileTheWebhookFails(t *testing.T) {
 		reason string
 		takes  time.Duration // until the reason is there: waitForLog gives up when nothing moves for 30 seconds
 	}{
-		"slow":     {func(http.ResponseWriter) { time.Sleep(31 * time.Second) }, "did not answer in 30s", 30 * time.Second},
+		"slow":     {func(http.ResponseWriter) { time.Sleep(31 * time.Second) }, "did not answer in time", 30 * time.Second},
 		"500":      {func(w http.ResponseWriter) { w.WriteHeader(500) }, "answered 500", 0},
 		"400":      {func(w http.ResponseWriter) { w.WriteHeader(400) }, "answered 400", 0},
 		"redirect": {func(w http.ResponseWriter) { w.Header().Set("Location", away); w.WriteHeader(307) }, "answered 307", 0},
@@ -370,7 +374,7 @@ func TestConnectionCommand(t *testing.T) {
 
 	run(false, "say what to do", "", "secret-path")
 	run(false, "standard input", "", "add", "slack", "Team", address)
-	run(false, "must not be an address", address, "add", "slack", address)
+	run(false, "text of a secret", address, "add", "slack", address)
 	run(false, "one of: slack, webhook", address, "add", "secret-path", "Team")
 	run(false, "begins with https://", "ftp://example.com/secret-path\n", "add", "slack", "Team")
 	run(false, "read standard input", "", "add", "slack", "Team")
@@ -394,5 +398,79 @@ func TestConnectionCommand(t *testing.T) {
 	h.waitForNotices(t, l, 1)
 	l.waitForLog(t, "have to be entered again")
 	l.checkNoSecret(t)
+	l.stop(t)
+}
+
+// A person adds a connection on the dashboard. This machine is out of reach for that one, and not for one that was added
+// with the command.
+func TestConnectionsOnTheDashboard(t *testing.T) {
+	t.Parallel()
+	p, asked := newPlace(t), atomic.Int64{}
+	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		io.WriteString(w, "ok")
+	}))
+	defer slack.Close()
+	l, address, browser := startWithDashboard(t, p)
+	if out, err := lensdUser(password, "-db", p.database, "jane@example.com"); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	post := func(path string, form url.Values) (page, at string) {
+		t.Helper()
+		answer, err := browser.PostForm(address+path, form)
+		page = read(t, answer, err)
+		return page, answer.Request.URL.Path
+	}
+	post("/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
+
+	page, at := post("/connections/add?kind=slack", url.Values{"name": {"Team"}, "field.address": {slack.URL + "/secret-path"}})
+	if !strings.Contains(page, "It is saved") || strings.Contains(page, "secret-path") {
+		t.Errorf("after adding, at %s:\n%s", at, page)
+	}
+	page, _ = post(at+"/test", url.Values{})
+	if !strings.Contains(page, "The test did not work.") || !strings.Contains(page, "lensd connection add") || strings.Contains(page, "secret-path") || asked.Load() != 0 {
+		t.Errorf("a test of this machine, asked %d times:\n%s", asked.Load(), page)
+	}
+	p.putError(t, newID(0, 0), "First")
+	l.waitForLog(t, "cannot send alerts")
+	if asked.Load() != 0 {
+		t.Error("an alert went to this machine")
+	}
+
+	id := p.connect(t, "slack", "On the server", slack.URL+"/secret-path")
+	page, _ = post("/connections/"+id+"/test", url.Values{})
+	if !strings.Contains(page, "The test worked.") || asked.Load() != 1 {
+		t.Errorf("a test of what the command added, asked %d times:\n%s", asked.Load(), page)
+	}
+	l.checkNoSecret(t)
+	l.stop(t)
+}
+
+// A kind that forgets this would send a stored password to any server that somebody enters on the dashboard.
+func TestEveryKindSaysWhereItsSecretsGo(t *testing.T) {
+	for _, kind := range kinds() {
+		hasSecret := slices.ContainsFunc(kind.Fields, func(f alert.Field) bool { return f.Secret })
+		hasTarget := slices.ContainsFunc(kind.Fields, func(f alert.Field) bool { return f.Target })
+		if hasSecret && !hasTarget || kind.Title == "" || kind.Help == "" {
+			t.Errorf("%s: a field needs Target, or Title or Help is empty", kind.Name)
+		}
+	}
+}
+
+// What can be chosen is shown before it is asked for, and with the kinds.
+func TestTheCommandShowsTheChoices(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	if out, _ := lensdConnection(p, "", "add", "mail"); !strings.Contains(out, "Encryption, one of: tls, starttls, none") {
+		t.Errorf("got %s", out)
+	}
+	l := start(t, p)
+	l.waitForLog(t, "lensd started")
+	for encryption, want := range map[string]string{"StartTLS": "Added as", "ssl": "one of: tls, starttls, none"} {
+		lines := []string{"smtp.example.com", "587", encryption, "", "", "lens@example.com", "team@example.com"}
+		if out, _ := lensdConnection(p, strings.Join(lines, "\n"), "add", "mail", "Team"); !strings.Contains(out, want) {
+			t.Errorf("%s: got %s", encryption, out)
+		}
+	}
 	l.stop(t)
 }

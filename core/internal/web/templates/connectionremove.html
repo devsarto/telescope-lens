@@ -1,0 +1,8 @@
+{{define "content"}}{{with .Data}}
+<div class="empty">
+  <h1>Remove <bdi>{{.Name}}</bdi>?</h1>
+  <p>{{.Service.Title}} is told about no more issues through this connection, and its settings are deleted. The issues themselves stay in Lens.</p>
+  <p>{{if eq .Waiting 0}}No alert waits for it.{{else if eq .Waiting 1}}<b>1 alert that waits for it is deleted too</b>, and is never sent there.{{else}}<b>{{.Waiting}} alerts that wait for it are deleted too</b>, and are never sent there.{{end}}</p>
+  <form class="actions" method="post" action="{{.Address}}/remove"><button class="danger">Remove it</button> <a class="button" href="{{.Address}}">Keep it</a></form>
+</div>
+{{end}}{{end}}

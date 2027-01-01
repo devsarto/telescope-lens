@@ -1,0 +1,21 @@
+{{define "content"}}{{with .Data}}
+{{if .Kinds}}
+<div class="head"><h1>Add a connection</h1></div>
+<p class="plain">Which service should be told about new issues?</p>
+<ul class="connections">
+  {{range .Kinds}}<li>
+    <h2><a href="/connections/add?kind={{.Name}}">{{or .Title .Name}}</a></h2>
+    <p>{{.Help}}</p>
+  </li>{{end}}
+</ul>
+<p class="paging"><a class="button" href="/connections">Cancel</a></p>
+{{else}}
+<div class="head"><h1>Add {{or .Kind.Title .Kind.Name}}</h1></div>
+{{template "help" .Kind}}
+<form class="form" method="post" action="/connections/add?kind={{.Kind.Name}}">
+  {{template "connection fields" .Form}}
+  <p class="actions"><button class="main">Save</button> <a class="button" href="/connections">Cancel</a></p>
+  <p class="plain">Nothing is sent when you save. On the next page you can send a test.</p>
+</form>
+{{end}}
+{{end}}{{end}}

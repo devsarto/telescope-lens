@@ -24,6 +24,7 @@ type service struct {
 	answer func(n Notice) error
 	got    []Notice
 	token  string // it was last reached with
+	near   bool
 }
 
 func (s *service) Send(_ context.Context, n Notice) error {
@@ -63,9 +64,9 @@ func setUp(t *testing.T) *test {
 			}
 			return nil
 		},
-		Connect: func(settings map[string]string) Channel {
+		Connect: func(settings map[string]string, near bool) Channel {
 			s := x.services[settings["place"]]
-			s.token = settings["token"]
+			s.token, s.near = settings["token"], near
 			return s
 		},
 	}}})

@@ -128,3 +128,31 @@
 </div>{{end}}
 
 {{define "looked at issues"}}Looked at {{count .Looked "issue"}}, back to those last seen {{exact .Older.LastSeen}}{{if not .List}}, and none has this{{end}}.{{end}}
+
+{{define "help"}}<p class="help">{{.Help}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">Read how (opens a new page)</a>{{end}}</p>{{end}}
+
+{{define "connection state"}}<div class="state">
+  {{if .Problem}}<p><b class="wrong">Cannot send.</b> {{sentence .Problem}}</p>
+  {{else if not .Failed.IsZero}}<p><b class="wrong">Does not work.</b> {{sentence .Reason}} It began to fail {{template "when" .Failed}}.{{if not .Worked.IsZero}} It worked last {{template "when" .Worked}}.{{end}}</p>
+  {{else if not .Worked.IsZero}}<p><b class="right">Works.</b> The last message was sent {{template "when" .Worked}}.</p>
+  {{else}}<p>Nothing was sent since it was added or changed. Send a test to see whether it works.</p>{{end}}
+  <p class="plain">{{if eq .Waiting 0}}No alert waits.{{else if eq .Waiting 1}}1 alert waits.{{else}}{{.Waiting}} alerts wait.{{end}}{{template "given up" .}}</p>
+</div>{{end}}
+
+{{define "connection fields"}}
+{{with .Problem}}<div class="notice bad" id="problem" role="alert"><p><b>Nothing was saved.</b> {{sentence .}}</p></div>{{end}}
+<label for="name">Name</label>
+<input id="name" name="name" value="{{.Name}}" required maxlength="100" autocomplete="off" aria-describedby="about-name">
+<p class="note" id="about-name">For yourself, such as the channel it goes to. It is shown in Lens, so put no password or address here.</p>
+{{range .Fields}}
+<label for="field-{{.Name}}">{{.Label}}</label>
+{{if and .Choices (not .Hidden)}}<select id="field-{{.Name}}" name="field.{{.Name}}"{{if .Note}} aria-describedby="about-field-{{.Name}}"{{end}}>
+  <option value="">Choose one</option>
+  {{range .Options}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
+{{else}}<input id="field-{{.Name}}" name="field.{{.Name}}"{{if .Hidden}} type="password" autocomplete="new-password"{{else}} value="{{.Value}}" autocomplete="off"{{end}} spellcheck="false" autocapitalize="none"{{if .Note}} aria-describedby="about-field-{{.Name}}"{{end}}>
+{{end}}{{if .Note}}<p class="note" id="about-field-{{.Name}}">{{.Note}}</p>{{end}}
+{{if .CanForget}}<label class="tick"><input type="checkbox" name="forget.{{.Name}}" value="yes"{{if .Forget}} checked{{end}} aria-label="Remove the stored one: {{.Label}}"> Remove the stored one</label>{{end}}
+{{end}}{{end}}
+
+{{define "given up"}}{{if eq .GivenUp 1}} 1 alert was given up since this was added or changed, and is not sent any more.{{else if .GivenUp}} {{.GivenUp}} alerts were given up since this was added or changed, and are not sent any more.{{end}}{{end}}
