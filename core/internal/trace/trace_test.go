@@ -203,7 +203,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectBefore:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		selectOldest:  "SEARCH events USING COVERING INDEX events_age (kind=?)",
 		// In the order of the index, so it can stop at any row.
-		selectNewest:    "SEARCH events USING INDEX events_age (kind=? AND time<?)",
+		selectNewest:    "SEARCH events USING INDEX events_age (kind=? AND time>? AND time<?)",
 		selectSummaries: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSCAN json_each VIRTUAL TABLE INDEX 1:\nCORRELATED SCALAR SUBQUERY 1\nSCAN json_each VIRTUAL TABLE INDEX 3:\nUSE TEMP B-TREE FOR ORDER BY",
 		selectLast:      "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
 	} {
@@ -272,6 +272,7 @@ func TestNewest(t *testing.T) {
 		"one name":           {Search{Name: "GET /a"}, "full second late"},
 		"failed":             {Search{Failed: true}, "full second"},
 		"slow":               {Search{FromMs: 1000}, "second late"},
+		"since":              {Search{Since: time.UnixMilli(20)}, "full second first"},
 		"all three":          {Search{Name: "GET /a", Failed: true, FromMs: 1000}, "second"},
 		"after one":          {Search{After: Position{time.UnixMilli(20), 4}}, "first late"}, // the same millisecond
 		"another name":       {Search{Name: "GET /"}, ""},
@@ -295,6 +296,31 @@ func TestNewest(t *testing.T) {
 	want := Summary{Position: Position{time.UnixMilli(50), 1}, MessageID: "full", Name: "GET /a", Path: "/a", Outcome: event.Failed, Status: 500, Ms: 84.5, User: "42", Queries: 17, Errors: 2, DetailsDropped: true}
 	if err != nil || len(f.List) != 1 || f.List[0] != want || f.Older != want.Position || f.Cut {
 		t.Errorf("got %+v %v, want %+v", f, err, want)
+	}
+}
+
+func TestSlowest(t *testing.T) {
+	tr, _ := setUp(t)
+	for i, ms := range []float64{5, 90, 7, 90, 1, 30} {
+		process(t, tr, event.Event{ID: fmt.Sprint(i), Kind: event.Request, Time: int64(i + 1), Name: "GET /a", Outcome: event.OK, Ms: ms})
+	}
+	for name, test := range map[string]struct {
+		search Search
+		looks  int
+		want   string
+		cut    bool
+	}{
+		"the newer of two equal ones first": {Search{Limit: 3}, 100, "3 1 5", false},
+		"fewer than it may return":          {Search{Limit: 10, Since: time.UnixMilli(5)}, 100, "5 4", false},
+		"it says when it did not see all":   {Search{Limit: 1}, 2, "5", true},
+		"and goes on":                       {Search{Limit: 1, After: Position{time.UnixMilli(5), 5}}, 2, "3", true},
+	} {
+		tr.maxLooked = test.looks
+		test.search.Kind, test.search.Within = event.Request, time.Hour
+		f, err := tr.Slowest(t.Context(), test.search)
+		if err != nil || f.ids() != test.want || f.Cut != test.cut || f.Cut != (f.Older != Position{}) {
+			t.Errorf("%s: got %s, %+v %v, want %s", name, f.ids(), f, err, test.want)
+		}
 	}
 }
 

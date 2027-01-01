@@ -131,6 +131,7 @@ func TestBadImportsAreFound(t *testing.T) {
 	add("internal/intake/httpin/httpin.go", "lensd/internal/client")
 	add("internal/issue/issue_test.go", "lensd/internal/issue")
 	add("internal/intake/inbox/inbox.go", "lensd/internal/intake", "lensd/internal/event")
+	add("internal/mcp/lens.go", "lensd/internal/event")
 	if bad, err := badImports(tree); err != nil || len(bad) != 0 {
 		t.Fatalf("a good tree: %v %v", bad, err)
 	}
@@ -149,6 +150,7 @@ func TestBadImportsAreFound(t *testing.T) {
 	add("internal/event/parse.go", "lensd/internal/db")
 	add("internal/intake/sentry/sentry.go", "lensd/internal/intake/inbox")
 	add("internal/pipeline/pipeline.go", "lensd/internal/intake")
+	add("internal/mcp/detail.go", "lensd/internal/issue", "lensd/internal/web", "github.com/someone/mcp")
 	add("internal/web/page.go", "lensd")
 	add("internal/web/show.go", "lensd/internal/intake/httpin", "lensd/internal/clean", "lensd/internal/connect", "lensd/internal/connect/slack")
 	add("internal/client/address.go", "lensd/internal/event")
@@ -184,6 +186,9 @@ func TestBadImportsAreFound(t *testing.T) {
 		"internal/issue/store.go must not import modernc.org/sqlite",
 		"internal/issue/tell.go must not import lensd/internal/alert",
 		"internal/issue/tell.go must not import lensd/internal/connect/webhook",
+		"internal/mcp/detail.go must not import lensd/internal/issue",
+		"internal/mcp/detail.go must not import lensd/internal/web",
+		"internal/mcp/detail.go must not import github.com/someone/mcp",
 		"internal/pipeline/pipeline.go must not import lensd/internal/intake",
 		"internal/s3/place.go must not import lensd/internal/secret",
 		"internal/secret/secret.go must not import lensd/internal/db",

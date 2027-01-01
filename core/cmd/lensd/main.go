@@ -5,7 +5,7 @@
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
 // what it inherits, its limits, its locks, its log, its status page and the commands: to add users and connections, to
-// set who explains issues, to make and restore backups, and to take the source maps of a front end.
+// set who explains issues, to make and restore backups, to take the source maps of a front end, and to answer an assistant.
 package main
 
 import (
@@ -54,7 +54,7 @@ func kinds() []alert.Kind {
 func main() {
 	commands := map[string]func(words []string, in *os.File, out io.Writer) error{
 		"user": userCommand, "connection": connectionCommand, "backup": backupCommand, "restore": restoreCommand,
-		"maps": mapsCommand, "ai": aiCommand}
+		"maps": mapsCommand, "mcp": mcpCommand, "ai": aiCommand}
 	if len(os.Args) > 1 && commands[os.Args[1]] != nil {
 		if err := commands[os.Args[1]](os.Args[2:], os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "lensd %s: %v\n", os.Args[1], err)

@@ -26,9 +26,9 @@ func lensdUser(line string, words ...string) (out string, err error) {
 }
 
 // startWithDashboard returns where the dashboard is, and a browser that is not logged in.
-func startWithDashboard(t *testing.T, p place) (l *lensd, address string, browser *http.Client) {
+func startWithDashboard(t *testing.T, p place, more ...string) (l *lensd, address string, browser *http.Client) {
 	t.Helper()
-	l = start(t, p, "-web-address", "127.0.0.1:0")
+	l = start(t, p, append(more, "-web-address", "127.0.0.1:0")...)
 	l.waitForLog(t, "msg=dashboard")
 	_, rest, _ := strings.Cut(l.log.String(), "msg=dashboard url=")
 	cookies, err := cookiejar.New(nil)
