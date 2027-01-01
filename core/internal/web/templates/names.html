@@ -17,7 +17,7 @@
 {{if .TooSlow}}
 <div class="empty"><h2>This took too long</h2><p>The server needs more time than a page may take to add up the numbers of so many hours. Choose a shorter time, or try again: the second time is often quicker.</p></div>
 {{else}}
-<p class="plain">{{number .Names.Count}} {{.Section.One}}{{if ne .Names.Count 1}}s{{end}}{{if .Names.Failed}}, {{number .Names.Failed}} failed{{end}}, since <time datetime="{{iso .Names.From}}">{{exact .Names.From}}</time>.
+<p class="plain">{{count .Names.Count .Section.One}}{{if .Names.Failed}}, {{number .Names.Failed}} failed{{end}}, since <time datetime="{{iso .Names.From}}">{{exact .Names.From}}</time>.
   {{if .Names.Day}}Of days more than 30 days ago only a whole day (UTC) is kept, so this has all of the first one.{{else}}Numbers are kept for each hour, so this begins with a full one.{{end}}
   {{if .CanSkip}}One that was due and did not run is not counted.{{else if eq .Section.Kind "request"}}A request fails when its status is 500 or more.{{end}}
   {{if not .Begins.IsZero}}The first number there is came in the hour from <time datetime="{{iso .Begins}}">{{exact .Begins}}</time>.{{end}}</p>

@@ -63,8 +63,14 @@ final class InstallCommand extends Command
             return self::FAILURE;
         }
         if (($problem = $lensd->problem()) !== null) {
-            $this->error($problem);
-            $this->sayHowToGetFolder();
+            $owner = $this->otherOwner($lensd);
+            if ($owner !== null) {
+                $this->error("lensd runs here as {$owner}. Run this command as that user:");
+                $this->line("  sudo -u {$owner} php artisan lens:install");
+            } else {
+                $this->error($problem);
+                $this->sayHowToGetFolder();
+            }
             $this->sayWithoutSudo('lens:install');
 
             return self::FAILURE;
@@ -83,6 +89,8 @@ final class InstallCommand extends Command
         }
         if (in_array($way, Starter::WAYS, true)) {
             $this->showHow($way, $path);
+        } elseif (! $isRunning) {
+            $this->line('To try it now: php artisan lens:start');
         }
         $this->sayWhereDashboardIs($lensd);
 
@@ -151,6 +159,15 @@ final class InstallCommand extends Command
         }
     }
 
+    /** The user of a lensd that runs, when it is another one. Without its folder that lensd could not start again. */
+    private function otherOwner(Lensd $lensd): ?string
+    {
+        $process = $lensd->process();
+        $user    = $process === null ? null : Processes::rights($process)['user'] ?? null;
+
+        return $user === null || $user === $this->me() ? null : $this->user($user);
+    }
+
     /** On a server that is in use, a page is often recorded before this command runs: the folder is the web server's then. */
     private function sayHowToGetFolder(): void
     {
@@ -160,7 +177,7 @@ final class InstallCommand extends Command
         }
         for ($place = $inbox; ! is_dir($place); $place = dirname($place));
         if (! is_writable($place) && filegroup($place) !== 0) {
-            $this->line('To put it right:');
+            $this->line('If lensd is to run as ' . $this->user(fileowner($place)) . ', run this command as that user. If it is to run as ' . $this->user($this->me()) . ':');
             $this->line('  sudo mkdir -p ' . escapeshellarg($inbox) . ' && ' . $this->share($inbox, filegroup($place)));
         }
     }
@@ -292,18 +309,12 @@ final class InstallCommand extends Command
         $this->newLine();
         if ($this->input->isInteractive()) {
             try {
-                $way = $this->choice('lensd does not run yet. What should keep it running? Nothing is changed: you get the text to use', [...Starter::WAYS, 'none']);
-                if ($way === 'none') {
-                    $this->line('To try it now: php artisan lens:start');
-                }
-
-                return $way;
+                return $this->choice('lensd does not run yet. What should keep it running? Nothing is changed: you get the text to use', [...Starter::WAYS, 'none']);
             } catch (MissingInputException) {
                 // no terminal, though nobody said --no-interaction
             }
         }
         $this->line('lensd does not run yet. To see how to keep it running: php artisan lens:install --start-with=systemd (or supervisor, or scheduler)');
-        $this->line('To try it now: php artisan lens:start');
 
         return 'none';
     }
@@ -318,7 +329,7 @@ final class InstallCommand extends Command
         $this->newLine();
         $this->line((new Starter($path ?? $base, $this->user($this->me())))->text($way));
         $this->newLine();
-        $this->line('After each deploy run: php artisan lens:install --no-interaction');
+        $this->line('After each deploy run, as ' . $this->user($this->me()) . ': php artisan lens:install --no-interaction');
     }
 
     /** Whether somebody can log in already is in lensd's database: the second line is right in both cases. */
@@ -326,7 +337,11 @@ final class InstallCommand extends Command
     {
         if (($address = $lensd->dashboard()) !== null) {
             $this->newLine();
-            $this->info("The dashboard, while lensd runs: {$address}");
+            if (($problem = $lensd->dashboardProblem()) !== null) {
+                $this->warn($problem);
+            } else {
+                $this->info("The dashboard, while lensd runs: {$address}");
+            }
             $this->line('To add a person who can log in, or to change a password: php artisan lens:user you@example.com');
         }
     }

@@ -145,8 +145,8 @@ func TestSearchWithoutTime(t *testing.T) {
 	}
 	s.searchTime = 0
 	path := searchFor("card")
-	s.wantWords(path, "Nothing found so far", "Not all that is kept was looked at", "Looked at 1 issues, back to those last seen", "and none has this",
-		"Looked at 1 requests, from the newest back to", "Looked at 1 jobs", "Looked at the names of requests in the numbers since", "Looked at the names of jobs in")
+	s.wantWords(path, "Nothing found so far", "Not all that is kept was looked at", "Looked at 1 issue, back to those last seen", "and none has this",
+		"Looked at 1 request, from the newest back to", "Looked at 1 job,", "Looked at the names of requests in the numbers since", "Looked at the names of jobs in")
 	page := s.get(path).text
 	var texts []string
 	for _, link := range regexp.MustCompile(`href="([^"]*)">Look further back`).FindAllStringSubmatch(page, -1) {
@@ -239,5 +239,5 @@ func TestTextInTheLatestGoesOn(t *testing.T) {
 		t.Errorf("going on leads to %q", got)
 	}
 	s.latestTime = 0
-	s.wantWords(path, "Looked at 1 requests", "Look further back")
+	s.wantWords(path, "Looked at 1 request,", "Look further back")
 }

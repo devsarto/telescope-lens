@@ -72,6 +72,14 @@ func number(n int64) string {
 	return digits
 }
 
+// count is such as "1 request" and "2 requests".
+func count(n int64, one string) string {
+	if n != 1 {
+		one += "s"
+	}
+	return number(n) + " " + one
+}
+
 // parts is a long name in two: the page shortens Start first, because End says more.
 type parts struct{ Start, End string }
 

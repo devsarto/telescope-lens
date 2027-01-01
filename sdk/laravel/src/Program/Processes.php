@@ -23,6 +23,27 @@ final class Processes
         return $text === '' ? [] : explode("\0", rtrim($text, "\0"));
     }
 
+    /** Whether it waits for connections on this port. Null when that cannot be seen: it belongs to another user. */
+    public static function listens(int $id, int $port): ?bool
+    {
+        if (($files = @scandir("/proc/{$id}/fd")) === false) {
+            return null;
+        }
+        $sockets = [];
+        foreach ($files as $file) {
+            $sockets[] = @readlink("/proc/{$id}/fd/{$file}");
+        }
+        // Of each connection: a number, the own address and port, the other one, and the state, where 0A is listening. The tenth is its socket.
+        foreach ([...@file("/proc/{$id}/net/tcp") ?: [], ...@file("/proc/{$id}/net/tcp6") ?: []] as $line) {
+            $parts = preg_split('/\s+/', trim($line));
+            if (str_ends_with($parts[1], sprintf(':%04X', $port)) && $parts[3] === '0A' && in_array("socket:[{$parts[9]}]", $sockets, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @return ?array{user: int, groups: list<int>} the first group is its own. Null when it has ended */
     public static function rights(int $id): ?array
     {

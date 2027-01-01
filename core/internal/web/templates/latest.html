@@ -27,7 +27,7 @@
 {{end}}
 {{if .Found.Cut}}
 <div class="cut" role="note">
-  <p>Looked at {{number .Found.Looked}} {{.Section.One}}s, {{if .From.IsZero}}from the newest{{else}}from {{exact .From}}{{end}} back to {{exact .Found.Older.Time}}{{if .Days}}{{else}}, and none is like this{{end}}. There can be more before that.</p>
+  <p>Looked at {{count .Found.Looked .Section.One}}, {{if .From.IsZero}}from the newest{{else}}from {{exact .From}}{{end}} back to {{exact .Found.Older.Time}}{{if .Days}}{{else}}, and none is like this{{end}}. There can be more before that.</p>
   {{if .HintAddress}}<p>By the numbers of each hour, look at the one from {{exact .Hint}}. <a href="{{.HintAddress}}">Go there</a></p>{{end}}
 </div>
 {{end}}

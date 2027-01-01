@@ -2,12 +2,17 @@
 
 ## [Unreleased] - 2.0
 
-2.0 is written from scratch and is not usable yet.
+2.0 is written from scratch. It has no release yet; [the guide](docs/server.md) says how to try it.
 
 ### Added
 
-- The Laravel SDK records requests and errors, on Laravel 11, 12 and 13. There is no program to read them yet.
+- The Laravel SDK records requests, errors, jobs, commands and scheduled tasks, on Laravel 11, 12 and 13.
 - Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
+- `lensd` stores them in a file of its own, and shows them on a dashboard with a login and search.
+- The dashboard has a page to set up alerts about new issues by Slack, mail or a webhook; `lensd connection` does too. With `LENS_WEB_URL` they have links.
+- `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
+  dashboard is taken.
+- [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed
 

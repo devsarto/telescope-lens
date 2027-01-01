@@ -32,6 +32,10 @@ final class Lensd
         if (! in_array($web, ['', 'off'], true) && preg_match('~^[^/\s]*:\d+$~', $web) !== 1) {
             return "LENS_WEB_ADDRESS is \"{$web}\". It must be an address and a port, such as 127.0.0.1:4881, or off.";
         }
+        $url = (string) ($this->config['web_url'] ?? '');
+        if ($url !== '' && preg_match('~^https?://[\pL\d._-]+(:\d+)?/?$~Du', $url) !== 1) {
+            return "LENS_WEB_URL is \"{$url}\". It must be like https://lens.example.com, with nothing after the name and the port.";
+        }
         if (($problem = (new Inbox($this->config['inbox']))->problem()) !== null) {
             return $problem;
         }
@@ -43,7 +47,10 @@ final class Lensd
     /** Without links: a deploy changes where they lead, and later deletes the release they led to. */
     public function inbox(): string
     {
-        return realpath($this->config['inbox']) ?: $this->config['inbox'];
+        $inbox = $this->config['inbox'];
+
+        // A user who may not look into the folder around it can still see where that one is.
+        return realpath($inbox) ?: (realpath(dirname($inbox)) ?: dirname($inbox)) . '/' . basename($inbox);
     }
 
     public function database(): string
@@ -75,11 +82,31 @@ final class Lensd
         return $address === 'off' ? null : 'http://' . preg_replace('~^(0\.0\.0\.0|\[::])?:~', '127.0.0.1:', $address);
     }
 
+    /** In words, why the dashboard is not there although lensd runs or could run, and what to do. Null: it is, or nobody can tell. */
+    public function dashboardProblem(): ?string
+    {
+        $address = substr((string) $this->dashboard(), strlen('http://'));
+        $process = $this->process();
+        if ($address === '' || ($process === null && $this->isRunning())) {
+            return null;   // turned off, or lensd is in another container
+        }
+        $port = (int) substr(strrchr($address, ':'), 1);
+        if ($process !== null) {
+            $hasPort = self::waitUntil(3, static fn (): bool => Processes::listens($process, $port) !== false);   // it can have begun just now
+            $why     = 'another program uses that port, or lensd may not';
+        } else {
+            $socket  = @stream_socket_server("tcp://{$address}", $code, $why);
+            $hasPort = $socket !== false;
+        }
+
+        return $hasPort ? null : "The dashboard cannot be at {$address}: {$why}. lensd records without it. Choose another port in .env, such as LENS_WEB_ADDRESS=127.0.0.1:" . ($port + 1) . ', and run: php artisan lens:install';
+    }
+
     /** @return list<string> what is not set is left to lensd */
     public function command(): array
     {
         $command = [$this->program(), '-inbox', $this->inbox(), '-db', $this->database()];
-        foreach (['port' => ['-port', ''], 'memory_mb' => ['-memory-mb', ''], 'keep_hours' => ['-keep', 'h']] as $key => [$flag, $unit]) {
+        foreach (['port' => ['-port', ''], 'web_url' => ['-web-url', ''], 'memory_mb' => ['-memory-mb', ''], 'keep_hours' => ['-keep', 'h']] as $key => [$flag, $unit]) {
             if (($value = (string) ($this->config[$key] ?? '')) !== '') {
                 array_push($command, $flag, $value . $unit);
             }

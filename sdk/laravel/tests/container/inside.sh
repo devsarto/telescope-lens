@@ -76,6 +76,19 @@ within 'the requests are not in lensd' 'stored 1 && stored 2'
 stop
 echo 'ok    a page was recorded before the installation'
 
+new_server dora 775   # she deploys, and lensd runs as the web server's user
+as www-data "php artisan lens:install -n --from=$from" || fail 'not installed'
+! as dora 'php artisan lens:install -n' || fail 'installed in a folder of www-data'
+says 'If lensd is to run as www-data, run this command as that user'
+as www-data 'php artisan lens:start --background' || fail 'not started'
+! as dora 'php artisan lens:install -n' || fail 'installed beside the lensd of www-data'
+says 'sudo -u www-data php artisan lens:install'
+! grep -q chown /tmp/out || fail 'it offers a command that takes the folder from a lensd that runs'
+as www-data 'php artisan lens:install -n' || fail 'not as www-data'
+says 'lensd runs, as process'
+stop
+echo 'ok    who deploys is told to run it as the user of lensd, and does not take its folder'
+
 new_server ben 2775   # what is made in storage gets the group www-data, and ben is not in it
 as ben "php artisan lens:install -n --from=$from" || fail 'not installed'
 says 'ben cannot read what it writes'

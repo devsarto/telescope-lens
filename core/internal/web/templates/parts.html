@@ -127,7 +127,7 @@
   <ul>{{range .}}<li>{{template "issue" .}}</li>{{end}}</ul>
 </div>{{end}}
 
-{{define "looked at issues"}}Looked at {{number .Looked}} issues, back to those last seen {{exact .Older.LastSeen}}{{if not .List}}, and none has this{{end}}.{{end}}
+{{define "looked at issues"}}Looked at {{count .Looked "issue"}}, back to those last seen {{exact .Older.LastSeen}}{{if not .List}}, and none has this{{end}}.{{end}}
 
 {{define "help"}}<p class="help">{{.Help}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">Read how (opens a new page)</a>{{end}}</p>{{end}}
 
