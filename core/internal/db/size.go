@@ -20,6 +20,10 @@ const batchRoom = 16 << 20
 // usualWAL is more than the -wal file has as long as nobody else reads the database.
 const usualWAL = 8 << 20
 
+// movedWAL is where SQLite moves the -wal file into the database: at 1,000 pages of 4 KB. It has more than that only
+// for one batch, or because another program reads.
+const movedWAL = 1000 * 4096
+
 // limit keeps the files under a size. From small to large:
 //   - target: deleting stops here
 //   - start: deleting starts here
@@ -42,7 +46,7 @@ func (l *limit) wall() int64   { return max(l.target(), l.stays.Load()) + 2*l.ro
 // Size is what the database takes on the disk, SQLite's two helper files included.
 func (f *File) Size() (int64, error) {
 	var size int64
-	for _, end := range []string{"", "-wal", "-shm"} {
+	for _, end := range []string{"-wal", "", "-shm"} {
 		n, err := sizeOf(f.path + end)
 		if err != nil {
 			return 0, err
@@ -63,21 +67,34 @@ func sizeOf(path string) (int64, error) {
 	return info.Size(), nil
 }
 
+// comingSize is what Size can become without another batch. When another program has finished reading, the long -wal
+// file is moved into the database, and for as long as that takes the disk has all of it twice.
+//
+// The -wal file is looked at first: if it is moved just then, it is counted once too often and not once too little.
+func (f *File) comingSize() (int64, error) {
+	wal, err := sizeOf(f.path + "-wal")
+	if err != nil {
+		return 0, err
+	}
+	size, err := f.Size()
+	return size + max(wal-movedWAL, 0), err
+}
+
 // MaxSize is the limit for Size.
 func (f *File) MaxSize() int64 { return f.limit.max }
 
 // CheckSize returns ErrTooLarge when there is no room for another batch.
 func (f *File) CheckSize() error {
-	size, err := f.Size()
+	size, err := f.comingSize()
 	if err == nil && size > f.limit.wall() {
-		err = fmt.Errorf("%w: it takes %d MB of %d MB", ErrTooLarge, size>>20, f.limit.max>>20)
+		err = fmt.Errorf("%w: it takes up to %d MB of %d MB", ErrTooLarge, size>>20, f.limit.max>>20)
 	}
 	return err
 }
 
 // MustShrink says that it is time to delete, until the data is no larger than Target.
 func (f *File) MustShrink() (bool, error) {
-	size, err := f.Size()
+	size, err := f.comingSize()
 	return size > f.limit.start(), err
 }
 
