@@ -1,0 +1,283 @@
+package web
+
+import (
+	"fmt"
+	"html"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"lensd/internal/event"
+	"lensd/internal/issue"
+)
+
+const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+func ref(n int) *int { return &n }
+
+// failedRequest began a minute ago.
+func failedRequest() event.Event {
+	return event.Event{ID: "a1", Kind: event.Request, Time: time.Now().Add(-time.Minute).UnixMilli(), Trace: traceID,
+		App: event.App{Release: "1.4.0", Environment: "production", SDK: event.SDK{Name: "lens-laravel", Version: "2"}}, Name: "GET /orders/{id}", Path: "/orders/7",
+		Outcome: event.Failed, Status: 500, Ms: 84.21, User: "42", Input: []byte(`{"coupon":"SPRING","card":"[redacted]"}`),
+		Errors: []event.Error{
+			{Class: `App\PaymentDeclined`, Message: "The card was declined", Frames: []event.Frame{
+				{File: "app/Gateway.php", Line: 88, Function: "Gateway::charge", InApp: true},
+				{File: "vendor/http/Client.php", Line: 310, Function: "Client::send"}, {File: "vendor/http/Pool.php", Line: 3, Function: "Pool::run"},
+				{File: "app/Checkout.php", Line: 41, Function: "Checkout::pay", InApp: true}}},
+			{Class: "TimeoutError", Message: "no answer", Cause: true, Frames: []event.Frame{{Function: "fsockopen"}}}},
+		Queries: []event.Query{{SQL: "select * from orders where id = ?", N: 1, Ms: 0.42}, {SQL: "select * from items where order_id = ?", N: 15, Ms: 30}, {SQL: "select sleep(1)", N: 1, Ms: 1000}},
+		Timeline: []event.Step{{Type: event.StepQuery, At: 3.1, Ms: 0.42, Ref: ref(0)}, {Type: "log", At: 7.5, Text: "warning: stock is low"},
+			{Type: event.StepError, At: 70.2, Ref: ref(0)}, {Type: "http", At: 80, Text: "GET https://api.example.com/rates 200"}}}
+}
+
+func browserError() event.Event {
+	return event.Event{ID: "b1", Kind: event.Failure, Time: time.Now().Add(-58 * time.Second).UnixMilli(), Trace: traceID, Path: "/checkout",
+		App:      event.App{SDK: event.SDK{Name: "sentry.javascript.browser", Version: "11"}},
+		Errors:   []event.Error{{Class: "TypeError", Message: "total is undefined", Frames: []event.Frame{{File: "https://shop.example.com/app.js", Line: 1, Column: 900, Function: "pay", InApp: true}}}},
+		Timeline: []event.Step{{Type: "click", At: -1500, Text: "button#pay"}}}
+}
+
+// address finds the issue of a class.
+func (s *site) address(class string) string {
+	s.t.Helper()
+	list, err := s.issues.List(s.t.Context(), issue.Open, issue.Position{}, 100)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, one := range list {
+		if one.Class == class {
+			return fmt.Sprintf("/issues/%d", one.ID)
+		}
+	}
+	s.t.Fatalf("no issue of %s", class)
+	return ""
+}
+
+var (
+	tags   = regexp.MustCompile(`<[^>]*>`)
+	spaces = regexp.MustCompile(`\s+`)
+)
+
+// words is the text of a page as somebody reads it.
+func words(page string) string {
+	return spaces.ReplaceAllString(html.UnescapeString(tags.ReplaceAllString(page, " ")), " ")
+}
+
+func (s *site) wantWords(path string, want ...string) {
+	s.t.Helper()
+	a := s.get(path)
+	page := words(a.text)
+	if a.StatusCode != 200 {
+		s.t.Errorf("%s: %d", path, a.StatusCode)
+	}
+	for _, text := range want {
+		if !strings.Contains(page, text) {
+			s.t.Errorf("%s: no %q in\n%s", path, text, page)
+		}
+	}
+}
+
+func TestIssueOfARequest(t *testing.T) {
+	s := loggedIn(t)
+	s.put(failedRequest())
+	s.put(browserError())
+	s.wantWords(s.address(`App\PaymentDeclined`),
+		"The card was declined", "1 time", "The newest error of the 1 that is kept",
+		"Gateway::charge app/Gateway.php:88", "2 calls outside your code", "Checkout::pay", "Caused by TimeoutError", "no answer", "fsockopen part of the language",
+		"Request GET /orders/{id}", "Path /orders/7", "Status 500", "Took 84 ms", "User 42", "Release 1.4.0", "Environment production", `"card": "[redacted]"`,
+		"3.1 ms query select * from orders where id = ? 0.42 ms", "log warning: stock is low", `70 ms error App\PaymentDeclined: The card was declined this error`, "GET https://api.example.com/rates 200",
+		"17 in 1.03 s", "select * from items where order_id = ? repeated 15 2 ms 30 ms", "select sleep(1) slow 1 1 s",
+		"In the browser TypeError total is undefined 2 s after")
+}
+
+func TestIssueOfABrowser(t *testing.T) {
+	s := loggedIn(t)
+	s.put(failedRequest())
+	s.put(browserError())
+	path := s.address("TypeError")
+	s.wantWords(path, "total is undefined", "Calls in the browser", "pay https://shop.example.com/app.js:1:900", "Path /checkout", "In a visitor's browser",
+		"-1.5 s click button#pay", `On the server App\PaymentDeclined The card was declined 2 s before`,
+		"On the server: GET /orders/{id}", "500 after 84 ms", "warning: stock is low", "select sleep(1)")
+	// The two issues lead to each other.
+	for _, class := range []string{"TypeError", `App\PaymentDeclined`} {
+		found := regexp.MustCompile(`<a class="code" href="([^"]*)"`).FindStringSubmatch(s.get(s.address(class)).text)
+		if found == nil {
+			t.Fatalf("%s has no link", class)
+		}
+		if a := s.get(html.UnescapeString(found[1])); a.StatusCode != 200 || strings.HasPrefix(found[1], s.address(class)+"?") {
+			t.Errorf("%s leads to %s: %d", class, found[1], a.StatusCode)
+		}
+	}
+}
+
+// The request went well: there is no error to link, but its timeline helps.
+func TestBrowserErrorAfterAGoodRequest(t *testing.T) {
+	s := loggedIn(t)
+	request := failedRequest()
+	request.Errors, request.Outcome, request.Status = nil, event.OK, 200
+	request.Timeline = request.Timeline[:2]
+	s.put(request)
+	s.put(browserError())
+	s.wantWords(s.address("TypeError"), "On the server GET /orders/{id} 200 after 84 ms", "On the server: GET /orders/{id}", "warning: stock is low")
+}
+
+func TestWhatIsMissingIsSaid(t *testing.T) {
+	s := loggedIn(t)
+	s.put(failedRequest())
+	if _, err := s.store.Exec("DELETE FROM events WHERE kind = 'request'"); err != nil {
+		t.Fatal(err)
+	}
+	s.wantWords(s.address(`App\PaymentDeclined`), "The request itself was deleted", "Request GET /orders/{id}", "deleted with the message", "Nothing else that is kept has the same trace")
+
+	bare := event.Event{ID: "c", Kind: event.Failure, Time: time.Now().UnixMilli(), Errors: []event.Error{{Class: "Bare"}}}
+	s.put(bare)
+	s.wantWords(s.address("Bare"), "It has no message", "It came without its calls", "Outside a request", "came without a trace", "Nothing was recorded")
+
+	dropped := failedRequest()
+	dropped.ID, dropped.Errors[0].Class, dropped.DetailsDropped = "d", "Dropped", true
+	dropped.Timeline, dropped.Queries, dropped.Input = nil, nil, nil
+	s.put(dropped)
+	s.wantWords(s.address("Dropped"), "left out, because the message was too large", "It can have been too large")
+
+	if _, err := s.store.Exec("DELETE FROM events"); err != nil {
+		t.Fatal(err)
+	}
+	s.wantWords(s.address("Bare"), "No single error of this issue is kept")
+}
+
+func TestOlderAndNewer(t *testing.T) {
+	s := loggedIn(t)
+	for n := range 3 {
+		s.happen("Failure", fmt.Sprintf("try %d", n), time.Duration(10-n)*time.Minute)
+	}
+	path := s.address("Failure")
+	beside := func(rel string) string {
+		found := regexp.MustCompile(`href="([^"]*)" rel="` + rel + `"`).FindStringSubmatch(s.get(path).text)
+		if found == nil {
+			return ""
+		}
+		return html.UnescapeString(found[1])
+	}
+	for _, text := range []string{"try 2", "try 1", "try 0"} {
+		s.wantWords(path, text)
+		if older := beside("next"); older != "" {
+			path = older
+		} else if text != "try 0" {
+			t.Fatalf("nothing older than %q", text)
+		}
+	}
+	if newer := beside("prev"); newer == "" {
+		t.Error("nothing newer than the oldest")
+	} else {
+		s.wantWords(newer, "try 1", "Error 2 of the 3")
+	}
+	for _, bad := range []string{"/issues/0", "/issues/x", "/issues/99999999999999999999", s.address("Failure") + "?error=9999", s.address("Failure") + "?error=x"} {
+		if a := s.get(bad); a.StatusCode != 404 {
+			t.Errorf("%s: %d", bad, a.StatusCode)
+		}
+	}
+}
+
+func TestResolveAndOpenAgain(t *testing.T) {
+	s := loggedIn(t)
+	s.happen("Failure", "", time.Minute)
+	path := s.address("Failure")
+	press := func(what string) {
+		t.Helper()
+		if a := s.send("POST", path+what, url.Values{}); a.StatusCode != 303 || a.Header.Get("Location") != path {
+			t.Errorf("%s: %d to %q", what, a.StatusCode, a.Header.Get("Location"))
+		}
+	}
+	press("/resolve")
+	s.wantWords(path, "Status Resolved", "Open again")
+	press("/reopen")
+	s.wantWords(path, "Status Open", "Resolve")
+	if a := s.send("POST", "/issues/999/resolve", url.Values{}); a.StatusCode != 404 {
+		t.Errorf("another issue: %d", a.StatusCode)
+	}
+	if a := s.get(path + "/resolve"); a.StatusCode != 404 {
+		t.Errorf("a link can resolve: %d", a.StatusCode)
+	}
+	s.cookie = nil
+	s.wantOut(s.send("POST", path+"/resolve", url.Values{}))
+	s.login()
+	s.wantWords(path, "Status Open")
+}
+
+func TestHostileIssue(t *testing.T) {
+	s := loggedIn(t)
+	hostile := "</pre></details><script>alert(1)</script>\"'\x00\u202e{{.}}"
+	e := failedRequest()
+	e.Name, e.Path, e.User, e.App.Release, e.App.Environment, e.App.SDK.Name = hostile, hostile, hostile, hostile, hostile, hostile
+	e.Input = []byte(`{"</pre><script>alert(1)</script>":"\u202e"}`)
+	e.Errors[0] = event.Error{Class: hostile, Message: hostile, Frames: []event.Frame{{File: hostile, Function: hostile, InApp: true}}}
+	e.Queries[0].SQL = hostile
+	e.Timeline[1] = event.Step{Type: event.StepType(hostile), Text: hostile}
+	s.put(e)
+	b := browserError()
+	b.Errors[0].Message = hostile
+	s.put(b)
+	for _, class := range []string{hostile, "TypeError"} {
+		page := s.get(s.address(class)).text
+		if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Count(page, "<details") != strings.Count(page, "</details>") || strings.Count(page, "<pre") != strings.Count(page, "</pre>") {
+			t.Errorf("not escaped:\n%s", page)
+		}
+	}
+}
+
+// The examples of the message format are all that an SDK may send.
+func TestEveryExampleHasAPage(t *testing.T) {
+	s := loggedIn(t)
+	paths, err := filepath.Glob("../../../protocol/valid/*.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no examples: %v", err)
+	}
+	for _, path := range paths {
+		line, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := event.Parse(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.put(e)
+	}
+	list, err := s.issues.List(t.Context(), issue.Open, issue.Position{}, 100)
+	if err != nil || len(list) < 3 {
+		t.Fatalf("%d issues %v", len(list), err)
+	}
+	for _, one := range list {
+		s.wantWords(fmt.Sprintf("/issues/%d", one.ID), "Calls", "What happened")
+	}
+}
+
+func TestLongListsAreFolded(t *testing.T) {
+	s := loggedIn(t)
+	e := failedRequest()
+	e.Errors[0].Frames, e.Queries, e.Timeline = nil, nil, nil
+	for n := range 100 {
+		e.Errors[0].Frames = append(e.Errors[0].Frames, event.Frame{File: fmt.Sprint("f", n), InApp: true})
+		e.Queries = append(e.Queries, event.Query{SQL: strings.Repeat("é", 200), N: 1})
+		e.Timeline = append(e.Timeline, event.Step{Type: event.StepQuery, At: float64(n), Ref: ref(n)})
+	}
+	e.Timeline = append(e.Timeline, event.Step{Type: event.StepError, At: 100, Ref: ref(0)})
+	for n := range 30 {
+		e.Timeline = append(e.Timeline, event.Step{Type: "log", At: float64(101 + n), Text: "after"})
+	}
+	s.put(e)
+	s.wantWords(s.address(`App\PaymentDeclined`), "Show 70 more", "Show 60 earlier", "Show 21 later", "Show 85 more")
+}
+
+func TestTook(t *testing.T) {
+	for ms, want := range map[float64]string{0: "0 ms", 0.426: "0.43 ms", 84.21: "84 ms", 1030: "1.03 s", 59_990: "59.99 s", 3_723_000: "1h2m3s"} {
+		if got := took(ms); got != want {
+			t.Errorf("%v: %s, want %s", ms, got, want)
+		}
+	}
+}

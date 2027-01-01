@@ -1,0 +1,238 @@
+package web
+
+import (
+	"encoding/json/jsontext"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"lensd/internal/event"
+)
+
+// This file turns a message into what its page shows. Nothing here reads the database.
+
+// What a page shows at first. The rest of a long list is there too, folded.
+const (
+	framesAtFirst  = 30
+	stepsAtFirst   = 40
+	queriesAtFirst = 15
+	inputAtFirst   = 1500 // bytes
+	stepText       = 240  // bytes of a statement in the timeline; the list of queries has all of it
+)
+
+// A statement that runs so often in one piece of work is mostly one in a loop, and one that takes so long is slow.
+const (
+	repeatedFrom = 5
+	slowFrom     = 100 // ms, of one run
+)
+
+// fact is one line about a piece of work.
+type fact struct {
+	Name, Value string
+	IsCode      bool
+}
+
+var kindNames = map[event.Kind]string{event.Request: "request", event.Job: "job", event.Command: "command", event.Cron: "cron run", event.Failure: "error"}
+
+func nameOf(kind event.Kind) string { return kindNames[kind] }
+
+// facts leaves out what the message does not have.
+func facts(e event.Event) []fact {
+	name := nameOf(e.Kind)
+	list := []fact{{Name: strings.ToUpper(name[:1]) + name[1:], Value: e.Name, IsCode: true}, {Name: "Path", Value: e.Path, IsCode: true}}
+	if e.Status != 0 {
+		list = append(list, fact{Name: "Status", Value: strconv.Itoa(e.Status)})
+	}
+	if e.Outcome != "" { // an error on its own has none, and no time
+		list = append(list, fact{Name: "Took", Value: took(e.Ms)})
+	}
+	if e.Time != 0 {
+		list = append(list, fact{Name: "Began", Value: exact(time.UnixMilli(e.Time))})
+	}
+	list = append(list, fact{Name: "User", Value: e.User}, fact{Name: "Release", Value: e.App.Release}, fact{Name: "Environment", Value: e.App.Environment},
+		fact{Name: "Recorded by", Value: strings.TrimSpace(e.App.SDK.Name + " " + e.App.SDK.Version)})
+	return slices.DeleteFunc(list, func(f fact) bool { return f.Value == "" })
+}
+
+type input struct {
+	Text   string
+	IsLong bool
+}
+
+func newInput(e event.Event) *input {
+	if len(e.Input) == 0 {
+		return nil
+	}
+	text := slices.Clone(e.Input)
+	if text.Indent(jsontext.WithIndent("  ")) != nil {
+		text = e.Input
+	}
+	return &input{Text: string(text), IsLong: len(text) > inputAtFirst}
+}
+
+// work is one request, job, command or cron run.
+type work struct {
+	Kind, Name string
+	Result     string
+	Issue      string // the address of its error, or nothing
+	Facts      []fact
+	Input      *input
+	Activity   activity
+}
+
+// newWork marks the error this in the timeline, when there is one.
+func newWork(e event.Event, this event.Error) work {
+	return work{Kind: nameOf(e.Kind), Name: e.Name, Result: result(e), Facts: facts(e), Input: newInput(e),
+		Activity: newActivity("server-query-", e.Errors, e.Queries, e.Timeline, e.DetailsDropped, this)}
+}
+
+// stack is one error of a chain with its calls.
+type stack struct {
+	Class, Message string
+	IsCause        bool
+	Groups, Rest   []frameGroup
+	RestCount      int
+}
+
+// frameGroup is a run of frames that are all the application's own, or all others.
+type frameGroup struct {
+	Own    bool
+	Open   bool // others, shown all the same: there is no own frame
+	Frames []event.Frame
+}
+
+func stacks(chain []event.Error) []stack {
+	list := make([]stack, len(chain))
+	for i, e := range chain {
+		first := min(len(e.Frames), framesAtFirst)
+		list[i] = stack{Class: e.Class, Message: e.Message, IsCause: i > 0, RestCount: len(e.Frames) - first,
+			Groups: groupFrames(e.Frames[:first]), Rest: groupFrames(e.Frames[first:])}
+		hasOwn := slices.ContainsFunc(e.Frames, func(f event.Frame) bool { return f.InApp })
+		if !hasOwn && first > 0 {
+			list[i].Groups[0].Open = true
+		}
+	}
+	return list
+}
+
+func groupFrames(frames []event.Frame) []frameGroup {
+	var groups []frameGroup
+	for i, f := range frames {
+		if i == 0 || f.InApp != frames[i-1].InApp {
+			groups = append(groups, frameGroup{Own: f.InApp})
+		}
+		last := &groups[len(groups)-1]
+		last.Frames = append(last.Frames, f)
+	}
+	return groups
+}
+
+// activity is what happened during a piece of work.
+type activity struct {
+	ID             string // comes before the number of a query in its address: a page can have two of these
+	Earlier, Later []step // folded; the steps near the error are between them
+	Steps          []step
+	Queries        []query // those that took the most time first
+	MoreQueries    []query
+	Runs           int
+	QueryTime      string
+	Dropped        bool
+}
+
+type step struct {
+	At     string
+	Took   string
+	Type   string
+	Text   string
+	Query  string // the address of the statement in the list
+	IsThis bool   // the error this page is about
+	IsBad  bool
+}
+
+type query struct {
+	ID       string
+	SQL      string
+	Times    int64
+	Total    string
+	Each     string
+	Slow     bool
+	Repeated bool
+}
+
+func newActivity(id string, errors []event.Error, queries []event.Query, timeline []event.Step, dropped bool, this event.Error) activity {
+	a := activity{ID: id, Dropped: dropped}
+	a.addQueries(queries)
+	steps := make([]step, len(timeline))
+	middle := len(timeline)
+	for i, s := range timeline {
+		steps[i] = step{At: offset(s.At), Type: string(s.Type), Text: s.Text}
+		if s.Ms > 0 {
+			steps[i].Took = took(s.Ms)
+		}
+		switch {
+		case s.Ref == nil:
+		case s.Type == event.StepQuery && *s.Ref < len(queries):
+			steps[i].Text, steps[i].Query = shorten(queries[*s.Ref].SQL), "#"+a.ID+strconv.Itoa(*s.Ref)
+		case s.Type == event.StepError && *s.Ref < len(errors):
+			e := errors[*s.Ref]
+			steps[i].Text, steps[i].IsBad = strings.TrimSuffix(e.Class+": "+e.Message, ": "), true
+			if middle == len(timeline) && e.Class == this.Class && e.Message == this.Message {
+				steps[i].IsThis, middle = true, i
+			}
+		}
+	}
+	// Most of what is shown comes before the error.
+	from, to := max(0, middle-stepsAtFirst), min(len(steps), middle+stepsAtFirst/4)
+	a.Earlier, a.Steps, a.Later = steps[:from], steps[from:to], steps[to:]
+	return a
+}
+
+func (a *activity) addQueries(queries []event.Query) {
+	type ranked struct {
+		query
+		ms float64
+	}
+	all := make([]ranked, len(queries))
+	total := 0.0
+	for i, q := range queries {
+		each := q.Ms / float64(max(1, q.N))
+		all[i] = ranked{query{ID: a.ID + strconv.Itoa(i), SQL: q.SQL, Times: int64(q.N), Total: took(q.Ms), Each: took(each),
+			Slow: each >= slowFrom, Repeated: q.N >= repeatedFrom}, q.Ms}
+		a.Runs += q.N
+		total += q.Ms
+	}
+	a.QueryTime = took(total)
+	slices.SortStableFunc(all, func(x, y ranked) int {
+		switch {
+		case x.ms > y.ms:
+			return -1
+		case x.ms < y.ms:
+			return 1
+		}
+		return 0
+	})
+	for i, q := range all {
+		if i < queriesAtFirst {
+			a.Queries = append(a.Queries, q.query)
+		} else {
+			a.MoreQueries = append(a.MoreQueries, q.query)
+		}
+	}
+}
+
+// offset is a place in time, from when the work began. An error in a browser has its steps before it.
+func offset(ms float64) string {
+	if ms < 0 {
+		return "-" + took(-ms)
+	}
+	return took(ms)
+}
+
+// shorten never cuts inside a character.
+func shorten(text string) string {
+	if len(text) <= stepText {
+		return text
+	}
+	return strings.ToValidUTF8(text[:stepText], "") + "…"
+}

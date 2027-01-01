@@ -34,16 +34,18 @@ type Web struct {
 	log      *slog.Logger
 	issues   *issue.Issues
 	traces   *trace.Trace
+	changes  *issue.Issues // writes; the two above only read
 
 	failed      *client.PerMinute
 	checking    chan struct{} // holds one: a password is being checked
 	connections atomic.Int64
 }
 
-// New makes the dashboard. Everything is read through reader, the features too; writer is for users and sessions.
-func New(settings Settings, reader, writer *sql.DB, log *slog.Logger, issues *issue.Issues, traces *trace.Trace) *Web {
+// New makes the dashboard. Pages are read through reader. writer is for users, sessions and what somebody changes.
+func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 	return &Web{
-		settings: settings, reader: reader, writer: writer, log: log, issues: issues, traces: traces,
+		settings: settings, reader: reader, writer: writer, log: log,
+		issues: issue.New(reader), traces: trace.New(reader), changes: issue.New(writer),
 		failed:   client.NewPerMinute(maxFailed),
 		checking: make(chan struct{}, 1),
 	}
@@ -59,6 +61,9 @@ func (w *Web) routes() http.Handler {
 		http.Redirect(rw, r, "/issues", http.StatusSeeOther)
 	})
 	routes.HandleFunc("GET /issues", w.page(w.listIssues))
+	routes.HandleFunc("GET /issues/{id}", w.page(w.showIssue))
+	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))
+	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
 	return withHeaders(http.NewCrossOriginProtection().Handler(routes))
 }

@@ -40,7 +40,9 @@ type Issue struct {
 // Occurrence is one time an issue happened: what its page shows. The message it came from has more, but is
 // deleted sooner. An error that came on its own has no other page, so its timeline is here.
 type Occurrence struct {
-	MessageID string     `json:"-"` // these three have a column of their own
+	ID        int64      `json:"-"` // these five have a column of their own
+	IssueID   int64      `json:"-"`
+	MessageID string     `json:"-"`
 	Trace     string     `json:"-"`
 	Time      time.Time  `json:"-"`
 	Kind      event.Kind `json:"kind"`
@@ -52,6 +54,8 @@ type Occurrence struct {
 	Errors   []event.Error `json:"errors"`
 	Queries  []event.Query `json:"queries"` // what the timeline points to
 	Timeline []event.Step  `json:"timeline"`
+	// DetailsDropped is the message's: see event.Event.
+	DetailsDropped bool `json:"details_dropped"`
 }
 
 type Issues struct{ db *sql.DB }
@@ -102,7 +106,7 @@ func happenings(e *event.Event) []happening {
 
 func (h happening) occurrence() Occurrence {
 	e := h.in
-	o := Occurrence{Kind: e.Kind, Name: e.Name, Path: e.Path, User: e.User, App: e.App, Errors: h.errors}
+	o := Occurrence{Kind: e.Kind, Name: e.Name, Path: e.Path, User: e.User, App: e.App, Errors: h.errors, DetailsDropped: e.DetailsDropped}
 	if e.Kind == event.Failure {
 		o.Queries, o.Timeline = e.Queries, h.timeline()
 	}

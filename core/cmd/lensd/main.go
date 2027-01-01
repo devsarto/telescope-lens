@@ -93,7 +93,7 @@ func run(s settings, log *slog.Logger) error {
 	box := inbox.New(s.inbox, store, log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
 	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser()},
-		reader, store, log, issue.New(reader), trace.New(reader))
+		reader, store, log)
 	sources := []intake.Source{box, remote}
 
 	// The limits are asked back from Go, to show what is really in use.

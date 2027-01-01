@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"lensd/internal/db"
-	"lensd/internal/issue"
-	"lensd/internal/trace"
 )
 
 const (
@@ -48,7 +46,7 @@ func newSite(t *testing.T) *site {
 	}
 	t.Cleanup(func() { reader.Close() })
 	w := New(Settings{Inbox: "/srv/shop/inbox", AddUser: "lensd user -db /srv/lens.sqlite you@example.com"},
-		reader, store, slog.New(slog.DiscardHandler), issue.New(reader), trace.New(reader))
+		reader, store, slog.New(slog.DiscardHandler))
 	return &site{Web: w, t: t, store: store, routes: w.routes()}
 }
 
