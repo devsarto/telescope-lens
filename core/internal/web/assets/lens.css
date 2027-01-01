@@ -266,6 +266,7 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .notice.bad b { color: var(--bad); }
 .help, .note { max-width: 65ch; }
 .help + p { max-width: 65ch; margin-top: var(--gap); }
+.help + :is(.state, .notice) { margin-top: calc(var(--gap) * 2); }
 .note { color: var(--quiet); font-size: var(--size-small); margin-top: calc(var(--gap) / 2); }
 .form { max-width: 32rem; }
 .form > .notice { margin-top: calc(var(--gap) * 2); }

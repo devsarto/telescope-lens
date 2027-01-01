@@ -28,7 +28,10 @@
       <option value="">Choose one</option>
       {{range $page.Kinds}}<option value="{{.Name}}"{{if eq .Name $kind}} selected{{end}}>{{.Title}}</option>{{end}}
     </select>
-    <p class="note" id="about-kind">{{range $page.Kinds}}{{.Title}}: {{.Help}} {{end}}For a model on this server or in your own network, such as with Ollama, use the command <code class="code">lensd ai set</code> on the server: this page refuses such an address.</p>
+    <div id="about-kind">
+      {{range $page.Kinds}}<p class="note"><b>{{.Title}}:</b> {{.Help}}</p>{{end}}
+      <p class="note"><b>A model on this server or in your own network</b>, such as with Ollama: use the command <code class="code">lensd ai set</code> on the server. This page refuses such an address.</p>
+    </div>
     <label for="address">Address</label>
     <input id="address" name="address" value="{{.Address}}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="about-address">
     <p class="note" id="about-address">{{if .AddressLost}}Enter this again: what you typed here was not kept. {{end}}Leave it empty for that of {{range $n, $k := $page.Kinds}}{{if $n}} or {{end}}{{if eq .Name "openai"}}OpenAI{{else}}{{.Title}}{{end}}{{end}} itself.</p>
