@@ -1,7 +1,8 @@
 <?php
 
 // What one worker needs for 10,000 small jobs: jobs.php folder-of-the-application. With and without Lens: LENS_ENABLED=false.
-// The jobs are in the application's database, which is SQLite in a new application.
+// The application is one that ../real-app/make.sh made. Put its database in memory, or the disk is all that is measured:
+// cp database/database.sqlite /dev/shm/jobs.sqlite; export DB_DATABASE=/dev/shm/jobs.sqlite LOG_CHANNEL=null
 
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Queue\Events\JobProcessed;
