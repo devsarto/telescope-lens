@@ -29,7 +29,9 @@ func text(n alert.Notice) string {
 
 func line(i alert.Issue) string {
 	what := "New issue"
-	if i.CameBack {
+	if i.Reached {
+		what = connect.Reached(i, connect.Code(i.Environment, maxShort))
+	} else if i.CameBack {
 		what = "Came back"
 	}
 	line := what + ": " + connect.Code(connect.Title(i), maxTitle)
@@ -41,6 +43,9 @@ func line(i alert.Issue) string {
 	}
 	if i.Release != "" {
 		line += ", release " + connect.Code(i.Release, maxShort)
+	}
+	if i.Reached {
+		line += ", " + connect.Known(i)
 	}
 	if i.Link != "" {
 		line += " " + i.Link

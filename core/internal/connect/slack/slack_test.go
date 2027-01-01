@@ -42,8 +42,10 @@ var (
 )
 
 func TestWhatIsSent(t *testing.T) {
-	bare := new1
+	bare, reached, nowhere := new1, new1, back2
 	bare.Link = ""
+	reached.Reached, reached.FirstSeen = true, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	nowhere.Reached, nowhere.FirstSeen = true, reached.FirstSeen
 	for want, n := range map[string]alert.Notice{
 		"*New issue*\n`Declined: no card`\nin `app/Pay.php:12`, on `production`, release `1.4.2`, once\n<https://lens.test/issues/7|Open it in Lens>": {Issues: []alert.Issue{new1}},
 		"*New issue*\n`Declined: no card`\nin `app/Pay.php:12`, on `production`, release `1.4.2`, once":                                               {Issues: []alert.Issue{bare}},
@@ -53,6 +55,10 @@ func TestWhatIsSent(t *testing.T) {
 			"• Came back: `TypeError`, 41 times, <https://lens.test/issues/8|open>": {Issues: []alert.Issue{bare, back2}},
 		"*38 issues are new or came back*\n• Came back: `TypeError`, 41 times, <https://lens.test/issues/8|open>\n" +
 			"and 37 more: <https://lens.test/issues|open all>": {Issues: []alert.Issue{back2}, More: 37, Link: "https://lens.test/issues"},
+		"*A known issue has reached `production`*\n`Declined: no card`\nin `app/Pay.php:12`, on `production`, release `1.4.2`, known since 1 Dec 2026, 10:00 UTC, once\n<https://lens.test/issues/7|Open it in Lens>": {Issues: []alert.Issue{reached}},
+		"*2 issues are new, came back or reached another environment*\n" +
+			"• New: `Declined: no card`, in `app/Pay.php:12`, on `production`, release `1.4.2`, once\n" +
+			"• A known issue has reached an unknown environment: `TypeError`, known since 1 Dec 2026, 10:00 UTC and was resolved, 41 times, <https://lens.test/issues/8|open>": {Issues: []alert.Issue{bare, nowhere}},
 	} {
 		var got map[string]any
 		if err := standIn(t, 200, "ok", &got).Send(t.Context(), n); err != nil {
@@ -74,6 +80,10 @@ func TestTextFromAnApplicationIsHarmless(t *testing.T) {
 			strings.Count(got, "\n") != lines-1 || strings.Count(got, "`") != 8*len(n.Issues) {
 			t.Errorf("got %s", got)
 		}
+	}
+	issue.Reached = true
+	if got := text(alert.Notice{Issues: []alert.Issue{issue}}); strings.Count(got, "<") != 1 || strings.Count(got, "\n") != 3 || strings.Count(got, "`") != 10 {
+		t.Errorf("one that reached an environment: got %s", got)
 	}
 }
 

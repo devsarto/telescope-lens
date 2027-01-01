@@ -1,6 +1,8 @@
 package connect
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -37,4 +39,30 @@ func Title(i alert.Issue) string {
 		return i.Class
 	}
 	return i.Class + ": " + i.Message
+}
+
+// Many is the first line for several issues.
+func Many(n alert.Notice) string {
+	what := "are new or came back"
+	if slices.ContainsFunc(n.Issues, func(i alert.Issue) bool { return i.Reached }) {
+		what = "are new, came back or reached another environment"
+	}
+	return fmt.Sprintf("%d issues %s", len(n.Issues)+n.More, what)
+}
+
+// Reached says it of an issue that is Reached. environment is already harmless where it is shown.
+func Reached(i alert.Issue, environment string) string {
+	if i.Environment == "" {
+		environment = "an unknown environment"
+	}
+	return "A known issue has reached " + environment
+}
+
+// Known says since when it is known.
+func Known(i alert.Issue) string {
+	text := "known since " + moment(i.FirstSeen)
+	if i.CameBack {
+		text += " and was resolved"
+	}
+	return text
 }

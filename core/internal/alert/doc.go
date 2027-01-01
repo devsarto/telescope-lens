@@ -1,4 +1,5 @@
-// Package alert tells people when a new issue appears, or a resolved one comes back. It keeps the connections that a
+// Package alert tells people when a new issue appears, a resolved one comes back, or a known one reaches an environment
+// that they chose. It keeps the connections that a
 // person has set up, such as a channel of Slack, and an outbox for each.
 //
 // A notice is first written to the outbox, in the same transaction as the error, and sent later. So a slow or dead
@@ -18,8 +19,11 @@
 // and its quiet hours. One without rules hears of everything at any time, and so does one whose rules cannot be read.
 // rules.go has them. They are no language: no conditions, no "or", no priorities.
 //   - Which issues it hears of is decided when they are stored. An issue without an environment is told whatever was
-//     chosen: nobody would know that it was left out. An issue is news once, so one that began in another environment is
-//     not told when it comes to a chosen one.
+//     chosen: nobody would know that it was left out.
+//   - One that is known is told as Reached when it happens for the first time in a chosen environment, and never happened
+//     in another chosen one or in an unknown one: then it was told as new. So each connection hears of it once. It counts
+//     as new for a connection that hears of new issues only. What is chosen later does not bring up issues of before.
+//   - An issue from before its environments were noted (see issue) is never told as Reached.
 //   - Quiet hours hold back sending only. What waits is in the outbox as always, so a restart changes nothing, and it
 //     comes as one notice afterwards. The 24 hours do not run in quiet hours, and begin again when the rules are changed.
 //     The limit of 1,000 stays, and what is over it is counted as given up.

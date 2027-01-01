@@ -70,6 +70,7 @@ type notice struct {
 		Environment string `json:"environment"`
 		Release     string `json:"release"`
 		CameBack    bool   `json:"came_back"`
+		Reached     bool   `json:"reached"`
 		Link        string `json:"link"`
 	} `json:"issues"`
 	More int `json:"more"`

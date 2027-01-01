@@ -134,15 +134,33 @@ func (q QuietHours) checked() (QuietHours, error) {
 	return QuietHours{From: from.Format(clockLayout), To: to.Format(clockLayout)}, nil
 }
 
-// hears says whether an issue is told. One that does not say its environment is: nobody would know that it was left out.
-func (r Rules) hears(i Issue) bool {
-	if r.News == NewOnly && i.CameBack || r.News == BackOnly && !i.CameBack {
-		return false
+// heard is an issue as it is told, with an environment that was chosen, or false when it is not told.
+func (r Rules) heard(i Issue) (Issue, bool) {
+	isNew := !i.CameBack && len(i.Before) == 0
+	if len(r.Environments) > 0 {
+		at, ok := r.chosenOf(append([]Seen{{i.Environment, i.Release}}, i.AlsoIn...))
+		if !ok {
+			return i, false
+		}
+		i.Environment, i.Release = at.Environment, at.Release
+		i.Reached = len(i.Before) > 0 && !slices.ContainsFunc(i.Before, r.chose)
 	}
-	chosen := func(name string) bool {
-		return name == "" || slices.ContainsFunc(r.Environments, func(one string) bool { return strings.EqualFold(one, name) })
+	return i, r.News != BackOnly && (isNew || i.Reached) || r.News != NewOnly && i.CameBack
+}
+
+// chose is true for an error that does not say its environment: nobody would know that it was left out.
+func (r Rules) chose(environment string) bool {
+	return environment == "" || slices.ContainsFunc(r.Environments, func(one string) bool { return strings.EqualFold(one, environment) })
+}
+
+// chosenOf is the first that was chosen. One with a name says more, so it comes before one without.
+func (r Rules) chosenOf(all []Seen) (at Seen, ok bool) {
+	for _, one := range all {
+		if r.chose(one.Environment) && (!ok || at.Environment == "") {
+			at, ok = one, true
+		}
 	}
-	return len(r.Environments) == 0 || chosen(i.Environment) || slices.ContainsFunc(i.AlsoIn, chosen)
+	return at, ok
 }
 
 func (r Rules) repeat(secrets map[string]string) bool {

@@ -293,7 +293,8 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
 
 ### Alerts
 
-`lensd` can tell people about a new issue, and about one that was resolved and came back. There are three kinds:
+`lensd` can tell people about a new issue, about one that was resolved and came back, and about one that reached an
+environment that they chose, such as `production`. There are three kinds:
 `slack`, `mail` and `webhook`. Add one on the page "Connections" of the dashboard, which says what it needs and can send a
 test.
 
@@ -301,8 +302,10 @@ test.
 page:
 
 - New issues, those that came back, or both.
-- The environments, such as `production`. Empty means all. An issue that does not say its environment is always told. Each
-  issue is told when it is new, so one that began on `staging` is not told again when it comes to `production`.
+- The environments, such as `production`. Empty means all. An issue that does not say its environment is always told.
+  One that began on `staging` is told when it happens on `production` for the first time, and the alert says since when it
+  is known. Lens notes the environments of an issue since version 2 of its database. It does not know them for older
+  issues, so it never says of these that they reached `production`.
 - Quiet hours, such as from 22:00 to 08:00, in a time zone that you choose. What happens then waits, and comes as one
   message afterwards. At most 1,000 alerts wait for each connection; what comes after that is not sent, and the page says
   how many those were. A test is sent in quiet hours too.

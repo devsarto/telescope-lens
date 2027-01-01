@@ -208,23 +208,28 @@ func (a *Alerts) failed(now time.Time, c stored, p *progress, notes []note, reas
 	p.failures++
 	p.next = now.Add(pause)
 
-	tooOld := c.rules.quietTime().before(now, giveUpAfter) // waiting through quiet hours is no failure
-	for _, n := range notes {
-		if !time.UnixMilli(max(n.Since, c.rules.Changed)).After(tooOld) {
-			hopeless = append(hopeless, n)
-		}
-	}
+	var refused []note // often enough
 	if errors.Is(reason, ErrRefused) {
 		if p.refusals++; p.refusals == 1 {
 			p.refused = notes
 		}
 		if p.refusals >= maxRefusals {
-			hopeless = p.refused
+			refused = p.refused
 			*p = progress{to: p.to, next: now.Add(sendEvery)} // what came later gets its own tries
 		}
 	}
+	tooOld := c.rules.quietTime().before(now, giveUpAfter) // waiting through quiet hours is no failure
+	isRefused := map[string]bool{}
+	for _, n := range refused {
+		isRefused[n.row] = true
+	}
+	for _, n := range notes { // only what still waits: some of the refused can be given up already, by their age
+		if isRefused[n.row] || !time.UnixMilli(max(n.Since, c.rules.Changed)).After(tooOld) {
+			hopeless = append(hopeless, n)
+		}
+	}
 	if len(hopeless) == 0 {
-		a.log.Warn("cannot send alerts, trying again", "connection", c.Name, "reason", reason, "issues", len(notes), "again_in", pause)
+		a.log.Warn("cannot send alerts, trying again", "connection", c.Name, "reason", reason, "issues", len(notes), "again_in", p.next.Sub(now))
 		return nil
 	}
 	a.log.Error("alerts given up, they could not be sent", "connection", c.Name, "reason", reason, "issues", len(hopeless))

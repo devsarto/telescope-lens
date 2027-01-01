@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,8 +106,76 @@ func TestTellsTheOtherEnvironments(t *testing.T) {
 		e.App.Environment = environment
 		return e
 	}
-	process(t, i, in(1, "production"), in(2, ""), in(3, "production"), in(4, "staging"), in(5, "staging"))
-	if len(told) != 1 || told[0].App.Environment != "staging" || !slices.Equal(told[0].AlsoIn, []string{"production", ""}) {
+	process(t, i, in(1, "production"), in(2, ""), in(3, "Production"), in(4, "staging"), in(5, "staging"))
+	if len(told) != 1 || told[0].App.Environment != "staging" || told[0].Before != nil ||
+		len(told[0].AlsoIn) != 2 || told[0].AlsoIn[0].Environment != "Production" || told[0].AlsoIn[1].Environment != "" {
 		t.Errorf("got %+v", told)
+	}
+}
+
+func TestTellsOfAnotherEnvironmentOnce(t *testing.T) {
+	i, store := setUp(t)
+	var told []string
+	i.tell = func(_ context.Context, _ *sql.Tx, news []News) error {
+		for _, n := range news {
+			told = append(told, fmt.Sprintf("%s after %q back=%v", n.App.Environment, n.Before, n.CameBack))
+		}
+		return nil
+	}
+	at := int64(0)
+	happens := func(want string, environments ...string) {
+		t.Helper()
+		var batch []event.Event
+		for _, name := range environments {
+			at++
+			e := failure(at, "one")
+			e.App.Environment = name
+			batch = append(batch, e)
+		}
+		told = nil
+		process(t, i, batch...)
+		if got := strings.Join(told, ", "); got != want {
+			t.Errorf("%q: got %s, want %s", environments, got, want)
+		}
+	}
+	happens(`staging after [] back=false`, "staging")
+	happens("", "staging", "Staging")
+	happens(`production after ["staging"] back=false`, "staging", "production")
+	happens("", "production", "staging", "PRODUCTION")
+	happens(` after ["staging" "production"] back=false`, "")
+	happens("", "")
+	if err := i.Resolve(t.Context(), 1, time.UnixMilli(start+at)); err != nil {
+		t.Fatal(err)
+	}
+	happens(`production after [] back=true`, "production")
+	if err := i.Resolve(t.Context(), 1, time.UnixMilli(start+at)); err != nil {
+		t.Fatal(err)
+	}
+	happens(`qa after ["staging" "production" ""] back=true`, "qa")
+
+	// Nobody has noted it for an issue from before, and a damaged row must not stop storing.
+	for _, row := range []any{nil, "{"} {
+		if _, err := store.Exec("UPDATE issues SET environments = ?", row); err != nil {
+			t.Fatal(err)
+		}
+		happens("", "elsewhere", "production")
+	}
+}
+
+// Somebody can give each branch an environment. What is over the limit is never told, also not again and again.
+func TestAnIssueHoldsSoManyEnvironments(t *testing.T) {
+	i, store := setUp(t)
+	told := 0
+	i.tell = func(_ context.Context, _ *sql.Tx, news []News) error { told += len(news); return nil }
+	for range 2 {
+		for n := range maxEnvironments + 10 {
+			e := failure(int64(n), "one")
+			e.App.Environment = fmt.Sprint("branch-", n)
+			process(t, i, e)
+		}
+	}
+	var held int
+	if err := store.QueryRow("SELECT json_array_length(environments) FROM issues").Scan(&held); err != nil || held != maxEnvironments || told != maxEnvironments {
+		t.Errorf("holds %d and told %d times, want %d: %v", held, told, maxEnvironments, err)
 	}
 }

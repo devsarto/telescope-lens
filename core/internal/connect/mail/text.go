@@ -20,7 +20,7 @@ const (
 // subject has no message: that is often long, and can contain what should not be read on a locked telephone.
 func subject(n alert.Notice) string {
 	if len(n.Issues) != 1 || n.More > 0 {
-		return many(n)
+		return connect.Many(n)
 	}
 	issue := n.Issues[0]
 	line := what(issue) + ": " + clean(issue.Class, maxSubject)
@@ -47,7 +47,9 @@ func text(n alert.Notice, missing []string) string {
 
 func single(issue alert.Issue) []string {
 	title := "New issue"
-	if issue.CameBack {
+	if issue.Reached {
+		title = what(issue)
+	} else if issue.CameBack {
 		title = "Came back after it was resolved"
 	}
 	parts := []string{title, "  " + clean(connect.Title(issue), maxTitle) + "\n  " + facts(issue)}
@@ -58,7 +60,7 @@ func single(issue alert.Issue) []string {
 }
 
 func list(n alert.Notice) []string {
-	parts := []string{many(n)}
+	parts := []string{connect.Many(n)}
 	for _, issue := range n.Issues {
 		part := "- " + what(issue) + ": " + clean(connect.Title(issue), maxTitle) + "\n  " + facts(issue)
 		if issue.Link != "" {
@@ -76,11 +78,10 @@ func list(n alert.Notice) []string {
 	return parts
 }
 
-func many(n alert.Notice) string {
-	return fmt.Sprintf("%d issues are new or came back", len(n.Issues)+n.More)
-}
-
 func what(issue alert.Issue) string {
+	if issue.Reached {
+		return connect.Reached(issue, clean(issue.Environment, maxShort))
+	}
 	if issue.CameBack {
 		return "Came back"
 	}
@@ -98,6 +99,9 @@ func facts(issue alert.Issue) string {
 	}
 	if issue.Release != "" {
 		all = append(all, "release "+clean(issue.Release, maxShort))
+	}
+	if issue.Reached {
+		all = append(all, connect.Known(issue))
 	}
 	if issue.Count == 1 {
 		return strings.Join(append(all, "once"), ", ")

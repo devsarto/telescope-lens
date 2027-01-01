@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"lensd/internal/db"
@@ -23,16 +24,17 @@ const issueColumns = "id, mixed, class, message, place, status, regressed, count
 const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed
 	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ?`
 
-// In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer.
-const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+// In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer. The
+// environments stay as they were and come back, so that looking whether there is another one takes no query.
+const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen, environments)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
 		count      = count + excluded.count,
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
 		first_seen = min(first_seen, excluded.first_seen),
 		last_seen  = max(last_seen, excluded.last_seen)
-	RETURNING ` + issueColumns
+	RETURNING ` + issueColumns + ", environments"
 
 // selectRoom is true when the issue is there already, or can be added.
 const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
@@ -45,24 +47,59 @@ func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error
 	return ok, nil
 }
 
-// save also says whether the issue was resolved until now.
-func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (saved Issue, cameBack bool, err error) {
+// saved is an issue after a batch was added to it.
+type saved struct {
+	Issue
+	cameBack bool     // it was resolved until now
+	before   []string // see News
+}
+
+func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 	last := g.last()
 	e := last.errors[0]
 	result, err := tx.ExecContext(ctx, openAgain, g.fingerprint, last.in.Time)
 	if err != nil {
-		return Issue{}, false, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
+		return s, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
 	}
 	opened, err := result.RowsAffected()
 	if err != nil {
-		return Issue{}, false, err
+		return s, err
 	}
-	saved, err = scanIssue(tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
-		len(g.happenings), g.first().in.Time, last.in.Time).Scan)
+	s.cameBack = opened > 0
+	these, err := json.Marshal(g.withEnvironments(nil))
 	if err != nil {
-		return Issue{}, false, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+		return s, fmt.Errorf("write the environments of message %s as JSON: %w", last.in.ID, err)
 	}
-	return saved, opened > 0, nil
+	row := tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
+		len(g.happenings), g.first().in.Time, last.in.Time, string(these))
+	var noted sql.NullString
+	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted)...) })
+	if err != nil {
+		return s, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+	}
+	if noted.Valid && noted.String != string(these) {
+		s.before, err = noteEnvironments(ctx, tx, s.ID, noted.String, g)
+	}
+	return s, err
+}
+
+// noteEnvironments adds those of the batch to the noted ones of an issue, and returns what was noted when one is added.
+func noteEnvironments(ctx context.Context, tx *sql.Tx, issue int64, noted string, g *issueGroup) (before []string, err error) {
+	if json.Unmarshal([]byte(noted), &before) != nil {
+		return nil, nil // damaged, so as for one that has none: it must not stop an error from being stored
+	}
+	all := g.withEnvironments(slices.Clone(before))
+	if len(all) == len(before) {
+		return nil, nil
+	}
+	row, err := json.Marshal(all)
+	if err != nil {
+		return nil, fmt.Errorf("write the environments of issue %d as JSON: %w", issue, err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE issues SET environments = ? WHERE id = ?", string(row), issue); err != nil {
+		return nil, fmt.Errorf("note the environments of issue %d: %w", issue, err)
+	}
+	return before, nil
 }
 
 func insertOccurrence(ctx context.Context, tx *sql.Tx, issue int64, h happening) error {

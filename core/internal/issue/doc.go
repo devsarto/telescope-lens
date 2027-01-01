@@ -25,6 +25,10 @@
 //
 // Find looks for a text in the class, the newest message and the place of each issue. These have no index.
 //
-// It says when an issue is new or came back, to a function that New is given. It must not send anything to anybody
-// itself (alert), store whole messages (trace), or decide which frames are the application's own: the SDK says so.
+// Each issue has the environments it happened in, 50 at most. One more is never news. Issues from before this was noted,
+// by version 2 of the database, have none and never get them: nobody knows where they happened, and a guess would tell of
+// all of them as new in production on the day of the upgrade.
+//
+// It says when an issue is new, came back or happened in another environment for the first time, to a function that New is
+// given. It must not send anything to anybody itself (alert), store whole messages (trace), or decide which frames are the application's own: the SDK says so.
 package issue

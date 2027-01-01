@@ -20,10 +20,12 @@ func text(n alert.Notice) string {
 	if len(n.Issues) == 1 && n.More == 0 {
 		return single(n.Issues[0])
 	}
-	lines := []string{fmt.Sprintf("*%d issues are new or came back*", len(n.Issues)+n.More)}
+	lines := []string{"*" + connect.Many(n) + "*"}
 	for _, issue := range n.Issues {
 		what := "New"
-		if issue.CameBack {
+		if issue.Reached {
+			what = reached(issue)
+		} else if issue.CameBack {
 			what = "Came back"
 		}
 		lines = append(lines, "• "+what+": "+connect.Code(connect.Title(issue), maxListed)+", "+facts(issue)+link(", ", issue.Link, "open"))
@@ -36,10 +38,16 @@ func text(n alert.Notice) string {
 
 func single(issue alert.Issue) string {
 	what := "New issue"
-	if issue.CameBack {
+	if issue.Reached {
+		what = reached(issue)
+	} else if issue.CameBack {
 		what = "Came back after it was resolved"
 	}
 	return "*" + what + "*\n" + connect.Code(connect.Title(issue), maxTitle) + "\n" + facts(issue) + link("\n", issue.Link, "Open it in Lens")
+}
+
+func reached(issue alert.Issue) string {
+	return connect.Reached(issue, connect.Code(issue.Environment, maxShort))
 }
 
 // facts is where it happened and how often.
@@ -53,6 +61,9 @@ func facts(issue alert.Issue) string {
 	}
 	if issue.Release != "" {
 		all = append(all, "release "+connect.Code(issue.Release, maxShort))
+	}
+	if issue.Reached {
+		all = append(all, connect.Known(issue))
 	}
 	if issue.Count == 1 {
 		return strings.Join(append(all, "once"), ", ")

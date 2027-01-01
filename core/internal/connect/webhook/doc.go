@@ -4,6 +4,9 @@
 //	  "environment": "production", "release": "1.4.2", "came_back": false, "first_seen": "2027-01-31T10:00:00Z",
 //	  "count": 1, "link": "https://lens.example.com/issues/7"}], "more": 37}
 //
+// An issue that is known and happened for the first time in an environment that the connection chose also has
+// "reached": true. first_seen says since when it is known.
+//
 // What is not known is left out. text says the same for people, in the way that Slack and many chats like it take it
 // from an incoming webhook. Text from an application is shown as code in it: a name or link in there must not ping
 // anybody.

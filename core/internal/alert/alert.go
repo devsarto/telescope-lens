@@ -58,20 +58,28 @@ type Notice struct {
 	Link   string // to all issues on the dashboard; empty when nobody has said where that is
 }
 
-// Issue is how an issue was when it appeared or came back. Fields without a value are not known.
+// Issue is how an issue was when it appeared, came back or reached another environment. Fields without a value are not
+// known.
 type Issue struct {
 	ID          int64     `json:"id"`
 	Class       string    `json:"class"`
 	Message     string    `json:"message,omitzero"`
 	Place       string    `json:"place,omitzero"`
 	Environment string    `json:"environment,omitzero"`
-	AlsoIn      []string  `json:"-"` // other environments it happened in at the same moment; only for the rules
 	Release     string    `json:"release,omitzero"`
-	CameBack    bool      `json:"came_back"` // it was resolved
+	CameBack    bool      `json:"came_back"`        // it was resolved
+	Reached     bool      `json:"reached,omitzero"` // it is known, and new in the environments that the connection chose
 	FirstSeen   time.Time `json:"first_seen"`
 	Count       int64     `json:"count"`
 	Link        string    `json:"link,omitzero"` // set when it is sent, so that what waits gets the address of today
+
+	// These are only for the rules.
+	AlsoIn []Seen   `json:"-"` // where else it happened at the same moment, the newest first
+	Before []string `json:"-"` // the environments it was known from, when this one or one of AlsoIn is another
 }
+
+// Seen is an environment in which an issue happened, and the release there.
+type Seen struct{ Environment, Release string }
 
 type Settings struct {
 	Database string // its file: the key for the secrets is beside it
@@ -117,8 +125,8 @@ func (a *Alerts) noteFor(ctx context.Context, tx *sql.Tx, c stored, issues []Iss
 	now := time.Now().UnixMilli()
 	var notes []note
 	for _, issue := range issues {
-		if c.rules.hears(issue) {
-			notes = append(notes, note{Since: now, Issue: issue.shortened()})
+		if heard, ok := c.rules.heard(issue); ok {
+			notes = append(notes, note{Since: now, Issue: heard.shortened()})
 		}
 	}
 	if len(notes) == 0 {
