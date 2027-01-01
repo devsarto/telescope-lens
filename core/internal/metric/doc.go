@@ -11,6 +11,8 @@
 // A client that puts an id in each name would fill the table. So an hour holds a limited number of
 // different names for each kind, first come first served, and the rest are counted together as Rest.
 //
+// A name is found by a part of it in the newest numbers, without an index: see Find.
+//
 // It must not store messages or look at errors, and it does not group statements that look alike: the SDK
 // sends them with placeholders.
 package metric

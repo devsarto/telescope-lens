@@ -32,6 +32,7 @@ type link struct {
 	Address   string // of its issue, or its own page
 	Title     string
 	Text      string
+	Time      time.Time
 	When      string // from the time of what is shown
 }
 
@@ -54,13 +55,13 @@ func (w *Web) sameTrace(ctx context.Context, trace string, at time.Time, isShown
 	for _, o := range errors {
 		hasError[o.MessageID] = true
 		if !isShown(&o, o.MessageID) {
-			s.Links = append(s.Links, link{InBrowser: isBrowser(&o), Address: errorAddress(o.IssueID, o.ID),
-				Title: cmp.Or(firstError(o.Errors).Class, "(no name)"), Text: firstError(o.Errors).Message, When: between(at, o.Time)})
+			s.Links = append(s.Links, errorLink(o, at))
 		}
 	}
 	for _, e := range messages {
 		if !hasError[e.ID] && !isShown(nil, e.ID) {
-			s.Links = append(s.Links, link{Address: pageOf(e), Title: e.Name, Text: result(e), When: between(at, time.UnixMilli(e.Time))})
+			began := time.UnixMilli(e.Time)
+			s.Links = append(s.Links, link{Address: pageOf(e), Title: e.Name, Text: result(e), Time: began, When: between(at, began)})
 		}
 	}
 	if len(s.Links) == 0 {
@@ -68,6 +69,11 @@ func (w *Web) sameTrace(ctx context.Context, trace string, at time.Time, isShown
 	}
 	s.More, err = w.moreOfTrace(ctx, trace, len(errors), len(messages))
 	return s, err
+}
+
+func errorLink(o issue.Occurrence, at time.Time) link {
+	return link{InBrowser: isBrowser(&o), Address: errorAddress(o.IssueID, o.ID), Title: cmp.Or(firstError(o.Errors).Class, "(no name)"),
+		Text: firstError(o.Errors).Message, Time: o.Time, When: between(at, o.Time)}
 }
 
 // moreOfTrace says what a page leaves out.

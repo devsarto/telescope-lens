@@ -203,8 +203,9 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectBefore:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		selectOldest:  "SEARCH events USING COVERING INDEX events_age (kind=?)",
 		// In the order of the index, so it can stop at any row.
-		selectNewest: "SEARCH events USING INDEX events_age (kind=? AND time<?)\nCORRELATED SCALAR SUBQUERY 1\nSCAN json_each VIRTUAL TABLE INDEX 3:",
-		selectLast:   "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
+		selectNewest:    "SEARCH events USING INDEX events_age (kind=? AND time<?)",
+		selectSummaries: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSCAN json_each VIRTUAL TABLE INDEX 1:\nCORRELATED SCALAR SUBQUERY 1\nSCAN json_each VIRTUAL TABLE INDEX 3:\nUSE TEMP B-TREE FOR ORDER BY",
+		selectLast:      "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
 	} {
 		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
 			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)
@@ -274,9 +275,13 @@ func TestNewest(t *testing.T) {
 		"all three":          {Search{Name: "GET /a", Failed: true, FromMs: 1000}, "second"},
 		"after one":          {Search{After: Position{time.UnixMilli(20), 4}}, "first late"}, // the same millisecond
 		"another name":       {Search{Name: "GET /"}, ""},
+		"words":              {Search{Words: db.NewWords("/A get")}, "full second late"},
+		"a path and a user":  {Search{Words: db.NewWords("42 /a")}, "full"},
+		"words and failed":   {Search{Words: db.NewWords("get"), Failed: true}, "full second"},
+		"no result or error": {Search{Words: db.NewWords("failed")}, ""},
 		"as many as it asks": {Search{Limit: 4}, "full second first late"},
 	} {
-		test.search.Kind = event.Request
+		test.search.Kind, test.search.Within = event.Request, time.Hour
 		if test.search.Limit == 0 {
 			test.search.Limit = 10
 		}
@@ -286,7 +291,7 @@ func TestNewest(t *testing.T) {
 		}
 	}
 
-	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 1})
+	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 1, Within: time.Hour})
 	want := Summary{Position: Position{time.UnixMilli(50), 1}, MessageID: "full", Name: "GET /a", Path: "/a", Outcome: event.Failed, Status: 500, Ms: 84.5, User: "42", Queries: 17, Errors: 2, DetailsDropped: true}
 	if err != nil || len(f.List) != 1 || f.List[0] != want || f.Older != want.Position || f.Cut {
 		t.Errorf("got %+v %v, want %+v", f, err, want)
@@ -312,7 +317,7 @@ func TestNewestStopsAndGoesOn(t *testing.T) {
 	var got []string
 	parts, after := 0, Position{}
 	for {
-		f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Name: "rare", After: after, Limit: 2})
+		f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Name: "rare", After: after, Limit: 2, Within: time.Hour})
 		if err != nil || f.Looked > 7 || f.Cut != (f.Older != (Position{})) {
 			t.Fatalf("got %+v %v", f, err)
 		}
@@ -332,7 +337,6 @@ func TestNewestStopsAndGoesOn(t *testing.T) {
 // With very large messages the time ends a search. It still gets one message further each time.
 func TestNewestStopsAfterSomeTime(t *testing.T) {
 	tr, _ := setUp(t)
-	tr.maxLooking = 0
 	process(t, tr, event.Event{ID: "old", Kind: event.Request, Time: 1}, event.Event{ID: "new", Kind: event.Request, Time: 2})
 	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10})
 	if err != nil || f.ids() != "new" || !f.Cut || f.Looked != 1 {

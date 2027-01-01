@@ -81,13 +81,18 @@ func (t *Trace) readTrace(ctx context.Context, query, trace string, at time.Time
 	return messages, nil
 }
 
-// selectNewest is read only as far as its reader wants. A message that is not looked for comes without its values.
-const selectNewest = `SELECT id, time, message_id,
-		CASE WHEN (? = '' OR data->>'name' = ?) AND (NOT ? OR data->>'outcome' = 'failed') AND coalesce(data->>'ms', 0) >= ?
-		THEN json_object('name', data->>'name', 'path', data->>'path', 'outcome', data->>'outcome', 'status', data->>'status', 'ms', data->>'ms',
-			'user', data->>'user', 'queries', (SELECT sum(value->>'n') FROM json_each(data, '$.queries')), 'errors', json_array_length(data, '$.errors'),
-			'details_dropped', json(iif(data->>'details_dropped', 'true', 'false'))) END
-	FROM events WHERE kind = ? AND (time, id) < (?, ?) ORDER BY time DESC, id DESC LIMIT ?`
+// selectNewest is read only as far as its reader wants, and has only what a search looks at: the rest of a summary takes
+// five times as long, so selectSummaries has that for what was found.
+const (
+	selectNewest = `SELECT id, time, (? = '' OR data->>'name' = ?) AND (NOT ? OR data->>'outcome' = 'failed') AND coalesce(data->>'ms', 0) >= ?,
+			coalesce(data->>'name', ''), coalesce(data->>'path', ''), coalesce(data->>'user', '')
+		FROM events WHERE kind = ? AND (time, id) < (?, ?) ORDER BY time DESC, id DESC LIMIT ?`
+	selectSummaries = `SELECT id, time, message_id,
+			json_object('name', data->>'name', 'path', data->>'path', 'outcome', data->>'outcome', 'status', data->>'status', 'ms', data->>'ms',
+				'user', data->>'user', 'queries', (SELECT sum(value->>'n') FROM json_each(data, '$.queries')), 'errors', json_array_length(data, '$.errors'),
+				'details_dropped', json(iif(data->>'details_dropped', 'true', 'false')))
+		FROM events WHERE id IN (SELECT value FROM json_each(?)) ORDER BY time DESC, id DESC`
+)
 
 // Summary is one line about a message.
 type Summary struct {
@@ -116,9 +121,11 @@ type Search struct {
 	Kind   event.Kind
 	Name   string
 	Failed bool
-	FromMs float64 // took this long or longer
+	FromMs float64  // took this long or longer
+	Words  db.Words // in its name, its path or its user
 	After  Position
 	Limit  int
+	Within time.Duration
 }
 
 // Found is what Newest found.
@@ -130,56 +137,54 @@ type Found struct {
 }
 
 // Newest returns messages of one kind, the one that began last first. Nothing but the time has an index, so for a search
-// that finds little it would read everything there is: it stops after maxLooked messages or maxLooking.
+// that finds little it would read everything there is: it stops after maxLooked messages or some time.
 func (t *Trace) Newest(ctx context.Context, s Search) (f Found, err error) {
 	before, id := s.After.Time.UnixMilli(), s.After.ID
 	if s.After == (Position{}) {
 		before, id = math.MaxInt64, math.MaxInt64
 	}
-	began := time.Now()
-	// One row more than each limit: it only says that there is more.
-	rows, err := t.db.QueryContext(ctx, selectNewest, s.Name, s.Name, s.Failed, s.FromMs, string(s.Kind), before, id, t.maxLooked+1)
+	found, err := db.Look(ctx, t.db, db.Stop{Found: s.Limit, Looked: t.maxLooked, Looking: s.Within}, func(rows *sql.Rows) (p Position, matches bool, err error) {
+		var at int64
+		var name, path, user string
+		err = rows.Scan(&p.ID, &at, &matches, &name, &path, &user)
+		p.Time = time.UnixMilli(at)
+		return p, matches && s.Words.In(name, path, user), err
+	}, selectNewest, s.Name, s.Name, s.Failed, s.FromMs, string(s.Kind), before, id)
 	if err != nil {
 		return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
 	}
-	defer rows.Close()
-	var last Position
-	for rows.Next() {
-		one, matches, err := scanSummary(rows)
-		if err != nil {
-			return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
-		}
-		if matches && len(f.List) == s.Limit {
-			f.Older = f.List[s.Limit-1].Position
-			return f, nil
-		}
-		if f.Looked == int64(t.maxLooked) || f.Looked > 0 && time.Since(began) > t.maxLooking {
-			f.Older, f.Cut = last, true
-			return f, nil
-		}
-		if matches {
-			f.List = append(f.List, one)
-		}
-		f.Looked++
-		last = one.Position
+	f = Found{Older: found.Older, Looked: found.Looked, Cut: found.Cut}
+	if len(found.List) > 0 {
+		f.List, err = t.summaries(ctx, found.List)
 	}
-	if err := rows.Err(); err != nil {
-		return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
-	}
-	return f, nil
+	return f, err
 }
 
-func scanSummary(rows *sql.Rows) (s Summary, matches bool, err error) {
+// summaries leaves out a message that was deleted in this moment.
+func (t *Trace) summaries(ctx context.Context, of []Position) ([]Summary, error) {
+	ids := make([]int64, len(of))
+	for i, one := range of {
+		ids[i] = one.ID
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	summaries, err := db.ReadAll(ctx, t.db, scanSummary, selectSummaries, string(list))
+	if err != nil {
+		return nil, fmt.Errorf("read what was found: %w", err)
+	}
+	return summaries, nil
+}
+
+func scanSummary(rows *sql.Rows) (s Summary, err error) {
 	var at int64
-	var data []byte // nothing for a message that is not looked for
+	var data []byte
 	if err := rows.Scan(&s.ID, &at, &s.MessageID, &data); err != nil {
-		return s, false, err
+		return s, err
 	}
 	s.Time = time.UnixMilli(at)
-	if data == nil {
-		return s, false, nil
-	}
-	return s, true, json.Unmarshal(data, &s)
+	return s, json.Unmarshal(data, &s)
 }
 
 const selectOldest = "SELECT time FROM events WHERE kind = ? ORDER BY time LIMIT 1"
