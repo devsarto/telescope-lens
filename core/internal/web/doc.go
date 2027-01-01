@@ -8,7 +8,8 @@
 // into template.HTML or its relatives. The headers tell the browser to run only scripts from
 // assets, where there are none yet.
 //
-// It reads through connections of its own, so that a slow page does not hold up storing. Only a login, a logout and
+// It reads through connections of its own, so that a slow page does not hold up storing, and each session has a number of
+// pages in a minute: storing and pages share one processor core. Only a login, a logout and
 // a new password write, through the one connection that everything is written with.
 //
 // Users are made with the command "lensd user", never here. A session is a random number in a cookie. The database
