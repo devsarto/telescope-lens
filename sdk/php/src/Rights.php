@@ -57,6 +57,14 @@ final class Rights
         return $isWritten ?? false;
     }
 
+    /** In words, why root may not work in this folder as root: see above. Null when it may, and for any other user. */
+    public static function rootProblem(string $folder): ?string
+    {
+        $way = self::isRoot() ? self::wayTo($folder) : null;
+
+        return $way === null ? null : self::whyNotAsRoot($way);
+    }
+
     /** Whether the group may write in this folder, and what is made in it can have that group. */
     public static function isShared(array $folder): bool
     {
@@ -247,7 +255,8 @@ final class Rights
         return "this process is root, and another user can change {$way['place']}. Run it as the user who owns the application, for example: sudo -u {$name} php artisan ...";
     }
 
-    private static function whyNot(string $folder): string
+    /** For a folder this process cannot write to. */
+    public static function whyNot(string $folder): string
     {
         clearstatcache();
         for ($place = $folder; ($stat = stat($place)) === false && $place !== dirname($place); $place = dirname($place));

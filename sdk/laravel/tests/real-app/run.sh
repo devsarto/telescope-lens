@@ -1,7 +1,8 @@
 #!/bin/sh
 # Makes a new Laravel application, installs this package as a user would, sends it real requests and reads
 # the messages with the core's own parser. Then it sends errors of many sorts, and lensd itself has to make the right
-# issues of them, and to find a page's request and its error in the browser by their trace: run.sh 12 [port]. Needs Composer and Go.
+# issues of them, and to find a page's request and its error in the browser by their trace. Last, install.sh installs and
+# starts Lens as a user would: run.sh 12 [port]. Needs Composer and Go, and the port after that one too.
 set -eu
 laravel=$1
 port=${2:-58100}
@@ -70,3 +71,7 @@ sed "s/\"trace_id\":\"[0-9a-f]*\"/\"trace_id\":\"$trace\"/g" "$root/core/interna
 curl --silent --show-error --fail --output /dev/null --max-time 20 --header "Origin: http://127.0.0.1:$port" --data-binary "@$work/envelope" \
     "http://$address/api/1/envelope/?sentry_version=7&sentry_key=$key"
 php "$here/trace.php" "$work/lens.sqlite" "$trace" || { cat "$work/lensd.log"; exit 1; }
+
+kill "$lensd" && wait "$lensd" || true
+lensd=
+"$here/install.sh" "$app" "$port"
