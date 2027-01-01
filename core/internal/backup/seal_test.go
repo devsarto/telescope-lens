@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func random(size int) []byte {
@@ -179,7 +180,7 @@ func TestAnOldCopyOpens(t *testing.T) {
 		begin string
 	}{{nameOfKey, 32, ""}, {nameOfDatabase, 122880, "SQLite format 3\x00"}} {
 		header, err := archive.Next()
-		if err != nil || header.Name != want.name || header.Size != want.size {
+		if err != nil || header.Name != want.name || header.Size != want.size || !header.ModTime.Equal(time.Date(2027, 1, 1, 8, 30, 0, 0, time.UTC)) {
 			t.Fatalf("got %+v %v", header, err)
 		}
 		if content, err := io.ReadAll(archive); err != nil || !strings.HasPrefix(string(content), want.begin) {

@@ -8,6 +8,9 @@
 // https://my-bucket.s3.example.com, it is not written again. Otherwise it goes in the path: https://s3.example.com/my-bucket.
 //
 // What a storage shows: a file is there as a whole or not at all, because parts become a file only with the last request.
+// The storage gets the signed SHA-256 of each part with it, and refuses one that is not the same. Same then asks
+// what it has made of them.
+//
 // Parts of an upload that was cut stay and cost money, without being in any list of files, until GiveUp is called with
 // the name of the file. So whoever calls Put writes the name down first. What cannot be cleaned up like that is only an
 // upload whose name was lost with the server: a rule of the bucket that ends unfinished uploads after some days does it.

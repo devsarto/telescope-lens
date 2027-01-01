@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"lensd/internal/db"
 	"lensd/internal/s3"
@@ -53,10 +54,15 @@ func Check(database string) error {
 	return nil
 }
 
-// Restore makes the database and its key file of a copy. reserve is how many bytes of the disk stay free.
-func (s *Source) Restore(ctx context.Context, name, database string, reserve int64) error {
+// Restore makes the database and its key file of a copy. reserve is how many bytes of the disk stay free. prepare can
+// change the database, given as a path, before it gets its name: so nothing uses it without that, even after a kill.
+func (s *Source) Restore(ctx context.Context, name, database string, reserve int64, prepare func(ctx context.Context, path string) error) error {
 	if err := Check(database); err != nil {
 		return err
+	}
+	at, isCopy := timeOf(name)
+	if !isCopy {
+		return errRenamed
 	}
 	file := s.storage.Get(ctx, name)
 	defer file.Close()
@@ -69,12 +75,12 @@ func (s *Source) Restore(ctx context.Context, name, database string, reserve int
 		return err
 	}
 	archive := tar.NewReader(pressed)
-	key, err := readKey(archive, secret.Beside(database).Path)
+	key, err := readKey(archive, at, secret.Beside(database).Path)
 	if err != nil {
 		return err
 	}
 	ready := database + restoring
-	defer os.Remove(ready) // when it did not get its name
+	defer removeAll(ready) // when it did not get its name
 	if err := writeDatabase(archive, ready, reserve); err != nil {
 		return err
 	}
@@ -85,13 +91,36 @@ func (s *Source) Restore(ctx context.Context, name, database string, reserve int
 	if err := db.CheckWhole(ctx, ready); err != nil {
 		return fmt.Errorf("the copy cannot be used: %w", err)
 	}
+	if err := prepare(ctx, ready); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(ready + "-wal"); err == nil {
+		return errors.New("the changes to the restored database were not finished")
+	}
 	return putInPlace(key, database)
 }
 
+var errRenamed = errors.New("the name of this copy is not the one it was made with, so somebody has renamed it in the storage: " +
+	"it is not from the time that it says. Name another one")
+
+// removeAll includes what SQLite makes beside a database. An old -wal file would be taken for one of a new database.
+func removeAll(path string) error {
+	for _, end := range []string{"-wal", "-shm", ""} {
+		if err := os.Remove(path + end); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // readKey refuses when another key file is there. The same one is from a restore that was killed just before its end.
-func readKey(archive *tar.Reader, path string) ([]byte, error) {
-	if _, err := next(archive, nameOfKey); err != nil {
+func readKey(archive *tar.Reader, at time.Time, path string) ([]byte, error) {
+	header, err := next(archive, nameOfKey)
+	if err != nil {
 		return nil, err
+	}
+	if !header.ModTime.Equal(at) {
+		return nil, fmt.Errorf("%w. It was made on %s", errRenamed, header.ModTime.UTC().Format("2006-01-02 at 15:04 UTC"))
 	}
 	key, err := io.ReadAll(io.LimitReader(archive, secret.Size+1))
 	if err != nil {
@@ -107,26 +136,23 @@ func readKey(archive *tar.Reader, path string) ([]byte, error) {
 	return key, nil
 }
 
-func next(archive *tar.Reader, name string) (size int64, err error) {
+func next(archive *tar.Reader, name string) (*tar.Header, error) {
 	header, err := archive.Next()
 	if err == io.EOF || err == nil && header.Name != name {
-		return 0, fmt.Errorf("%s is not in the copy where it should be", name)
+		err = fmt.Errorf("%s is not in the copy where it should be", name)
 	}
-	if err != nil {
-		return 0, err
-	}
-	return header.Size, nil
+	return header, err
 }
 
 func writeDatabase(archive *tar.Reader, path string, reserve int64) error {
-	size, err := next(archive, nameOfDatabase)
+	header, err := next(archive, nameOfDatabase)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := removeAll(path); err != nil {
 		return err
 	}
-	if err := checkRoom(filepath.Dir(path), size, reserve); err != nil {
+	if err := checkRoom(filepath.Dir(path), header.Size, reserve); err != nil {
 		return err
 	}
 	return writeNew(path, archive)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -93,6 +94,8 @@ func (x *test) now() Made {
 	return made
 }
 
+func asItIs(context.Context, string) error { return nil }
+
 // restore makes the database in a new folder.
 func (x *test) restore(recovery, name string) (database string, err error) {
 	x.Helper()
@@ -107,7 +110,7 @@ func (x *test) restoreTo(recovery, name, database string) error {
 		x.Fatal(err)
 	}
 	source.storage = source.storage.Once()
-	return source.Restore(x.Context(), name, database, 0)
+	return source.Restore(x.Context(), name, database, 0, asItIs)
 }
 
 // rows is every row of every table, as text.
@@ -284,6 +287,150 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+// Somebody who can write in the storage, but has no key, makes an old copy the newest.
+func TestARenamedCopy(t *testing.T) {
+	t.Parallel()
+	x := setUp(t, 0)
+	recovery := x.set()
+	made := x.now()
+	renamed := newName(made.Time.Add(time.Hour))
+	x.server.SetFile("lens/"+renamed, x.server.File("lens/"+made.Name))
+	path, err := x.restore(recovery, renamed)
+	if !errors.Is(err, errRenamed) || !strings.Contains(err.Error(), made.Time.Format("2006-01-02 at 15:04 UTC")) {
+		t.Errorf("got %v", err)
+	}
+	if got := names(t, filepath.Dir(path)); len(got) != 0 {
+		t.Errorf("left %v", got)
+	}
+}
+
+// What is changed before the database gets its name is in it, and when that fails there is no database.
+func TestPrepare(t *testing.T) {
+	t.Parallel()
+	x := setUp(t, 0)
+	recovery := x.set()
+	made := x.now()
+	source, err := From(placeOf(x.server), recovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "new.sqlite")
+	change := func(result error) func(context.Context, string) error {
+		return func(_ context.Context, ready string) error {
+			if _, err := os.Stat(path); err == nil {
+				t.Error("the database is in place already")
+			}
+			store, err := db.Open(ready)
+			if err != nil {
+				return err
+			}
+			_, err = store.Exec("DELETE FROM issues")
+			return errors.Join(err, store.Close(), result)
+		}
+	}
+	// What a killed one left. SQLite would take this -wal file for one of the new database.
+	if err := errors.Join(os.WriteFile(path+restoring+"-wal", []byte("old"), 0o600), os.WriteFile(path+restoring+"-shm", []byte("old"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("failed")
+	if err := source.Restore(t.Context(), made.Name, path, 0, change(failed)); !errors.Is(err, failed) {
+		t.Errorf("got %v", err)
+	}
+	if got := names(t, filepath.Dir(path)); len(got) != 0 {
+		t.Errorf("left %v", got)
+	}
+	if err := source.Restore(t.Context(), made.Name, path, 0, change(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, filepath.Dir(path)); len(got) != 2 {
+		t.Errorf("left %v", got)
+	}
+	store, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if text := rows(t, store, ""); strings.Contains(text, "issues") || !strings.Contains(text, "metrics") {
+		t.Error("the change is not in the database")
+	}
+}
+
+// The second one comes while the first is being set up, and there was no key file before. Only one key may be shown.
+func TestTwoFirstSettings(t *testing.T) {
+	t.Parallel()
+	x := setUp(t, 0)
+	reached, goOn := make(chan bool), make(chan bool)
+	var lists atomic.Int64
+	x.server.SetBefore(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Query().Get("prefix") == "lens/"+nameBegin && lists.Add(1) == 1 { // it looks which copies there are
+			reached <- true
+			<-goOn
+		}
+		return false
+	})
+	first := make(chan WasSet, 1)
+	go func() {
+		done, err := x.Set(t.Context(), placeOf(x.server))
+		if err != nil {
+			t.Error(err)
+		}
+		first <- done
+	}()
+	<-reached
+	store, err := db.Open(x.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	second, err := New(store, x.database, 0).Set(t.Context(), placeOf(x.server))
+	if err == nil || !strings.Contains(err.Error(), "being set up") || second.Recovery != "" {
+		t.Errorf("the second has the key %q, and %v", second.Recovery, err)
+	}
+	goOn <- true
+	recovery := (<-first).Recovery
+	if _, err := x.restore(recovery, x.now().Name); err != nil {
+		t.Errorf("the key that was shown does not open a copy: %v", err)
+	}
+}
+
+// The storage has another file than the one it got, of the same size.
+func TestACopyThatArrivedWrong(t *testing.T) {
+	t.Parallel()
+	x := setUp(t, 16)
+	recovery := x.set()
+	good := x.now()
+	for name, etag := range map[string]string{"an ETag of its own": `"abc"`, "the ETag of what it has": `"d41d8cd98f00b204e9800998ecf8427e-2"`} {
+		x.server.SetKeep(func(data []byte, _ string) ([]byte, string) {
+			data = bytes.Clone(data)
+			data[len(data)/2] ^= 1
+			return data, etag
+		})
+		if made, err := x.Now(t.Context()); err == nil || !strings.Contains(err.Error(), "was deleted") || made.Left != nil {
+			t.Errorf("%s: got %v %v", name, err, made.Left)
+		}
+	}
+	// And when it cannot be deleted either, its name is said.
+	x.server.SetBefore(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "DELETE" {
+			s3test.Refuse(w, 403, "AccessDenied")
+			return true
+		}
+		return false
+	})
+	wrong, err := x.Now(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "Delete "+wrong.Name) {
+		t.Errorf("got %v", err)
+	}
+	x.server.SetBefore(nil)
+	x.server.SetKeep(nil)
+	if copies, err := x.List(t.Context()); err != nil || len(copies) != 2 || copies[0].Name != good.Name && copies[1].Name != good.Name {
+		t.Errorf("there is %v %v", copies, err)
+	}
+	if _, err := x.restore(recovery, good.Name); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestWithoutTheKeyFile(t *testing.T) {
 	t.Parallel()
 	x := setUp(t, 0)
@@ -427,7 +574,7 @@ func TestNoRoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	folder := t.TempDir()
-	if err := source.Restore(t.Context(), made.Name, filepath.Join(folder, "new.sqlite"), 1<<60); err == nil || !strings.Contains(err.Error(), "not enough room") {
+	if err := source.Restore(t.Context(), made.Name, filepath.Join(folder, "new.sqlite"), 1<<60, asItIs); err == nil || !strings.Contains(err.Error(), "not enough room") {
 		t.Errorf("got %v", err)
 	}
 	if got := names(t, folder); len(got) != 0 {
@@ -473,12 +620,14 @@ func TestWhatCannotBeRestored(t *testing.T) {
 	recovery := x.set()
 	made := x.now()
 	good := x.server.File("lens/" + made.Name)
-	x.server.SetFile("lens/cut", good[:len(good)/2])
-	x.server.SetFile("lens/nearly", good[:len(good)-1])
+	// Its time has to stay, and the letters after it say which one is meant.
+	named := func(letters string) string { return made.Name[:len("lensd-20270101T083000Z-")] + letters + ".backup" }
+	x.server.SetFile("lens/"+named("cutaaaaa"), good[:len(good)/2])
+	x.server.SetFile("lens/"+named("nearlyaa"), good[:len(good)-1])
 	changed := bytes.Clone(good)
 	changed[len(changed)/2] ^= 1
-	x.server.SetFile("lens/changed", changed)
-	x.server.SetFile("lens/strange", []byte(strings.Repeat("strange", 100)))
+	x.server.SetFile("lens/"+named("changeda"), changed)
+	x.server.SetFile("lens/"+named("strangea"), []byte(strings.Repeat("strange", 100)))
 	// All of the database is there, and only the end is missing that says so.
 	key, err := readRecovery(recovery)
 	if err != nil {
@@ -488,11 +637,12 @@ func TestWhatCannotBeRestored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x.server.SetFile("lens/without-end", sealed(t, key, content[:len(content)-8]))
+	x.server.SetFile("lens/"+named("withoute"), sealed(t, key, content[:len(content)-8]))
 	x.exec("PRAGMA user_version = 99")
 	newer := x.now()
 
-	for name, want := range map[string]error{"cut": errDamaged, "nearly": errDamaged, "changed": errDamaged, "strange": errNotOurs, newer.Name: db.ErrNewer, "missing": s3.ErrNoFile, "without-end": io.ErrUnexpectedEOF} {
+	for name, want := range map[string]error{named("cutaaaaa"): errDamaged, named("nearlyaa"): errDamaged, named("changeda"): errDamaged,
+		named("strangea"): errNotOurs, newer.Name: db.ErrNewer, named("missinga"): s3.ErrNoFile, named("withoute"): io.ErrUnexpectedEOF, "other": errRenamed} {
 		path, err := x.restore(recovery, name)
 		if !errors.Is(err, want) {
 			t.Errorf("%s: got %v, want %v", name, err, want)

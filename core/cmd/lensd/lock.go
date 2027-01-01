@@ -38,7 +38,7 @@ func lock(path string, flags int) (*os.File, error) {
 	}
 	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
-		err = fmt.Errorf("another lensd is using %s", path)
+		err = fmt.Errorf("another lensd is using %s: stop that one first", path)
 	}
 	if err != nil {
 		return nil, errors.Join(err, file.Close())

@@ -60,14 +60,17 @@ func (b *Backups) Set(ctx context.Context, place s3.Place) (done WasSet, err err
 	if err != nil {
 		return done, err
 	}
+	if err := storage.Try(ctx); err != nil {
+		return done, err
+	}
+	if err := b.ensureKey(ctx); err != nil { // the lock is on its file
+		return done, err
+	}
 	unlock, err := b.lock()
 	if err != nil {
 		return done, err
 	}
 	defer unlock()
-	if err := storage.Try(ctx); err != nil {
-		return done, err
-	}
 	_, recovery, err := b.read(ctx)
 	if err != nil { // there are none, or they cannot be read: then old copies need the old recovery key
 		recovery = make([]byte, recoverySize)
@@ -141,6 +144,15 @@ func newName(now time.Time) string {
 	return nameBegin + now.UTC().Format(nameTime) + "-" + strings.ToLower(rand.Text()[:8]) + ".backup"
 }
 
+func timeOf(name string) (at time.Time, isCopy bool) {
+	parts := goodName.FindStringSubmatch(name)
+	if parts == nil {
+		return at, false
+	}
+	at, err := time.Parse(nameTime, parts[1])
+	return at, err == nil
+}
+
 func list(ctx context.Context, storage *s3.Storage) ([]Copy, error) {
 	files, err := storage.List(ctx, nameBegin)
 	if err != nil {
@@ -148,11 +160,7 @@ func list(ctx context.Context, storage *s3.Storage) ([]Copy, error) {
 	}
 	var copies []Copy
 	for _, file := range files {
-		parts := goodName.FindStringSubmatch(file.Name)
-		if parts == nil {
-			continue
-		}
-		if at, err := time.Parse(nameTime, parts[1]); err == nil {
+		if at, isCopy := timeOf(file.Name); isCopy {
 			copies = append(copies, Copy{Name: file.Name, Time: at, Size: file.Size})
 		}
 	}
@@ -192,11 +200,13 @@ func (b *Backups) Now(ctx context.Context) (made Made, err error) {
 		return made, fmt.Errorf("make a file for the copy: %w", err)
 	}
 	defer file.Close()
-	made.Name, made.Time = newName(time.Now()), time.Now()
-	if made.Database, err = b.write(ctx, file, recovery); err != nil {
+	began := time.Now()
+	made.Time = began.UTC().Truncate(time.Second)
+	made.Name = newName(made.Time)
+	if made.Database, err = b.write(ctx, file, recovery, made.Time); err != nil {
 		return made, err
 	}
-	made.Reading = time.Since(made.Time)
+	made.Reading = time.Since(began)
 	info, err := file.Stat()
 	if err != nil {
 		return made, err
@@ -214,15 +224,23 @@ func (b *Backups) Now(ctx context.Context) (made Made, err error) {
 	return made, err
 }
 
+// send also checks what has arrived.
 func send(ctx context.Context, storage *s3.Storage, c Copy, file io.ReaderAt) error {
 	if err := storage.Put(ctx, c.Name, file, c.Size); err != nil {
 		return err
 	}
-	there, err := storage.Size(ctx, c.Name)
-	if err == nil && there != c.Size {
-		err = fmt.Errorf("the storage has %d bytes of the copy, and not %d", there, c.Size)
+	same, err := storage.Same(ctx, c.Name, file, c.Size)
+	if err != nil {
+		return fmt.Errorf("the copy is in the storage, and it could not be checked there: %w", err)
 	}
-	return err
+	if same {
+		return nil
+	}
+	// It would be the newest one, and the one that is restored.
+	if err := storage.Delete(context.WithoutCancel(ctx), c.Name); err != nil {
+		return fmt.Errorf("the storage has something else than what was sent. Delete %s there, because lensd could not: %w", c.Name, err)
+	}
+	return errors.New("the storage has something else than what was sent, so this copy was deleted there: try again, and if it happens again use another storage")
 }
 
 // cleanUp deletes what uploads left in the storage that did not end.
@@ -262,7 +280,7 @@ func (b *Backups) lock() (unlock func(), err error) {
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		file.Close()
-		return nil, errors.New("another backup of this database is running")
+		return nil, errors.New("another backup of this database is running or being set up: try again when it is done")
 	}
 	return func() { file.Close() }, nil
 }
@@ -285,7 +303,7 @@ const (
 )
 
 // write makes the whole copy. Only the last Close makes it one that opens.
-func (b *Backups) write(ctx context.Context, file io.Writer, recovery []byte) (size int64, err error) {
+func (b *Backups) write(ctx context.Context, file io.Writer, recovery []byte, at time.Time) (size int64, err error) {
 	key, err := os.ReadFile(b.key.Path)
 	if err != nil {
 		return 0, fmt.Errorf("read the key for secrets: %w", err)
@@ -304,7 +322,7 @@ func (b *Backups) write(ctx context.Context, file io.Writer, recovery []byte) (s
 		return 0, err
 	}
 	archive := tar.NewWriter(pressed)
-	if err := archive.WriteHeader(&tar.Header{Name: nameOfKey, Mode: 0o600, Size: int64(len(key))}); err != nil {
+	if err := archive.WriteHeader(&tar.Header{Name: nameOfKey, Mode: 0o600, Size: int64(len(key)), ModTime: at}); err != nil {
 		return 0, err
 	}
 	if _, err := archive.Write(key); err != nil {
@@ -312,7 +330,7 @@ func (b *Backups) write(ctx context.Context, file io.Writer, recovery []byte) (s
 	}
 	err = db.ReadWhole(ctx, b.database, func(bytes int64) (io.Writer, error) {
 		size = bytes
-		return archive, archive.WriteHeader(&tar.Header{Name: nameOfDatabase, Mode: 0o600, Size: bytes})
+		return archive, archive.WriteHeader(&tar.Header{Name: nameOfDatabase, Mode: 0o600, Size: bytes, ModTime: at})
 	})
 	if err != nil {
 		return 0, err

@@ -98,6 +98,63 @@ func TestFilesComeBack(t *testing.T) {
 	}
 }
 
+// The ETag says it when it is the usual one. Otherwise the file is read back, and only that tells.
+func TestWhetherTheStorageHasTheSame(t *testing.T) {
+	server := s3test.Start(t)
+	s := open(t, placeOf(server))
+	var reads atomic.Int64
+	server.SetBefore(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "GET" {
+			reads.Add(1)
+		}
+		return false
+	})
+	changed := func(data []byte) []byte { data = bytes.Clone(data); data[len(data)-1] ^= 1; return data }
+	for _, size := range []int64{1, smallestPart, smallestPart + 1, 2 * smallestPart} {
+		for name, test := range map[string]struct {
+			keep  func(data []byte, etag string) ([]byte, string)
+			same  bool
+			reads int64
+		}{
+			"usual":             {nil, true, 0},
+			"its own ETag":      {func(data []byte, _ string) ([]byte, string) { return data, `"abc"` }, true, 1},
+			"no ETag":           {func(data []byte, _ string) ([]byte, string) { return data, "" }, true, 1},
+			"wrong, own ETag":   {func(data []byte, _ string) ([]byte, string) { return changed(data), `"abc"` }, false, 1},
+			"shorter, own ETag": {func(data []byte, _ string) ([]byte, string) { return data[1:], `"abc"` }, false, 0},
+		} {
+			server.SetKeep(test.keep)
+			data := put(t, s, "file", size)
+			reads.Store(0)
+			same, err := s.Same(t.Context(), "file", bytes.NewReader(data), size)
+			if err != nil || same != test.same || reads.Load() != test.reads {
+				t.Errorf("%d bytes, %s: got %v %v after reading it %d times", size, name, same, err, reads.Load())
+			}
+		}
+	}
+}
+
+func TestAListWithoutAnEnd(t *testing.T) {
+	server := s3test.Start(t)
+	server.Page = 1
+	for n := range mostPages + 1 {
+		server.SetFile(fmt.Sprintf("a/b/%03d", n), []byte("x"))
+	}
+	if files, err := open(t, placeOf(server)).List(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "more files") {
+		t.Errorf("got %d files, %v", len(files), err)
+	}
+}
+
+func TestUnprotected(t *testing.T) {
+	for address, want := range map[string]bool{
+		"http://storage.test": true, "http://10.0.0.7:9000": true, "http://127.0.0.1.storage.test": true,
+		"https://storage.test": false, "http://127.0.0.1:9000": false, "http://[::1]:9000": false, "http://localhost:9000": false,
+	} {
+		if got := (Place{Address: address, Bucket: "copies"}).Unprotected(); got != want {
+			t.Errorf("%s: got %v", address, got)
+		}
+	}
+}
+
 // Both ways to write a bucket. The name leads to the stand-in, whatever it is.
 func TestTheBucketInTheAddress(t *testing.T) {
 	server := s3test.Start(t)
@@ -403,6 +460,29 @@ func TestRealStorage(t *testing.T) {
 	if got, err := io.ReadAll(s.Get(t.Context(), "file")); err != nil || !bytes.Equal(got, data) {
 		t.Errorf("got %d bytes of %d, %v", len(got), len(data), err)
 	}
+	// Its ETag is the usual one, so that nothing has to be read back.
+	etag := ""
+	err := s.repeat(t.Context(), call{method: "HEAD", name: "file"}, func(r *http.Response) error { etag = r.Header.Get("ETag"); return nil })
+	if want, _ := etagOf(bytes.NewReader(data), int64(len(data))); err != nil || etag != `"`+want+`"` {
+		t.Errorf("the ETag is %s, want %s, %v", etag, want, err)
+	}
+	if same, err := s.Same(t.Context(), "file", bytes.NewReader(data), int64(len(data))); err != nil || !same {
+		t.Errorf("got %v %v", same, err)
+	}
+	if same, err := s.Same(t.Context(), "file", bytes.NewReader(make([]byte, len(data))), int64(len(data))); err != nil || same {
+		t.Errorf("another file is the same: %v %v", same, err)
+	}
+	// A part whose bytes are not those that were signed.
+	r, err := http.NewRequest("PUT", s.root.String()+"/a/b/wrong", strings.NewReader("changed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign(r, s.place, fmt.Sprintf("%x", sha256.Sum256([]byte("correct"))), time.Now())
+	if answer, err := s.client.Do(r); err != nil || answer.StatusCode/100 != 4 {
+		t.Errorf("bytes that were changed on the way were taken: %v %v", answer, err)
+	} else {
+		answer.Body.Close()
+	}
 	rest := s.Get(t.Context(), "file").(*file)
 	rest.at, rest.size = smallestPart, int64(len(data))
 	if got, err := io.ReadAll(rest); err != nil || !bytes.Equal(got, data[smallestPart:]) {
@@ -411,7 +491,7 @@ func TestRealStorage(t *testing.T) {
 	// An upload that is cut in the middle of its second part.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err := s.Put(ctx, "cut", readerAt(func(p []byte, at int64) (int, error) {
+	err = s.Put(ctx, "cut", readerAt(func(p []byte, at int64) (int, error) {
 		if at > smallestPart+smallestPart/2 {
 			cancel()
 		}

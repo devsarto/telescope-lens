@@ -28,18 +28,27 @@ func Beside(database string) KeyFile { return KeyFile{Path: database + ".key", d
 // another process, so that only one key is made. owner is checked when decrypting: a secret cannot be moved to another
 // connection, or be used by another kind, which could send it elsewhere.
 func (f KeyFile) Encrypt(text []byte, owner string) ([]byte, error) {
-	key, err := os.ReadFile(f.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		key, err = f.make()
-	}
+	key, err := f.Ensure()
 	if err != nil {
-		return nil, fmt.Errorf("the key for secrets: %w", err)
+		return nil, err
 	}
 	aead, err := f.cipher(key)
 	if err != nil {
 		return nil, err
 	}
 	return aead.Seal(nil, nil, text, []byte(owner)), nil
+}
+
+// Ensure makes the key when there is none. Call it inside a transaction, like Encrypt.
+func (f KeyFile) Ensure() (key []byte, err error) {
+	key, err = os.ReadFile(f.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		key, err = f.make()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the key for secrets: %w", err)
+	}
+	return key, nil
 }
 
 // Decrypt says what a person can do when the key is not the right one.

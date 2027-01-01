@@ -59,6 +59,16 @@ func (b *Backups) read(ctx context.Context) (place s3.Place, recovery []byte, er
 	return s.Place, hidden.Recovery, nil
 }
 
+func (b *Backups) ensureKey(ctx context.Context) error {
+	tx, err := b.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("make the key for secrets: %w", err)
+	}
+	defer tx.Rollback()
+	_, err = b.key.Ensure()
+	return err
+}
+
 func (b *Backups) save(ctx context.Context, place s3.Place, recovery []byte) error {
 	tx, err := b.db.BeginTx(ctx, nil)
 	if err != nil {

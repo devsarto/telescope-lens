@@ -2,6 +2,7 @@ package s3
 
 import (
 	"errors"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -53,6 +54,17 @@ func (p Place) Complete() (Place, error) {
 		return p, errors.New("the secret is empty, or has a space in it")
 	}
 	return p, nil
+}
+
+// Unprotected says that the way to the storage can be read and changed by others: it is not encrypted, and leaves this
+// machine.
+func (p Place) Unprotected() bool {
+	root, err := p.root()
+	if err != nil || root.Scheme == "https" {
+		return false
+	}
+	ip, err := netip.ParseAddr(root.Hostname())
+	return root.Hostname() != "localhost" && (err != nil || !ip.Unmap().IsLoopback())
 }
 
 var errAddress = errors.New("the address must begin with https:// or http://, and have nothing after a ?")

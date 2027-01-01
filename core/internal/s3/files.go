@@ -3,7 +3,9 @@ package s3
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -23,11 +25,15 @@ type File struct {
 	Size int64
 }
 
+// mostPages is for a storage that never comes to an end. A page has 1,000 files mostly.
+const mostPages = 100
+
 // List gives the files whose name begins with a text, in the order of their names.
 func (s *Storage) List(ctx context.Context, begin string) ([]File, error) {
 	folder := s.place.Folder + "/"
 	var files []File
-	for next := ""; ; {
+	next := ""
+	for range mostPages {
 		values := url.Values{"list-type": {"2"}, "prefix": {folder + begin}}
 		if next != "" {
 			values.Set("continuation-token", next)
@@ -52,6 +58,7 @@ func (s *Storage) List(ctx context.Context, begin string) ([]File, error) {
 		}
 		next = page.NextContinuationToken
 	}
+	return nil, errors.New("the storage lists more files in this folder than there can be: choose a folder that only lensd uses")
 }
 
 // into reads an answer. What is not the XML that belongs there did not come from a storage.
@@ -193,6 +200,8 @@ func (s *Storage) Put(ctx context.Context, name string, from io.ReaderAt, size i
 	return s.repeat(ctx, call{doing: "writing a file", method: http.MethodPut, name: name, body: io.NewSectionReader(from, 0, size)}, nil)
 }
 
+func partSizeOf(size int64) int64 { return max(smallestPart, size/mostParts+1) }
+
 type part struct {
 	PartNumber int
 	ETag       string
@@ -209,7 +218,7 @@ func (s *Storage) putParts(ctx context.Context, name string, from io.ReaderAt, s
 	if upload.UploadID == "" {
 		return errors.New("the storage did not begin the upload")
 	}
-	partSize := max(smallestPart, size/mostParts+1)
+	partSize := partSizeOf(size)
 	var parts []part
 	for at := int64(0); at < size; at += partSize {
 		one := part{PartNumber: len(parts) + 1}
@@ -257,6 +266,75 @@ func (s *Storage) finish(ctx context.Context, name, upload string, parts []part,
 		}
 	}
 	return nil
+}
+
+// Same says whether the storage has what was sent. It asks for the ETag of the file, which most storages compute from
+// what they got: the MD5 of a file, and of the MD5s of its parts. One that encrypts with a key of its own gives
+// something else there. Then, and when the two differ, the file is read back as a whole and compared.
+func (s *Storage) Same(ctx context.Context, name string, sent io.ReaderAt, size int64) (bool, error) {
+	want, err := etagOf(sent, size)
+	if err != nil {
+		return false, fmt.Errorf("read what was sent: %w", err)
+	}
+	var there int64
+	var etag string
+	err = s.repeat(ctx, call{doing: "looking for a file", method: http.MethodHead, name: name}, func(answer *http.Response) error {
+		there, etag = answer.ContentLength, strings.Trim(answer.Header.Get("ETag"), `"`)
+		return nil
+	})
+	if err != nil || there != size || etag == want {
+		return err == nil && there == size, err
+	}
+	file := s.Get(ctx, name)
+	defer file.Close()
+	return sameBytes(file, io.NewSectionReader(sent, 0, size))
+}
+
+// etagOf is for a file that Put has sent.
+func etagOf(sent io.ReaderAt, size int64) (string, error) {
+	if size <= smallestPart {
+		sum, err := md5Of(io.NewSectionReader(sent, 0, size))
+		return hex.EncodeToString(sum), err
+	}
+	var sums []byte
+	parts, partSize := 0, partSizeOf(size)
+	for at := int64(0); at < size; at += partSize {
+		sum, err := md5Of(io.NewSectionReader(sent, at, min(partSize, size-at)))
+		if err != nil {
+			return "", err
+		}
+		sums = append(sums, sum...)
+		parts++
+	}
+	sum := md5.Sum(sums)
+	return fmt.Sprintf("%x-%d", sum, parts), nil
+}
+
+// md5Of is no protection from somebody who wants to deceive: each copy is encrypted so that it cannot be changed.
+func md5Of(from io.Reader) ([]byte, error) {
+	hash := md5.New()
+	_, err := io.Copy(hash, from)
+	return hash.Sum(nil), err
+}
+
+func sameBytes(got, want io.Reader) (bool, error) {
+	a, b := make([]byte, 64<<10), make([]byte, 64<<10)
+	for {
+		n, err := io.ReadFull(got, a)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return false, err
+		}
+		m, problem := io.ReadFull(want, b)
+		if problem != nil && problem != io.EOF && problem != io.ErrUnexpectedEOF {
+			return false, fmt.Errorf("read what was sent: %w", problem)
+		}
+		if !bytes.Equal(a[:n], b[:m]) {
+			return false, nil
+		}
+		if err != nil {
+			return true, nil
+		}
+	}
 }
 
 // GiveUp deletes the parts of all unfinished uploads of a file. The file itself stays when there is one.

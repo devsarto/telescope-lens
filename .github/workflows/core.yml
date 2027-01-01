@@ -57,6 +57,9 @@ jobs:
               CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup.test" ./internal/backup
               docker run --rm --network none -v "$RUNNER_TEMP/backup.test:/backup.test:ro" alpine:3.22 /backup.test -test.v -test.run TestWhatRootRestoresBelongsToLensd | tee "$RUNNER_TEMP/root.log"
               grep -q '^--- PASS: TestWhatRootRestoresBelongsToLensd' "$RUNNER_TEMP/root.log"
+              CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/lensd.test" ./cmd/lensd
+              docker run --rm --network none -v "$RUNNER_TEMP/lensd.test:/lensd.test:ro" alpine:3.22 /lensd.test -test.v -test.run TestRootMakesNoFolderThatIsClosedToLensd | tee "$RUNNER_TEMP/root.log"
+              grep -q '^--- PASS: TestRootMakesNoFolderThatIsClosedToLensd' "$RUNNER_TEMP/root.log"
           # Garage is a storage of somebody else, so it checks the signatures without our own code.
           - name: Backups in a real storage
             run: |

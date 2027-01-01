@@ -16,6 +16,10 @@
 // It stops with a text before less than the reserve is free, at the start and while it writes. The file has no name, so
 // the system deletes it when the program ends, however it ends.
 //
+// What arrived is compared with what was sent. Mostly that is one small request. A storage that encrypts with a key of its
+// own does not say what it has: then the copy is read back once, which costs as much traffic as sending it, and the time
+// for that. A copy that is not the same is deleted.
+//
 // A copy is in the storage as a whole or not at all: see the package s3. The name of an upload is stored in the table
 // state before it begins, and the next backup deletes what a cut one left there. Until then these parts can cost money.
 //
@@ -45,11 +49,14 @@
 // left out, moved or taken from another copy does not open, and a file that was cut does not end with a last piece.
 //
 // The content is a tar archive that was compressed with gzip. It has two files, in this order: lens.key, the 32 bytes of
-// the key file, and lens.sqlite, the database. The database says itself which version of its tables it has.
+// the key file, and lens.sqlite, the database. The time of both is when the copy was made, in seconds, and the same as in
+// the name of the copy in the storage: lensd-20270131T083000Z-abcdefgh.backup, in UTC, with 8 random letters. A copy whose
+// name says another time was renamed, and is refused: it would be taken for a newer one. The database says itself which version of its tables it has.
 //
 // # Restoring
 //
-// Everything is written beside its place with .restoring at the end of its name, checked as a whole, and only then given
+// Everything is written beside its place with .restoring at the end of its name, checked as a whole, changed by whoever
+// knows what a copy must not bring back, such as the sessions of the dashboard, and only then given
 // its name, the key first. A file that is there is never replaced. Killed at any moment, it can be started again.
 //
 // It must not know what is in the tables. It must not keep two lensds apart: main does that.

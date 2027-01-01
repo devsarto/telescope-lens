@@ -25,7 +25,8 @@ lensd backup now [-db path]      makes a copy, also while lensd runs
 lensd backup list [-db path]
 lensd backup remove [-db path]   forgets the storage; the copies in it stay
 
-set reads from standard input, each on a line of its own:`
+set reads from standard input, each on a line of its own. On a terminal answer one at a time: a secret that is pasted before
+it is asked for can be seen.`
 
 // backupCommand works while lensd runs.
 func backupCommand(words []string, in *os.File, out io.Writer) error {
@@ -107,6 +108,7 @@ func setBackup(ctx context.Context, backups *backup.Backups, in *os.File, out io
 	if err != nil {
 		return err
 	}
+	warnOfWay(out, place)
 	ctx, stop := untilStopped(ctx)
 	defer stop()
 	done, err := backups.Set(ctx, place)
@@ -128,6 +130,12 @@ Keep it somewhere else than on this server, such as in a password manager or on 
 the storage are all that is needed, and without it nobody can open a copy. "lensd backup now" makes the first one.
 `, done.Recovery)
 	return nil
+}
+
+func warnOfWay(out io.Writer, place s3.Place) {
+	if place.Unprotected() {
+		fmt.Fprintln(out, "Warning: the address begins with http://. The copies are encrypted and the secret is not sent, but anybody on the way can\nsee when copies are made, and replace or delete them. Use https:// when the storage has it.")
+	}
 }
 
 func sayLeft(out io.Writer, left error) {

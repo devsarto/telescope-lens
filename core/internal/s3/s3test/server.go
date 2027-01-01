@@ -39,6 +39,8 @@ type Server struct {
 	mutex   sync.Mutex
 	before  func(w http.ResponseWriter, r *http.Request) (answered bool)
 	lost    func(r *http.Request) bool
+	keep    func(data []byte, etag string) ([]byte, string)
+	etags   map[string]string
 	files   map[string][]byte
 	uploads map[string]*upload
 	began   int
@@ -51,7 +53,7 @@ type upload struct {
 
 func Start(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{Page: 1000, files: map[string][]byte{}, uploads: map[string]*upload{}}
+	s := &Server{Page: 1000, files: map[string][]byte{}, etags: map[string]string{}, uploads: map[string]*upload{}}
 	server := httptest.NewServer(s)
 	t.Cleanup(server.Close)
 	s.URL = server.URL
@@ -79,6 +81,20 @@ func (s *Server) SetLost(lost func(r *http.Request) bool) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.lost = lost
+}
+
+// SetKeep is for a function, or nil, that changes what is kept of a file, and what its ETag is.
+func (s *Server) SetKeep(keep func(data []byte, etag string) ([]byte, string)) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	s.keep = keep
+}
+
+func (s *Server) store(key string, data []byte, etag string) {
+	if s.keep != nil {
+		data, etag = s.keep(data, etag)
+	}
+	s.files[key], s.etags[key] = data, etag
 }
 
 // Files are the names, with their folder.
@@ -176,13 +192,14 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, key string, body
 		delete(s.uploads, id)
 		w.WriteHeader(204)
 	case r.Method == "PUT":
-		s.files[key] = body
+		s.store(key, body, tag(body))
 	case r.Method == "DELETE":
 		delete(s.files, key)
 		w.WriteHeader(204)
 	case s.files[key] == nil:
 		Refuse(w, 404, "NoSuchKey")
 	default:
+		w.Header().Set("ETag", s.etags[key])
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(s.files[key]))
 	}
 }
@@ -200,7 +217,7 @@ func (s *Server) finish(w http.ResponseWriter, id string, u *upload, body []byte
 		Refuse(w, 400, "MalformedXML")
 		return
 	}
-	var all []byte
+	var all, sums []byte
 	for i, part := range list.Part {
 		data, there := u.parts[part.PartNumber]
 		if !there || part.ETag != tag(data) || part.PartNumber != i+1 {
@@ -212,8 +229,10 @@ func (s *Server) finish(w http.ResponseWriter, id string, u *upload, body []byte
 			return
 		}
 		all = append(all, data...)
+		sum := md5.Sum(data)
+		sums = append(sums, sum[:]...)
 	}
-	s.files[u.key] = all
+	s.store(u.key, all, fmt.Sprintf("\"%x-%d\"", md5.Sum(sums), len(list.Part)))
 	delete(s.uploads, id)
 	fmt.Fprint(w, "\n  <CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>")
 }

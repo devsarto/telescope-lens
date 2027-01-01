@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"lensd/internal/db"
+	"lensd/internal/s3"
 	"lensd/internal/s3/s3test"
 )
 
@@ -85,6 +87,7 @@ func TestALostServer(t *testing.T) {
 	h.waitForNotices(t, l, 1)
 	refused(t, "no storage is set up", "", "backup", "now", "-db", p.database)
 	recovery := p.setBackup(t, server)
+	p.change(t, `INSERT INTO state VALUES ('user.me@example.com', '{}'), ('session.1', '{"email":"me@example.com","ends":9e15}')`)
 	first := copyName.FindString(runCommand(t, "", "backup", "now", "-db", p.database))
 	p.putError(t, newID(0, 1), "Second")
 	h.waitForNotices(t, l, 2)
@@ -107,6 +110,12 @@ func TestALostServer(t *testing.T) {
 		}
 		if n := lost.read(t, "SELECT count(*) FROM issues"); n != want {
 			t.Errorf("%s has %d issues, want %d", name, n, want)
+		}
+		if n := lost.read(t, "SELECT count(*) FROM state WHERE key LIKE 'session.%'"); n != 0 || !strings.Contains(out, "log in again") {
+			t.Errorf("%d sessions are there again, and it said\n%s", n, out)
+		}
+		if n := lost.read(t, "SELECT count(*) FROM state WHERE key LIKE 'user.%'"); n != 1 {
+			t.Errorf("%d users are there, want 1", n)
 		}
 	}
 
@@ -148,6 +157,41 @@ func TestRestoreRefuses(t *testing.T) {
 	refused(t, "takes no words", "", "backup", "set", "-db", p.database, "word")
 	runCommand(t, "", "backup", "remove", "-db", p.database)
 	refused(t, "no storage is set up", "", "backup", "list", "-db", p.database)
+}
+
+// Root must not give away another file that somebody has given this name.
+func TestALockWithASecondName(t *testing.T) {
+	t.Parallel()
+	for name, link := range map[string]func(from, to string) error{"a second name": os.Link, "": os.Symlink} {
+		p := newPlace(t)
+		other := filepath.Join(filepath.Dir(p.database), "other")
+		if err := errors.Join(os.WriteFile(other, []byte("precious"), 0o600), link(other, p.database+".lock")); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, name, "", "restore", "-db", p.database)
+	}
+}
+
+// CI runs this as root.
+func TestRootMakesNoFolderThatIsClosedToLensd(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("only for root")
+	}
+	folder := filepath.Join(t.TempDir(), "new")
+	refused(t, "make it for the user that lensd runs as", "", "restore", "-db", filepath.Join(folder, "lens.sqlite"))
+	if _, err := os.Stat(folder); err == nil {
+		t.Error("the folder was made")
+	}
+}
+
+func TestWarnOfWay(t *testing.T) {
+	for address, want := range map[string]bool{"http://storage.test": true, "https://storage.test": false} {
+		var out bytes.Buffer
+		warnOfWay(&out, s3.Place{Address: address, Bucket: "copies"})
+		if got := strings.HasPrefix(out.String(), "Warning"); got != want {
+			t.Errorf("%s: it said %q", address, &out)
+		}
+	}
 }
 
 // The storage needs long for each part. Messages are stored all the time, and the copy is from one moment.
