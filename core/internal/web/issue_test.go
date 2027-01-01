@@ -87,10 +87,10 @@ func TestIssueOfARequest(t *testing.T) {
 	s.put(failedRequest())
 	s.put(browserError())
 	s.wantWords(s.address(`App\PaymentDeclined`),
-		"The card was declined", "1 time", "The newest error of the 1 that is kept",
+		"The card was declined", "1 time", "The only error that is kept",
 		"Gateway::charge app/Gateway.php:88", "2 calls outside your code", "Checkout::pay", "Caused by TimeoutError", "no answer", "fsockopen part of the language",
 		"Request GET /orders/{id}", "Path /orders/7", "Status 500", "Took 84 ms", "User 42", "Release 1.4.0", "Environment production", `"card": "[redacted]"`,
-		"3.1 ms query select * from orders where id = ? 0.42 ms", "log warning: stock is low", `70 ms error App\PaymentDeclined: The card was declined this error`, "GET https://api.example.com/rates 200",
+		"3.1 ms query select * from orders where id = ? 0.42 ms", "log warning: stock is low", `70 ms error App\PaymentDeclined: The card was declined`, "GET https://api.example.com/rates 200",
 		"17 in 1.03 s", "select * from items where order_id = ? repeated 15 2 ms 30 ms", "select sleep(1) slow 1 1 s",
 		"In the browser TypeError total is undefined 2 s after")
 }
@@ -174,7 +174,7 @@ func TestOlderAndNewer(t *testing.T) {
 	if newer := beside("prev"); newer == "" {
 		t.Error("nothing newer than the oldest")
 	} else {
-		s.wantWords(newer, "try 1", "Error 2 of the 3")
+		s.wantWords(newer, "try 1", "Number 2 of the 3 errors")
 	}
 	for _, bad := range []string{"/issues/0", "/issues/x", "/issues/99999999999999999999", s.address("Failure") + "?error=9999", s.address("Failure") + "?error=x"} {
 		if a := s.get(bad); a.StatusCode != 404 {
@@ -272,6 +272,37 @@ func TestLongListsAreFolded(t *testing.T) {
 	}
 	s.put(e)
 	s.wantWords(s.address(`App\PaymentDeclined`), "Show 70 more", "Show 60 earlier", "Show 21 later", "Show 85 more")
+}
+
+// A page that stays open has one trace for all it does: the request just before the error is the one that matters.
+func TestTheNearestRequestIsShown(t *testing.T) {
+	s := loggedIn(t)
+	b := browserError()
+	for n := range 40 {
+		e := failedRequest()
+		e.ID, e.Name, e.Time = fmt.Sprint(n), fmt.Sprintf("GET /page%d", n), b.Time+int64(n-30)*1000-500
+		s.put(e)
+	}
+	s.put(b)
+	s.wantWords(s.address("TypeError"), "On the server: GET /page30")
+	if page := s.get(s.address("TypeError")).text; strings.Count(page, `class="where"`) != linkedAtMost {
+		t.Errorf("%d links", strings.Count(page, `class="where"`))
+	}
+}
+
+func TestAStatementInALoopIsOneStep(t *testing.T) {
+	queries := []event.Query{{SQL: "a", N: 7, Ms: 7}, {SQL: "b", N: 2, Ms: 2}}
+	var steps []event.Step
+	for _, which := range []int{0, 1, 0, 0, 0, 0, 0, 0, 1} {
+		steps = append(steps, event.Step{Type: event.StepQuery, Ms: 1, Ref: ref(which)})
+	}
+	var got string
+	for _, s := range newActivity("", nil, queries, steps, false, event.Error{}).Steps {
+		got += fmt.Sprintf("%s %d %s %v, ", s.Text, s.Times, s.Took, s.InLoop)
+	}
+	if want := "a 1 1 ms false, b 1 1 ms false, a 6 6 ms true, b 1 1 ms false, "; got != want {
+		t.Errorf("got %s", got)
+	}
 }
 
 func TestTook(t *testing.T) {

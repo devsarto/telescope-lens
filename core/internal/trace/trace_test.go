@@ -143,7 +143,7 @@ func TestByTrace(t *testing.T) {
 		limit int
 		want  string
 	}{{"t1", 10, "request job"}, {"t1", 1, "request"}, {"t3", 10, ""}, {"", 10, ""}} {
-		messages, err := tr.ByTrace(t.Context(), test.trace, test.limit)
+		messages, err := tr.ByTrace(t.Context(), test.trace, time.UnixMilli(0), test.limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	for query, want := range map[string]string{
 		selectByID:    "SEARCH events USING INDEX events_message (message_id=?)",
-		selectByTrace: "SEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY",
+		selectByTrace: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		selectLast:    "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
 	} {
 		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {

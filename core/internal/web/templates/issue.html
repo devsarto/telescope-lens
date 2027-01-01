@@ -1,6 +1,6 @@
 {{define "content"}}{{with .Data}}
 <div class="title">
-  <h1>{{with class .Issue.Class}}<bdi class="whole"><span class="before">{{.Start}}</span>{{.End}}</bdi>{{end}}
+  <h1>{{with class .Issue.Class}}<bdi class="whole"><span class="before">{{.Start}}</span><wbr>{{.End}}</bdi>{{end}}
     {{if .Issue.Regressed}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
     {{if .Issue.Mixed}}<span class="mark" title="One function had too many different errors. They are counted together here.">various errors</span>{{end}}
   </h1>
@@ -17,7 +17,7 @@
 
 {{if .Error}}
 <nav class="which" aria-label="The errors of this issue">
-  <span>{{if eq .Number 1}}The newest error{{else}}Error {{.Number}}{{end}} of the {{.Kept}} that {{if eq .Kept 1}}is{{else}}are{{end}} kept: <time datetime="{{iso .Error.Time}}">{{exact .Error.Time}}</time></span>
+  <span>{{if eq .Kept 1}}The only error that is kept:{{else}}{{if eq .Number 1}}The newest{{else}}Number {{.Number}}{{end}} of the {{.Kept}} errors that are kept:{{end}} <time datetime="{{iso .Error.Time}}">{{exact .Error.Time}}</time></span>
   <span class="beside">
     {{if .Newer}}<a href="{{.Newer}}" rel="prev">Newer</a>{{end}}
     {{if .Older}}<a href="{{.Older}}" rel="next">Older</a>{{end}}
@@ -96,14 +96,14 @@
   {{template "queries" .Queries}}
   {{with .MoreQueries}}<details class="more"><summary>Show {{len .}} more</summary>{{template "queries" .}}</details>{{end}}
 </section>
-{{else if .Steps}}
+{{else if and .Steps (not .NeedsNoQueries)}}
 <section class="part"><h2>Queries</h2><p class="plain">{{if .Dropped}}None is stored. They can have been too many.{{else}}None ran.{{end}}</p></section>
 {{end}}
 {{end}}
 
-{{define "steps"}}<ol class="steps">{{range .}}<li class="{{if .IsBad}}bad{{end}}{{if .IsThis}} this{{end}}">
+{{define "steps"}}<ol class="steps">{{range .}}<li class="{{if .IsBad}}bad{{end}}{{if .IsThis}} this{{end}}"{{if .IsThis}} aria-current="true"{{end}}>
   <span class="at">{{.At}}</span><span class="type">{{.Type}}</span>
-  <bdi class="text{{if .Query}} code{{end}}">{{if .Query}}<a href="{{.Query}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if .IsThis}} <span class="mark">this error</span>{{end}}</bdi>
+  <bdi class="text{{if .Query}} code{{end}}">{{if .Query}}<a href="{{.Query}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if gt .Times 1}} <span class="mark{{if .InLoop}} back{{end}}">{{.Times}} times in a row</span>{{end}}</bdi>
   <span class="took">{{.Took}}</span>
 </li>{{end}}</ol>{{end}}
 
@@ -111,6 +111,6 @@
   <thead><tr><th scope="col">Statement</th><th scope="col">Times</th><th scope="col">Each</th><th scope="col">Together</th></tr></thead>
   <tbody>{{range .}}<tr id="{{.ID}}">
     <td><bdi class="code">{{.SQL}}</bdi>{{if .Repeated}} <span class="mark back" title="The same statement ran many times. One that loads all at once is often possible.">repeated</span>{{end}}{{if .Slow}} <span class="mark back">slow</span>{{end}}</td>
-    <td data-name="times"{{if .Repeated}} class="loud"{{end}}>{{number .Times}}</td><td data-name="each"{{if .Slow}} class="loud"{{end}}>{{.Each}}</td><td data-name="together">{{.Total}}</td>
+    <td data-name="{{if eq .Times 1}}time{{else}}times{{end}}"{{if .Repeated}} class="loud"{{end}}>{{number .Times}}</td><td data-name="each"{{if .Slow}} class="loud"{{end}}>{{.Each}}</td><td data-name="together">{{.Total}}</td>
   </tr>{{end}}</tbody>
 </table>{{end}}

@@ -134,6 +134,7 @@ func (w *Web) addWork(ctx context.Context, p *issuePage) error {
 	if o.Kind == event.Failure {
 		p.Facts = facts(event.Event{Kind: o.Kind, Path: o.Path, User: o.User, App: o.App})
 		p.Own = newActivity("query-", o.Errors, o.Queries, o.Timeline, o.DetailsDropped, o.Errors[0])
+		p.Own.NeedsNoQueries = true
 		return nil
 	}
 	e, err := w.message(ctx, o.MessageID)
@@ -164,12 +165,12 @@ func (w *Web) addLinks(ctx context.Context, p *issuePage) error {
 		p.NoLinks = "This error came without a trace, so nothing else can be linked to it."
 		return nil
 	}
-	others, err := w.issues.ByTrace(ctx, p.Error.Trace, linkedAtMost+1) // this one is among them
+	others, err := w.issues.ByTrace(ctx, p.Error.Trace, p.Error.Time, linkedAtMost+1) // this one is among them
 	if err != nil {
 		return err
 	}
 	others = slices.DeleteFunc(others, func(o issue.Occurrence) bool { return o.ID == p.Error.ID })
-	messages, err := w.messagesOf(ctx, p.Error.Trace)
+	messages, err := w.messagesOf(ctx, p.Error)
 	if err != nil {
 		return err
 	}
@@ -194,25 +195,25 @@ func (w *Web) addLinks(ctx context.Context, p *issuePage) error {
 	return err
 }
 
-func (w *Web) messagesOf(ctx context.Context, trace string) ([]event.Event, error) {
-	found, err := w.traces.ByTrace(ctx, trace, linkedAtMost)
+func (w *Web) messagesOf(ctx context.Context, o *issue.Occurrence) ([]event.Event, error) {
+	found, err := w.traces.ByTrace(ctx, o.Trace, o.Time, linkedAtMost)
 	if err != nil {
 		return nil, err
 	}
 	messages := make([]event.Event, len(found))
 	for i, data := range found {
 		if err := json.Unmarshal(data, &messages[i]); err != nil {
-			return nil, fmt.Errorf("read a message of trace %s: %w", trace, err)
+			return nil, fmt.Errorf("read a message of trace %s: %w", o.Trace, err)
 		}
 	}
 	return messages, nil
 }
 
-// behind chooses the work on the server that says most about an error that came on its own: one with an error, or else
-// the last that began before it. It is nil when there is none.
+// behind chooses the work on the server that says most about an error that came on its own: the last that began before
+// it and has an error, or else the last. It is nil when there is none.
 func (w *Web) behind(ctx context.Context, o *issue.Occurrence, others []issue.Occurrence, messages []event.Event) (*work, error) {
-	for _, other := range others {
-		if other.Kind == event.Failure {
+	for _, other := range slices.Backward(others) {
+		if other.Kind == event.Failure || other.Time.After(o.Time) {
 			continue
 		}
 		e, err := w.message(ctx, other.MessageID)

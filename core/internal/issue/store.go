@@ -104,7 +104,7 @@ const (
 	selectOccurrences = occurrenceFields + "WHERE issue_id = ? ORDER BY time DESC, id DESC"
 	selectOccurrence  = occurrenceFields + "WHERE id = ? AND issue_id = ?"
 	// The + keeps SQLite away from the index on kind and time, which has far more rows than one trace.
-	selectByTrace = occurrenceFields + "WHERE trace = ? AND +kind = 'occurrence' ORDER BY time, id LIMIT ?"
+	selectByTrace = occurrenceFields + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +kind = 'occurrence' ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
 	selectKept    = "SELECT id FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC LIMIT ?"
 )
 
@@ -181,9 +181,10 @@ func (i *Issues) Occurrence(ctx context.Context, issue, id int64) (Occurrence, e
 	return o, nil
 }
 
-// ByTrace returns the occurrences of one trace, of any issue, the first to happen first.
-func (i *Issues) ByTrace(ctx context.Context, trace string, limit int) ([]Occurrence, error) {
-	list, err := db.ReadAll(ctx, i.db, scanOccurrences, selectByTrace, trace, limit)
+// ByTrace returns the occurrences of one trace, of any issue, in the order they happened. When there are more than
+// limit, those nearest to a time: a page that stays open has one trace for all it does.
+func (i *Issues) ByTrace(ctx context.Context, trace string, near time.Time, limit int) ([]Occurrence, error) {
+	list, err := db.ReadAll(ctx, i.db, scanOccurrences, selectByTrace, trace, near.UnixMilli(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("read the occurrences of trace %s: %w", trace, err)
 	}

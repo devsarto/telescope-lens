@@ -37,7 +37,7 @@ func insert(ctx context.Context, tx *sql.Tx, e event.Event) error {
 const (
 	selectByID = "SELECT data FROM events WHERE message_id = ? AND " + ours
 	// The + keeps SQLite away from the index on kind and time: it would read every message there is.
-	selectByTrace = "SELECT data FROM events WHERE trace = ? AND +" + ours + " ORDER BY time, id LIMIT ?"
+	selectByTrace = "SELECT data FROM events WHERE id IN (SELECT id FROM events WHERE trace = ? AND +" + ours + " ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
 )
 
 // Get returns one message as JSON. A field that is not there is 0, false or empty.
@@ -54,12 +54,13 @@ func (t *Trace) Get(ctx context.Context, id string) ([]byte, error) {
 }
 
 // ByTrace returns the messages of one trace as JSON, the first to begin first: the request behind an error
-// in a browser, and the jobs that request started. There is none when they were deleted because of their age.
-func (t *Trace) ByTrace(ctx context.Context, trace string, limit int) ([][]byte, error) {
+// in a browser, and the jobs that request started. There is none when they were deleted because of their age. When there
+// are more than limit, those nearest to a time: a page that stays open has one trace for all it does.
+func (t *Trace) ByTrace(ctx context.Context, trace string, near time.Time, limit int) ([][]byte, error) {
 	messages, err := db.ReadAll(ctx, t.db, func(rows *sql.Rows) (data []byte, err error) {
 		err = rows.Scan(&data)
 		return data, err
-	}, selectByTrace, trace, limit)
+	}, selectByTrace, trace, near.UnixMilli(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("read trace %s: %w", trace, err)
 	}

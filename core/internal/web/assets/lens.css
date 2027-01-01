@@ -118,6 +118,8 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 .title .before { color: var(--quiet); font-weight: 400; }
 .title form { flex: none; }
 .said { font-size: 1rem; max-width: 80ch; margin-top: var(--gap); white-space: pre-wrap; overflow-wrap: anywhere; }
+.said + .calls, .plain + .queries { margin-top: calc(var(--gap) * 1.5); }
+.part .said { font-size: var(--size); }
 .said.none { color: var(--quiet); }
 .numbers { display: flex; flex-wrap: wrap; gap: var(--gap) calc(var(--gap) * 4); margin: calc(var(--gap) * 2) 0 0; }
 .numbers div { display: flex; gap: var(--gap); }

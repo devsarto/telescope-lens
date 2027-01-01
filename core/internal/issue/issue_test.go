@@ -487,11 +487,11 @@ func TestReadOneOccurrence(t *testing.T) {
 	if _, err := i.Occurrence(t.Context(), b, kept[0]); !errors.Is(err, ErrNotFound) {
 		t.Errorf("of another issue: %v", err)
 	}
-	both, err := i.ByTrace(t.Context(), "f1", 10)
+	both, err := i.ByTrace(t.Context(), "f1", time.UnixMilli(start), 10)
 	if err != nil || len(both) != 2 || both[0].IssueID != a || both[1].IssueID != b {
 		t.Errorf("got %+v %v", both, err)
 	}
-	if one, err := i.ByTrace(t.Context(), "f1", 1); err != nil || len(one) != 1 {
+	if one, err := i.ByTrace(t.Context(), "f1", time.UnixMilli(start+3), 1); err != nil || len(one) != 1 || one[0].IssueID != b {
 		t.Errorf("got %+v %v", one, err)
 	}
 }
@@ -524,7 +524,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",
 		selectKept:        "SEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		selectOccurrence:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)",
-		selectByTrace:     "SEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY",
+		selectByTrace:     "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +
 			"SEARCH newer EXISTS USING COVERING INDEX events_issue (issue_id=? AND time>?)",

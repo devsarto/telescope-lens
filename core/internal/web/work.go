@@ -91,7 +91,7 @@ func newWork(e event.Event, this event.Error) work {
 type stack struct {
 	Class, Message string
 	IsCause        bool
-	Groups, Rest   []frameGroup
+	Groups, Rest   []frameGroup // Rest is folded: what comes after many calls of the application's own
 	RestCount      int
 }
 
@@ -105,10 +105,19 @@ type frameGroup struct {
 func stacks(chain []event.Error) []stack {
 	list := make([]stack, len(chain))
 	for i, e := range chain {
-		first := min(len(e.Frames), framesAtFirst)
+		hasOwn := slices.ContainsFunc(e.Frames, func(f event.Frame) bool { return f.InApp })
+		first, seen := len(e.Frames), 0
+		for at, f := range e.Frames {
+			if f.InApp || !hasOwn {
+				seen++
+			}
+			if seen > framesAtFirst {
+				first = at
+				break
+			}
+		}
 		list[i] = stack{Class: e.Class, Message: e.Message, IsCause: i > 0, RestCount: len(e.Frames) - first,
 			Groups: groupFrames(e.Frames[:first]), Rest: groupFrames(e.Frames[first:])}
-		hasOwn := slices.ContainsFunc(e.Frames, func(f event.Frame) bool { return f.InApp })
 		if !hasOwn && first > 0 {
 			list[i].Groups[0].Open = true
 		}
@@ -138,6 +147,7 @@ type activity struct {
 	Runs           int
 	QueryTime      string
 	Dropped        bool
+	NeedsNoQueries bool // nobody expects any, as in a browser
 }
 
 type step struct {
@@ -146,6 +156,8 @@ type step struct {
 	Type   string
 	Text   string
 	Query  string // the address of the statement in the list
+	Times  int    // how often it ran, one after the other
+	InLoop bool   // so often that it is mostly a mistake
 	IsThis bool   // the error this page is about
 	IsBad  bool
 }
@@ -163,29 +175,45 @@ type query struct {
 func newActivity(id string, errors []event.Error, queries []event.Query, timeline []event.Step, dropped bool, this event.Error) activity {
 	a := activity{ID: id, Dropped: dropped}
 	a.addQueries(queries)
-	steps := make([]step, len(timeline))
-	middle := len(timeline)
-	for i, s := range timeline {
-		steps[i] = step{At: offset(s.At), Type: string(s.Type), Text: s.Text}
+	var steps []step
+	middle := -1 // where the error is
+	for i := 0; i < len(timeline); i++ {
+		s := timeline[i]
+		one := step{At: offset(s.At), Type: string(s.Type), Text: s.Text, Times: 1}
+		for i+1 < len(timeline) && isSameQuery(s, timeline[i+1]) {
+			i++
+			one.Times++
+			s.Ms += timeline[i].Ms
+		}
+		one.InLoop = one.Times >= repeatedFrom
 		if s.Ms > 0 {
-			steps[i].Took = took(s.Ms)
+			one.Took = took(s.Ms)
 		}
 		switch {
 		case s.Ref == nil:
 		case s.Type == event.StepQuery && *s.Ref < len(queries):
-			steps[i].Text, steps[i].Query = shorten(queries[*s.Ref].SQL), "#"+a.ID+strconv.Itoa(*s.Ref)
+			one.Text, one.Query = shorten(queries[*s.Ref].SQL), "#"+a.ID+strconv.Itoa(*s.Ref)
 		case s.Type == event.StepError && *s.Ref < len(errors):
 			e := errors[*s.Ref]
-			steps[i].Text, steps[i].IsBad = strings.TrimSuffix(e.Class+": "+e.Message, ": "), true
-			if middle == len(timeline) && e.Class == this.Class && e.Message == this.Message {
-				steps[i].IsThis, middle = true, i
+			one.Text, one.IsBad = strings.TrimSuffix(e.Class+": "+e.Message, ": "), true
+			if middle < 0 && e.Class == this.Class && e.Message == this.Message {
+				one.IsThis, middle = true, len(steps)
 			}
 		}
+		steps = append(steps, one)
+	}
+	if middle < 0 {
+		middle = len(steps)
 	}
 	// Most of what is shown comes before the error.
 	from, to := max(0, middle-stepsAtFirst), min(len(steps), middle+stepsAtFirst/4)
 	a.Earlier, a.Steps, a.Later = steps[:from], steps[from:to], steps[to:]
 	return a
+}
+
+// isSameQuery finds a statement in a loop: its runs are one line in the timeline.
+func isSameQuery(a, b event.Step) bool {
+	return a.Type == event.StepQuery && b.Type == event.StepQuery && a.Ref != nil && b.Ref != nil && *a.Ref == *b.Ref
 }
 
 func (a *activity) addQueries(queries []event.Query) {
