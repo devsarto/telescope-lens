@@ -15,7 +15,7 @@ final class Processes
         }
     }
 
-    /** @return list<string> none when it has ended */
+    /** @return list<string> none when it has ended. Empty words at the end are left out */
     public static function words(int $id): array
     {
         $text = (string) @file_get_contents("/proc/{$id}/cmdline");

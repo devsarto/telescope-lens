@@ -3,12 +3,16 @@
 namespace Lens\Laravel\Program;
 
 use Lens\Inbox;
+use Symfony\Component\Process\Process;
 
 /** The Lens program on this server: with which settings it runs, whether it runs, starting and stopping it. */
 final class Lensd
 {
     /** Past this the log of a lensd in the background begins again. */
     private const LOG_LIMIT = 1024 * 1024;
+
+    /** Where lensd shows the dashboard when nothing else is set. */
+    private const WEB_ADDRESS = '127.0.0.1:4880';
 
     private const SIGTERM = 15;   // PHP knows the name only with pcntl
 
@@ -23,6 +27,10 @@ final class Lensd
             if ($path !== '' && $path[0] !== '/') {
                 return "{$name} is \"{$path}\". It must be a full path, one that begins with \"/\": the web server and artisan run in different folders.";
             }
+        }
+        $web = (string) ($this->config['web_address'] ?? '');
+        if (! in_array($web, ['', 'off'], true) && preg_match('~^[^/\s]*:\d+$~', $web) !== 1) {
+            return "LENS_WEB_ADDRESS is \"{$web}\". It must be an address and a port, such as 127.0.0.1:4881, or off.";
         }
         if (($problem = (new Inbox($this->config['inbox']))->problem()) !== null) {
             return $problem;
@@ -53,6 +61,20 @@ final class Lensd
         return dirname($this->database()) . '/lensd.log';
     }
 
+    /** Who has to run it: the user who installed it, until there is a database. */
+    public function owner(): int
+    {
+        return (int) fileowner(is_file($this->database()) ? $this->database() : $this->program());
+    }
+
+    /** Its address for a browser on this server. Null: it is turned off. */
+    public function dashboard(): ?string
+    {
+        $address = (string) ($this->config['web_address'] ?? '') ?: self::WEB_ADDRESS;
+
+        return $address === 'off' ? null : 'http://' . preg_replace('~^(0\.0\.0\.0|\[::])?:~', '127.0.0.1:', $address);
+    }
+
     /** @return list<string> what is not set is left to lensd */
     public function command(): array
     {
@@ -61,6 +83,9 @@ final class Lensd
             if (($value = (string) ($this->config[$key] ?? '')) !== '') {
                 array_push($command, $flag, $value . $unit);
             }
+        }
+        if (($web = (string) ($this->config['web_address'] ?? '')) !== '') {
+            $command[] = '-web-address=' . ($web === 'off' ? '' : $web);   // in one word: see Processes::words()
         }
 
         return $command;
@@ -158,6 +183,32 @@ final class Lensd
         usleep(500_000);   // a wrong setting or a taken lock ends it in this time
 
         return $this->process() !== null;
+    }
+
+    /** False for one from before the dashboard. That one would take "lensd user" for "lensd", and start. */
+    public function hasUsers(): bool
+    {
+        $help = new Process([$this->program(), '-h'], '/', timeout: 10);
+        $help->run();
+
+        return str_contains($help->getErrorOutput() . $help->getOutput(), '-web-address');
+    }
+
+    /**
+     * Adds a person, or changes the password. lensd asks for it on this terminal, or reads it from what is piped to this
+     * process. It says itself what it did or what is wrong.
+     */
+    public function setPassword(string $email): int
+    {
+        $database = $this->database();
+        if (! file_exists($database)) {
+            // lensd takes a path without a file for a mistake. An empty file becomes its database.
+            $umask = umask(0077);
+            touch($database);
+            umask($umask);
+        }
+
+        return proc_close(proc_open([$this->program(), 'user', '-db', $database, '--', $email], [STDIN, STDOUT, STDERR], $pipes, '/', []));
     }
 
     private static function waitUntil(int $seconds, callable $isTrue): bool

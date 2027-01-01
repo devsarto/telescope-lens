@@ -33,6 +33,11 @@ as www-data 'php artisan lens:install -n' || fail 'not installed'
 says 'PHP has no pcntl extension'
 as www-data 'php artisan lens:start --background' || fail 'not in the background'
 test ! -s /tmp/out || fail 'not silent'
+! php artisan lens:user jane@example.com > /tmp/out 2>&1 || fail 'root added a user in the database of www-data'
+says "sudo -u www-data php artisan lens:user 'jane@example.com'"
+says 'su -s /bin/sh www-data -c'
+as www-data 'echo correct horse 1 | php artisan lens:user -n jane@example.com' || fail 'no user'
+says 'can log in now'
 test "$(ps -o user,comm | grep -c '^www-data *lensd')" = 1 || fail 'lensd does not run'
 as www-data 'php artisan lens:start --background' && test ! -s /tmp/out || fail 'the second time'
 stop

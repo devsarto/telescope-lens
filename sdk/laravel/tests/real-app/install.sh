@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs lensd in the application run.sh made, from a server on this computer, and starts, updates and removes it.
-# install.sh folder port. The application answers on that port; the next one is for the downloads.
+# It adds a person, who logs in to the dashboard and sees an error of the application.
+# install.sh folder port. The application answers on that port; the next one is for the downloads, then the dashboard.
 set -eu
 app=$1
 port=$2
@@ -17,6 +18,9 @@ says() { grep -qF -- "$1" "$work/out" || fail "it does not say: $1"; }
 lensd() { for exe in /proc/[0-9]*/exe; do case "$(readlink "$exe" 2> /dev/null)" in "$lens/lensd"*) basename "$(dirname "$exe")" ;; esac; done; }
 within() { tries=0; until eval "$2"; do tries=$((tries + 1)); test "$tries" -lt 100 || fail "$1"; sleep 0.1; done; }
 stored() { php -r '$db = new PDO("sqlite:" . $argv[1]); exit($db->query("SELECT count(*) FROM events WHERE data LIKE " . $db->quote("%{$argv[2]}%"))->fetchColumn() > 0 ? 0 : 1);' "$lens/lens.sqlite" "$1" 2> /dev/null; }
+user() { printf '%s\n' "$1" | artisan lens:user jane@example.com --no-interaction; }
+login() { curl --silent --output "$work/page" --max-time 20 --location --cookie-jar "$work/cookies" --cookie "$work/cookies" --data-urlencode email=jane@example.com --data-urlencode "password=$1" "http://$dashboard/login"; }
+issues() { curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard/issues"; grep -q "$1" "$work/page"; }
 request() { curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/normal/$1"; within "request $1 is not in lensd" "stored /lens/normal/$1"; echo "ok    $2"; }
 
 # The package has the sums of the last release. This application gets those of what is built here.
@@ -28,12 +32,17 @@ case "$(uname -m)" in x86_64) file=$(basename "$work"/dist/*amd64) ;; *) file=$(
 from="http://127.0.0.1:$((port + 1))/$file"
 within 'the server for the downloads does not run' "curl --silent --head --fail --output /dev/null $from"
 rm -rf "$lens"
-echo 'LENS_PORT=0' >> .env
+dashboard="127.0.0.1:$((port + 2))"
+printf 'LENS_PORT=0\nLENS_WEB_ADDRESS=%s\n' "$dashboard" >> .env
 
 ! artisan lens:start || fail 'it started without a program'
 says 'Run: php artisan lens:install'
+! user 'correct horse 1' || fail 'a user without a program'
+says 'Run: php artisan lens:install'
 artisan lens:install --no-interaction --from="$from" || fail 'not installed'
 says 'its SHA-256 sum is right'
+says "The dashboard, while lensd runs: http://$dashboard"
+says 'php artisan lens:user you@example.com'
 says 'php runs as'   # the server of this application was found
 test "$(ls -A "$lens" | tr '\n' ' ')" = '.gitignore inbox lensd ' || fail 'other files'
 before=$(stat -c '%i %y' "$lens/lensd")
@@ -41,11 +50,31 @@ artisan lens:install --no-interaction || fail 'not twice'
 test "$(stat -c '%i %y' "$lens/lensd")" = "$before" || fail 'the second time changed the program'
 echo 'ok    installed, and the second time nothing changed'
 
+# Before lensd ever ran: there is no database yet.
+! user short || fail 'a short password'
+says 'the password must have 10 characters or more'
+user 'correct horse 1' || fail 'no user'
+says 'jane@example.com can log in now.'
+test "$(stat -c '%a %u' "$lens/lens.sqlite")" = "600 $(id -u)" || fail 'others can read the database'
+
 php artisan lens:start > "$work/start.log" 2>&1 &
 started=$!
 within 'lens:start does not run' 'test -n "$(lensd)"'
 test "$(lensd)" = "$started" || fail 'PHP is still there beside lensd'
+grep -qF "The dashboard: http://$dashboard" "$work/start.log" || fail 'lens:start does not say where the dashboard is'
 request 1001 'lens:start became lensd, which has the request'
+
+curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/error"
+login 'correct horse 1'
+within 'the error is not on the dashboard' "issues 'it broke'"
+user 'another horse 2' || fail 'another password'
+says 'The password was changed.'
+! issues 'it broke' || fail 'still logged in after another password'
+login 'another horse 2'
+issues 'it broke' || fail 'the new password'
+! grep -rq 'horse' storage/logs "$lens" || fail 'the password is in a file'
+echo 'ok    a user was added before the first start, logs in and sees the error of the application'
+
 ! artisan lens:start || fail 'a second one runs'
 artisan lens:start --background && test ! -s "$work/out" || fail 'not silent'
 test "$(lensd)" = "$started" || fail 'two run'
@@ -83,6 +112,14 @@ artisan lens:install --no-interaction && says 'The old lensd was stopped' || fai
 artisan schedule:run
 within 'not with the new setting' 'grep -qa 24h "/proc/$(lensd)/cmdline"'
 echo 'ok    a changed setting restarts it'
+
+sed -i 's/^LENS_WEB_ADDRESS=.*/LENS_WEB_ADDRESS=off/' .env
+artisan lens:install --no-interaction && says 'The old lensd was stopped' || fail 'the dashboard off'
+artisan schedule:run
+within 'it did not start without a dashboard' 'test -n "$(lensd)"'
+artisan lens:install --no-interaction && says 'lensd runs, as process' || fail 'it is not seen as current'
+! curl --silent --output /dev/null --max-time 5 "http://$dashboard/login" || fail 'the dashboard is still there'
+echo 'ok    the dashboard can be turned off'
 
 rm -r "$lens"
 within 'it still runs' 'test -z "$(lensd)"'
