@@ -29,7 +29,13 @@ type Kind struct {
 	// Connect gets near when the channel may reach this machine and private networks. Without it, what a person types on
 	// the dashboard would be a way into the network behind lensd: connect.Dialer checks each address.
 	Connect func(settings map[string]string, near bool) Channel
+	// Tasks is instead of Connect, for a service in which people have tasks made. It hears no alerts.
+	Tasks func(settings map[string]string, near bool) Tasks
+	Place string // for Tasks: what Check looks for besides the login, such as "the list"
 }
+
+// MakesTasks is false for a service that is told about issues.
+func (k Kind) MakesTasks() bool { return k.Tasks != nil }
 
 // Field is one setting that a person fills in.
 type Field struct {
@@ -151,7 +157,7 @@ func (a *Alerts) Connection(ctx context.Context, id string) (Connection, error) 
 
 func (a *Alerts) show(ctx context.Context, c stored) (Connection, error) {
 	shown := Connection{ID: c.ID, Kind: c.Kind, Name: c.Name, Settings: c.Settings, Near: c.Near}
-	if _, err := a.channel(c); err != nil {
+	if _, _, err := a.opened(c); err != nil {
 		shown.Problem = err.Error()
 	} else if secrets, err := a.secrets(c); err == nil {
 		shown.Stored = slices.Collect(maps.Keys(secrets))
@@ -204,24 +210,22 @@ func (a *Alerts) Remove(ctx context.Context, id string) error {
 }
 
 // Try sends a made-up notice at once, whatever the rules say, and keeps how that went. The error says what a person can
-// do about it. After a PartlyError some have got it.
+// do about it. After a PartlyError some have got it. A service for tasks is only asked whether it would work: a made-up
+// task would stay there.
 func (a *Alerts) Try(ctx context.Context, id string) error {
 	c, err := readConnection(ctx, a.db, id)
 	if err != nil {
 		return err
 	}
-	channel, err := a.channel(c)
+	kind, settings, err := a.opened(c)
 	if err != nil {
 		return err
 	}
-	message := "This is a test, nothing is wrong"
-	if end := c.rules.quietTime().end(time.Now()); !end.IsZero() {
-		message += fmt.Sprintf(". Quiet hours are on until %s, and only a test comes now", end.Format(clockLayout))
+	if kind.MakesTasks() {
+		err = kind.Tasks(settings, c.Near).Check(ctx)
+	} else {
+		err = kind.Connect(settings, c.Near).Send(ctx, a.madeUp(c))
 	}
-	err = channel.Send(ctx, Notice{Link: a.link(""), Issues: []Issue{{
-		Class: "LensTest", Message: message, Place: "app/Example.php:1",
-		FirstSeen: time.Now().UTC().Truncate(time.Second), Count: 1, Link: a.link(""),
-	}}})
 	if err != nil && !isPartly(err) && ctx.Err() != nil {
 		return err // a notice gets more time than this, so it says nothing about the service
 	}
@@ -229,6 +233,17 @@ func (a *Alerts) Try(ctx context.Context, id string) error {
 		a.log.Error("cannot keep how a test went", "connection", c.Name, "error", problem)
 	}
 	return err
+}
+
+func (a *Alerts) madeUp(c stored) Notice {
+	message := "This is a test, nothing is wrong"
+	if end := c.rules.quietTime().end(time.Now()); !end.IsZero() {
+		message += fmt.Sprintf(". Quiet hours are on until %s, and only a test comes now", end.Format(clockLayout))
+	}
+	return Notice{Link: a.link(""), Issues: []Issue{{
+		Class: "LensTest", Message: message, Place: "app/Example.php:1",
+		FirstSeen: time.Now().UTC().Truncate(time.Second), Count: 1, Link: a.link(""),
+	}}}
 }
 
 func (a *Alerts) save(ctx context.Context, tx *sql.Tx, c stored, name string, settings map[string]string, forget []string) error {
@@ -385,17 +400,14 @@ func (a *Alerts) kindOf(c stored) (Kind, error) {
 	return a.kind(c.Kind)
 }
 
-// channel is the way to the service of a connection.
-func (a *Alerts) channel(c stored) (Channel, error) {
+// opened is what the way to the service of a connection is made of: its settings, with the secrets.
+func (a *Alerts) opened(c stored) (Kind, map[string]string, error) {
 	kind, err := a.kindOf(c)
 	if err != nil {
-		return nil, err
+		return kind, nil, err
 	}
 	secrets, err := a.secrets(c)
-	if err != nil {
-		return nil, err
-	}
-	return kind.Connect(together(c.Settings, secrets), c.Near), nil
+	return kind, together(c.Settings, secrets), err
 }
 
 func (a *Alerts) secrets(c stored) (secrets map[string]string, err error) {
@@ -422,14 +434,16 @@ func together(plain, secret map[string]string) map[string]string {
 }
 
 // told are the connections that hear about issues. The others cannot: they are damaged, or of a kind that only a newer
-// lensd knows. They are no error, because storing must go on.
+// lensd knows. They are no error, because storing must go on. Those that make tasks are in neither.
 func (a *Alerts) told(ctx context.Context, from db.Querier) (told, others []stored, err error) {
 	all, err := readConnections(ctx, from)
 	for _, c := range all {
-		if _, err := a.kindOf(c); err == nil {
-			told = append(told, c)
-		} else {
+		kind, err := a.kindOf(c)
+		switch {
+		case err != nil:
 			others = append(others, c)
+		case !kind.MakesTasks():
+			told = append(told, c)
 		}
 	}
 	return told, others, err
