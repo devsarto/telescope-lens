@@ -24,7 +24,7 @@ const (
 type Settings struct {
 	Address string // where to listen, such as 127.0.0.1:4880; empty turns this package off
 	Inbox   string // shown to a new user
-	AddUser string // the command that adds a user, shown while there is none
+	AddUser string // the command that adds a user, for the log while there is none: it has paths of this server
 }
 
 type Web struct {
@@ -88,6 +88,7 @@ func (w *Web) Run(ctx context.Context) {
 		return
 	}
 	w.log.Info("dashboard", "url", "http://"+listener.Addr().String())
+	w.tellHowToAddUser(ctx)
 	server := &http.Server{
 		Handler:           w.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -96,11 +97,19 @@ func (w *Web) Run(ctx context.Context) {
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,
 		ConnState:         w.limitConnections,
-		ErrorLog:          slog.NewLogLogger(slog.DiscardHandler, 0), // what clients do wrong
+		ErrorLog:          slog.NewLogLogger(w.log.Handler(), slog.LevelError), // such as a handler that panics
 	}
 	context.AfterFunc(ctx, func() { server.Close() })
 	if err := server.Serve(listener); err != nil && ctx.Err() == nil {
 		w.log.Error("the dashboard stopped", "error", err)
+	}
+}
+
+func (w *Web) tellHowToAddUser(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	if some, err := hasUsers(ctx, w.reader); err == nil && !some {
+		w.log.Info("nobody can log in to the dashboard yet", "add_a_user_with", w.settings.AddUser)
 	}
 }
 

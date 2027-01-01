@@ -26,7 +26,7 @@ type loginPage struct {
 	Email   string
 	Next    string // where to go after it
 	Problem string
-	AddUser string // the command, when there is no user
+	NoUsers bool // nobody can log in yet
 }
 
 func (w *Web) showLogin(rw http.ResponseWriter, r *http.Request) {
@@ -45,9 +45,7 @@ func (w *Web) askLogin(ctx context.Context, rw http.ResponseWriter, status int, 
 		w.fail(rw, "", err)
 		return
 	}
-	if !some {
-		p.AddUser = w.settings.AddUser
-	}
+	p.NoUsers = !some
 	w.show(rw, status, "", view{Template: "login.html", Title: "Log in", Data: p})
 }
 

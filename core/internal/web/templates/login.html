@@ -1,9 +1,10 @@
 {{define "content"}}{{with .Data}}
 <div class="login">
   <h1><img src="/assets/icon.svg?v={{$.Version}}" alt="" width="30" height="30">Log in to Lens</h1>
-  {{if .AddUser}}
+  {{if .NoUsers}}
   <p>Nobody can log in yet. Add yourself with this command, on the server and as the user who runs Lens. It asks for a password.</p>
-  <pre class="command" tabindex="0">{{.AddUser}}</pre>
+  <pre class="command" tabindex="0">lensd user you@example.com</pre>
+  <p>The log of Lens has the same command with its paths, for when this one does not find the program or the database.</p>
   <p><a href="/login">I have added a user</a></p>
   {{else}}
   <form method="post" action="/login">

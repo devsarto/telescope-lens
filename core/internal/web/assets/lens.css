@@ -106,7 +106,7 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 
 /* A long name loses its beginning first: App\Http\Cont… OrderController. */
 .long { display: flex; min-width: 0; white-space: pre; }
-.long span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.long bdi { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .long .end { flex: none; max-width: 100%; }
 
 /* An open row cuts nothing. */

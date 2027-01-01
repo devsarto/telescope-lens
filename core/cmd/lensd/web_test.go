@@ -68,9 +68,10 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 		answer, err := browser.PostForm(address+"/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
 		return read(t, answer, err)
 	}
-	if page := get(); !strings.Contains(page, "user -db "+p.database+" you@example.com") {
+	if page := get(); !strings.Contains(page, "lensd user you@example.com") || strings.Contains(page, p.inbox) || strings.Contains(page, p.database) {
 		t.Errorf("it does not say how to add a user:\n%s", page)
 	}
+	l.waitForLog(t, "user -db "+p.database+" you@example.com")
 	for name, words := range map[string][]string{
 		"too short": {"-db", p.database, "jane@example.com"}, "no e-mail": {"-db", p.database}, "two e-mails": {"-db", p.database, "a@example.com", "b@example.com"}, "not an e-mail": {"-db", p.database, "jane"},
 	} {
@@ -81,7 +82,7 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 	if out, err := lensdUser(password+"\n", "-db", p.database, "jane@example.com"); err != nil || !strings.Contains(out, "can log in now") {
 		t.Fatalf("%v %s", err, out)
 	}
-	if page := login(password); !strings.Contains(page, "Nothing has arrived yet") || !strings.Contains(page, p.inbox) {
+	if page := login(password); !strings.Contains(page, "No errors, and no recent messages") || !strings.Contains(page, p.inbox) {
 		t.Errorf("after the login:\n%s", page)
 	}
 	if out, err := lensdUser("another horse 2", "-db", p.database, "jane@example.com"); err != nil || !strings.Contains(out, "was changed") {

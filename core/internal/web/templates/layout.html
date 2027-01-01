@@ -27,4 +27,5 @@
 </body>
 </html>
 {{/* A long name: the page shortens Start before End. The reader of a screen reader and the one who copies get all of it. */}}
-{{define "long"}}<bdi class="long"><span class="start">{{.Start}}</span><span class="end">{{.End}}</span></bdi>{{end}}
+{{/* Names of code read from left to right, whatever is in them: otherwise one sign in a name could put its end first. */}}
+{{define "long"}}<bdi class="long" dir="ltr"><bdi class="start" dir="ltr">{{.Start}}</bdi><bdi class="end" dir="ltr">{{.End}}</bdi></bdi>{{end}}
