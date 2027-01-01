@@ -52,8 +52,14 @@
 // A copy that was sent and not checked, because lensd was killed or the line broke, is remembered. It is not counted, and
 // goes after the next good one. What goes is noted before it goes, and written to the log.
 //
+// Two lensds in one folder would count and delete the copies of each other. With another recovery key no copy is made, when
+// the newest one is not ours and our key does not open it. A clone of a server has the same key. So nothing is deleted
+// while there are copies from the time of our last three good ones that this database did not make. In the first night
+// after the cloning that can be too late for one copy.
+//
 // A restored server has the settings of the old one, which may still run. HoldBack marks it, and then it writes and
 // deletes nothing in the storage, whoever asks, until a person has said that the folder is its own now: with Set or GoOn.
+// Then as many are kept as there are, because the number in the copy can be an old one.
 //
 // # The settings
 //

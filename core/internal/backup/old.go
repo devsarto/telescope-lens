@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -33,6 +34,15 @@ func namesOf(copies []Copy) (names []string) {
 	return names
 }
 
+// strangers are copies that were made since h.From and not by this database. A clone of this server has the same recovery
+// key, and would count and delete the copies of this one. As h.From moves on with each good copy, one that a wrong clock
+// made is in the way for two nights at most.
+func strangers(copies []Copy, made Copy, h history, unchecked []string) bool {
+	return h.From > 0 && slices.ContainsFunc(copies, func(c Copy) bool {
+		return c.Time.UnixMilli() > h.From && !c.Time.After(made.Time) && !slices.Contains(h.Own, c.Name) && !slices.Contains(unchecked, c.Name)
+	})
+}
+
 // deleteOld is called when made is in the storage and was checked. Those that were never checked go too: nobody knows
 // whether they open, and they must not be counted. It returns how many it deleted.
 func (b *Backups) deleteOld(ctx context.Context, storage *s3.Storage, made Copy) (deleted int, err error) {
@@ -52,6 +62,21 @@ func (b *Backups) deleteOld(ctx context.Context, storage *s3.Storage, made Copy)
 	if err != nil {
 		return 0, err
 	}
+	h, err := readHistory(ctx, b.db)
+	if err != nil {
+		return 0, err
+	}
+	if strangers(copies, made, h, unchecked) {
+		return 0, errors.New("the folder has new copies that this Lens did not make. Another one seems to use it too, such as a clone of this server: " +
+			"give each a folder of its own. After the clock of this server was wrong it can be that, and ends by itself")
+	}
+	if plan.KeepAll {
+		there := len(slices.DeleteFunc(without(copies, unchecked), func(c Copy) bool { return c.Time.After(made.Time) }))
+		plan.Keep, plan.KeepAll = min(max(plan.Keep, there), mostKeep), false
+		if err := inTransaction(ctx, b.db, func(tx *sql.Tx) error { return write(ctx, tx, keyPlan, plan) }); err != nil {
+			return 0, err
+		}
+	}
 	var gone []string
 	for _, c := range copies {
 		if c.Name != made.Name && slices.Contains(unchecked, c.Name) {
@@ -69,7 +94,9 @@ func (b *Backups) deleteOld(ctx context.Context, storage *s3.Storage, made Copy)
 			return i, err
 		}
 		if err := storage.Delete(ctx, name); err != nil {
-			return i, errors.Join(err, b.changeHistory(ctx, func(h *history) { h.Deleted, h.DeletedNames = i, shortList(gone[:i]) }))
+			after, cancel := afterwards(ctx) // it can be that lensd stops
+			defer cancel()
+			return i, errors.Join(err, b.changeHistory(after, func(h *history) { h.Deleted, h.DeletedNames = i, shortList(gone[:i]) }))
 		}
 	}
 	left, err := list(ctx, storage)

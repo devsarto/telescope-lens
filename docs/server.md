@@ -21,6 +21,8 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 - [Take it out](#take-it-out)
 - [When something is wrong](#when-something-is-wrong)
 
+A guide of its own: [errors from browsers](browser.md).
+
 ## On a laptop
 
 You need Linux on x86-64 or ARM64, PHP 8.2 or later, Laravel 11, 12 or 13, and, until there is a release, Git and Go.
@@ -393,7 +395,9 @@ hosts rent one, and programs such as Garage are one on a server of your own. Mak
 read, write and delete files in this bucket only. *(Tried with Garage; no rented storage was.)*
 
 **Set it up** on the page "Backup" of the dashboard. It asks for the address, the region, the bucket, a folder in it, the key
-id and its secret, and tries them. Each Lens needs a folder of its own.
+id and its secret, and tries them. Each Lens needs a folder of its own, or they delete each other's copies. **When you clone a
+server, such as for staging, give the clone another folder before its first night.** A Lens that finds new copies of another
+one deletes nothing and says so on this page, but it can find them only after a night or two.
 
 A storage on the same server or in a private network has to be set up with this command, which asks the same. The page
 refuses such an address, because everybody who can log in could look around in your network with it:
@@ -461,8 +465,8 @@ uploads after some days.
    knew one, change it at once with `php artisan lens:user`.
 6. If the old server still runs, stop `lensd` there, or both send alerts.
 7. **Open the page "Backup".** The restored server makes no copies and deletes none until you have said where they go, because
-   the old one could still use that folder. If it is gone, press the button that goes on in the same folder. If not, enter
-   another folder. `lensd backup set` does both too.
+   the old one could still use that folder. If it is gone, press the button that goes on in the same folder: as many copies
+   are kept as there are then, and you can choose fewer. If not, enter another folder. `lensd backup set` does both too.
 
 Connections work again without entering anything. An alert that was waiting when the copy was made is sent
 again, so it can come twice. What happened after the copy is lost.

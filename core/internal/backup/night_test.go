@@ -120,10 +120,15 @@ func TestACopyEachNight(t *testing.T) {
 	if n := x.night("2027-01-15 04:02"); n != 0 {
 		t.Errorf("%d were made after that of a person", n)
 	}
-	// Another hour counts from now on, and without one none is made.
+	// Another hour: the night that has none yet does not lose its copy, and one that has gets no second one.
 	x.at("2027-01-16 01:00")
 	x.plan(Plan{At: "00:30", Zone: "UTC", Keep: 3})
-	if x.night("2027-01-16 04:30") != 0 || x.night("2027-01-17 00:30") != 1 {
+	if x.night("2027-01-16 01:01") != 1 || x.night("2027-01-16 04:30") != 0 || x.night("2027-01-17 00:30") != 1 {
+		t.Error("with an earlier hour it is not one each night")
+	}
+	x.at("2027-01-17 12:00")
+	x.plan(Plan{At: "11:00", Zone: "UTC", Keep: 3})
+	if x.night("2027-01-17 12:01") != 0 || x.night("2027-01-18 11:00") != 1 {
 		t.Error("the new hour does not count from its next time on")
 	}
 	x.plan(Plan{Keep: 3})

@@ -34,7 +34,7 @@
 </div>
 {{if not (or .Restored .Problem)}}
 <form class="now" method="post" action="/backup/now"><button class="main">Make a copy now</button></form>
-{{if not .NoPlan}}<p class="plain">It counts like any other: when there are more than {{.Plan.Keep}}, the oldest goes.</p>{{end}}{{end}}
+{{if not .NoPlan}}<p class="plain">It counts like any other: when there are more than {{.Plan.Keep}}, the oldest goes. So {{.Plan.Keep}} by hand push out all those of the nights before.</p>{{end}}{{end}}
 
 <section class="part">
   <h2>Copies in the storage</h2>
@@ -64,6 +64,7 @@
     <select id="zone" name="zone">{{range .Zones}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     <label for="keep">How many copies are kept</label>
     <input id="keep" name="keep" type="number" min="1" max="10000" required value="{{.Keep}}" aria-describedby="about-keep">{{end}}
+    {{if .Plan.KeepAll}}<p class="note">This Lens was restored. When the storage has more than that, the next good copy raises this number, so that none of them goes.</p>{{end}}
     <p class="note" id="about-keep">Older ones are deleted only after a new copy was made and checked. 14 gives you two weeks to notice that something went wrong.</p>
     <p class="actions"><button>Save</button></p>
   </form>
@@ -79,7 +80,8 @@
 {{end}}
 {{end}}{{end}}
 
-{{define "storage form"}}<form class="form" method="post" action="/backup/storage#storage">
+{{define "storage form"}}<p class="plain">Each Lens needs a folder of its own, a clone of this server too: two in one folder delete each other’s copies.</p>
+<form class="form" method="post" action="/backup/storage#storage">
   {{with .Problem}}<div class="notice bad" role="alert"><p><b>Nothing was saved.</b> {{sentence .}}</p></div>{{end}}
   {{range .Fields}}<label for="storage-{{.Name}}">{{.Label}}</label>
   <input id="storage-{{.Name}}" name="{{.Name}}"{{if .Secret}} type="password" autocomplete="new-password" required{{else}} value="{{.Value}}" autocomplete="off"{{end}} spellcheck="false" autocapitalize="none"{{if .Note}} aria-describedby="about-storage-{{.Name}}"{{end}}>

@@ -18,6 +18,8 @@ type Plan struct {
 	Zone  string `json:"zone,omitzero"`
 	Keep  int    `json:"keep"`
 	Since int64  `json:"since"` // unix milliseconds: an hour before this is not made up
+	// KeepAll is after a restore: nobody knows how many copies were made since, so the next good one raises Keep to that.
+	KeepAll bool `json:"keep_all,omitzero"`
 }
 
 const (
@@ -54,14 +56,33 @@ func (p Plan) Check() error {
 	return nil
 }
 
-// SetPlan changes when copies are made and how many are kept. The next one is at the next such hour.
+// sinceAfter is for a change of the plan: an hour that has passed is not made up, unless the last good copy is from the
+// night before. Then the one of tonight is still missing, and the change must not take it away.
+func (p Plan) sinceAfter(h history, now time.Time) int64 {
+	if p.At != "" && now.Sub(time.UnixMilli(h.Good)) > 20*time.Hour {
+		return p.Since
+	}
+	return now.UnixMilli()
+}
+
+// SetPlan changes when copies are made and how many are kept.
 func (b *Backups) SetPlan(ctx context.Context, plan Plan) error {
 	plan, err := plan.checked()
 	if err != nil {
 		return &WrongError{err}
 	}
-	plan.Since = b.clock().UnixMilli()
-	return inTransaction(ctx, b.db, func(tx *sql.Tx) error { return write(ctx, tx, keyPlan, plan) })
+	return inTransaction(ctx, b.db, func(tx *sql.Tx) error {
+		before, _, err := readPlan(ctx, tx)
+		if err != nil {
+			return err
+		}
+		h, err := readHistory(ctx, tx)
+		if err != nil {
+			return err
+		}
+		plan.Since = before.sinceAfter(h, b.clock())
+		return write(ctx, tx, keyPlan, plan)
+	})
 }
 
 // pauses are those before each further try in one night. After the last one the next night comes.
@@ -131,7 +152,7 @@ func HoldBack(ctx context.Context, store *sql.DB) error {
 	})
 }
 
-// GoOn says that the folder from before the restore belongs to this server now.
+// GoOn says that the folder from before the restore belongs to this server now. It does not ask the storage.
 func (b *Backups) GoOn(ctx context.Context) error {
 	return inTransaction(ctx, b.db, func(tx *sql.Tx) error {
 		plan, ok, err := readPlan(ctx, tx)
@@ -139,10 +160,13 @@ func (b *Backups) GoOn(ctx context.Context) error {
 			return err
 		}
 		if ok {
-			plan.Since = b.clock().UnixMilli()
+			plan.Since, plan.KeepAll = b.clock().UnixMilli(), true
 			if err := write(ctx, tx, keyPlan, plan); err != nil {
 				return err
 			}
+		}
+		if err := write(ctx, tx, keyHistory, history{From: b.clock().UnixMilli()}); err != nil {
+			return err
 		}
 		_, err = tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyRestored)
 		return err

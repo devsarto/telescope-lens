@@ -242,7 +242,7 @@ func (w *Web) planBackup(rw http.ResponseWriter, r *http.Request, who visitor) e
 	if err == nil {
 		err = plan.Check()
 	}
-	if err == nil && (p.NoPlan || plan.Keep < p.Plan.Keep) && r.PostFormValue("sure") != strconv.Itoa(plan.Keep) {
+	if err == nil && (p.NoPlan || plan.Keep < p.Plan.Keep || p.Plan.KeepAll) && r.PostFormValue("sure") != strconv.Itoa(plan.Keep) {
 		if sure := p.sure(plan); sure.Going > 0 || sure.Unknown {
 			w.show(rw, http.StatusOK, who, view{Template: "backupless.html", Title: "Keep fewer copies", Section: backupPath, Data: sure})
 			return nil

@@ -47,7 +47,13 @@ final class Requests
     {
         $this->request = $request;
         // Not at the end: the jobs that it dispatches get it too.
-        $this->work->about['trace'] = self::trace($request) ?? $this->work->about['trace'];
+        $this->work->about['trace'] = self::sentTrace($request) ?? $this->work->about['trace'];
+    }
+
+    /** Of the request that is answered now. Null outside of one. */
+    public function trace(): ?string
+    {
+        return $this->request === null ? null : $this->work?->about['trace'];
     }
 
     /** @param ?Response $response null when an exception came through instead */
@@ -146,7 +152,7 @@ final class Requests
     }
 
     /** The id the caller sent, so that a browser error and its request belong together. */
-    private static function trace(Request $request): ?string
+    private static function sentTrace(Request $request): ?string
     {
         $traceparent = '/^(?!ff)[0-9a-f]{2}-(?!0{32})([0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?:-|$)/D';
         $sentry      = '/^(?!0{32})([0-9a-f]{32})-[0-9a-f]{16}(?:-[01]?)?$/D';

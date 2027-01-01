@@ -146,9 +146,24 @@ type history struct {
 	DeletedNames []string `json:"deleted_names,omitempty"`
 	NotDeleted   string   `json:"not_deleted,omitzero"`
 
+	// Own are the names of the last good copies, at most 3. No other Lens writes there when all since From are ours.
+	Own  []string `json:"own,omitempty"`
+	From int64    `json:"from,omitzero"`
+
 	Night int64 `json:"night,omitzero"` // the hour that the tries are for
 	Tries int   `json:"tries,omitzero"`
 	Tried int64 `json:"tried,omitzero"` // when the last of them began
+}
+
+// next is after another good copy.
+func (h history) next(c Copy) history {
+	next := history{Good: c.Time.UnixMilli(), Name: c.Name, Size: c.Size, Own: append(h.Own, c.Name), From: h.From}
+	if more := len(next.Own) - 3; more >= 0 {
+		next.Own = next.Own[more:]
+		oldest, _ := timeOf(next.Own[0])
+		next.From = oldest.UnixMilli()
+	}
+	return next
 }
 
 func (h history) triesOf(night time.Time) int {
@@ -208,11 +223,12 @@ func (b *Backups) save(ctx context.Context, set settings, plan Plan, isNew bool)
 		if err := write(ctx, tx, keyPlan, plan); err != nil {
 			return err
 		}
-		gone := "DELETE FROM state WHERE key = ?1"
 		if isNew { // what is known is about the copies in another place
-			gone += " OR key = ?2"
+			if err := write(ctx, tx, keyHistory, history{From: b.clock().UnixMilli()}); err != nil {
+				return err
+			}
 		}
-		if _, err := tx.ExecContext(ctx, gone, keyRestored, keyHistory); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyRestored); err != nil {
 			return fmt.Errorf("store the settings of the backup: %w", err)
 		}
 		return nil
@@ -246,7 +262,11 @@ func (b *Backups) noteGood(ctx context.Context, c Copy) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE state SET value = 2 WHERE key = ?", keyUpload+c.Name); err != nil {
 			return fmt.Errorf("note that the copy is good: %w", err)
 		}
-		return write(ctx, tx, keyHistory, history{Good: c.Time.UnixMilli(), Name: c.Name, Size: c.Size})
+		h, err := readHistory(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return write(ctx, tx, keyHistory, h.next(c))
 	})
 }
 

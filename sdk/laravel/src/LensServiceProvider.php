@@ -30,8 +30,14 @@ use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Queue;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\View\Compilers\BladeCompiler;
 use Lens\Commit;
 use Lens\Inbox;
+use Lens\Laravel\Browser\CorrectPage;
+use Lens\Laravel\Browser\Page;
+use Lens\Laravel\Browser\Script;
+use Lens\Laravel\Browser\Settings;
+use Lens\Laravel\Console\BrowserCommand;
 use Lens\Laravel\Console\InstallCommand;
 use Lens\Laravel\Console\StartCommand;
 use Lens\Laravel\Console\UserCommand;
@@ -52,6 +58,11 @@ final class LensServiceProvider extends ServiceProvider
             if ($config['enabled']) {
                 // Not kept in the configuration: config:cache would keep the commit of today for the next deploy.
                 $version = ['release' => $config['release'] ?? null, 'commit' => Commit::of($this->app->basePath())];
+                // The setting first: when it is off, a request does not even load the class.
+                if (($config['browser'] ?? false) && Settings::current()->isOn()) {
+                    $config['ignore_paths'] = [...(array) $config['ignore_paths'], Settings::PATH . '/*'];
+                    $this->takeFromBrowsers($version);   // first: RecordRequest must be outside of its middleware
+                }
                 $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath()), $version), $config);
             }
         });
@@ -59,8 +70,16 @@ final class LensServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Also when Lens is off: a view that has them shows nothing then.
+        $this->callAfterResolving('blade.compiler', static function (BladeCompiler $blade): void {
+            $blade->directive('lensBrowser', static fn (): string => '<?php echo \\' . Page::class . '::data(); ?>');
+            $blade->directive('lensBrowserScript', static fn (string $nonce): string => '<?php echo \\' . Page::class . "::script({$nonce}); ?>");
+        });
+        if ($this->app->bound(Page::class) && ! $this->app->routesAreCached()) {
+            Recorder::safely(Script::routes(...));
+        }
         if ($this->app->runningInConsole()) {
-            $this->commands([InstallCommand::class, StartCommand::class, UserCommand::class]);
+            $this->commands([BrowserCommand::class, InstallCommand::class, StartCommand::class, UserCommand::class]);
             $this->publishes([self::CONFIG => $this->app->configPath('lens.php')], 'lens-config');
         }
     }
@@ -71,6 +90,17 @@ final class LensServiceProvider extends ServiceProvider
         $config = array_filter((array) $this->app['config']['lens'], static fn (mixed $value): bool => $value !== null);
 
         return isset($config['enabled'], $config['inbox'], $config['ignore_paths'], $config['ignore_jobs'], $config['ignore_commands']) ? $config : $config + require self::CONFIG;
+    }
+
+    /** @param array{release: ?string, commit: ?string} $version */
+    private function takeFromBrowsers(array $version): void
+    {
+        $this->app->singleton(Page::class, fn (): Page => new Page(Settings::current(), $this->app->make(Requests::class), $version));
+        $this->callAfterResolving(Kernel::class, static function (object $kernel): void {
+            if (method_exists($kernel, 'prependMiddleware')) {
+                $kernel->prependMiddleware(CorrectPage::class);
+            }
+        });
     }
 
     private function record(Recorder $recorder, array $config): void

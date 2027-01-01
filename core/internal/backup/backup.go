@@ -126,10 +126,14 @@ func (b *Backups) set(ctx context.Context, place s3.Place, fromPage bool) (done 
 	if ctx.Err() != nil { // who asked has left, and would not see the recovery key
 		return WasSet{}, &WrongError{ctx.Err()}
 	}
-	if done.Plan, err = b.planFor(storing, isNew, len(copies)); err != nil {
+	held, err := isRestored(storing, b.db)
+	if err != nil {
 		return WasSet{}, err
 	}
-	if err := b.save(storing, next, done.Plan, isNew); err != nil {
+	if done.Plan, err = b.planFor(storing, isNew || held, len(copies)); err != nil {
+		return WasSet{}, err
+	}
+	if err := b.save(storing, next, done.Plan, isNew || held); err != nil {
 		return WasSet{}, err
 	}
 	done.Copies = len(copies)
@@ -146,14 +150,20 @@ func (b *Backups) set(ctx context.Context, place s3.Place, fromPage bool) (done 
 
 // planFor is the plan from now on. Nobody has been told that copies go that are in the folder already, so they stay.
 func (b *Backups) planFor(ctx context.Context, isNew bool, copies int) (Plan, error) {
-	plan, ok, err := readPlan(ctx, b.db)
+	before, ok, err := readPlan(ctx, b.db)
+	if err != nil {
+		return before, err
+	}
+	plan := before
 	if !ok {
 		plan = Plan{At: defaultAt, Zone: zoneHere(), Keep: defaultKeep}
 	}
 	if !ok || isNew {
-		plan.Keep = max(plan.Keep, copies)
+		plan.Keep, plan.KeepAll, plan.Since = max(plan.Keep, copies), false, b.clock().UnixMilli()
+		return plan, nil
 	}
-	plan.Since = b.clock().UnixMilli()
+	h, err := readHistory(ctx, b.db)
+	plan.Since = before.sinceAfter(h, b.clock())
 	return plan, err
 }
 
@@ -170,16 +180,45 @@ func checkFolder(ctx context.Context, storage *s3.Storage, recovery []byte) ([]C
 	if err != nil || len(copies) == 0 {
 		return copies, err
 	}
-	file := storage.Get(ctx, copies[len(copies)-1].Name)
+	return copies, checkKey(ctx, storage, copies[len(copies)-1].Name, recovery)
+}
+
+var errOtherLens = errors.New("the folder has copies that were made with another recovery key, by another Lens or before the settings were removed. " +
+	"Each Lens needs a folder of its own: enter another folder")
+
+// checkKey reads only the beginning of a copy.
+func checkKey(ctx context.Context, storage *s3.Storage, name string, recovery []byte) error {
+	file := storage.Get(ctx, name)
 	defer file.Close()
 	opened, err := open(file, recovery)
 	if err == nil {
 		_, err = opened.Read(make([]byte, 1))
 	}
 	if errors.Is(err, errOtherKey) {
-		err = errors.New("the folder has copies that were made with another recovery key, by another lensd or before the settings were removed: choose another folder")
+		return errOtherLens
 	}
-	return copies, err
+	return err
+}
+
+// checkNewest is before each copy: two servers can have been set up with the same folder while it was empty. One that is
+// damaged or strange is no reason to make none.
+func (b *Backups) checkNewest(ctx context.Context, storage *s3.Storage, copies []Copy, recovery []byte) error {
+	h, err := readHistory(ctx, b.db)
+	if err != nil {
+		return err
+	}
+	unchecked, err := readUnchecked(ctx, b.db)
+	if err != nil || len(copies) == 0 {
+		return err
+	}
+	newest := copies[len(copies)-1].Name
+	if newest == h.Name || slices.Contains(unchecked, newest) {
+		return nil
+	}
+	if err := checkKey(ctx, storage, newest, recovery); errors.Is(err, errOtherLens) {
+		return err
+	}
+	return nil
 }
 
 // Remove forgets the settings and the recovery key. The copies stay. left is like that of WasSet.
@@ -321,7 +360,11 @@ func (b *Backups) nowLocked(ctx context.Context) (made Made, err error) {
 }
 
 func (b *Backups) make(ctx context.Context, storage *s3.Storage, recovery []byte) (made Made, err error) {
-	if _, err := list(ctx, storage); err != nil { // before all the work
+	copies, err := list(ctx, storage) // before all the work
+	if err == nil {
+		err = b.checkNewest(ctx, storage, copies, recovery)
+	}
+	if err != nil {
 		return made, err
 	}
 	file, err := fileWithoutName(filepath.Dir(b.database))
