@@ -297,15 +297,18 @@ func TestStoppingIsNoFailure(t *testing.T) {
 	x.counts(0, 1, 0)
 }
 
-func TestLongMessagesAreCut(t *testing.T) {
+func TestLongTextsAreCut(t *testing.T) {
 	x := setUp(t)
+	long := "a" + strings.Repeat("é", 1000)
 	x.inTransaction(func(tx *sql.Tx) error {
-		return x.Note(t.Context(), tx, []Issue{{ID: 1, Message: "a" + strings.Repeat("é", 1000)}})
+		return x.Note(t.Context(), tx, []Issue{{ID: 1, Class: long, Message: long, Place: long, Environment: long, Release: long}})
 	})
 	x.after(0)
-	got := x.service.got[0].Issues[0].Message
-	if len(got) > maxMessage+len("…") || !utf8.ValidString(got) || !strings.HasSuffix(got, "é…") {
-		t.Errorf("got %d bytes: %q", len(got), got)
+	got := x.service.got[0].Issues[0]
+	for text, limit := range map[*string]int{&got.Class: maxText, &got.Message: maxMessage, &got.Place: maxText, &got.Environment: maxText, &got.Release: maxText} {
+		if len(*text) > limit+len("…") || !utf8.ValidString(*text) || !strings.HasSuffix(*text, "é…") {
+			t.Errorf("got %d bytes, want %d: %q", len(*text), limit, *text)
+		}
 	}
 }
 

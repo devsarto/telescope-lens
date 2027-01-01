@@ -14,8 +14,9 @@ const (
 	maxListed = 20
 	// maxWaiting keeps the outbox small when a service is dead for a day.
 	maxWaiting = 1000
-	// maxMessage is in bytes. Who wants to read more opens the issue.
+	// In bytes, so that what waits stays small too. Who wants to read more opens the issue.
 	maxMessage = 500
+	maxText    = 200 // of each other text
 )
 
 // ErrRefused is for an answer that will hardly change when the same is sent again.
@@ -72,8 +73,7 @@ func (a *Alerts) Note(ctx context.Context, tx *sql.Tx, issues []Issue) error {
 	room := min(len(issues), max(0, maxWaiting-waiting))
 	now := time.Now().UnixMilli()
 	for _, issue := range issues[:room] {
-		issue.Message = shorten(issue.Message, maxMessage)
-		if err := insert(ctx, tx, note{Since: now, Issue: issue}); err != nil {
+		if err := insert(ctx, tx, note{Since: now, Issue: issue.shortened()}); err != nil {
 			return err
 		}
 	}
@@ -82,6 +82,14 @@ func (a *Alerts) Note(ctx context.Context, tx *sql.Tx, issues []Issue) error {
 		return countGivenUp(tx, over)
 	}
 	return nil
+}
+
+func (i Issue) shortened() Issue {
+	i.Message = shorten(i.Message, maxMessage)
+	for _, text := range []*string{&i.Class, &i.Place, &i.Environment, &i.Release} {
+		*text = shorten(*text, maxText)
+	}
+	return i
 }
 
 // shorten never cuts inside a character.

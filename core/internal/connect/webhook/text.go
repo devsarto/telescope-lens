@@ -65,5 +65,8 @@ func code(text string, limit int) string {
 		}
 		plain = append(plain, r)
 	}
+	if strings.TrimSpace(string(plain)) == "" { // an empty `` would not be code, and break the rest of the line
+		return "`?`"
+	}
 	return "`" + escape.Replace(string(plain)) + "`"
 }

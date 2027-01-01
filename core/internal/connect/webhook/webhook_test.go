@@ -83,7 +83,9 @@ func TestErrorsDoNotContainTheAddress(t *testing.T) {
 		hook := New(address + "/secret-path?secret=key")
 		hook.client.Timeout = time.Second
 		err := hook.Send(t.Context(), one)
-		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "secret") {
+		_, port, _ := strings.Cut(strings.TrimPrefix(address, "https://"), "127.0.0.1:")
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "secret") ||
+			strings.Contains(err.Error(), "127.0.0.1") || port != "" && strings.Contains(err.Error(), port) {
 			t.Errorf("%s: got %v", want, err)
 		}
 	}
@@ -109,6 +111,8 @@ func TestTextCannotPingAnybody(t *testing.T) {
 		"a\nb\r\n\tc\u2028d":               "`a b c d`",
 		"see <https://evil.example|here>":  "`see &lt;https://evil.example|here&gt;`",
 		"\u202eevil\u200b\x1b[31m":         "`evil[31m`",
+		"\u200b\u202e":                     "`?`",
+		"\u200b \x01":                      "`?`",
 		strings.Repeat("é", 250):           "`" + strings.Repeat("é", 200) + "…`",
 		strings.Repeat("<", 250):           "`" + strings.Repeat("&lt;", 200) + "…`",
 		strings.Repeat("é", 200):           "`" + strings.Repeat("é", 200) + "`",
