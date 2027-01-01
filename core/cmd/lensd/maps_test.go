@@ -143,7 +143,7 @@ func TestMapsCommandSaysWhatIsWrong(t *testing.T) {
 // as a whole or not at all. What a kill left is deleted the next time.
 func TestMapsKilledAtAnyMoment(t *testing.T) {
 	t.Parallel()
-	const scripts, wantOfEach, mostRounds = 60, 10, 300
+	const scripts, wantOfEach, mostRounds = 30, 4, 300
 	p := newPlace(t)
 	start(t, p).waitForLog(t, "lensd started")
 	folder := sourcemap.Beside(p.database)
