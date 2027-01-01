@@ -121,7 +121,7 @@ final class InstallCommand extends Command
     private function sayHowWithoutDownload(Release $release): void
     {
         if (str_ends_with($release->version, '-dev')) {
-            $this->line('This version of the package is in development, and no program was published for it. Build it from the same source with release/build.sh, and run:');
+            $this->line('This version of the package is in development, and no program was published for it. Build it from the same source with release/build.sh, copy the lensd.sums it makes to ' . realpath(Release::SUMS) . ', and run:');
         } else {
             $this->line('If this server cannot reach GitHub, download that file elsewhere, copy it here, and run:');
         }
