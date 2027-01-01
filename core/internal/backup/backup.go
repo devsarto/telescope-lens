@@ -203,7 +203,7 @@ func (b *Backups) Now(ctx context.Context) (made Made, err error) {
 	began := time.Now()
 	made.Time = began.UTC().Truncate(time.Second)
 	made.Name = newName(made.Time)
-	if made.Database, err = b.write(ctx, &steadyWriter{file: file}, recovery, made.Time); err != nil {
+	if made.Database, err = b.write(ctx, file, recovery, made.Time); err != nil {
 		return made, err
 	}
 	made.Reading = time.Since(began)
@@ -341,28 +341,6 @@ func (b *Backups) write(ctx context.Context, file io.Writer, recovery []byte, at
 		}
 	}
 	return size, nil
-}
-
-// steadyWriter has each part written to the disk at once. Otherwise the system collects them and writes many together, and
-// a request of the application that records just then waits for that. Measured with 1 GB on btrfs: a third as many waited
-// longer than 50 ms.
-type steadyWriter struct {
-	file             *os.File
-	written, started int64
-}
-
-const startEvery = 1 << 20
-
-func (s *steadyWriter) Write(p []byte) (int, error) {
-	n, err := s.file.Write(p)
-	s.written += int64(n)
-	if s.written-s.started >= startEvery {
-		const start = 2 // SYNC_FILE_RANGE_WRITE: it does not wait for the end
-		// It only asks: where a file system cannot do it, the copy is as good.
-		_ = syscall.SyncFileRange(int(s.file.Fd()), s.started, s.written-s.started, start)
-		s.started = s.written
-	}
-	return n, err
 }
 
 // roomWriter stops before the disk is full: lensd needs room on it too.
