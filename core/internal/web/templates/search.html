@@ -37,7 +37,7 @@
     <span class="when">{{number .Count}} {{if eq .Count 1}}time{{else}}times{{end}}{{if .Failed}}, <span class="wrong">{{number .Failed}} failed</span>{{end}}</span>
   </li>{{end}}</ul>{{end}}
   {{if .Left}}<p class="plain">{{.Left}} more {{if eq .Left 1}}name has{{else}}names have{{end}} this. More words show fewer.</p>{{end}}
-  {{range .Counted}}<p class="plain">Names of {{.Section.One}}s are from the numbers since {{exact .From}}.</p>{{end}}
+  {{range .Counted}}<p class="plain">Looked at the names of {{.Section.One}}s in the numbers since {{exact .From}}{{if not $.Data.Names}}, and none has this{{end}}.</p>{{end}}
 </section>
 {{end}}
 {{range .Work}}{{if or .Days .Found.Cut}}
