@@ -42,11 +42,11 @@ func (w *Web) showLogin(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) askLogin(ctx context.Context, rw http.ResponseWriter, status int, p loginPage) {
 	some, err := hasUsers(ctx, w.reader)
 	if err != nil {
-		w.fail(rw, "", err)
+		w.fail(rw, visitor{}, err)
 		return
 	}
 	p.NoUsers = !some
-	w.show(rw, status, "", view{Template: "login.html", Title: "Log in", Data: p})
+	w.show(rw, status, visitor{}, view{Template: "login.html", Title: "Log in", Data: p})
 }
 
 var (
@@ -80,7 +80,7 @@ func (w *Web) login(rw http.ResponseWriter, r *http.Request) {
 		p.Problem = "The e-mail or the password is wrong."
 		w.askLogin(ctx, rw, http.StatusForbidden, p)
 	case err != nil:
-		w.fail(rw, "", err)
+		w.fail(rw, visitor{}, err)
 	default:
 		http.SetCookie(rw, sessionCookie(r, token, int(sessionFor/time.Second)))
 		http.Redirect(rw, r, ownPath(p.Next), http.StatusSeeOther)
@@ -132,7 +132,7 @@ func (w *Web) logout(rw http.ResponseWriter, r *http.Request) {
 		ctx, cancel := limited(r)
 		defer cancel()
 		if err := deleteSession(ctx, w.writer, hashToken(cookie.Value)); err != nil {
-			w.fail(rw, "", err)
+			w.fail(rw, visitor{}, err)
 			return
 		}
 	}

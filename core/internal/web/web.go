@@ -11,6 +11,7 @@ import (
 
 	"lensd/internal/client"
 	"lensd/internal/issue"
+	"lensd/internal/metric"
 	"lensd/internal/trace"
 )
 
@@ -35,7 +36,8 @@ type Web struct {
 	log      *slog.Logger
 	issues   *issue.Issues
 	traces   *trace.Trace
-	changes  *issue.Issues // writes; the two above only read
+	metrics  *metric.Metrics
+	changes  *issue.Issues // writes; the three above only read
 
 	failed      *client.PerMinute
 	loaded      *client.PerMinute // pages, by session
@@ -47,7 +49,7 @@ type Web struct {
 func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 	return &Web{
 		settings: settings, reader: reader, writer: writer, log: log,
-		issues: issue.New(reader, nil), traces: trace.New(reader), changes: issue.New(writer, nil),
+		issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: issue.New(writer, nil),
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),
 		checking: make(chan struct{}, 1),
@@ -67,6 +69,7 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("GET /issues/{id}", w.page(w.showIssue))
 	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))
 	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
+	w.addSections(routes)
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(w.refuseForm))

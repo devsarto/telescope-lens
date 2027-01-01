@@ -1,0 +1,40 @@
+{{define "content"}}{{with .Data}}
+<div class="head">
+  <h1>{{.Section.Title}}</h1>
+  <nav class="switch" aria-label="What to show">{{template "options" .Views}}</nav>
+</div>
+{{if .None}}
+<div class="empty">
+  <h2>No {{.Section.One}}s yet</h2>
+  <p>Lens counts each {{.Section.One}} by its name, and keeps the numbers after the {{.Section.One}} itself is deleted.</p>
+  {{template "connect" .Inbox}}
+</div>
+{{else}}
+<div class="filters">
+  <nav class="switch" aria-label="From how long ago">{{template "options" .Ranges}}</nav>
+  <nav class="switch" aria-label="What comes first"><span>Most first:</span>{{template "options" .Orders}}</nav>
+</div>
+<p class="plain">{{number .Names.Count}} {{.Section.One}}{{if ne .Names.Count 1}}s{{end}}{{if .Names.Failed}}, {{number .Names.Failed}} failed{{end}}, since <time datetime="{{iso .Names.From}}">{{exact .Names.From}}</time>.
+  {{if .Names.Day}}Of days more than 30 days ago only a whole day (UTC) is kept, so this has all of the first one.{{else}}Numbers are kept for each hour, so this begins with a full one.{{end}}
+  {{if not .Begins.IsZero}}The first number there is came in the hour from <time datetime="{{iso .Begins}}">{{exact .Begins}}</time>.{{end}}</p>
+{{if .Rows}}
+<table class="data by-name">
+  <thead><tr><th scope="col">{{.Section.Name}}</th>
+    <th scope="col"{{if eq .Order "runs"}} aria-sort="descending"{{end}}>Times</th>
+    <th scope="col"{{if eq .Order "failures"}} aria-sort="descending"{{end}}>Failed</th>
+    <th scope="col">Average</th>
+    <th scope="col"{{if eq .Order "slowest"}} aria-sort="descending"{{end}}>Slowest</th>
+    <th scope="col"{{if eq .Order "total"}} aria-sort="descending"{{end}}>Total time</th></tr></thead>
+  <tbody>{{range .Rows}}<tr>
+    <td>{{if .Latest}}<a href="{{.Latest}}"><bdi class="code" dir="ltr">{{.Name}}</bdi></a>{{else}}<span class="code">{{.Name}}</span> <span class="plain">An hour had too many different names. This is what came after those it has.</span>{{end}}</td>
+    <td data-name="{{if eq .Count 1}}time{{else}}times{{end}}">{{number .Count}}</td>
+    <td data-name="failed"{{if .Failed}} class="wrong"{{end}}>{{number .Failed}}</td>
+    <td data-name="average">{{took .Average}}</td>
+    <td data-name="slowest"{{if ge .MaxMs $.Data.Section.FromMs}} class="loud"{{end}}>{{took .MaxMs}}</td>
+    <td data-name="in total">{{took .TotalMs}}</td>
+  </tr>{{end}}</tbody>
+</table>
+{{if gt .Names.All (len .Rows)}}<p class="plain">Only the first {{len .Rows}} of {{.Names.All}} are here. The numbers above the list are of all of them.</p>{{end}}
+{{else}}<div class="empty"><h2>None in this time</h2><p>Choose a longer time to see older ones.</p></div>{{end}}
+{{end}}
+{{end}}{{end}}

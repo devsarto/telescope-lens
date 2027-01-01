@@ -91,11 +91,11 @@ func TestRangesStayRightWhileHoursAreAdded(t *testing.T) {
 	ranges := [][2]time.Time{{at(0, 0), at(4, 0)}, {at(0, 0), at(1, 0)}, {at(1, 0), at(2, 0)}, {at(1, 0), at(3, 5)}, {at(2, 0), at(2, 1)}, {at(2, 3), at(3, 7)}, {at(-1, 0), at(0, 0)}}
 	read := func() (list []string) {
 		for _, r := range ranges {
-			names, err := m.Names(t.Context(), "request", r[0], r[1], 10)
+			names, err := m.Names(t.Context(), "request", r[0], r[1], ByTotal, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
-			list = append(list, fmt.Sprint(names))
+			list = append(list, fmt.Sprint(names.List, names.All, names.Count, names.Failed))
 		}
 		return list
 	}
@@ -116,14 +116,20 @@ func TestRangesStayRightWhileHoursAreAdded(t *testing.T) {
 	}
 
 	// A range that begins or ends inside a day whose hours are gone has the whole day.
-	whole, err := m.Names(t.Context(), "request", at(1, 0), at(2, 0), 10)
+	whole, err := m.Names(t.Context(), "request", at(1, 0), at(2, 0), ByTotal, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range [][2]time.Time{{at(1, 9), at(2, 0)}, {at(1, 0), at(1, 3)}, {at(1, 9), at(1, 10)}} {
-		if got, err := m.Names(t.Context(), "request", r[0], r[1], 10); err != nil || !slices.Equal(got, whole) {
+		if got, err := m.Names(t.Context(), "request", r[0], r[1], ByTotal, 10); err != nil || !slices.Equal(got.List, whole.List) || !got.Day || !got.From.Equal(at(1, 0)) {
 			t.Errorf("%v: got %v %v, want %v", r, got, err, whole)
 		}
+	}
+	if got, err := m.Names(t.Context(), "request", at(2, 0), at(3, 0), ByTotal, 10); err != nil || got.Day || !got.From.Equal(at(2, 0)) {
+		t.Errorf("the first day that still has its hours: %v %v", got, err)
+	}
+	if began, ended, ok, err := m.LastLike(t.Context(), "request", Like{}, at(1, 20)); err != nil || !ok || !began.Equal(at(1, 0)) || !ended.Equal(at(2, 0)) {
+		t.Errorf("the last one before the evening: from %v to %v %v %v", began, ended, ok, err)
 	}
 	hours, err := m.Hours(t.Context(), "request", "GET /0", at(1, 12), at(2, 6))
 	if err != nil || len(hours) != 3 || !hours[0].Day || !hours[0].Began.Equal(at(1, 0)) || hours[0].Count != 8 || hours[1].Day || !hours[1].Began.Equal(at(2, 0)) {

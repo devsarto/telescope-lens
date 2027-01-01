@@ -1,11 +1,8 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	"lensd/internal/issue"
@@ -37,7 +34,8 @@ func (w *Web) listIssues(r *http.Request) (view, error) {
 	if p.Status == "" {
 		p.Status = issue.Open
 	}
-	after, err := readPosition(r.FormValue("after"))
+	at, id, err := readPosition(r.FormValue("after"))
+	after := issue.Position{LastSeen: at, ID: id}
 	if err != nil || p.Status != issue.Open && p.Status != issue.Resolved {
 		return view{}, errNoPage
 	}
@@ -57,7 +55,7 @@ func (w *Web) listIssues(r *http.Request) (view, error) {
 			return view{}, err
 		}
 	}
-	return view{Template: "issues.html", Title: "Issues", Section: "issues", Data: p}, nil
+	return view{Template: "issues.html", Title: "Issues", Section: issuesPath, Data: p}, nil
 }
 
 // explainEmpty finds out whether there is no error, or whether nothing arrives.
@@ -100,22 +98,9 @@ func stretch(passed time.Duration) string {
 }
 
 func (p issuesPage) addressAfter(at issue.Position) string {
-	values := url.Values{"after": {fmt.Sprintf("%d-%d", at.LastSeen.UnixMilli(), at.ID)}}
+	values := url.Values{"after": {writePosition(at.LastSeen, at.ID)}}
 	if p.Status != issue.Open {
 		values.Set("status", string(p.Status))
 	}
-	return "/issues?" + values.Encode()
-}
-
-func readPosition(text string) (issue.Position, error) {
-	if text == "" {
-		return issue.Position{}, nil
-	}
-	seen, id, _ := strings.Cut(text, "-")
-	ms, err := strconv.ParseInt(seen, 10, 64)
-	if err != nil {
-		return issue.Position{}, err
-	}
-	number, err := strconv.ParseInt(id, 10, 64)
-	return issue.Position{LastSeen: time.UnixMilli(ms), ID: number}, err
+	return issuesPath + "?" + values.Encode()
 }

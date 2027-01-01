@@ -1,0 +1,82 @@
+{{/* Parts that several pages have. What each gets is in links.go and work.go. */}}
+
+{{/* Links that change what a page shows. The one that is on is marked. */}}
+{{define "options"}}{{range .}}<a href="{{.Address}}"{{if .Current}} aria-current="true"{{end}}>{{.Title}}</a>{{end}}{{end}}
+
+{{define "said"}}{{if .}}<p class="said" dir="auto">{{.}}</p>{{else}}<p class="said none">It has no message.</p>{{end}}{{end}}
+
+{{define "when"}}<time datetime="{{iso .}}" title="{{exact .}}">{{ago .}}</time>{{end}}
+
+{{define "facts"}}<dl class="facts">{{range .}}<dt>{{.Name}}</dt><dd{{if .IsCode}} class="code"{{end}}>{{if .Link}}<a href="{{.Link}}"><bdi>{{.Value}}</bdi></a>{{else}}<bdi>{{.Value}}</bdi>{{end}}</dd>{{end}}</dl>{{end}}
+
+{{define "input"}}{{if .IsLong}}<details><summary>Show all of it</summary><pre>{{.Text}}</pre></details>{{else}}<pre>{{.Text}}</pre>{{end}}{{end}}
+
+{{define "sent"}}<h3>Input</h3>{{if .Input}}{{template "input" .Input}}{{else}}<p class="plain">{{if .Activity.Dropped}}None is stored. It can have been too large.{{else}}Nothing was sent.{{end}}</p>{{end}}{{end}}
+
+{{define "stack"}}
+{{if .IsCause}}<h3>Caused by <bdi class="code">{{.Class}}</bdi></h3>{{template "said" .Message}}{{end}}
+{{if .Groups}}
+<div class="calls">{{range .Groups}}{{template "calls" .}}{{end}}</div>
+{{if .Rest}}<details class="more"><summary>Show {{.RestCount}} more</summary><div class="calls">{{range .Rest}}{{template "calls" .}}{{end}}</div></details>{{end}}
+{{else}}<p class="plain">It came without its calls.</p>{{end}}
+{{end}}
+
+{{define "calls"}}{{if .Own}}<ol class="own">{{range .Frames}}{{template "call" .}}{{end}}</ol>
+{{else}}<details class="others"{{if .Open}} open{{end}}><summary>{{len .Frames}} {{if eq (len .Frames) 1}}call{{else}}calls{{end}} outside your code</summary><ol>{{range .Frames}}{{template "call" .}}{{end}}</ol></details>{{end}}{{end}}
+
+{{define "call"}}<li><bdi>{{or .Function "(no name)"}}</bdi><bdi class="file">{{if .File}}{{.File}}{{if .Line}}:{{.Line}}{{if .Column}}:{{.Column}}{{end}}{{end}}{{else}}part of the language{{end}}</bdi></li>{{end}}
+
+{{define "same trace"}}
+<section class="part">
+  <h2>Same trace</h2>
+  {{if .Links}}<ul class="links">{{range .Links}}<li>
+    <span class="where">{{if .InBrowser}}In the browser{{else}}On the server{{end}}</span>
+    <span class="what">{{if .Address}}<a href="{{.Address}}"><bdi class="code">{{.Title}}</bdi></a>{{else}}<bdi class="code">{{.Title}}</bdi>{{end}}<bdi class="text">{{.Text}}</bdi></span>
+    <span class="when">{{.When}}</span>
+  </li>{{end}}</ul>{{else}}<p class="plain">{{.None}}</p>{{end}}
+  {{with .More}}<p class="plain">{{.}}</p>{{end}}
+</section>
+{{end}}
+
+{{define "activity"}}
+<section class="part">
+  <h2>What happened</h2>
+  {{if .Steps}}
+  {{if .Dropped}}<p class="plain">Not all details fitted in the message, so steps can be missing here.</p>{{end}}
+  {{with .Earlier}}<details class="more"><summary>Show {{len .}} earlier</summary>{{template "steps" .}}</details>{{end}}
+  {{template "steps" .Steps}}
+  {{with .Later}}<details class="more"><summary>Show {{len .}} later</summary>{{template "steps" .}}</details>{{end}}
+  {{else}}<p class="plain">{{if .Dropped}}This was left out, because the message was too large or a part of it was not valid.{{else}}Nothing was recorded.{{end}}</p>{{end}}
+</section>
+{{if .Queries}}
+<section class="part">
+  <h2>Queries</h2>
+  <p class="plain">{{.Runs}} in {{.QueryTime}}, those that took the most time first.{{if .Dropped}} Not all details fitted in the message: the application can have run more, and these numbers are only of what is here.{{end}}</p>
+  {{template "queries" .Queries}}
+  {{with .MoreQueries}}<details class="more"><summary>Show {{len .}} more</summary>{{template "queries" .}}</details>{{end}}
+</section>
+{{else if and (or .Steps .Dropped) (not .NeedsNoQueries)}}
+<section class="part"><h2>Queries</h2><p class="plain">{{if .Dropped}}None is stored. They can have been too many.{{else}}None ran.{{end}}</p></section>
+{{end}}
+{{end}}
+
+{{define "steps"}}<ol class="steps">{{range .}}<li class="{{if .IsBad}}bad{{end}}{{if .IsThis}} this{{end}}"{{if .IsThis}} aria-current="true"{{end}}>
+  <span class="at">{{.At}}</span><bdi class="type">{{.Type}}</bdi>
+  <span class="text{{if .Query}} code{{end}}">{{if .Query}}<a href="{{.Query}}"><bdi>{{.Text}}</bdi></a>{{else}}<bdi>{{.Text}}</bdi>{{end}}{{if gt .Times 1}} <span class="mark{{if .InLoop}} back{{end}}">{{.Times}} times in a row</span>{{end}}</span>
+  <span class="took">{{.Took}}</span>
+</li>{{end}}</ol>{{end}}
+
+{{define "queries"}}<table class="data">
+  <thead><tr><th scope="col">Statement</th><th scope="col">Times</th><th scope="col">Each</th><th scope="col">Together</th></tr></thead>
+  <tbody>{{range .}}<tr id="{{.ID}}">
+    <td><bdi class="code">{{.SQL}}</bdi>{{if .Repeated}} <span class="mark back" title="The same statement ran many times. One that loads all at once is often possible.">repeated</span>{{end}}{{if .Slow}} <span class="mark back">slow</span>{{end}}</td>
+    <td data-name="{{if eq .Times 1}}time{{else}}times{{end}}"{{if .Repeated}} class="loud"{{end}}>{{number .Times}}</td><td data-name="each"{{if .Slow}} class="loud"{{end}}>{{.Each}}</td><td data-name="together">{{.Total}}</td>
+  </tr>{{end}}</tbody>
+</table>{{end}}
+
+{{define "connect"}}<p>If you have not connected it yet:</p>
+<ol>
+  <li>Install the Lens package in the application.</li>
+  <li>Let it write to the folder that Lens reads:<pre class="command" tabindex="0">{{.}}</pre></li>
+  <li>Open any page of the application, then reload this one.</li>
+</ol>{{end}}
