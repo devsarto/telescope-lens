@@ -18,7 +18,7 @@ import (
 const (
 	cookieName = "lens_session"
 	sessionFor = 14 * 24 * time.Hour
-	maxForm    = 16 << 10
+	maxForm    = 16 << 10        // bytes of any request, see withHeaders
 	checkWait  = 5 * time.Second // for the passwords that are checked before this one
 )
 
@@ -60,7 +60,6 @@ type tooMany time.Duration
 func (tooMany) Error() string { return "too many failed tries" }
 
 func (w *Web) login(rw http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(rw, r.Body, maxForm)
 	email, password := sameEmail(r.PostFormValue("email")), r.PostFormValue("password")
 	p := loginPage{Email: email, Next: r.PostFormValue("next")}
 

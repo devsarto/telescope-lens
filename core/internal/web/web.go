@@ -109,6 +109,8 @@ func (w *Web) routes() http.Handler {
 // withHeaders: the browser may load nothing but our own style sheet and pictures, and no other site may show a page
 // of ours inside its own. With the policy "no-referrer" a browser would not say where our own forms come from, and
 // without HTTPS they would then be refused as those of another site.
+// withHeaders also limits what a request may bring. Every page that looks at its address with FormValue reads the body
+// too, and Go writes a large form with files to the disk, without a limit and before anybody has logged in.
 func withHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		h := rw.Header()
@@ -117,6 +119,7 @@ func withHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
+		r.Body = http.MaxBytesReader(rw, r.Body, maxForm)
 		next.ServeHTTP(rw, r)
 	})
 }
