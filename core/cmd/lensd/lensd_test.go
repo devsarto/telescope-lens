@@ -194,7 +194,7 @@ func (l *lensd) waitFor(t *testing.T, want status) {
 	t.Helper()
 	var got status // the last one that could be read
 	var problem error
-	until(t, func() string { return fmt.Sprint(got) }, func() bool {
+	until(t, func() string { return fmt.Sprint(got, l.files()) }, func() bool { // it can be making room first
 		now, err := l.status()
 		if problem = err; err != nil {
 			return false
@@ -230,13 +230,14 @@ func (l *lensd) eventually(t *testing.T, ok func() bool, problem func() string) 
 	until(t, moved, ok, func() string { return problem() + "\n" + l.state() })
 }
 
-// files lists the database and what is in the inbox, with sizes.
+// files lists the database and what is in the inbox, with sizes. And with when they last changed: SQLite writes the
+// -wal file again from its beginning, so while much is deleted no size has to change.
 func (l *lensd) files() string {
 	var list strings.Builder
 	inbox, _ := filepath.Glob(filepath.Join(l.place.inbox, "*"))
 	for _, path := range append(inbox, l.place.database, l.place.database+"-wal") {
 		if info, err := os.Stat(path); err == nil {
-			fmt.Fprintf(&list, "%s: %d bytes\n", filepath.Base(path), info.Size())
+			fmt.Fprintf(&list, "%s: %d bytes, changed %s\n", filepath.Base(path), info.Size(), info.ModTime().Format(time.TimeOnly+".000"))
 		}
 	}
 	return list.String()
