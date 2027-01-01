@@ -152,10 +152,17 @@ func TestSearchWithoutTime(t *testing.T) {
 	for _, link := range regexp.MustCompile(`href="([^"]*)">Look further back`).FindAllStringSubmatch(page, -1) {
 		texts = append(texts, words(s.get(html.UnescapeString(link[1])).text))
 	}
-	if len(texts) != 3 || !strings.Contains(texts[0], "CardDeclined") || !strings.Contains(texts[1], "card") || !strings.Contains(texts[2], "card") {
+	if len(texts) != 3 || !strings.Contains(texts[0], "CardDeclined") {
 		t.Errorf("going on: %q", texts)
 	}
-	s.wantWords(s.follow(path, "Look further back"), "Back to the newest")
+	for _, text := range texts { // it still looks for the same: without that, each would show everything
+		if !strings.Contains(text, "With: card") {
+			t.Errorf("going on forgot the text: %q", text)
+		}
+	}
+	further := s.follow(path, "Look further back")
+	s.wantWords(further, "Back to the newest")
+	s.wantWords(s.follow(further, "Back to the newest"), "With: card")
 }
 
 func TestTurns(t *testing.T) {
