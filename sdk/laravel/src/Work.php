@@ -26,6 +26,9 @@ final class Work
     /** Whether something is missing. */
     private bool $isCut = false;
 
+    /** @param array $about fields of its message: kind, name, trace. Of a request they are known at the end */
+    public function __construct(public array $about, public readonly float $startedAt) {}
+
     public function query(string $sql, float $ms, string $driver): void
     {
         $sql = self::cut($sql);
@@ -53,8 +56,8 @@ final class Work
         $this->trim($this->steps, Message::MAX_STEPS);
     }
 
-    /** @return array{queries: list<array>, errors: list<array>, timeline: list<array>, details_dropped: bool} as Message wants them */
-    public function toArray(float $startedAt): array
+    /** @return array as Message wants it: what is known of it, queries, errors, timeline and details_dropped */
+    public function toArray(): array
     {
         // Of too many queries and steps Message keeps the last, but of too many errors the first.
         $errors = array_slice($this->errors, -Message::MAX_ERRORS, null, true);
@@ -80,14 +83,20 @@ final class Work
 
         $timeline = [];
         foreach ($this->steps as $step) {
-            $entry = ['type' => $step['type'], 'at' => $step['at'] - $startedAt * 1000, 'ms' => $step['ms']];
+            $entry = ['type' => $step['type'], 'at' => $step['at'] - $this->startedAt * 1000, 'ms' => $step['ms']];
             // -1, of one that is gone: Message leaves the step out and says so.
             $timeline[] = $entry + (isset($places[$step['type']])
                 ? ['ref' => $places[$step['type']][$step['of']] ?? -1]
                 : ['text' => Sql::message((string) $step['of'])]);
         }
 
-        return ['queries' => array_values($queries), 'errors' => array_values($errors), 'timeline' => $timeline, 'details_dropped' => $isCut];
+        return $this->about + [
+            'time'            => (int) ($this->startedAt * 1000),
+            'queries'         => array_values($queries),
+            'errors'          => array_values($errors),
+            'timeline'        => $timeline,
+            'details_dropped' => $isCut,
+        ];
     }
 
     private static function cut(string $text): string

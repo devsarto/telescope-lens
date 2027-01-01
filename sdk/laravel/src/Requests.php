@@ -14,6 +14,7 @@ final class Requests
 {
     private const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
+    private ?Work $work = null;
     private ?Request $request = null;
 
     /** Set when the request is finished. */
@@ -23,6 +24,12 @@ final class Requests
     /** @param list<string> $ignorePaths */
     public function __construct(private readonly Recorder $recorder, private readonly array $ignorePaths) {}
 
+    /** For a process that serves one request. Providers run queries before the request is known. */
+    public function open(): void
+    {
+        $this->work = $this->recorder->begin(startedAt: $_SERVER['REQUEST_TIME_FLOAT'] ?? null);
+    }
+
     /** @return bool false when the application sends this request to itself during another: it is part of that one */
     public function start(Request $request): bool
     {
@@ -30,16 +37,23 @@ final class Requests
             return false;
         }
         $this->flush();   // of a request that Laravel did not terminate
-        $this->recorder->begin();
-        $this->request = $request;
+        $this->work ??= $this->recorder->begin(startedAt: $request->server('REQUEST_TIME_FLOAT'));
+        $this->follow($request);
 
         return true;
+    }
+
+    private function follow(Request $request): void
+    {
+        $this->request = $request;
+        // Not at the end: the jobs that it dispatches get it too.
+        $this->work->about['trace'] = self::trace($request) ?? $this->work->about['trace'];
     }
 
     /** @param ?Response $response null when an exception came through instead */
     public function finish(?Response $response): void
     {
-        $this->ms     = (microtime(true) - self::startOf($this->request)) * 1000;
+        $this->ms     = (microtime(true) - $this->work->startedAt) * 1000;
         $this->status = $response?->getStatusCode() ?? 500;
 
         // For Laravel before 12.24, see dontReportWhen() in LensServiceProvider: here at least the one that ended the
@@ -57,32 +71,30 @@ final class Requests
         if ($this->ms === null) {
             return;
         }
-        [$request, $ms, $status, $work] = [$this->request, $this->ms, $this->status, $this->recorder->end()];
+        [$work, $request, $ms, $status] = [$this->work, $this->request, $this->ms, $this->status];
         // First, so that the next request starts empty whatever happens here.
-        $this->request = $this->ms = null;
+        $this->work = $this->request = $this->ms = null;
+        $this->recorder->end($work);
 
-        if ($work !== null && ! $request->is(...$this->ignorePaths)) {
+        if (! $request->is(...$this->ignorePaths)) {
             $secrets = self::secrets($request);
             $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status]
-                + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(self::startOf($request)), $secrets));
+                + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(), $secrets));
         }
     }
 
     /** The end of a process that serves one request. */
     public function shutdown(): void
     {
-        if ($this->ms === null) {
+        if ($this->work !== null && $this->ms === null) {
             // It ended early: exit(), dd(), a fatal error, or an error before the first middleware.
-            $this->request ??= Request::capture();
-            $this->ms        = (microtime(true) - self::startOf($this->request)) * 1000;
-            $this->status    = http_response_code() ?: 500;
+            if ($this->request === null) {
+                $this->follow(Request::capture());
+            }
+            $this->ms     = (microtime(true) - $this->work->startedAt) * 1000;
+            $this->status = http_response_code() ?: 500;
         }
         $this->flush();
-    }
-
-    private static function startOf(Request $request): float
-    {
-        return (float) ($request->server('REQUEST_TIME_FLOAT') ?? microtime(true));
     }
 
     private static function describe(Request $request, array $secrets): array
@@ -91,8 +103,6 @@ final class Requests
         $route  = $request->route();
 
         return [
-            'time'  => (int) (self::startOf($request) * 1000),
-            'trace' => self::trace($request),
             // Messages are counted by name: without a route, neither the path nor a made-up method may be in it.
             'name'  => $route !== null
                 ? $method . ' /' . ltrim($route->uri(), '/')
@@ -136,14 +146,14 @@ final class Requests
     }
 
     /** The id the caller sent, so that a browser error and its request belong together. */
-    private static function trace(Request $request): string
+    private static function trace(Request $request): ?string
     {
         $traceparent = '/^(?!ff)[0-9a-f]{2}-(?!0{32})([0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?:-|$)/D';
         $sentry      = '/^(?!0{32})([0-9a-f]{32})-[0-9a-f]{16}(?:-[01]?)?$/D';
 
         return preg_match($traceparent, trim((string) $request->header('traceparent')), $match) === 1
             || preg_match($sentry, trim((string) $request->header('sentry-trace')), $match) === 1
-            ? $match[1] : bin2hex(random_bytes(16));
+            ? $match[1] : null;
     }
 
     /** Only a user the application has loaded already: asking for another one would be a query. */
