@@ -6,121 +6,225 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"lensd/internal/db"
 )
 
+// The names in the table state: "alert.connection." and its id; "alert.outbox.", the id of the connection, "." and the
+// id of the issue, so that each issue waits once at most for each connection; "alert.waiting." and the id of the
+// connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing.
 const (
-	keyAddress = "alert.webhook"
+	keyConnection = "alert.connection."
+	inConnections = "key > 'alert.connection.' AND key < 'alert.connection/'" // / comes after .
 
-	// Each issue has one row at most, with its id at the end of the key.
 	keyOutbox = "alert.outbox."
-	inOutbox  = "key >= 'alert.outbox.' AND key < 'alert.outbox/'" // / comes after .
+	inOutbox  = "key > 'alert.outbox.' || ?1 || '.' AND key < 'alert.outbox.' || ?1 || '/'"
+
+	keyWaiting = "alert.waiting."
+	inWaiting  = "key > 'alert.waiting.' AND key < 'alert.waiting/'"
+
+	upsert = "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value"
 
 	sentCount    = "alerts_sent"
 	givenUpCount = "alerts_given_up"
 )
 
-// note is one issue in the outbox.
+func inTransaction(ctx context.Context, store *sql.DB, do func(tx *sql.Tx) error) error {
+	tx, err := store.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback()
+	if err := do(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// readConnections returns them by name. What is inside a row is not looked at by SQLite: one that is damaged would make
+// it fail for all.
+func readConnections(ctx context.Context, from db.Querier) ([]stored, error) {
+	all, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (stored, error) {
+		var key, row string
+		err := rows.Scan(&key, &row)
+		return parseConnection(strings.TrimPrefix(key, keyConnection), row), err
+	}, "SELECT key, value FROM state WHERE "+inConnections)
+	if err != nil {
+		return nil, fmt.Errorf("read the connections: %w", err)
+	}
+	slices.SortStableFunc(all, func(a, b stored) int { return strings.Compare(a.Name, b.Name) })
+	return all, nil
+}
+
+func readConnection(ctx context.Context, from db.Querier, id string) (stored, error) {
+	var row string
+	err := from.QueryRowContext(ctx, "SELECT value FROM state WHERE key = ?", keyConnection+id).Scan(&row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return stored{}, ErrNoConnection
+	}
+	if err != nil {
+		return stored{}, fmt.Errorf("read a connection: %w", err)
+	}
+	return parseConnection(id, row), nil
+}
+
+func parseConnection(id, row string) stored {
+	var c stored
+	if err := json.Unmarshal([]byte(row), &c); err != nil || c.Kind == "" {
+		return stored{ID: id, row: row, damaged: true}
+	}
+	c.ID, c.row = id, row
+	return c
+}
+
+func storeConnection(ctx context.Context, tx *sql.Tx, c stored) error {
+	row, err := json.Marshal(c, json.Deterministic(true))
+	if err != nil {
+		return fmt.Errorf("write a connection as JSON: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, upsert, keyConnection+c.ID, string(row)); err != nil {
+		return fmt.Errorf("store a connection: %w", err)
+	}
+	return nil
+}
+
+func deleteConnection(ctx context.Context, tx *sql.Tx, id string) error {
+	result, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyConnection+id)
+	if err != nil {
+		return fmt.Errorf("delete a connection: %w", err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(ErrNoConnection, err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE "+inOutbox, id); err != nil {
+		return fmt.Errorf("delete what waits for a connection: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyWaiting+id); err != nil {
+		return fmt.Errorf("delete how many wait for a connection: %w", err)
+	}
+	return nil
+}
+
+// note is one issue in an outbox.
 type note struct {
 	Since int64  `json:"since"` // unix milliseconds
 	Issue Issue  `json:"issue"`
 	row   string // as it was read
 }
 
-func (n note) key() string { return fmt.Sprint(keyOutbox, n.Issue.ID) }
-
-// querier is the database or a transaction.
-type querier interface {
-	QueryRowContext(ctx context.Context, query string, values ...any) *sql.Row
+func (n note) key(connection string) string {
+	return fmt.Sprint(keyOutbox, connection, ".", n.Issue.ID)
 }
 
-func readAddress(ctx context.Context, from querier) (address string, err error) {
-	err = from.QueryRowContext(ctx, "SELECT value FROM state WHERE key = ?", keyAddress).Scan(&address)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("read where alerts go: %w", err)
-	}
-	return address, nil
+func readWaiting(ctx context.Context, from db.Querier, connection string) (int, error) {
+	return readNumber(ctx, from, "SELECT coalesce((SELECT CAST(value AS INTEGER) FROM state WHERE key = ?), 0)", keyWaiting+connection)
 }
 
-// Address returns where notices go, or nothing when that is turned off.
-func Address(ctx context.Context, store *sql.DB) (string, error) { return readAddress(ctx, store) }
-
-// SetAddress works while lensd runs, from another process too. An empty one turns alerts off, and what waits is
-// forgotten.
-func SetAddress(ctx context.Context, store *sql.DB, address string) error {
-	query, values := "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", []any{keyAddress, address}
-	if address == "" {
-		query, values = "DELETE FROM state WHERE key = ? OR "+inOutbox, []any{keyAddress}
-	}
-	if _, err := store.ExecContext(ctx, query, values...); err != nil {
-		return fmt.Errorf("store where alerts go: %w", err)
-	}
-	return nil
-}
-
-func countWaiting(ctx context.Context, from querier) (n int, err error) {
-	if err := from.QueryRowContext(ctx, "SELECT count(*) FROM state WHERE "+inOutbox).Scan(&n); err != nil {
-		return 0, fmt.Errorf("count the waiting alerts: %w", err)
+func readNumber(ctx context.Context, from db.Querier, query string, values ...any) (n int, err error) {
+	if err := from.QueryRowContext(ctx, query, values...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("read how many alerts wait: %w", err)
 	}
 	return n, nil
 }
 
-// insert replaces what waits for the same issue: it was resolved and came back before anybody was told.
-func insert(ctx context.Context, tx *sql.Tx, n note) error {
-	row, err := json.Marshal(n)
-	if err != nil {
-		return fmt.Errorf("write an alert as JSON: %w", err)
+func addWaiting(ctx context.Context, tx *sql.Tx, connection string, n int) error {
+	if n == 0 { // such as when the connection was removed while it sent
+		return nil
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", n.key(), string(row))
+	_, err := tx.ExecContext(ctx, "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = value + excluded.value", keyWaiting+connection, n)
 	if err != nil {
-		return fmt.Errorf("store an alert: %w", err)
+		return fmt.Errorf("count the waiting alerts: %w", err)
 	}
 	return nil
 }
 
+// put writes notes to the outbox of a connection as long as it has room, and returns how many had none. One that waits
+// for the same issue is replaced: it was resolved and came back before anybody was told.
+func put(ctx context.Context, tx *sql.Tx, connection string, notes []note) (over int, err error) {
+	before, err := readWaiting(ctx, tx, connection)
+	if err != nil {
+		return 0, err
+	}
+	waiting := before
+	for _, n := range notes {
+		row, err := json.Marshal(n)
+		if err != nil {
+			return 0, fmt.Errorf("write an alert as JSON: %w", err)
+		}
+		replaced, err := change(ctx, tx, "UPDATE state SET value = ?2 WHERE key = ?1", n.key(connection), string(row))
+		if err != nil {
+			return 0, err
+		}
+		if replaced > 0 {
+			continue
+		}
+		if waiting >= maxWaiting {
+			over++
+			continue
+		}
+		if _, err := change(ctx, tx, "INSERT INTO state VALUES (?1, ?2)", n.key(connection), string(row)); err != nil {
+			return 0, err
+		}
+		waiting++
+	}
+	return over, addWaiting(ctx, tx, connection, waiting-before)
+}
+
+// change runs a statement on the outbox, and returns how many rows it changed.
+func change(ctx context.Context, tx *sql.Tx, statement string, values ...any) (int, error) {
+	result, err := tx.ExecContext(ctx, statement, values...)
+	if err != nil {
+		return 0, fmt.Errorf("change the waiting alerts: %w", err)
+	}
+	n, err := result.RowsAffected()
+	return int(n), err
+}
+
 func countGivenUp(tx *sql.Tx, n int) error { return db.Count(tx, givenUpCount, n) }
 
-// readOutbox returns what waits, the longest first.
-func readOutbox(ctx context.Context, store *sql.DB) ([]note, error) {
+// readOutbox returns what waits for a connection, the longest first.
+func readOutbox(ctx context.Context, store *sql.DB, connection string) ([]note, error) {
 	notes, err := db.ReadAll(ctx, store, func(rows *sql.Rows) (n note, err error) {
 		if err := rows.Scan(&n.row); err != nil {
 			return n, err
 		}
 		return n, json.Unmarshal([]byte(n.row), &n)
-	}, "SELECT value FROM state WHERE "+inOutbox+" ORDER BY value->>'since', value->'issue'->>'id'")
+	}, "SELECT value FROM state WHERE "+inOutbox+" ORDER BY value->>'since', value->'issue'->>'id'", connection)
 	if err != nil {
 		return nil, fmt.Errorf("read the waiting alerts: %w", err)
 	}
 	return notes, nil
 }
 
-// remove takes notes out of the outbox and counts them. A row that was replaced since it was read stays: that is news
+// remove takes notes out of an outbox and counts them. A row that was replaced since it was read stays: that is news
 // nobody was told yet.
-func remove(ctx context.Context, store *sql.DB, notes []note, count string) error {
-	tx, err := store.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin: %w", err)
-	}
-	defer tx.Rollback()
-	for _, n := range notes {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ? AND value = ?", n.key(), n.row); err != nil {
-			return fmt.Errorf("delete an alert: %w", err)
+func remove(ctx context.Context, store *sql.DB, connection string, notes []note, count string) error {
+	return inTransaction(ctx, store, func(tx *sql.Tx) error {
+		gone := 0
+		for _, n := range notes {
+			deleted, err := change(ctx, tx, "DELETE FROM state WHERE key = ? AND value = ?", n.key(connection), n.row)
+			if err != nil {
+				return err
+			}
+			gone += deleted
 		}
-	}
-	if err := db.Count(tx, count, len(notes)); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if err := addWaiting(ctx, tx, connection, -gone); err != nil {
+			return err
+		}
+		return db.Count(tx, count, len(notes))
+	})
 }
 
-// Counts returns how many issues wait to be sent, and how many were sent and given up since the database was made.
+// Counts returns how many issues wait to be sent, and how many were sent and given up since the database was made. An
+// issue counts once for each connection.
 func (a *Alerts) Counts(ctx context.Context) (map[string]int64, error) {
 	counts, err := db.ReadCounts(ctx, a.db, sentCount, givenUpCount)
 	if err != nil {
 		return nil, err
 	}
-	waiting, err := countWaiting(ctx, a.db)
+	waiting, err := readNumber(ctx, a.db, "SELECT coalesce(sum(CAST(value AS INTEGER)), 0) FROM state WHERE "+inWaiting)
 	counts["alerts_waiting"] = int64(waiting)
 	return counts, err
 }

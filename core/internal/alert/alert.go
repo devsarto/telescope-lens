@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -12,7 +13,7 @@ import (
 const (
 	// maxListed is how many issues one notice lists.
 	maxListed = 20
-	// maxWaiting keeps the outbox small when a service is dead for a day.
+	// maxWaiting is for each connection, and keeps its outbox small when the service is dead for a day.
 	maxWaiting = 1000
 	// In bytes, so that what waits stays small too. Who wants to read more opens the issue.
 	maxMessage = 500
@@ -22,8 +23,17 @@ const (
 // ErrRefused is for an answer that will hardly change when the same is sent again.
 var ErrRefused = errors.New("refused")
 
-// Channel is a service that takes notices. Its errors must not contain the address. One that wraps ErrRefused is
-// tried a few times only.
+// BusyError is for a service that says itself how long to wait before the next try.
+type BusyError struct {
+	Err   error
+	Pause time.Duration
+}
+
+func (e *BusyError) Error() string { return e.Err.Error() }
+func (e *BusyError) Unwrap() error { return e.Err }
+
+// Channel is a service that takes notices. Its errors must not contain a secret, such as the address. After one that
+// wraps ErrRefused it is tried a few times only.
 type Channel interface {
 	Send(ctx context.Context, n Notice) error
 }
@@ -31,7 +41,8 @@ type Channel interface {
 // Notice is what people are told at once.
 type Notice struct {
 	Issues []Issue
-	More   int // how many there are besides Issues
+	More   int    // how many there are besides Issues
+	Link   string // to all issues on the dashboard; empty when nobody has said where that is
 }
 
 // Issue is how an issue was when it appeared or came back. Fields without a value are not known.
@@ -45,43 +56,66 @@ type Issue struct {
 	CameBack    bool      `json:"came_back"` // it was resolved
 	FirstSeen   time.Time `json:"first_seen"`
 	Count       int64     `json:"count"`
+	Link        string    `json:"link,omitzero"` // set when it is sent, so that what waits gets the address of today
 }
 
-// Alerts is the outbox and what empties it.
+type Settings struct {
+	Database string // its file: the key for the secrets is beside it
+	WebURL   string // where people open the dashboard, such as https://lens.example.com; empty: notices have no links
+	Kinds    []Kind
+}
+
+// Alerts is the connections, an outbox for each, and what empties these.
 type Alerts struct {
-	db      *sql.DB
-	log     *slog.Logger
-	connect func(address string) Channel
-	sending sending
+	db       *sql.DB
+	log      *slog.Logger
+	settings Settings
+	key      keyFile
+	workers  map[string]*worker // by the id of their connection; only step uses it
+	leftOut  map[string]string  // the rows of connections that the log has named, by id; only step uses it
+	running  sync.WaitGroup     // the workers that are busy
+	turn     sync.Mutex         // for the worker that reads or changes an outbox
 }
 
-// New needs to know how to reach the service at an address.
-func New(store *sql.DB, log *slog.Logger, connect func(address string) Channel) *Alerts {
-	return &Alerts{db: store, log: log, connect: connect}
+func New(store *sql.DB, log *slog.Logger, settings Settings) *Alerts {
+	return &Alerts{db: store, log: log, settings: settings, workers: map[string]*worker{}, leftOut: map[string]string{},
+		key: keyFile{path: settings.Database + ".key", database: settings.Database}}
 }
 
-// Note writes the issues to the outbox, when there is an address to send them to.
+// Note writes the issues to the outbox of each connection.
 func (a *Alerts) Note(ctx context.Context, tx *sql.Tx, issues []Issue) error {
-	address, err := readAddress(ctx, tx)
-	if err != nil || address == "" {
-		return err
-	}
-	waiting, err := countWaiting(ctx, tx)
+	connections, _, err := a.told(ctx, tx)
 	if err != nil {
 		return err
 	}
-	room := min(len(issues), max(0, maxWaiting-waiting))
-	now := time.Now().UnixMilli()
-	for _, issue := range issues[:room] {
-		if err := insert(ctx, tx, note{Since: now, Issue: issue.shortened()}); err != nil {
+	for _, c := range connections {
+		if err := a.noteFor(ctx, tx, c, issues); err != nil {
 			return err
 		}
 	}
-	if over := len(issues) - room; over > 0 {
-		a.log.Error("alerts given up, too many are waiting", "issues", over)
-		return countGivenUp(tx, over)
-	}
 	return nil
+}
+
+func (a *Alerts) noteFor(ctx context.Context, tx *sql.Tx, c stored, issues []Issue) error {
+	now := time.Now().UnixMilli()
+	var notes []note
+	for _, issue := range issues {
+		notes = append(notes, note{Since: now, Issue: issue.shortened()})
+	}
+	over, err := put(ctx, tx, c.ID, notes)
+	if err != nil || over == 0 {
+		return err
+	}
+	a.log.Error("alerts given up, too many are waiting", "connection", c.Name, "issues", over)
+	return countGivenUp(tx, over)
+}
+
+// link is a page below the list of issues, or the list itself.
+func (a *Alerts) link(below string) string {
+	if a.settings.WebURL == "" {
+		return ""
+	}
+	return a.settings.WebURL + "/issues" + below
 }
 
 func (i Issue) shortened() Issue {

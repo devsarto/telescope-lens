@@ -3,12 +3,12 @@ package webhook
 import (
 	"fmt"
 	"strings"
-	"unicode"
 
 	"lensd/internal/alert"
+	"lensd/internal/connect"
 )
 
-// How many characters of each are in the text. Slack cuts a text at 40,000.
+// How many characters of each are in the text.
 const (
 	maxTitle = 200
 	maxPlace = 100
@@ -28,45 +28,22 @@ func text(n alert.Notice) string {
 }
 
 func line(i alert.Issue) string {
-	what, title := "New issue", i.Class
+	what := "New issue"
 	if i.CameBack {
 		what = "Came back"
 	}
-	if i.Message != "" {
-		title += ": " + i.Message
-	}
-	line := what + ": " + code(title, maxTitle)
+	line := what + ": " + connect.Code(connect.Title(i), maxTitle)
 	if i.Place != "" {
-		line += " in " + code(i.Place, maxPlace)
+		line += " in " + connect.Code(i.Place, maxPlace)
 	}
 	if i.Environment != "" {
-		line += ", " + code(i.Environment, maxShort)
+		line += ", " + connect.Code(i.Environment, maxShort)
 	}
 	if i.Release != "" {
-		line += ", release " + code(i.Release, maxShort)
+		line += ", release " + connect.Code(i.Release, maxShort)
+	}
+	if i.Link != "" {
+		line += " " + i.Link
 	}
 	return line
-}
-
-var escape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-
-// code makes text from an application harmless. Inside “ Slack makes no links and pings nobody, as long as the text
-// cannot end that itself: with a ` or a new line. The signs Slack uses for links and names are escaped as well.
-func code(text string, limit int) string {
-	var plain []rune
-	for _, r := range strings.Join(strings.Fields(text), " ") {
-		switch {
-		case len(plain) == limit:
-			return "`" + escape.Replace(string(plain)) + "…`"
-		case r == '`':
-			r = '\''
-		case !unicode.IsPrint(r):
-			continue // such as one that turns the direction of the text
-		}
-		plain = append(plain, r)
-	}
-	if strings.TrimSpace(string(plain)) == "" { // an empty `` would not be code, and break the rest of the line
-		return "`?`"
-	}
-	return "`" + escape.Replace(string(plain)) + "`"
 }

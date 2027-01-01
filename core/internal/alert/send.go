@@ -3,6 +3,8 @@ package alert
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,9 +18,15 @@ const (
 	maxRefusals = 5
 )
 
-// sending is what Run remembers. After a restart it begins anew, which does no harm.
-type sending struct {
-	address  string
+// worker sends for one connection.
+type worker struct {
+	busy     atomic.Bool // it sends now, and only that may use progress
+	progress progress
+}
+
+// progress is how sending to one connection goes. After a restart it begins anew, which does no harm.
+type progress struct {
+	to       string    // the connection as it was stored
 	next     time.Time // when something may be sent again
 	failures int       // since the last success
 	refusals int       // of these, the refused ones
@@ -28,12 +36,11 @@ type sending struct {
 
 // Run sends what waits until ctx is done.
 func (a *Alerts) Run(ctx context.Context) {
+	defer a.running.Wait()
 	tick := time.NewTicker(lookEvery)
 	defer tick.Stop()
 	for {
-		if err := a.step(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			a.log.Error("cannot read or change the waiting alerts, trying again", "error", err)
-		}
+		a.step(ctx, time.Now())
 		select {
 		case <-ctx.Done():
 			return
@@ -42,67 +49,126 @@ func (a *Alerts) Run(ctx context.Context) {
 	}
 }
 
-// step sends one notice, when it is time and something waits.
-func (a *Alerts) step(ctx context.Context, now time.Time) error {
-	s := &a.sending
-	// Without this, a database that cannot be written to would have the same notice sent again and again.
-	if err := a.removeSent(ctx); err != nil {
-		return err
-	}
-	address, err := readAddress(ctx, a.db)
+// step lets each connection send one notice, when it is time and something waits. It does not wait for them, and
+// leaves those alone that still send the last one: a slow service holds up only itself.
+func (a *Alerts) step(ctx context.Context, now time.Time) {
+	connections, others, err := a.told(ctx, a.db)
 	if err != nil {
+		a.say(ctx, err)
+		return
+	}
+	a.nameLeftOut(others)
+	workers := map[string]*worker{} // without those that were removed
+	for _, c := range connections {
+		w := a.workers[c.ID]
+		if w == nil {
+			w = &worker{}
+		}
+		workers[c.ID] = w
+		if w.busy.CompareAndSwap(false, true) {
+			a.running.Go(func() {
+				defer w.busy.Store(false)
+				a.say(ctx, a.send(ctx, now, c, &w.progress))
+			})
+		}
+	}
+	a.workers = workers
+}
+
+// nameLeftOut logs each once, and not every second.
+func (a *Alerts) nameLeftOut(connections []stored) {
+	leftOut := map[string]string{}
+	for _, c := range connections {
+		leftOut[c.ID] = c.row
+		if before, named := a.leftOut[c.ID]; !named || before != c.row {
+			_, problem := a.kindOf(c)
+			a.log.Error("a connection gets no alerts", "id", c.ID, "connection", c.Name, "problem", problem)
+		}
+	}
+	a.leftOut = leftOut
+}
+
+func (a *Alerts) say(ctx context.Context, err error) {
+	if err != nil && ctx.Err() == nil {
+		a.log.Error("cannot read or change the waiting alerts, trying again", "error", err)
+	}
+}
+
+func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress) error {
+	// Without this, a database that cannot be written to would have the same notice sent again and again.
+	if err := a.removeSent(ctx, c, p); err != nil {
 		return err
 	}
-	if address != s.address { // the new one may work, so it does not wait for the old one's next try
-		*s = sending{address: address}
+	if c.row != p.to { // what was changed may work, so it does not wait for the next try
+		*p = progress{to: c.row}
 	}
-	if address == "" || now.Before(s.next) {
+	if now.Before(p.next) {
 		return nil
 	}
-	notes, err := readOutbox(ctx, a.db)
+	notes, err := a.waiting(ctx, c)
 	if err != nil || len(notes) == 0 {
 		return err
 	}
-	err = a.connect(address).Send(ctx, notice(notes))
+	channel, err := a.channel(c)
+	if err == nil {
+		err = channel.Send(ctx, a.notice(notes))
+	}
 	switch {
 	case err == nil:
-		*s = sending{address: address, next: now.Add(sendEvery), sent: notes}
-		return a.removeSent(ctx)
+		*p = progress{to: c.row, next: now.Add(sendEvery), sent: notes}
+		return a.removeSent(ctx, c, p)
 	case ctx.Err() != nil:
 		return nil // lensd stops: this says nothing about the service
 	}
-	return a.failed(ctx, now, notes, err)
+	return a.failed(ctx, now, c, p, notes, err)
+}
+
+// waiting and remove take turns. There is one connection to the database, and with 20 workers in the queue for it
+// storing would come after all of them.
+func (a *Alerts) waiting(ctx context.Context, c stored) ([]note, error) {
+	a.turn.Lock()
+	defer a.turn.Unlock()
+	return readOutbox(ctx, a.db, c.ID)
+}
+
+func (a *Alerts) remove(ctx context.Context, c stored, notes []note, count string) error {
+	a.turn.Lock()
+	defer a.turn.Unlock()
+	return remove(ctx, a.db, c.ID, notes, count)
 }
 
 // removeSent goes on when lensd stops, so that the notice is not sent again after a restart.
-func (a *Alerts) removeSent(ctx context.Context) error {
-	if len(a.sending.sent) == 0 {
+func (a *Alerts) removeSent(ctx context.Context, c stored, p *progress) error {
+	if len(p.sent) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err := remove(ctx, a.db, a.sending.sent, sentCount)
+	err := a.remove(ctx, c, p.sent, sentCount)
 	if err == nil {
-		a.sending.sent = nil
+		p.sent = nil
 	}
 	return err
 }
 
-func notice(notes []note) Notice {
+func (a *Alerts) notice(notes []note) Notice {
 	listed := min(len(notes), maxListed)
-	n := Notice{More: len(notes) - listed}
+	n := Notice{More: len(notes) - listed, Link: a.link("")}
 	for _, note := range notes[:listed] {
+		note.Issue.Link = a.link(fmt.Sprint("/", note.Issue.ID))
 		n.Issues = append(n.Issues, note.Issue)
 	}
 	return n
 }
 
 // failed decides when to try again, and what to give up.
-func (a *Alerts) failed(ctx context.Context, now time.Time, notes []note, reason error) error {
-	s := &a.sending
-	pause := pauseAfter(s.failures)
-	s.failures++
-	s.next = now.Add(pause)
+func (a *Alerts) failed(ctx context.Context, now time.Time, c stored, p *progress, notes []note, reason error) error {
+	pause := pauseAfter(p.failures)
+	if busy, ok := errors.AsType[*BusyError](reason); ok {
+		pause = min(max(pause, busy.Pause), maxPause)
+	}
+	p.failures++
+	p.next = now.Add(pause)
 
 	var hopeless []note
 	for _, n := range notes {
@@ -111,20 +177,20 @@ func (a *Alerts) failed(ctx context.Context, now time.Time, notes []note, reason
 		}
 	}
 	if errors.Is(reason, ErrRefused) {
-		if s.refusals++; s.refusals == 1 {
-			s.refused = notes
+		if p.refusals++; p.refusals == 1 {
+			p.refused = notes
 		}
-		if s.refusals >= maxRefusals {
-			hopeless = s.refused
-			*s = sending{address: s.address, next: now.Add(sendEvery)} // what came later gets its own tries
+		if p.refusals >= maxRefusals {
+			hopeless = p.refused
+			*p = progress{to: p.to, next: now.Add(sendEvery)} // what came later gets its own tries
 		}
 	}
 	if len(hopeless) == 0 {
-		a.log.Warn("cannot send alerts, trying again", "reason", reason, "issues", len(notes), "again_in", pause)
+		a.log.Warn("cannot send alerts, trying again", "connection", c.Name, "reason", reason, "issues", len(notes), "again_in", pause)
 		return nil
 	}
-	a.log.Error("alerts given up, they could not be sent", "reason", reason, "issues", len(hopeless))
-	return remove(ctx, a.db, hopeless, givenUpCount)
+	a.log.Error("alerts given up, they could not be sent", "connection", c.Name, "reason", reason, "issues", len(hopeless))
+	return a.remove(ctx, c, hopeless, givenUpCount)
 }
 
 // pauseAfter doubles with each failure: 10 s, 20 s, 40 s, up to an hour.
