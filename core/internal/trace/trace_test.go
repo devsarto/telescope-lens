@@ -274,6 +274,10 @@ func TestNewest(t *testing.T) {
 		"all three":          {Search{Name: "GET /a", Failed: true, FromMs: 1000}, "second"},
 		"after one":          {Search{After: Position{time.UnixMilli(20), 4}}, "first late"}, // the same millisecond
 		"another name":       {Search{Name: "GET /"}, ""},
+		"words":              {Search{Words: db.NewWords("/A get")}, "full second late"},
+		"a path and a user":  {Search{Words: db.NewWords("42 /a")}, "full"},
+		"words and failed":   {Search{Words: db.NewWords("get"), Failed: true}, "full second"},
+		"no result or error": {Search{Words: db.NewWords("failed")}, ""},
 		"as many as it asks": {Search{Limit: 4}, "full second first late"},
 	} {
 		test.search.Kind = event.Request
@@ -337,6 +341,11 @@ func TestNewestStopsAfterSomeTime(t *testing.T) {
 	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10})
 	if err != nil || f.ids() != "new" || !f.Cut || f.Looked != 1 {
 		t.Errorf("got %+v %v", f, err)
+	}
+	// A page can give it less time than it has itself.
+	tr.maxLooking = time.Hour
+	if f, err = tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10, Within: 1}); err != nil || f.Looked != 1 || !f.Cut {
+		t.Errorf("within no time: got %+v %v", f, err)
 	}
 	if f, err = tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10, After: f.Older}); err != nil || f.ids() != "old" || f.Cut {
 		t.Errorf("going on: got %+v %v", f, err)

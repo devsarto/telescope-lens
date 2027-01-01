@@ -23,6 +23,8 @@
 // therefore be applied before Process gets the message, so that the frames hold the real file and function,
 // and in_app has to be decided again from the real file.
 //
+// Find looks for a text in the class, the newest message and the place of each issue. These have no index.
+//
 // It says when an issue is new or came back, to a function that New is given. It must not send anything to anybody
 // itself (alert), store whole messages (trace), or decide which frames are the application's own: the SDK says so.
 package issue

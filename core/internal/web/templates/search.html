@@ -1,0 +1,63 @@
+{{define "content"}}{{with .Data}}
+<div class="head"><h1>Search</h1></div>
+{{if .Short}}<p class="plain">This text is too long. Only its beginning is looked for.</p>{{end}}
+{{if .IDSlow}}<p class="plain">Looking for this id took too long, so here is only where it is part of a text. <a href="">Try again</a>: the second time is often quicker.</p>{{end}}
+{{if not .Text}}{{template "what to search for"}}
+{{else if .SameID}}
+<section class="group">
+  <h2>With this id</h2>
+  <ul class="links">{{range .SameID}}<li>
+    <span class="where">{{if .InBrowser}}In the browser{{else}}On the server{{end}}</span>
+    <span class="what"><a href="{{.Address}}"><bdi class="code">{{.Title}}</bdi></a><bdi class="text">{{.Text}}</bdi></span>
+    <span class="when">{{template "when" .Time}}</span>
+  </li>{{end}}</ul>
+  {{with .MoreID}}<p class="plain">{{.}}</p>{{end}}
+</section>
+{{else}}
+{{if not .Some}}
+<div class="empty">
+  <h2>{{if .Cut}}Nothing found so far{{else}}Nothing found{{end}}</h2>
+  <p>{{if .Cut}}Not all that is kept was looked at, see below.{{else}}All that is kept was looked at.{{end}} Every word must be there, in any order. Issues are found by their class, newest message and place, and requests and jobs by their name, path and user. An id must be complete.</p>
+</div>
+{{end}}
+{{if or .Issues.Rows .Issues.Found.Cut}}
+<section class="group">
+  <h2>Issues</h2>
+  {{if .Issues.Rows}}{{template "found issues" .Issues.Rows}}{{end}}
+  {{if .Issues.Found.Cut}}<p class="plain">{{template "looked at issues" .Issues.Found}} <a href="{{.Issues.Older}}">Look further back</a></p>
+  {{else if .Issues.All}}<p><a href="{{.Issues.All}}">All issues with this</a></p>{{end}}
+</section>
+{{end}}
+{{if or .Names .Counted}}
+<section class="group">
+  <h2>Names</h2>
+  {{if .Names}}<ul class="links">{{range .Names}}<li>
+    <span class="where">{{.Section.Name}}</span>
+    <span class="what"><a href="{{.Address}}"><bdi class="code" dir="ltr">{{.Name}}</bdi></a></span>
+    <span class="when">{{number .Count}} {{if eq .Count 1}}time{{else}}times{{end}}{{if .Failed}}, <span class="wrong">{{number .Failed}} failed</span>{{end}}</span>
+  </li>{{end}}</ul>{{end}}
+  {{if .Left}}<p class="plain">{{.Left}} more {{if eq .Left 1}}name has{{else}}names have{{end}} this. More words show fewer.</p>{{end}}
+  {{range .Counted}}<p class="plain">Names of {{.Section.One}}s are from the numbers since {{exact .From}}.</p>{{end}}
+</section>
+{{end}}
+{{range .Work}}{{if or .Days .Found.Cut}}
+<section class="group">
+  <h2>{{.Section.Title}}</h2>
+  {{if .Days}}{{template "runs" .}}{{end}}
+  {{if .Found.Cut}}<p class="plain">Looked at {{number .Found.Looked}} {{.Section.One}}s, from the newest back to {{exact .Found.Older.Time}}{{if not .Days}}, and none has this{{end}}. <a href="{{.Older}}">Look further back</a></p>
+  {{else if .All}}<p><a href="{{.All}}">All {{.Section.One}}s with this</a></p>{{end}}
+</section>
+{{end}}{{end}}
+{{end}}
+{{end}}{{end}}
+
+{{define "what to search for"}}<div class="empty">
+  <h2>What you can search for</h2>
+  <ul>
+    <li>The text of an error, its class, or the file it came from</li>
+    <li>A path such as <span class="code">/orders/130</span>, or the name of a route, job or command</li>
+    <li>The id of a user</li>
+    <li>The complete id of a message or a trace: it leads straight to what has it</li>
+  </ul>
+  <p>Every word must be there, in any order. Upper and lower case are the same.</p>
+</div>{{end}}

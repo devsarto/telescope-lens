@@ -8,6 +8,10 @@
 // Requests, jobs, commands and cron runs have the same three pages: names.go, latest.go and showwork.go. Another kind is one
 // line in sections.go.
 //
+// The box at the top of each page searches: search.go. Text has no index, so each group is read newest first and only for a
+// part of the page's time, and says how far it came. An index of all words would cost every message that is stored. What
+// somebody searches for can be a secret: it is in the address of the page, and never in the log.
+//
 // Everything that came from an application or a browser is hostile text. html/template escapes it, so never turn it
 // into template.HTML or its relatives. The headers tell the browser to run only scripts from
 // assets, where there are none yet.

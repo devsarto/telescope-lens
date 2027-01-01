@@ -116,9 +116,11 @@ type Search struct {
 	Kind   event.Kind
 	Name   string
 	Failed bool
-	FromMs float64 // took this long or longer
+	FromMs float64  // took this long or longer
+	Words  db.Words // in its name, its path or its user
 	After  Position
 	Limit  int
+	Within time.Duration // less time than maxLooking, for a page that looks for several things; 0 is maxLooking
 }
 
 // Found is what Newest found.
@@ -136,37 +138,18 @@ func (t *Trace) Newest(ctx context.Context, s Search) (f Found, err error) {
 	if s.After == (Position{}) {
 		before, id = math.MaxInt64, math.MaxInt64
 	}
-	began := time.Now()
-	// One row more than each limit: it only says that there is more.
-	rows, err := t.db.QueryContext(ctx, selectNewest, s.Name, s.Name, s.Failed, s.FromMs, string(s.Kind), before, id, t.maxLooked+1)
+	stop := db.Stop{Found: s.Limit, Looked: t.maxLooked, Looking: t.maxLooking}
+	if s.Within > 0 {
+		stop.Looking = s.Within
+	}
+	found, err := db.Look(ctx, t.db, stop, func(rows *sql.Rows) (Summary, bool, error) {
+		one, matches, err := scanSummary(rows)
+		return one, matches && s.Words.In(one.Name, one.Path, one.User), err
+	}, selectNewest, s.Name, s.Name, s.Failed, s.FromMs, string(s.Kind), before, id)
 	if err != nil {
 		return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
 	}
-	defer rows.Close()
-	var last Position
-	for rows.Next() {
-		one, matches, err := scanSummary(rows)
-		if err != nil {
-			return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
-		}
-		if matches && len(f.List) == s.Limit {
-			f.Older = f.List[s.Limit-1].Position
-			return f, nil
-		}
-		if f.Looked == int64(t.maxLooked) || f.Looked > 0 && time.Since(began) > t.maxLooking {
-			f.Older, f.Cut = last, true
-			return f, nil
-		}
-		if matches {
-			f.List = append(f.List, one)
-		}
-		f.Looked++
-		last = one.Position
-	}
-	if err := rows.Err(); err != nil {
-		return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
-	}
-	return f, nil
+	return Found{List: found.List, Older: found.Older.Position, Looked: found.Looked, Cut: found.Cut}, nil
 }
 
 func scanSummary(rows *sql.Rows) (s Summary, matches bool, err error) {

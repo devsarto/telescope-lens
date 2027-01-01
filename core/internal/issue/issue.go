@@ -15,6 +15,8 @@ const (
 	keepOccurrences = 50
 	// maxAtSpot is how many issues one function can have for one class. One more takes all the rest.
 	maxAtSpot = 20
+	// maxLooked is where a search for text stops that finds little.
+	maxLooked = 20_000
 )
 
 type Status string

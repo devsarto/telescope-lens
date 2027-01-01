@@ -43,6 +43,8 @@ type Web struct {
 	loaded      *client.PerMinute // pages, by session
 	checking    chan struct{}     // holds one: a password is being checked
 	connections atomic.Int64
+
+	searchTime, idTime time.Duration
 }
 
 // New makes the dashboard. Pages are read through reader. writer is for users, sessions and what somebody changes.
@@ -53,6 +55,8 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),
 		checking: make(chan struct{}, 1),
+
+		searchTime: searchTime, idTime: idTime,
 	}
 }
 
@@ -70,6 +74,8 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))
 	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
 	w.addSections(routes)
+	routes.HandleFunc("GET "+searchPath, w.forUser(w.search))
+	routes.HandleFunc("GET "+searchPath+"/issues", w.page(w.searchIssues))
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(w.refuseForm))

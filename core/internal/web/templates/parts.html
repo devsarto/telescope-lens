@@ -80,3 +80,51 @@
   <li>Let it write to the folder that Lens reads:<pre class="command" tabindex="0">{{.}}</pre></li>
   <li>Open any page of the application, then reload this one.</li>
 </ol>{{end}}
+
+{{/* One issue of a list. */}}
+{{define "issue"}}<a class="issue" href="/issues/{{.ID}}">
+    <span class="what">
+      <span class="names">
+        <span class="class">{{template "long" class .Class}}</span>
+        {{if .SaysResolved}}<span class="mark">resolved</span>{{end}}
+        {{if .Regressed}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
+        {{if .Mixed}}<span class="mark" title="One function had too many different errors. They are counted together here, and the text is the newest one's.">various errors</span>{{end}}
+      </span>
+      {{if .Message}}<bdi class="message">{{.Message}}</bdi>{{else}}<span class="message none">No message</span>{{end}}
+      {{with .Place}}<span class="place">{{template "long" place .}}</span>{{end}}
+    </span>
+    <span class="times">{{number .Count}}<span class="label"> {{if eq .Count 1}}time{{else}}times{{end}}</span></span>
+    <span class="last"><span class="label">last </span><time datetime="{{iso .LastSeen}}" title="{{exact .LastSeen}}">{{ago .LastSeen}}</time></span>
+    <span class="first"><span class="label">first </span><time datetime="{{iso .FirstSeen}}" title="{{exact .FirstSeen}}">{{ago .FirstSeen}}</time></span>
+</a>{{end}}
+
+{{/* The latest of one kind, by day. It gets what has a Section and its Days. */}}
+{{define "runs"}}<div class="runs{{if ne .Section.Kind "request"}} without-path{{end}}">
+  <div class="columns" aria-hidden="true"><span>Began</span><span>{{.Section.Name}}</span><span class="path">Path</span><span>Result</span><span>Took</span><span>Queries</span><span>User</span></div>
+  {{range .Days}}
+  <section>
+    <h2>{{.Title}}</h2>
+    <ul>
+      {{range .Rows}}<li>{{template "run" .}}</li>{{end}}
+    </ul>
+  </section>
+  {{end}}
+</div>{{end}}
+
+{{define "run"}}<a class="run" href="{{.Address}}">
+    <time datetime="{{iso .Time}}" title="{{exact .Time}}">{{clock .Time}}</time>
+    <bdi class="name" dir="ltr">{{.Name}}</bdi>
+    <bdi class="path{{if .InName}} in-name{{end}}" dir="ltr">{{.Path}}</bdi>
+    <span class="result{{if .Failed}} wrong{{else if .Refused}} loud{{end}}">{{.Result}}{{if and .Errors (not .Failed)}} <span class="mark" title="It reported an error, and did not fail">error</span>{{end}}</span>
+    <span class="took{{if .Slow}} loud{{end}}">{{took .Ms}}</span>
+    <span class="count">{{if and .DetailsDropped (not .Queries)}}<span title="The message was too large to keep them">?</span>{{else}}{{number .Queries}}{{if .DetailsDropped}}<span title="There can have been more: the message was too large to keep all">+</span>{{end}}{{end}}<span class="label"> {{if eq .Queries 1}}query{{else}}queries{{end}}</span></span>
+    <span class="user">{{if .User}}<span class="label">user </span><bdi>{{.User}}</bdi>{{end}}</span>
+</a>{{end}}
+
+{{/* Issues that a search found, open and resolved. */}}
+{{define "found issues"}}<div class="issues">
+  <div class="columns" aria-hidden="true"><span></span><span>Times</span><span>Last seen</span><span>First seen</span></div>
+  <ul>{{range .}}<li>{{template "issue" .}}</li>{{end}}</ul>
+</div>{{end}}
+
+{{define "looked at issues"}}Looked at {{number .Looked}} issues, back to those last seen {{exact .Older.LastSeen}}{{if not .List}}, and none has this{{end}}.{{end}}
