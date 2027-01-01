@@ -45,6 +45,7 @@ kill "$worker" && wait "$worker" || true
 worker=
 
 LENS_RELEASE=1.4.0 php artisan config:cache > /dev/null
+sleep 3   # opcache looks at the cached configuration again after 2 seconds
 get /lens/normal/1
 same 'a name for the version, and the commit beside it' "request 1.4.0 $second" "$(last)"
 php artisan config:clear > /dev/null
