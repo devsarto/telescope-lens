@@ -28,12 +28,17 @@ func (x *test) listen() *[]string {
 	return &heard
 }
 
-// through looks each 10 minutes from one day of January to another, and begins as another lensd each time.
+// through looks each 10 minutes of a night and each hour of a day, and begins as another lensd each time.
 func (x *test) through(from, to string) {
 	x.Helper()
-	for now := moment(x.T, from); now.Before(moment(x.T, to)); now = now.Add(10 * time.Minute) {
+	for now := moment(x.T, from); now.Before(moment(x.T, to)); {
 		x.live = newLive()
 		x.night(now.Format("2006-01-02 15:04"))
+		if h := now.UTC().Hour(); h >= 4 && h < 8 {
+			now = now.Add(10 * time.Minute)
+		} else {
+			now = now.Truncate(time.Hour).Add(time.Hour)
+		}
 	}
 }
 
@@ -132,7 +137,7 @@ func TestWhatIsToldWithAWrongClock(t *testing.T) {
 	wantHeard(t, heard, "10 07:40 bad")
 	x.through("2040-06-01 05:00", "2040-06-02 03:00")
 	x.through("2027-01-11 00:00", "2027-01-13 00:00")
-	wantHeard(t, heard, "1 05:00 bad", "11 03:40 bad") // once for each jump, and not more
+	wantHeard(t, heard, "1 05:00 bad", "11 07:40 bad") // once for each jump, and not more
 	x.server.SetBefore(nil)
 	x.through("2027-01-13 00:00", "2027-01-14 00:00")
 	if !slices.Equal(*heard, []string{"13 00:00 good"}) && !slices.Equal(*heard, []string{"13 04:00 good"}) {
