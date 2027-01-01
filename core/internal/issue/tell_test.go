@@ -91,3 +91,22 @@ func TestNothingIsStoredWhenTellingFails(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// Somebody who wants to hear of production only must not miss one that came from both in the same moment.
+func TestTellsTheOtherEnvironments(t *testing.T) {
+	i, _ := setUp(t)
+	var told []News
+	i.tell = func(_ context.Context, _ *sql.Tx, news []News) error {
+		told = append(told, news...)
+		return nil
+	}
+	in := func(at int64, environment string) event.Event {
+		e := failure(at, "one")
+		e.App.Environment = environment
+		return e
+	}
+	process(t, i, in(1, "production"), in(2, ""), in(3, "production"), in(4, "staging"), in(5, "staging"))
+	if len(told) != 1 || told[0].App.Environment != "staging" || !slices.Equal(told[0].AlsoIn, []string{"production", ""}) {
+		t.Errorf("got %+v", told)
+	}
+}

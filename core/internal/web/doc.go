@@ -22,7 +22,8 @@
 // connections.go sets up who is told about issues. Its form is made from what alert.Kind says, so a new service needs
 // nothing here. A secret never goes back to the browser, also not after a mistake in another field. A test waits for a
 // service somewhere, so it holds nothing that others need, has an end before the answer is cut off, and has a limit for
-// each session and for all together.
+// each session and for all together. What a connection hears of and when is a form of its own, in rules.go, so that
+// changing it asks for no secret.
 //
 // It reads through connections of its own, so that a slow page does not hold up storing, and each session has a number of
 // pages in a minute: storing and pages share one processor core. Only a login, a logout,

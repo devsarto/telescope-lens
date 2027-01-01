@@ -21,6 +21,7 @@ func (w *Web) addConnections(routes *http.ServeMux) {
 	routes.HandleFunc("GET "+connectionsPath+"/{id}", w.page(w.showConnection))
 	routes.HandleFunc("POST "+connectionsPath+"/{id}", w.forUser(w.changeConnection))
 	routes.HandleFunc("POST "+connectionsPath+"/{id}/test", w.forUser(w.testConnection))
+	routes.HandleFunc("POST "+connectionsPath+"/{id}/rules", w.forUser(w.changeRules))
 	routes.HandleFunc("GET "+connectionsPath+"/{id}/remove", w.page(w.askRemoval))
 	routes.HandleFunc("POST "+connectionsPath+"/{id}/remove", w.change(w.removeConnection))
 }
@@ -243,8 +244,11 @@ func (w *Web) addConnection(rw http.ResponseWriter, r *http.Request, who visitor
 type connectionPage struct {
 	connection
 	Form       connectionForm
+	RulesForm  rulesForm
 	Saved      bool   // just now
+	RulesSaved bool   // just now
 	Tested     bool   // just now
+	TestMissed string // who did not get the test, when others did
 	TestFailed string // why
 	TestCut    bool   // the time for a test was over
 	TestLater  bool   // there were too many
@@ -256,7 +260,7 @@ func (w *Web) readConnection(ctx context.Context, id string) (connectionPage, er
 		return connectionPage{}, err
 	}
 	p := connectionPage{connection: w.newConnection(c)}
-	p.Form = newForm(p.Service, c)
+	p.Form, p.RulesForm = newForm(p.Service, c), newRulesForm(c.Rules)
 	return p, nil
 }
 
@@ -281,7 +285,8 @@ func (p connectionPage) view() view {
 
 func (w *Web) showConnection(r *http.Request) (view, error) {
 	p, err := w.readConnection(r.Context(), r.PathValue("id"))
-	p.Saved = r.FormValue("saved") != ""
+	saved := r.FormValue("saved")
+	p.Saved, p.RulesSaved = saved == "yes", saved == "rules"
 	return p.view(), err
 }
 
@@ -328,7 +333,9 @@ func (w *Web) testConnection(rw http.ResponseWriter, r *http.Request, who visito
 		return err
 	}
 	p.Tested = true
-	if failure != nil {
+	if _, partly := errors.AsType[*alert.PartlyError](failure); partly {
+		p.TestMissed = alert.Reason(failure)
+	} else if failure != nil {
 		p.TestFailed, p.TestCut = alert.Reason(failure), ctx.Err() != nil
 	}
 	w.show(rw, http.StatusOK, who, p.view())

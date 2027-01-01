@@ -63,12 +63,13 @@ func (c channel) talk(ctx context.Context, conn net.Conn, s settings, n alert.No
 	if err := s.logIn(ctx, client); err != nil {
 		return err
 	}
-	if err := s.deliver(ctx, client, n); err != nil {
+	err = s.deliver(ctx, client, n)
+	if _, partly := errors.AsType[*alert.PartlyError](err); err != nil && !partly {
 		return err
 	}
 	_ = conn.SetDeadline(time.Now().Add(goodbye))
 	_ = client.Quit() // it has the mail, whatever it says now
-	return nil
+	return err
 }
 
 // limited ends a connection to a server that does not stop talking.
@@ -190,7 +191,10 @@ func (s settings) deliver(ctx context.Context, client *smtp.Client, n alert.Noti
 	if _, err := to.Write(s.message(n, missing, time.Now())); err != nil {
 		return explain(ctx, "the mail", err)
 	}
-	return explain(ctx, "the mail", to.Close())
+	if err := to.Close(); err != nil || len(missing) == 0 {
+		return explain(ctx, "the mail", err)
+	}
+	return &alert.PartlyError{Err: fmt.Errorf("the mail server did not take it for %s", strings.Join(missing, ", "))}
 }
 
 // nameReceivers returns those the server does not take, with its numbers. It is an error when it takes none.

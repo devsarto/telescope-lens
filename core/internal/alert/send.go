@@ -14,7 +14,8 @@ const (
 	// sendEvery is the least time between two tries, and how long the second try waits.
 	sendEvery = 10 * time.Second
 	maxPause  = time.Hour
-	// giveUpAfter counts from when the issue was noted, so a restart does not begin it again.
+	// giveUpAfter counts from when the issue was noted, or the rules were changed after that: not from a restart, and
+	// without quiet hours.
 	giveUpAfter = 24 * time.Hour
 	maxRefusals = 5
 )
@@ -103,7 +104,7 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	if c.row != p.to { // what was changed may work, so it does not wait for the next try
 		*p = progress{to: c.row}
 	}
-	if now.Before(p.next) {
+	if now.Before(p.next) || c.rules.quietTime().at(now) {
 		return nil
 	}
 	notes, err := a.waiting(ctx, c)
@@ -115,14 +116,22 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 		err = channel.Send(ctx, a.notice(notes))
 	}
 	switch {
-	case err == nil:
+	case err == nil, isPartly(err):
+		if err != nil {
+			a.log.Warn("an alert was sent, but not to everybody", "connection", c.Name, "reason", err, "issues", len(notes))
+		}
 		*p = progress{to: c.row, next: now.Add(sendEvery), sent: notes}
-		return errors.Join(a.removeSent(ctx, c, p), a.keepResult(ctx, c, nil, 0))
+		return errors.Join(a.removeSent(ctx, c, p), a.keepResult(ctx, c, err, 0))
 	case ctx.Err() != nil:
 		return nil // lensd stops: this says nothing about the service
 	}
 	hopeless := a.failed(now, c, p, notes, err)
 	return errors.Join(a.giveUp(ctx, c, hopeless), a.keepResult(ctx, c, err, len(hopeless)))
+}
+
+func isPartly(err error) bool {
+	_, partly := errors.AsType[*PartlyError](err)
+	return partly
 }
 
 // keepResult keeps for people how sending ended. It goes on when lensd stops, as removeSent does.
@@ -141,6 +150,9 @@ func (r result) then(now time.Time, failure error, givenUp int) result {
 	r.GivenUp += givenUp
 	if failure == nil {
 		return result{Worked: now.UnixMilli(), GivenUp: r.GivenUp}
+	}
+	if isPartly(failure) { // not cut: it names everybody who missed it
+		return result{Worked: now.UnixMilli(), GivenUp: r.GivenUp, Missed: Reason(failure)}
 	}
 	if r.Failed == 0 {
 		r.Failed = now.UnixMilli()
@@ -196,8 +208,9 @@ func (a *Alerts) failed(now time.Time, c stored, p *progress, notes []note, reas
 	p.failures++
 	p.next = now.Add(pause)
 
+	tooOld := c.rules.quietTime().before(now, giveUpAfter) // waiting through quiet hours is no failure
 	for _, n := range notes {
-		if now.Sub(time.UnixMilli(n.Since)) >= giveUpAfter {
+		if !time.UnixMilli(max(n.Since, c.rules.Changed)).After(tooOld) {
 			hopeless = append(hopeless, n)
 		}
 	}

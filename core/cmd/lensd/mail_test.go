@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// serveMail is a mail server that takes everything. What the mails are is tested in connect/mail.
+// serveMail is a mail server that takes everything, but not for gone@example.com. What the mails are is tested in connect/mail.
 func serveMail(t *testing.T) (port string, mails chan string) {
 	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -59,6 +59,12 @@ func takeMail(conn net.Conn, mails chan<- string) {
 			}
 			mails <- string(mail)
 			fmt.Fprint(conn, "250 taken\r\n")
+		case "RCPT":
+			if strings.Contains(line, "gone@") {
+				fmt.Fprint(conn, "550 5.1.1 nobody here\r\n")
+				continue
+			}
+			fmt.Fprint(conn, "250 fine\r\n")
 		default:
 			fmt.Fprint(conn, "250 fine\r\n")
 		}

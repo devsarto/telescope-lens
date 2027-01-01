@@ -83,7 +83,8 @@ says 'The password was changed.'
 ! issues 'it broke' || fail 'still logged in after another password'
 login 'another horse 2'
 issues 'it broke' || fail 'the new password'
-! grep -rq 'horse' storage/logs "$lens" || fail 'the password is in a file'
+# Whitehorse is a time zone in lensd.
+! grep -rq '[^e]horse' storage/logs "$lens" || fail 'the password is in a file'
 curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard$(sed -n 's/.*href="\(\/issues\/[0-9]*\)".*/\1/p' "$work/page" | head -n 1)"
 grep -qF "title=\"$(git rev-parse HEAD)\"" "$work/page" || fail 'the error does not show its commit'
 echo 'ok    a user was added before the first start, logs in and sees the error of the application'
