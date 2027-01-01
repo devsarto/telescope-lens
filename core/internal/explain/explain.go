@@ -30,7 +30,7 @@ var (
 	// ErrChanged is for a question that is not the one that was shown.
 	ErrChanged = errors.New("what would be sent is not what was shown")
 	// ErrBusy is for more questions at once than lensd asks.
-	ErrBusy = errors.New("Lens waits for other answers")
+	ErrBusy = errors.New("too many others are waited for")
 )
 
 // LimitError is for more questions in an hour than are allowed.
