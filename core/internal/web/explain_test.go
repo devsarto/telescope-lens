@@ -186,11 +186,19 @@ func TestTheProviderRefuses(t *testing.T) {
 	m.status, m.says = 429, "Slow <b>down</b> "+aiKey[3:20]
 	s.want(s.explain(issue, s.get(issue)), 303)
 	page := s.answered(issue)
-	s.want(page, 200, "There is no answer.</b>", "429 Too Many Requests", "<button>Explain</button>")
+	s.want(page, 200, "There is no answer.</b>", "429 Too Many Requests", "<button>Explain</button>", "Look at the text before you press it.", "telephone number, a bank account (IBAN)")
 	s.has(page, "!"+aiKey[3:20], "!Slow")
 	if strings.Contains(s.log.String(), aiKey[3:20]) {
 		t.Error("the key is in the log")
 	}
+}
+
+// A refusal was paid too.
+func TestWhatARefusalUsed(t *testing.T) {
+	s, m, issue := withModel(t)
+	m.says = "" // and that has no text
+	s.want(s.explain(issue, s.get(issue)), 303)
+	s.want(s.answered(issue), 200, "There is no answer.</b>", "It used 1812 tokens for the question and 96 for the answer all the same.")
 }
 
 // The page comes back at once, and others are not held up. wait ends only after all of that.
@@ -201,6 +209,8 @@ func TestNoPageWaitsForTheProvider(t *testing.T) {
 	s.want(s.explain(issue, page), 303)
 	s.want(s.get(issue), 200, "was asked at", "This page does not wait for the answer", `<a href="`+issue+`">Look again</a>`)
 	s.has(s.get(issue), "!<button>Explain")
+	s.onServer(explain.Entry{Kind: "openai", Address: "https://other.example.com/v1", Key: aiKey, Model: "model-2"})
+	s.want(s.get(issue), 200, "<b>"+strings.TrimPrefix(m.URL, "http://")+" was asked at")
 	s.want(s.explain(issue, page), 303) // another person, with the page from before
 	s.put(browserError())
 	s.want(s.get("/issues"), 200)

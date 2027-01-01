@@ -280,24 +280,31 @@ func TestWhatAProviderCanAnswer(t *testing.T) {
 	}{
 		"cut": {answer: map[string]http.HandlerFunc{"anthropic": says("anthropic", "It is", "max_tokens"), "openai": says("openai", "It is", "length")}, text: "It is", cut: true},
 		"the thinking took it all": {answer: map[string]http.HandlerFunc{"anthropic": says("anthropic", "", "max_tokens"), "openai": says("openai", "", "length")},
-			failed: "used all of the 8000 tokens"},
-		"no text": {answer: map[string]http.HandlerFunc{"anthropic": says("anthropic", " \n", "end_turn"), "openai": says("openai", " \n", "stop")}, failed: "no text"},
+			failed: "a model that thinks less. It used 812 tokens for the question and 96 for the answer all the same"},
+		"no text": {answer: map[string]http.HandlerFunc{"anthropic": says("anthropic", " \n", "end_turn"), "openai": says("openai", " \n", "stop")}, failed: "no text in it. It used 812 tokens for the question and 96 for the answer all the same"},
 		"refused by the model": {answer: map[string]http.HandlerFunc{"anthropic": says("anthropic", "I", "refusal"), "openai": says("openai", "I", "content_filter")},
-			failed: "the model refused"},
-		"refused in words":   {answer: map[string]http.HandlerFunc{"openai": answers(200, `{"choices":[{"message":{"content":null,"refusal":"I cannot."},"finish_reason":"stop"}]}`)}, failed: "the model refused"},
-		"wrong key":          {answer: both(answers(401, `{"error":{"message":"Incorrect key `+part+`"}}`)), failed: "answered 401 Unauthorized: it does not accept the key"},
-		"no such model":      {answer: both(answers(404, `{"error":{"type":"not_found_error","message":"model: model-1"}}`)), failed: "are the name of the model and the address right? It said: “model: model-1”"},
-		"limit":              {answer: both(answers(429, `{"error":{"message":"Slow down."}}`, "Retry-After", "17")), failed: "It says to wait 17 seconds. It said: “Slow down.”"},
-		"overloaded":         {answer: both(answers(529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)), failed: "answered 529"},
-		"an error as text":   {answer: both(answers(400, `{"error":"bad\u202e\n<b>thing</b>"}`)), failed: "It said: “bad <b>thing</b>”"},
-		"long words":         {answer: both(answers(400, `{"message":"`+strings.Repeat("ä", 5000)+`"}`)), failed: strings.Repeat("ä", 300) + "…"},
-		"part of the key":    {answer: both(answers(400, `{"error":{"message":"bad header `+part+`"}}`)), failed: "answered 400 Bad Request"},
-		"back, as an error":  {answer: both(back(400)), failed: "answered 400 Bad Request"},
-		"back, as an answer": {answer: both(back(200)), failed: "had the key in it"},
-		"another address":    {answer: both(answers(307, "", "Location", "http://127.0.0.1:1/")), failed: "another address"},
-		"a page":             {answer: both(answers(200, "<html>Welcome")), failed: "is not one that Lens can read"},
-		"empty":              {answer: both(answers(200, "{}")), failed: "is not one that Lens can read"},
-		"nothing":            {answer: both(answers(200, "")), failed: "is not one that Lens can read"},
+			failed: "the model refused to answer this. It used 812 tokens for the question and 96 for the answer all the same"},
+		"refused in words":         {answer: map[string]http.HandlerFunc{"openai": answers(200, `{"choices":[{"message":{"content":null,"refusal":"I cannot."},"finish_reason":"stop"}]}`)}, failed: "the model refused to answer this. It can have cost something all the same"},
+		"half of it, then a fault": {answer: map[string]http.HandlerFunc{"openai": says("openai", "It is", "error"), "anthropic": says("anthropic", "It is", "server_timeout")}, text: "It is", cut: true},
+		"a fault before the first word": {answer: map[string]http.HandlerFunc{"openai": answers(200, `{"choices":[{"message":{"content":""},"finish_reason":"error","error":{"code":502,"message":"The one behind is down."}}]}`)},
+			failed: "had a fault. It said: “The one behind is down.”. It can have cost something"},
+		"200 with an error":             {answer: both(answers(200, `{"error":{"code":402,"message":"No credit is left."}}`)), failed: "had a fault. It said: “No credit is left.”"},
+		"200 with the key in the error": {answer: both(answers(200, `{"error":{"message":"bad `+part+`"}}`)), failed: "had a fault. It can have cost something"},
+		"parts":                         {answer: map[string]http.HandlerFunc{"openai": answers(200, `{"choices":[{"message":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"hidden"}]},{"type":"text","text":"It is "},{"type":"text","text":"this."}]},"finish_reason":"stop"}]}`)}, text: "It is this."},
+		"a fault":                       {answer: both(answers(500, `{}`)), failed: "answered 500 Internal Server Error: it is overloaded or has a fault. Try again later."},
+		"wrong key":                     {answer: both(answers(401, `{"error":{"message":"Incorrect key `+part+`"}}`)), failed: "answered 401 Unauthorized: it does not accept the key"},
+		"no such model":                 {answer: both(answers(404, `{"error":{"type":"not_found_error","message":"model: model-1"}}`)), failed: "are the name of the model and the address right? It said: “model: model-1”"},
+		"limit":                         {answer: both(answers(429, `{"error":{"message":"Slow down."}}`, "Retry-After", "17")), failed: "It says to wait 17 seconds. It said: “Slow down.”"},
+		"overloaded":                    {answer: both(answers(529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)), failed: "answered 529: it is overloaded or has a fault. Try again later. It said: “Overloaded”"},
+		"an error as text":              {answer: both(answers(400, `{"error":"bad\u202e\n<b>thing</b>"}`)), failed: "It said: “bad <b>thing</b>”"},
+		"long words":                    {answer: both(answers(400, `{"message":"`+strings.Repeat("ä", 5000)+`"}`)), failed: strings.Repeat("ä", 300) + "…"},
+		"part of the key":               {answer: both(answers(400, `{"error":{"message":"bad header `+part+`"}}`)), failed: "answered 400 Bad Request"},
+		"back, as an error":             {answer: both(back(400)), failed: "answered 400 Bad Request"},
+		"back, as an answer":            {answer: both(back(200)), failed: "had the key in it"},
+		"another address":               {answer: both(answers(307, "", "Location", "http://127.0.0.1:1/")), failed: "another address"},
+		"a page":                        {answer: both(answers(200, "<html>Welcome")), failed: "speak as "},
+		"empty":                         {answer: both(answers(200, "{}")), failed: "speak as "},
+		"nothing":                       {answer: both(answers(200, "")), failed: "speak as "},
 		"the line broke": {answer: both(func(w http.ResponseWriter, _ *http.Request) {
 			io.WriteString(w, `{"content"`)
 			w.(http.Flusher).Flush()
@@ -630,6 +637,9 @@ func TestTheTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-begun
+	if x, _ := f.Tried(t.Context(), f.store); "http://"+x.AskingTo != p.URL {
+		t.Errorf("got %+v", x)
+	}
 	f.set(Entry{Kind: "anthropic", Address: p.URL, Model: "model-2"})
 	close(goOn)
 	for len(f.places) > 0 {
@@ -637,6 +647,38 @@ func TestTheTest(t *testing.T) {
 	}
 	if x := ended(); x != (Explanation{}) {
 		t.Errorf("got %+v", x)
+	}
+}
+
+// The command runs beside a lensd, which must not take its question for one of its own that was lost.
+func TestTheCommandBesideALensd(t *testing.T) {
+	slow, begun, goOn := slowly(says("openai", "It works.", "stop"))
+	f, p := with(t, "openai", slow)
+	command := New(f.store, f.path, true, slog.New(slog.DiscardHandler))
+	ask := func(during func()) Explanation {
+		done := make(chan error)
+		go func() { _, err := command.Test(t.Context()); done <- err }()
+		<-begun
+		during()
+		goOn <- struct{}{}
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		x, err := f.Tried(t.Context(), f.store)
+		if err != nil {
+			t.Error(err)
+		}
+		return x
+	}
+	if x := ask(func() {
+		if x, _ := f.Tried(t.Context(), f.store); x != (Explanation{}) {
+			t.Errorf("while it asks: %+v", x)
+		}
+	}); x.Text != "It works." {
+		t.Errorf("got %+v", x)
+	}
+	if x := ask(func() { f.set(Entry{Kind: "openai", Address: p.URL, Model: "model-2"}) }); x != (Explanation{}) {
+		t.Errorf("after the settings were changed: %+v", x)
 	}
 }
 

@@ -1,6 +1,7 @@
 package explain
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -92,6 +93,7 @@ type Explanation struct {
 	IsOther  bool // another provider or model is set now
 
 	Asking   time.Time // since when an answer is waited for; zero: none is
+	AskingTo string    // the server that is asked
 	Failed   string    // why the last question has no answer
 	FailedAt time.Time
 }
@@ -132,7 +134,7 @@ func (e *Explainer) explanation(row stored, now provider, lastSeen int64) (x Exp
 		case t.By != e.run || passed >= lostAfter || passed < 0: // below 0: the clock was put back
 			x.Failed, x.FailedAt = "Lens was stopped before the answer came. It can have cost something all the same", time.UnixMilli(t.Asked)
 		default:
-			x.Asking = time.UnixMilli(t.Asked)
+			x.Asking, x.AskingTo = time.UnixMilli(t.Asked), t.To
 		}
 	}
 	return x
@@ -192,28 +194,38 @@ func (e *Explainer) AskTest(ctx context.Context, who string) error {
 	return e.begin(ctx, job{key: keyTry, question: test}, who, func(*sql.Tx, provider) error { return nil })
 }
 
-// Test does that at once and waits, for the command.
+// Test does that at once and waits, for the command. It writes only how it went: a lensd that runs beside it would take a
+// question that is not its own for one that was lost.
 func (e *Explainer) Test(ctx context.Context) (Explanation, error) {
-	p, isSet, err := readProvider(ctx, e.db)
+	before, isSet, err := readProvider(ctx, e.db)
 	if err != nil {
 		return Explanation{}, err
 	}
 	if !isSet {
 		return Explanation{}, ErrOff
 	}
-	if p, err = e.opened(p); err != nil {
+	p, err := e.opened(before)
+	if err != nil {
 		return Explanation{}, err
 	}
-	j := job{key: keyTry, provider: p, question: test, asked: time.Now(), id: rand.Text()}
-	if err := inTransaction(ctx, e.db, func(tx *sql.Tx) error { return store(ctx, tx, keyTry, stored{Try: e.tryOf(j)}) }); err != nil {
-		return Explanation{}, err
-	}
-	failure := e.answer(ctx, j)
-	x, err := e.Tried(ctx, e.db)
-	return x, errors.Join(failure, err)
+	j := job{key: keyTry, provider: p, question: test, asked: time.Now()}
+	limited, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
+	r, failure := send(limited, p, test)
+	row := ended(j, r, failure, stored{Try: e.tryOf(j)})
+	err = inTransaction(ctx, e.db, func(tx *sql.Tx) error {
+		now, _, err := readProvider(ctx, tx)
+		if err != nil || now.owner() != before.owner() || now.Model != before.Model || !bytes.Equal(now.Secret, before.Secret) {
+			return err // it says nothing about the new settings
+		}
+		return store(ctx, tx, keyTry, row)
+	})
+	return e.explanation(row, provider{}, 0), errors.Join(failure, err)
 }
 
-func (e *Explainer) tryOf(j job) *try { return &try{ID: j.id, By: e.run, Asked: j.asked.UnixMilli()} }
+func (e *Explainer) tryOf(j job) *try {
+	return &try{ID: j.id, By: e.run, To: j.provider.host(), Asked: j.asked.UnixMilli()}
+}
 
 // begin writes that a question is asked, and gives it to Run. check comes before anything is written for it.
 func (e *Explainer) begin(ctx context.Context, j job, who string, check func(tx *sql.Tx, p provider) error) error {
@@ -356,11 +368,15 @@ func (e *Explainer) keep(ctx context.Context, j job, r reply, failure error) err
 		if err != nil || row.Try == nil || row.Try.ID != j.id {
 			return err
 		}
-		if failure != nil {
-			row.Try.Failed, row.Try.Reason = true, failure.Error()
-		} else {
-			row = stored{Answer: &answer{Text: r.Text, Model: j.provider.Model, To: j.provider.host(), Asked: j.asked.UnixMilli(), About: j.about, Cut: r.Cut, In: r.In, Out: r.Out}}
-		}
-		return store(ctx, tx, j.key, row)
+		return store(ctx, tx, j.key, ended(j, r, failure, row))
 	})
+}
+
+// ended is the row about a question after it came to an end.
+func ended(j job, r reply, failure error, row stored) stored {
+	if failure != nil {
+		row.Try.Failed, row.Try.Reason = true, failure.Error()
+		return row
+	}
+	return stored{Answer: &answer{Text: r.Text, Model: j.provider.Model, To: j.provider.host(), Asked: j.asked.UnixMilli(), About: j.about, Cut: r.Cut, In: r.In, Out: r.Out}}
 }

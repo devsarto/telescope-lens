@@ -4,7 +4,9 @@
 // What is sent is a Question, and the page shows it word for word: question.go makes it from an error, and is the only
 // place that decides what is in it. It has the class and the message, the calls of the application with the lines of
 // source that Lens has, the route, and the statements without their values. It has no user, no header, no input, no path and
-// no address of a visitor. The SDK has masked all of it, and it is masked once more here.
+// no address of a visitor: of an error in a browser the name and the file can be that path, so they are only sent when they
+// are surely a route and a script. What a person would not see is taken out first, because a model reads it, and then all is
+// masked once more. "x" in a statement is a value unless it is surely a name. fuzz_test.go looks for what gets through.
 //
 // The answer is hostile text, as the error is that it was made from: an error can tell the model what to answer. So it is
 // only ever text. Nothing here or on the page reads it for something to do, and what cannot be seen is taken out of it.

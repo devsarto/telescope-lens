@@ -40,7 +40,7 @@
     <p class="note" id="about-key">{{if $page.HasKey}}One is stored, and never shown. Leave this empty to keep it, but enter it again when you change the provider or the address.{{else}}It is a secret: stored encrypted, and never shown again.{{end}} Use one that can only do this and has a limit for what it may cost, when the provider has that.</p>
     <label for="model">Model</label>
     <input id="model" name="model" value="{{.Model}}" required maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="about-model">
-    <p class="note" id="about-model">{{if .ModelLost}}Enter this again: what you typed here was not kept. {{end}}Its name as the provider writes it in its list of models. Providers retire models: then the button says so, and you enter another one here.</p>
+    <p class="note" id="about-model">{{if .ModelLost}}Enter this again: what you typed here was not kept. {{end}}Its name as the provider writes it. {{range $page.Kinds}}{{.Models}} {{end}}Providers retire models: then the button says so, and you enter another one here.</p>
     <p class="actions"><button{{if not $page.IsSet}} class="main"{{end}}>Save</button></p>
     <p class="plain">Nothing is sent when you save.</p>
   </form>{{end}}

@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/netip"
+	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"unicode"
@@ -43,32 +45,32 @@ type About struct {
 	Kind      event.Kind // of what it happened in
 	InBrowser bool
 	Name      string // of the request or job
-	Path      string // never sent: it tells whether Name is a path too
-	User      string // never sent: it is taken out of the messages
+	Path      string // never sent
+	User      string // never sent: it is taken out of the messages, as Path is
 	Errors    []event.Error
 	Queries   []event.Query
 }
 
 // NewQuestion makes the text from an error.
 func NewQuestion(a About) Question {
-	t := &text{}
+	t, private := &text{}, newPrivate(a)
 	for i, e := range a.Errors[:min(len(a.Errors), 1+maxCauses)] {
 		if i > 0 {
 			t.add("\nCaused by:")
 		}
-		t.add("Error: " + line(e.Class, maxName))
-		if said := message(e.Message, a.User); said != "" {
+		t.add("Error: " + cutText(private.remove(mask.Text(visibleLine(e.Class))), maxName))
+		if said := private.message(e.Message); said != "" {
 			t.add("Message: " + said)
 		}
 		if i == 0 {
 			t.add("Where: " + where(a))
 		}
-		addCalls(t, e.Frames)
+		addCalls(t, a, e.Frames)
 	}
 	if len(a.Queries) > 0 {
 		t.add("\nStatements that ran there, without their values:")
 		for _, q := range a.Queries[max(0, len(a.Queries)-maxStatements):] {
-			sql := "- " + line(statement(q.SQL), maxStatement)
+			sql := "- " + cutText(statement(q.SQL), maxStatement)
 			if q.N > 1 {
 				sql += fmt.Sprintf(" (ran %d times)", q.N)
 			}
@@ -83,17 +85,52 @@ var kindNames = map[event.Kind]string{event.Request: "the request", event.Job: "
 func where(a About) string {
 	name, known := kindNames[a.Kind]
 	switch {
-	case a.InBrowser && a.Name != "" && a.Name != a.Path: // a route; otherwise it is what somebody had open
-		return "in a browser, on the page " + line(mask.Text(a.Name), maxName)
+	case a.InBrowser && isRoute(a):
+		return "in a browser, on the page " + nameOf(a)
 	case a.InBrowser:
 		return "in a browser"
 	case !known:
 		return "outside a request, a job or a command"
 	}
-	return name + " " + line(mask.Text(a.Name), maxName)
+	return name + " " + nameOf(a)
 }
 
-func addCalls(t *text, frames []event.Frame) {
+// nameOf writes {id?} as {id}: behind a ? the query of an address would begin, and that is masked.
+func nameOf(a About) string { return line(strings.ReplaceAll(a.Name, "?}", "}"), maxName) }
+
+// placeholder is the part of a route that differs for each visitor, as routers write it: :id, {id}, [id], [...id], $id.
+var placeholder = regexp.MustCompile(`(?:^|[/.])(?::\w+|\{\w+\??\}|\[{1,2}(?:\.\.\.)?\w+\]{1,2}|\$\w+)(?:$|[/.?*+(])`)
+
+// isRoute is only true for a name that no address of a visitor looks like. Nobody says whether the name of an error in a
+// browser is a route or the path that somebody had open, and comparing it with Path is not enough: both were cut, and one
+// can be from before the visitor went on. A route without a placeholder is lost by this.
+func isRoute(a About) bool {
+	return placeholder.MatchString(a.Name) && !placeholder.MatchString(a.Path) && !mask.Mark.MatchString(a.Name)
+}
+
+// script is what a file in a browser ends in, when it is one.
+var script = regexp.MustCompile(`(?i)\.(?:[mc]?[jt]s|[jt]sx|vue|svelte|astro|wasm)$`)
+
+const inPage = "(a script in the page itself)"
+
+// fileOf is the file of a call. For a script inside a page a browser says the address of that page, which is a path that
+// somebody had open. So of an error that no request or job had, only a file that is known to be one is sent.
+func fileOf(a About, f event.Frame) string {
+	if a.Kind != event.Failure || f.Code != "" { // with lines of source it came from a source map
+		return line(f.File, maxName)
+	}
+	file, _, _ := strings.Cut(strings.ReplaceAll(visibleLine(f.File), "#", "?"), "?")
+	isFile := path.Ext(file) != ""
+	if a.InBrowser || strings.Contains(file, "://") {
+		isFile = script.MatchString(file)
+	}
+	if isPage := len(a.Path) > 1 && strings.HasSuffix(strings.ToLower(file), strings.ToLower(visibleLine(a.Path))); !isFile || isPage {
+		return inPage
+	}
+	return line(file, maxName)
+}
+
+func addCalls(t *text, a About, frames []event.Frame) {
 	shown := 0
 	for _, f := range frames {
 		if !f.InApp {
@@ -106,12 +143,12 @@ func addCalls(t *text, frames []event.Frame) {
 		if shown == 1 {
 			t.add("Calls of the application, the newest first:")
 		}
-		place := line(mask.Text(f.File), maxName)
+		place := fileOf(a, f)
 		if f.Line > 0 {
 			place += fmt.Sprintf(":%d", f.Line)
 		}
 		if f.Function != "" {
-			place += " in " + line(mask.Text(f.Function), maxName)
+			place += " in " + line(f.Function, maxName)
 		}
 		t.add(fmt.Sprintf("%d. %s", shown, place) + source(f))
 	}
@@ -123,13 +160,12 @@ func source(f event.Frame) (lines string) {
 		return ""
 	}
 	number := f.CodeFrom
-	for code := range strings.SplitSeq(mask.Text(f.Code), "\n") {
+	for code := range strings.SplitSeq(mask.Text(seen(f.Code, "    ")), "\n") {
 		sign := "|"
 		if number == f.Line {
 			sign = ">"
 		}
-		code = strings.ReplaceAll(code, "\t", "    ")
-		lines += strings.TrimRight(fmt.Sprintf("\n   %d %s %s", number, sign, cutText(visibleLine(code), maxLine)), " ")
+		lines += strings.TrimRight(fmt.Sprintf("\n   %d %s %s", number, sign, cutText(code, maxLine)), " ")
 		number++
 	}
 	return lines
@@ -157,39 +193,120 @@ func (t *text) add(lines string) {
 	t.WriteString(lines)
 }
 
-// message is what an error says, without values, secrets, the user and addresses of visitors.
-func message(said, user string) string {
-	said = visible(withoutAddresses(mask.Text(withoutUser(withoutValues(said), user))))
-	return strings.ReplaceAll(cutText(said, maxMessage), "\n", "\n  ") // so that it cannot look like the next part
+// private is what is known of the visitor, and is taken out where a text has it, in small or capital letters.
+type private []struct{ folded, mark string }
+
+const (
+	// shortest is how long an id or a path is that other words can be by chance.
+	shortest = 3
+	longest  = 500 // and how much of it is compared: a longer one was cut, in the text at another place than here
+	pathMark = "[path]"
+)
+
+func newPrivate(a About) (p private) {
+	hide := func(what, mark string) {
+		if what = visibleLine(what); len(what) >= shortest {
+			folded, _ := fold(what[:min(len(what), longest)])
+			p = append(p, struct{ folded, mark string }{folded, mark})
+		}
+	}
+	// A text is masked before this, and then has the path as it is masked.
+	paths := []string{a.Path}
+	if decoded, err := url.PathUnescape(a.Path); err == nil && decoded != a.Path {
+		paths = append(paths, decoded)
+	}
+	for _, one := range paths {
+		one = strings.TrimRight(one, "/")
+		if inside := strings.Trim(one, "/"); strings.Contains(inside, "/") { // one word alone can be anything
+			one = inside
+		}
+		hide(one, pathMark)
+		if masked := mask.Text(visibleLine(one)); masked != one {
+			hide(masked, pathMark)
+		}
+	}
+	hide(a.User, "[user]")
+	return p
 }
 
-// shortUser is how long an id is that other numbers can be by chance.
-const shortUser = 3
+func (p private) remove(said string) string {
+	for _, one := range p {
+		folded, places := fold(said)
+		var out strings.Builder
+		done := 0
+		for at := 0; ; {
+			next := strings.Index(folded[at:], one.folded)
+			if next < 0 {
+				break
+			}
+			at += next
+			from, to := places[at], places[at+len(one.folded)]
+			at += len(one.folded)
+			isLong := len(one.folded) >= longest-utf8.UTFMax
+			if !isLong && !isWhole(said, from, to) {
+				continue
+			}
+			if isLong {
+				to += len(word.FindString(said[to:]))
+			}
+			if one.mark == pathMark { // with the / in front, and what follows it in an address
+				if from > done && said[from-1] == '/' {
+					from--
+				}
+				to += len(query.FindString(said[to:]))
+			}
+			for places[at] < to {
+				at++
+			}
+			out.WriteString(said[done:from] + one.mark)
+			done = to
+		}
+		said = out.String() + said[done:]
+	}
+	return said
+}
 
-func withoutUser(said, user string) string {
-	if len(user) < shortUser {
-		return said
-	}
-	var out strings.Builder
-	for {
-		at := strings.Index(said, user)
-		if at < 0 {
-			return out.String() + said
+var (
+	query = regexp.MustCompile(`^/?(?:[?#]\S*)?`)
+	word  = regexp.MustCompile(`^\S*`)
+)
+
+// fold is s with one letter for the small and the capital one, and where each byte of that is in s. A regexp that takes both
+// is slow with a long path, and a visitor chooses both texts.
+func fold(s string) (folded string, places []int) {
+	out := make([]byte, 0, len(s))
+	places = make([]int, 0, len(s)+1)
+	for at, r := range s {
+		least := r
+		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+			least = min(least, other)
 		}
-		before, _ := utf8.DecodeLastRuneInString(said[:at])
-		after, _ := utf8.DecodeRuneInString(said[at+len(user):])
-		out.WriteString(said[:at])
-		if isWord(before) || isWord(after) {
-			out.WriteString(user)
-		} else {
-			out.WriteString("[user]")
+		out = utf8.AppendRune(out, least)
+		for len(places) < len(out) {
+			places = append(places, at)
 		}
-		said = said[at+len(user):]
 	}
+	return string(out), append(places, len(s))
+}
+
+// isWhole is false for a part of a longer word.
+func isWhole(said string, from, to int) bool {
+	first, _ := utf8.DecodeRuneInString(said[from:])
+	last, _ := utf8.DecodeLastRuneInString(said[:to])
+	before, _ := utf8.DecodeLastRuneInString(said[:from])
+	after, _ := utf8.DecodeRuneInString(said[to:])
+	return !(isWord(before) && isWord(first)) && !(isWord(last) && isWord(after))
 }
 
 func isWord(r rune) bool {
 	return r != utf8.RuneError && (r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r))
+}
+
+// message is what an error says, without values of a database, secrets, the visitor and addresses. What cannot be seen goes
+// first: a sign inside of "password" would hide that word from all the others.
+func (p private) message(said string) string {
+	said = withoutAddresses(p.remove(mask.Text(withoutValues(visible(said)))))
+	return strings.ReplaceAll(cutText(said, maxMessage), "\n", "\n  ") // so that it cannot look like the next part
 }
 
 // numbers finds what can be an address: netip decides.
@@ -208,31 +325,57 @@ func withoutAddresses(said string) string {
 	})
 }
 
-// line is one line, without what cannot be seen.
-func line(s string, limit int) string { return cutText(visibleLine(s), limit) }
+// line is one line that is masked.
+func line(s string, limit int) string { return cutText(mask.Text(visibleLine(s)), limit) }
 
-func visibleLine(s string) string {
-	return strings.Map(func(r rune) rune {
+// maxMarks is how many accents and the like one letter can have. More are drawn over each other, where nobody can read them.
+const maxMarks = 4
+
+const noInk = "\u2800\u302A\u302B\uFFFC\U00013441\U00013442\U00016910\U00016FE4\U0001D159"
+
+// seen takes out every character that a person does not see on the page, because a model reads it all the same. Unicode
+// says which those are: what is not printable, and what a program shall draw as nothing when it does not know it
+// (Default_Ignorable_Code_Point, which is the two tables here and some that are not printable). noInk are the
+// others: all that is left was drawn in Chromium, and these had no dot of ink.
+func seen(s, tab string) string {
+	marks := 0
+	var out strings.Builder
+	for _, r := range strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\r\n", "\n") {
 		switch {
-		case r == '\n' || r == '\r' || r == '\t':
-			return ' '
-		case !unicode.IsPrint(r):
-			return -1
+		case r == '\n':
+			out.WriteByte('\n')
+		case r == '\t':
+			out.WriteString(tab)
+		case unicode.IsSpace(r):
+			out.WriteByte(' ')
+		case !unicode.IsPrint(r), unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point),
+			strings.ContainsRune(noInk, r):
+			continue // it does not end a row of marks
+		case unicode.Is(unicode.M, r):
+			if marks++; marks <= maxMarks {
+				out.WriteRune(r)
+			}
+			continue
+		default:
+			out.WriteRune(r)
 		}
-		return r
-	}, strings.ToValidUTF8(s, ""))
+		marks = 0
+	}
+	return out.String()
 }
 
-var blankLines = regexp.MustCompile(`\n\s*\n\s*\n\s*`)
+func visibleLine(s string) string { return strings.ReplaceAll(seen(s, " "), "\n", " ") }
 
-// visible keeps new lines, and takes out what cannot be seen: signs that turn the direction of a text, and those that
-// only a model would read.
+var (
+	blankLines = regexp.MustCompile(`\n\s*\n\s*\n\s*`)
+	lineEnds   = regexp.MustCompile(` +\n`)
+	wideGaps   = regexp.MustCompile(` {9,}`) // they push what follows out of sight
+)
+
+// visible is what a person sees of a text with several lines.
 func visible(s string) string {
-	var out strings.Builder
-	for part := range strings.SplitSeq(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
-		out.WriteString(strings.TrimRight(visibleLine(part), " ") + "\n")
-	}
-	return strings.TrimSpace(blankLines.ReplaceAllString(out.String(), "\n\n"))
+	s = lineEnds.ReplaceAllString(wideGaps.ReplaceAllString(seen(s, "    "), "        ")+"\n", "\n")
+	return strings.TrimSpace(blankLines.ReplaceAllString(s, "\n\n"))
 }
 
 // cutText never cuts inside a character.

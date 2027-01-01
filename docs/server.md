@@ -423,9 +423,13 @@ the provider writes it, and give it a key of its own with a limit for what it ma
 Nothing is sent by itself. The page of an issue gets a button "Explain", and shows word for word what it sends, and to whom:
 
 - the class and message of the error and of its causes, the calls of your application, with their source lines when Lens has
-  them, the route or job, and its statements without values;
-- no user, header, input, path or address of a visitor. What looks like a secret is masked once more. A name that somebody wrote
-  into an error message stays in it, so look at the text first.
+  them, the route or job, and its statements with a ? for each value;
+- no header, input, user or path as such. The id of the user, when it has 3 characters or more, and the path are also taken out
+  of the messages, and so are IP addresses, e-mail addresses, and what looks like a password, a key or the number of a card.
+
+**Look at the text before you press.** Nothing can find everything. An error message can still have the name of a person, a
+telephone number, the number of a bank account (IBAN), a part of a path, or any other value, when it does not come from a
+database. So can your source lines. In a statement, a value without quotes looks like the name of a column and stays.
 
 The answer stays with the issue for everybody. A new one can be asked for when the issue happened again, or you changed the
 model. **It can be wrong**, and text in an error can lead a model astray. One person can ask 20 times in an hour, and all
@@ -445,7 +449,7 @@ whether it works, and `lensd ai remove` turns it off.
 Two files matter, both in `storage/lens`:
 
 - `lens.sqlite` has everything: issues, numbers, users and connections.
-- `lens.sqlite.key` is there when you have connections or a backup. Their addresses, passwords and tokens are encrypted
+- `lens.sqlite.key` is there when you have connections, a backup or a provider of AI. Their addresses, passwords and tokens are encrypted
   with it.
 
 Each night Lens can put a compressed and encrypted copy of both in a storage that speaks S3, while it goes on storing. Many

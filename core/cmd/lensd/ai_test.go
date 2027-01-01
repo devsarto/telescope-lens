@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"lensd/internal/explain"
+	"lensd/internal/intake/sentry"
 )
 
 var signField = regexp.MustCompile(`name="(sign|error)" value="([^"]+)"`)
@@ -118,6 +122,23 @@ func waitFor(t *testing.T, is func() bool) {
 	for end := time.Now().Add(time.Minute); !is(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("it never came")
+		}
+	}
+}
+
+// The path of a visitor comes in through one package, which cuts and masks it, and must not go out through the other.
+func TestThePathFromABrowserIsNotSent(t *testing.T) {
+	for _, path := range []string{"/Kunden/Jane", "/Kunden/" + url.PathEscape(strings.Repeat("جين", 12)) + "/Jane", "/Kunden/jane@example.com/Jane", "/Kunden/" + strings.Repeat("x", 1200)} {
+		address := "https://shop.example.com" + path
+		envelope := fmt.Sprintf("{}\n{\"type\":\"event\"}\n"+`{"event_id":"%032x","transaction":%q,"request":{"url":%q},"sdk":{"name":"sentry.javascript.browser","version":"10"},`+
+			`"exception":{"values":[{"type":"TypeError","value":%q,"stacktrace":{"frames":[{"filename":%q,"function":"pay","lineno":3,"colno":1}]}}]}}`+"\n", 7, path, address, "cannot load "+address, address)
+		e, _, err := sentry.Read(strings.NewReader(envelope), time.Now())
+		if err != nil || e == nil {
+			t.Fatalf("%v", err)
+		}
+		got := explain.NewQuestion(explain.About{Kind: e.Kind, InBrowser: true, Name: e.Name, Path: e.Path, User: e.User, Errors: e.Errors}).Text
+		if strings.Contains(got, "Kunden") || !strings.Contains(got, "1. (a script in the page itself):3 in pay") {
+			t.Errorf("of %s\n%s", path, got)
 		}
 	}
 }

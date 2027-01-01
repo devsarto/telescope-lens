@@ -13,6 +13,7 @@ type Kind struct {
 	Title   string
 	Help    string // what a person has to know about it
 	Address string // where it is when nothing else is entered
+	Models  string // where a person finds the names of its models
 	KeyFree bool   // somewhere else than at Address it can work without a key
 
 	path    string
@@ -26,6 +27,7 @@ type Kind struct {
 type reply struct {
 	Text    string
 	Cut     bool // it came to a limit
+	Broken  bool // the provider had a fault before the end, so it is Cut too
 	Refused bool
 	In, Out int64 // tokens; 0 when the provider does not tell
 }
@@ -34,14 +36,16 @@ type reply struct {
 func Kinds() []Kind {
 	return []Kind{{
 		Name: "anthropic", Title: "Anthropic", Address: "https://api.anthropic.com",
-		Help: "A key is made in the Claude Console. Make one for a workspace: one for the whole organization does not work here.",
-		path: "/v1/messages", headers: map[string]string{"anthropic-version": "2026-10-21"},
+		Help:   "A key is made in the Claude Console. Make one for a workspace: one for the whole organization does not work here.",
+		Models: "The names begin with claude- and are in Anthropic's documentation, on the page about its models.",
+		path:   "/v1/messages", headers: map[string]string{"anthropic-version": "2026-10-21"},
 		body: anthropicBody, read: readAnthropic,
 	}, {
 		Name: "openai", Title: "OpenAI, or another that speaks the same way", Address: "https://api.openai.com/v1", KeyFree: true,
-		Help: "For another provider enter its address, such as https://ai.example.com/v1: what it calls the base URL of its OpenAI-compatible API.",
-		path: "/chat/completions",
-		body: openAIBody, read: readOpenAI,
+		Help:   "For another provider enter its address, such as https://ai.example.com/v1: what it calls the base URL of its OpenAI-compatible API.",
+		Models: "Those of OpenAI begin with gpt- and are in its documentation, on the page Models. With Ollama, the command ollama list shows them.",
+		path:   "/chat/completions",
+		body:   openAIBody, read: readOpenAI,
 	}}
 }
 
@@ -83,6 +87,7 @@ func readAnthropic(data []byte) (r reply, err error) {
 	if err := readJSON(data, &answer); err != nil {
 		return r, err
 	}
+	r.In, r.Out, r.Refused = answer.Usage.In, answer.Usage.Out, answer.StopReason == "refusal"
 	if answer.Content == nil && answer.StopReason == "" {
 		return r, errors.New("it has no answer in it")
 	}
@@ -91,8 +96,8 @@ func readAnthropic(data []byte) (r reply, err error) {
 			r.Text += part.Text
 		}
 	}
-	r.In, r.Out, r.Refused = answer.Usage.In, answer.Usage.Out, answer.StopReason == "refusal"
-	r.Cut = slices.Contains([]string{"max_tokens", "model_context_window_exceeded", "server_timeout", "pause_turn"}, answer.StopReason)
+	r.Broken = answer.StopReason == "server_timeout"
+	r.Cut = r.Broken || slices.Contains([]string{"max_tokens", "model_context_window_exceeded", "pause_turn"}, answer.StopReason)
 	return r, nil
 }
 
@@ -115,7 +120,7 @@ func readOpenAI(data []byte) (r reply, err error) {
 	var answer struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content spoken `json:"content"`
 				Refusal string `json:"refusal"`
 			} `json:"message"`
 			FinishReason string `json:"finish_reason"`
@@ -128,12 +133,37 @@ func readOpenAI(data []byte) (r reply, err error) {
 	if err := readJSON(data, &answer); err != nil {
 		return r, err
 	}
+	r.In, r.Out = answer.Usage.In, answer.Usage.Out
 	if len(answer.Choices) == 0 {
 		return r, errors.New("it has no answer in it")
 	}
 	first := answer.Choices[0]
-	return reply{Text: first.Message.Content, Cut: first.FinishReason == "length", In: answer.Usage.In, Out: answer.Usage.Out,
-		Refused: first.FinishReason == "content_filter" || first.Message.Refusal != ""}, nil
+	r.Text, r.Refused = string(first.Message.Content), first.FinishReason == "content_filter" || first.Message.Refusal != ""
+	r.Broken = first.FinishReason == "error" // OpenRouter, when the one behind it had a fault
+	r.Cut = r.Broken || first.FinishReason == "length"
+	return r, nil
+}
+
+// spoken is text, or a list of parts as with Mistral, of which some are what the model thought.
+type spoken string
+
+func (s *spoken) UnmarshalJSON(data []byte) error {
+	if jsontext.Value(data).Kind() != '[' {
+		return json.Unmarshal(data, (*string)(s))
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := readJSON(data, &parts); err != nil {
+		return err
+	}
+	for _, part := range parts {
+		if part.Type == "text" {
+			*s += spoken(part.Text)
+		}
+	}
+	return nil
 }
 
 // readJSON takes half an emoji too: one must not cost the answer.

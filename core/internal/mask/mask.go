@@ -25,6 +25,9 @@ type shape struct {
 	only    *regexp.Regexp
 }
 
+// Mark is what stands where something was masked.
+var Mark = regexp.MustCompile(`\[(?:redacted|key|jwt|email|hex|card)\]`)
+
 // shapes are masked in this order.
 var shapes = []shape{
 	{find: regexp.MustCompile(`(?s)-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,40}-----|$)`), replace: "[key]", inside: true},

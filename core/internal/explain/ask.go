@@ -46,29 +46,41 @@ func send(ctx context.Context, p provider, q Question) (reply, error) {
 		return reply{}, fmt.Errorf("the answer of %s was larger than %d MB, and was not read. It can have cost something all the same", p.host(), maxBody>>20)
 	}
 	r, err := kind.read(data)
-	switch {
-	case err != nil: // the cause could repeat anything
-		return reply{}, fmt.Errorf("the answer of %s is not one that Lens can read: is the address right, and does it speak as %s does?", p.host(), kind.Title)
-	case leaks(r.Text, p.Key):
-		return reply{}, fmt.Errorf("the answer of %s had the key in it, so it was not kept", p.host())
-	case r.Refused:
-		return reply{}, errors.New("the model refused to answer this")
+	if r.Text, err = checked(p, kind, r, err, data); err != nil {
+		return reply{}, fmt.Errorf("%w%s", err, costOf(r))
 	}
-	if r.Text, err = plainAnswer(r.Text, &r.Cut); err != nil {
-		return reply{}, err
+	if len(r.Text) > maxShown {
+		r.Text, r.Cut = cutText(r.Text, maxShown), true
 	}
 	return r, nil
 }
 
-func plainAnswer(text string, cut *bool) (string, error) {
-	text = visible(text)
-	if len(text) > maxShown {
-		text, *cut = cutText(text, maxShown), true
+// costOf is for an answer that cannot be shown: it was paid all the same.
+func costOf(r reply) string {
+	if r.In == 0 && r.Out == 0 {
+		return ". It can have cost something all the same"
 	}
-	if text == "" && *cut {
+	return fmt.Sprintf(". It used %d tokens for the question and %d for the answer all the same", r.In, r.Out)
+}
+
+// checked returns what a person can read of an answer, or why there is nothing. unread is why it could not be read.
+func checked(p provider, kind Kind, r reply, unread error, data []byte) (string, error) {
+	text := visible(r.Text)
+	words, isError := wordsOf(data, p.Key)
+	switch {
+	case leaks(r.Text, p.Key) || leaks(text, p.Key):
+		return "", fmt.Errorf("the answer of %s had the key in it, so it was not kept", p.host())
+	case r.Refused:
+		return "", errors.New("the model refused to answer this")
+	case text == "" && words != "":
+		return "", fmt.Errorf("%s had a fault. It said: “%s”", p.host(), words)
+	case text == "" && (isError || r.Broken):
+		return "", fmt.Errorf("%s had a fault", p.host())
+	case unread != nil: // the cause could repeat anything
+		return "", fmt.Errorf("the answer of %s is not one that Lens can read: is the address right, and does it speak as %s does", p.host(), kind.Title)
+	case text == "" && r.Cut:
 		return "", fmt.Errorf("the model used all of the %d tokens that it may use before it said anything: try a model that thinks less", maxTokens)
-	}
-	if text == "" {
+	case text == "":
 		return "", errors.New("the answer had no text in it")
 	}
 	return text, nil
@@ -148,7 +160,7 @@ func withoutAddress(who string, err error) error {
 }
 
 func refusal(p provider, status int, header http.Header, data []byte) error {
-	text := fmt.Sprintf("%s answered %d %s", p.host(), status, http.StatusText(status))
+	text := strings.TrimSpace(fmt.Sprintf("%s answered %d %s", p.host(), status, http.StatusText(status)))
 	switch {
 	case status == http.StatusUnauthorized: // its words often have a part of the key
 		return fmt.Errorf("%s: it does not accept the key", text)
@@ -161,43 +173,60 @@ func refusal(p provider, status int, header http.Header, data []byte) error {
 		if seconds, err := strconv.Atoi(header.Get("Retry-After")); err == nil && seconds > 0 && seconds <= 24*60*60 {
 			text += fmt.Sprintf(" It says to wait %d seconds.", seconds)
 		}
+	case status >= 500:
+		text += ": it is overloaded or has a fault. Try again later."
+	default:
+		text += "."
 	}
-	if words := wordsOf(data, p.Key); words != "" {
+	if words, _ := wordsOf(data, p.Key); words != "" {
 		text += fmt.Sprintf(" It said: “%s”", words)
 	}
 	return errors.New(text)
 }
 
-// wordsOf finds why a provider refused. Both kinds have it at the same place, and some others at the top.
-func wordsOf(data []byte, key string) string {
+// wordsOf finds what a provider says about an error. Both kinds have it at the same place, some others at the top, and
+// OpenRouter beside the half of an answer too. isError is also true when the words cannot be shown.
+func wordsOf(data []byte, key string) (words string, isError bool) {
+	type failure struct {
+		Error jsontext.Value `json:"error"`
+	}
 	var answer struct {
 		Error   jsontext.Value `json:"error"`
 		Message string         `json:"message"`
+		Choices []failure      `json:"choices"`
 	}
 	if readJSON(data, &answer) != nil {
-		return ""
+		return "", false
 	}
+	said := answer.Error
+	if isNothing(said) && len(answer.Choices) > 0 {
+		said = answer.Choices[0].Error
+	}
+	words = answer.Message
 	var inside struct {
 		Message string `json:"message"`
 	}
-	words := answer.Message
-	switch answer.Error.Kind() {
+	switch said.Kind() {
 	case '{':
-		if readJSON(answer.Error, &inside) == nil {
+		if readJSON(said, &inside) == nil {
 			words = inside.Message
 		}
 	case '"':
-		_ = readJSON(answer.Error, &words) // it stays empty
+		_ = readJSON(said, &words) // it stays empty
 	}
-	if leaks(words, key) { // looked for before it is cut: a part of it is too much too
-		return ""
+	isError = !isNothing(said) || words != ""
+	if leaks(words, key) || leaks(visible(words), key) { // looked for before it is cut: a part of it is too much too
+		return "", isError
 	}
-	words = strings.Join(strings.Fields(visible(mask.Text(words))), " ")
+	words = mask.Text(visibleLine(words))
+	words = strings.Join(strings.Fields(words), " ")
 	if short := []rune(words); len(short) > maxWords {
 		words = string(short[:maxWords]) + "…"
 	}
-	return words
+	return words, isError
 }
+
+func isNothing(v jsontext.Value) bool { return len(v) == 0 || v.Kind() == 'n' }
 
 // partOfKey is how many characters of a key in a row are too much to show.
 const partOfKey = 8

@@ -45,6 +45,7 @@ type answer struct {
 type try struct {
 	ID     string `json:"id"`
 	By     string `json:"by"` // the run of lensd that asks: see Explainer.run
+	To     string `json:"to"`
 	Asked  int64  `json:"asked"`
 	Failed bool   `json:"failed,omitzero"`
 	Reason string `json:"reason,omitzero"`
