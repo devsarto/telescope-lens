@@ -11,7 +11,7 @@ import (
 // Where a search stops that finds little. The time is for messages of most of a megabyte: storing waits for its turn
 // on the processor meanwhile.
 const (
-	maxLooked  = 5000
+	maxLooked  = 10_000
 	maxLooking = 500 * time.Millisecond
 )
 

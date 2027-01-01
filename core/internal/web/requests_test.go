@@ -175,12 +175,12 @@ func TestLatestPagesHaveNoGaps(t *testing.T) {
 func TestASearchThatStopsSaysSo(t *testing.T) {
 	s := loggedIn(t)
 	s.work("rare", event.Request, "GET /rare", 26*time.Hour, nil)
-	if _, err := s.store.Exec(`WITH n (i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 5200)
+	if _, err := s.store.Exec(`WITH n (i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 10200)
 		INSERT INTO events (kind, message_id, time, data) SELECT 'request', i, ? - i, '{"name":"GET /often","outcome":"ok","status":200,"ms":1}' FROM n`, time.Now().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	const path = "/requests/latest?name=GET+%2Frare"
-	s.wantWords(path, "Looked at 5,000 requests, from the newest back to", "and none is like this. There can be more before that", "By the numbers of each hour, look at the one from", "Look further back")
+	s.wantWords(path, "Looked at 10,000 requests, from the newest back to", "and none is like this. There can be more before that", "By the numbers of each hour, look at the one from", "Look further back")
 	s.wantNo("/requests/latest", "Looked at")
 	page := s.get(path).text
 	for name, link := range map[string]string{"the hint": `href="([^"]*)">Go there`, "going on": `href="([^"]*)" rel="next"`} {
