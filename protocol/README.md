@@ -105,7 +105,7 @@ An `error` has no page of its own, so its facts are not kept.
 | value | string, number or boolean | 200, for a number as it is written | The SDK masks it in the same way as `input` |
 
 What the message says elsewhere is not a fact: no outcome, no user. Nor is what happened during the work: that belongs in
-`timeline`.
+`timeline`. Only what can happen hundreds of times and says little each time is a number here instead: `cache_hits`.
 
 ## `errors`
 
@@ -146,7 +146,7 @@ What happened during the work, in order.
 
 | Field | Type | Required | Limit | Meaning |
 |---|---|---|---|---|
-| `type` | string | yes | 50 | `query`, `error`, `log` or `http`. Another type is allowed and is shown by its `text` |
+| `type` | string | yes | 50 | `query`, `error`, `log` or `http`. Another type, such as `mail`, is allowed and is shown by its `text` |
 | `at` | number | no | -31,536,000,000 to 31,536,000,000 | Milliseconds since `time`. Left out: 0. Can be a little below 0 when the clock was corrected |
 | `ms` | number | no | 0 to 31,536,000,000 | How long it took. Left out: 0 |
 | `ref` | integer | for `query` and `error` | a place in the list | Which entry of `queries` or `errors` this is. The first is 0 |

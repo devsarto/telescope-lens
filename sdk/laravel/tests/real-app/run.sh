@@ -40,7 +40,7 @@ php artisan package:discover > /dev/null
 get /lens/old-cache
 php artisan config:clear > /dev/null
 
-for path in '/lens/normal/7?token=abc123&page=2' /lens/error /lens/view /lens/validation /lens/missing /lens/sql /lens/user /lens/exit /lens/memory /lens/boot /lens/invite/not-for-the-log; do
+for path in '/lens/normal/7?token=abc123&page=2' /lens/error /lens/view /lens/validation /lens/missing /lens/sql /lens/user /lens/exit /lens/memory /lens/mails /lens/boot /lens/invite/not-for-the-log; do
     get "$path"
 done
 php artisan lens-broken > /dev/null 2>&1 || true
@@ -48,7 +48,7 @@ php artisan lens-broken > /dev/null 2>&1 || true
 inbox=storage/lens/inbox/inbox.ndjson
 php "$here/check.php" "$inbox" || { tail -n 40 "$work/server.log"; exit 1; }
 test ! -e storage/lens/inbox/dropped
-"$root/sdk/php/tests/parse-with-core.sh" "$app/$inbox" 13
+"$root/sdk/php/tests/parse-with-core.sh" "$app/$inbox" 14
 "$here/commit.sh" "$app" "$port"
 
 # Each error twice, with another value, and all of them from one function.

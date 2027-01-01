@@ -356,12 +356,12 @@ Two things to know when you compare them:
 - Telescope keeps what you let it keep, Lens 48 hours, and the numbers after that.
 
 **What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
-commands and scheduled tasks with their queries, log messages and calls to other services; what belongs together by
-its trace; the numbers of each route and job; search; alerts.
+commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, and
+how often the cache was used; what belongs together by its trace; the numbers of each route and job; search; alerts.
 
-**What Telescope has and Lens does not:** the values in queries, headers, sessions and answers, model events, other
-events, gates, views, Redis commands and dumps. Mails, notifications and the use of the cache are being added. If you
-need one of these each day, keep Telescope on your laptop.
+**What Telescope has and Lens does not:** the values in queries, the text of mails, the keys of the cache, headers,
+sessions and answers, model events, other events, gates, views, Redis commands and dumps. If you need one of these each
+day, keep Telescope on your laptop.
 
 After the week, first turn Telescope off and work without it for some days. It needs `config:cache` again when you use
 that:

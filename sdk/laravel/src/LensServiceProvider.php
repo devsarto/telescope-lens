@@ -16,6 +16,11 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Notifications\Events\NotificationFailed;
+use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
@@ -76,6 +81,8 @@ final class LensServiceProvider extends ServiceProvider
         $this->app->singleton(Jobs::class, static fn (): Jobs => new Jobs($recorder, (array) $config['ignore_jobs']));
         $this->app->singleton(Commands::class, static fn (): Commands => new Commands($recorder, (array) $config['ignore_commands']));
         $this->app->singleton(Crons::class, static fn (): Crons => new Crons($recorder, (array) $config['ignore_commands']));
+        $this->app->singleton(Mails::class, static fn (): Mails => new Mails($recorder));
+        $this->app->singleton(Notifications::class, static fn (): Notifications => new Notifications($recorder));
         $this->listen($recorder);
         $this->callAfterResolving(Kernel::class, static function (object $kernel): void {
             if (method_exists($kernel, 'prependMiddleware')) {
@@ -111,6 +118,15 @@ final class LensServiceProvider extends ServiceProvider
         $on(QueryExecuted::class, $recorder->query(...));
         $on(MessageLogged::class, $recorder->log(...));
         $on([ResponseReceived::class, ConnectionFailed::class], $recorder->http(...));
+
+        $on(MessageSending::class, static fn () => app(Mails::class)->start());
+        $on(MessageSent::class, static fn (MessageSent $event) => app(Mails::class)->finish($event));
+        $on(NotificationSending::class, static fn (NotificationSending $event) => app(Notifications::class)->start($event));
+        $on([NotificationSent::class, NotificationFailed::class], static fn (object $event) => app(Notifications::class)->finish($event));
+        $cache = new CacheUse($recorder);
+        foreach (array_keys(CacheUse::FACTS) as $event) {
+            $this->app['events']->listen($event, $cache->counter($event));
+        }
 
         $on(JobProcessing::class, static fn (JobProcessing $event) => app(Jobs::class)->start($event));
         $on(JobFailed::class, static fn (JobFailed $event) => app(Jobs::class)->failed($event));

@@ -10,6 +10,7 @@ use Lens\Message;
  */
 final class Work
 {
+    private const MAX_NOTIFICATIONS = 50;   // different ones
     private const MAX_TEXT = 16_000;   // bytes of a statement or a log line. Much is masked before it is cut to its final length
 
     /** @var array<string, array{n: int, ms: float, driver: string}> by statement */
@@ -20,6 +21,22 @@ final class Work
 
     /** @var list<array{type: string, at: float, ms: float, of: string|int}> "of" is a key of the lists above, or a text */
     private array $steps = [];
+
+    /**
+     * By notification and channel, each one step. Not among the other steps: it is the first of what can be hundreds, such
+     * as the queries of each receiver, and would be the first to go.
+     *
+     * @var array<string, array{at: float, n: int, sent: int, failed: int, ms: float}>
+     */
+    private array $notifications = [];
+
+    /** What happens too often for a step each, by the name of its fact: see CacheUse. A 0 is not sent. */
+    public array $totals = ['cache_hits' => 0, 'cache_misses' => 0, 'cache_writes' => 0, 'cache_deletes' => 0];
+
+    public int $cacheReads = 0;
+
+    /** @var array<string, true> read from the cache by Laravel itself, and not counted */
+    public array $keysOfLaravel = [];
 
     private int $errorCount = 0;
 
@@ -50,6 +67,32 @@ final class Work
         $this->isCut = $this->isCut || $isCut;
     }
 
+    /** One receiver more, see Notifications. Past the limit it is a new one that is left out, or the numbers of the others were wrong. */
+    public function notification(string $what): void
+    {
+        if (! isset($this->notifications[$what]) && count($this->notifications) >= self::MAX_NOTIFICATIONS) {
+            $this->isCut = true;
+
+            return;
+        }
+        $this->notifications[$what] ??= ['at' => microtime(true) * 1000, 'n' => 0, 'sent' => 0, 'failed' => 0, 'ms' => 0.0];
+        $this->notifications[$what]['n']++;
+    }
+
+    public function notified(string $what, bool $isFailed, float $ms): void
+    {
+        if (! isset($this->notifications[$what])) {
+            return;
+        }
+        $this->notifications[$what][$isFailed ? 'failed' : 'sent']++;
+        $this->notifications[$what]['ms'] += $ms;
+    }
+
+    public static function receivers(int $n): string
+    {
+        return $n === 1 ? '1 receiver' : "{$n} receivers";
+    }
+
     public function step(string $type, string|int $of, float $ms = 0): void
     {
         $this->steps[] = ['type' => $type, 'at' => microtime(true) * 1000 - $ms, 'ms' => $ms, 'of' => is_string($of) ? self::cut($of) : $of];
@@ -65,7 +108,8 @@ final class Work
         while (current($errors)['cause'] ?? false) {
             unset($errors[key($errors)]);
         }
-        $isCut   = $this->isCut || count($errors) < count($this->errors);
+        $room    = Message::MAX_STEPS - count($this->notifications);
+        $isCut   = $this->isCut || count($errors) < count($this->errors) || count($this->steps) > $room;
         // Statements that differ only in the values written into them are one.
         $queries = $places = [];
         foreach ($this->queries as $sql => $query) {
@@ -82,7 +126,7 @@ final class Work
         ];
 
         $timeline = [];
-        foreach ($this->steps as $step) {
+        foreach ($this->withNotifications(array_slice($this->steps, -$room)) as $step) {
             $entry = ['type' => $step['type'], 'at' => $step['at'] - $this->startedAt * 1000, 'ms' => $step['ms']];
             // -1, of one that is gone: Message leaves the step out and says so.
             $timeline[] = $entry + (isset($places[$step['type']])
@@ -90,13 +134,40 @@ final class Work
                 : ['text' => Sql::message((string) $step['of'])]);
         }
 
-        return $this->about + [
+        return ['facts' => ($this->about['facts'] ?? []) + array_filter($this->totals)] + $this->about + [
             'time'            => (int) ($this->startedAt * 1000),
             'queries'         => array_values($queries),
             'errors'          => array_values($errors),
             'timeline'        => $timeline,
             'details_dropped' => $isCut,
         ];
+    }
+
+    /** Each goes before the first step that began after it. */
+    private function withNotifications(array $steps): array
+    {
+        $all  = [];
+        $next = 0;
+        foreach ($this->notifications as $what => $sent) {
+            while (isset($steps[$next]) && $steps[$next]['at'] < $sent['at']) {
+                $all[] = $steps[$next++];
+            }
+            $all[] = ['type' => 'notification', 'of' => self::notificationText($what, $sent)] + $sent;
+        }
+
+        return [...$all, ...array_slice($steps, $next)];
+    }
+
+    private static function notificationText(string $what, array $sent): string
+    {
+        $problems = [];
+        foreach (['failed' => $sent['failed'], 'not sent' => $sent['n'] - $sent['sent'] - $sent['failed']] as $how => $n) {
+            if ($n > 0) {
+                $problems[] = $sent['n'] === 1 ? $how : "{$n} {$how}";
+            }
+        }
+
+        return "{$what} to " . self::receivers($sent['n']) . ($problems === [] ? '' : ' (' . implode(', ', $problems) . ')');
     }
 
     private static function cut(string $text): string

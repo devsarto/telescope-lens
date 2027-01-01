@@ -7,6 +7,7 @@
 ### Added
 
 - The Laravel SDK records requests, errors, jobs, commands and scheduled tasks, on Laravel 11, 12 and 13.
+- Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
 - `lensd` stores them in a file of its own, and shows them on a dashboard with a login and search.
 - `lensd connection` adds alerts about new issues by Slack, mail or a webhook. With `LENS_WEB_URL` they have links.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
