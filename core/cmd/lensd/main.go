@@ -1,9 +1,9 @@
 // Command lensd is the core of Lens: it reads the messages an application leaves in a local folder,
 // and those browsers send when that is turned on, stores them in its own SQLite file, and shows them on its dashboard.
-// It can tell a webhook about new issues.
+// It can tell Slack and others about new issues.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
-// what it inherits, its limits, its locks, its log, its status page and the commands that add a user and set the webhook.
+// what it inherits, its limits, its locks, its log, its status page and the commands that add users and connections.
 package main
 
 import (
@@ -20,6 +20,8 @@ import (
 
 	"lensd/internal/alert"
 	"lensd/internal/clean"
+	"lensd/internal/connect/slack"
+	"lensd/internal/connect/webhook"
 	"lensd/internal/db"
 	"lensd/internal/intake"
 	"lensd/internal/intake/httpin"
@@ -35,8 +37,11 @@ import (
 // version is set when a release is built: -ldflags "-X main.version=2.0.0".
 var version = "dev"
 
+// kinds are the services that can be told about issues. A new one is a folder in connect, and a name here.
+func kinds() []alert.Kind { return []alert.Kind{slack.Kind(), webhook.Kind()} }
+
 func main() {
-	commands := map[string]func(words []string, in *os.File, out io.Writer) error{"user": userCommand, "webhook": webhookCommand}
+	commands := map[string]func(words []string, in *os.File, out io.Writer) error{"user": userCommand, "connection": connectionCommand}
 	if len(os.Args) > 1 && commands[os.Args[1]] != nil {
 		if err := commands[os.Args[1]](os.Args[2:], os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "lensd %s: %v\n", os.Args[1], err)
@@ -94,7 +99,7 @@ func run(s settings, log *slog.Logger) error {
 		return err
 	}
 
-	alerts := alert.New(store, log, connectWebhook)
+	alerts := alert.New(store, log, alert.Settings{Database: s.database, WebURL: s.webURL, Kinds: kinds()})
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts)), metric.New(store)
 	pipe := pipeline.New(store, file, log, traces, issues, metrics)
 	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)

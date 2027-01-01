@@ -83,8 +83,10 @@ func mayImport(folder, imported string) bool {
 		return true // a feature's own subfolder
 	case target == "internal/intake":
 		return within(folder, "internal/intake")
+	case target == "internal/connect":
+		return within(folder, "internal/connect")
 	case target == "internal/alert":
-		return strings.HasPrefix(folder, "internal/connect/") // a service sends alert's Notice
+		return within(folder, "internal/connect") // a service sends alert's Notice
 	}
 	return false
 }
@@ -112,7 +114,8 @@ func TestBadImportsAreFound(t *testing.T) {
 	add("internal/event/event.go", "fmt")
 	add("internal/issue/issue.go", "lensd/internal/event", "lensd/internal/db", "database/sql")
 	add("internal/db/open.go", "modernc.org/sqlite", "modernc.org/sqlite/lib")
-	add("internal/connect/slack/slack.go", "lensd/internal/alert", "lensd/internal/event")
+	add("internal/connect/slack/slack.go", "lensd/internal/alert", "lensd/internal/connect", "lensd/internal/event")
+	add("internal/connect/post.go", "lensd/internal/alert", "net/http")
 	add("internal/connect/webhook/webhook.go", "lensd/internal/alert", "net/http")
 	add("internal/alert/send.go", "lensd/internal/db")
 	add("internal/web/web.go", "lensd/internal/web/login", "lensd/internal/issue", "lensd/internal/trace", "lensd/internal/metric", "lensd/internal/client", "lensd/internal/db")
@@ -125,7 +128,8 @@ func TestBadImportsAreFound(t *testing.T) {
 
 	add("internal/alert/alert.go", "lensd/internal/event", "lensd/internal/issue")
 	add("internal/alert/alert_test.go", "lensd/internal/trace")
-	add("internal/alert/channels.go", "lensd/internal/connect/slack", "lensd/internal/connect/webhook")
+	add("internal/connect/text.go", "lensd/internal/issue")
+	add("internal/alert/channels.go", "lensd/internal/connect", "lensd/internal/connect/slack", "lensd/internal/connect/webhook")
 	add("internal/connect/webhook/text.go", "lensd/internal/issue")
 	add("internal/connect/mail/mail.go", "lensd/internal/connect/slack")
 	add("internal/connect/mail/send.go", "github.com/someone/mail")
@@ -144,12 +148,14 @@ func TestBadImportsAreFound(t *testing.T) {
 	want := []string{
 		"internal/alert/alert.go must not import lensd/internal/issue",
 		"internal/alert/alert_test.go must not import lensd/internal/trace",
+		"internal/alert/channels.go must not import lensd/internal/connect",
 		"internal/alert/channels.go must not import lensd/internal/connect/slack",
 		"internal/alert/channels.go must not import lensd/internal/connect/webhook",
 		"internal/all.go must not import lensd/internal/issue",
 		"internal/client/address.go must not import lensd/internal/event",
 		"internal/connect/mail/mail.go must not import lensd/internal/connect/slack",
 		"internal/connect/mail/send.go must not import github.com/someone/mail",
+		"internal/connect/text.go must not import lensd/internal/issue",
 		"internal/connect/webhook/text.go must not import lensd/internal/issue",
 		"internal/db/open.go must not import lensd/internal/issue",
 		"internal/db/open.go must not import github.com/someone/orm",

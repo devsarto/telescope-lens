@@ -3,12 +3,14 @@ package main
 import (
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -18,28 +20,40 @@ import (
 	"lensd/internal/issue"
 )
 
-// lensdWebhook runs "lensd webhook" with a text on its input.
-func lensdWebhook(p place, input string, words ...string) (out string, err error) {
-	command := exec.Command(os.Args[0], append([]string{"webhook", "-db", p.database}, words...)...)
+// lensdConnection runs "lensd connection" with a text on its input.
+func lensdConnection(p place, input, action string, words ...string) (out string, err error) {
+	command := exec.Command(os.Args[0], append([]string{"connection", action, "-db", p.database}, words...)...)
 	command.Env = append(os.Environ(), actAsLensd+"=1")
 	command.Stdin = strings.NewReader(input)
 	text, err := command.CombinedOutput()
 	return string(text), err
 }
 
-func (p place) setWebhook(t *testing.T, address string) {
+var addedAs = regexp.MustCompile(`Added as ([a-z2-7]{8})\.`)
+
+func (p place) connect(t *testing.T, kind, name, address string) (id string) {
 	t.Helper()
-	if out, err := lensdWebhook(p, address+"\n"); err != nil {
+	out, err := lensdConnection(p, address+"\n", "add", kind, name)
+	found := addedAs.FindStringSubmatch(out)
+	if err != nil || found == nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return found[1]
+}
+
+func (p place) disconnect(t *testing.T, id string) {
+	t.Helper()
+	if out, err := lensdConnection(p, "", "remove", id); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
 
-// startWithWebhook sets the address while lensd runs.
+// startWithWebhook adds the connection while lensd runs.
 func startWithWebhook(t *testing.T, p place, address string) *lensd {
 	t.Helper()
 	l := start(t, p)
 	l.waitForLog(t, "lensd started")
-	p.setWebhook(t, address)
+	p.connect(t, "webhook", "hook", address)
 	return l
 }
 
@@ -52,6 +66,7 @@ type notice struct {
 		Environment string `json:"environment"`
 		Release     string `json:"release"`
 		CameBack    bool   `json:"came_back"`
+		Link        string `json:"link"`
 	} `json:"issues"`
 	More int `json:"more"`
 }
@@ -115,10 +130,10 @@ func (l *lensd) checkNoSecret(t *testing.T) {
 func TestNewAndResolvedIssuesAreSent(t *testing.T) {
 	t.Parallel()
 	p, h := newPlace(t), &hook{}
-	l := start(t, p)
-	p.putError(t, newID(0, 0), "BeforeItWasSet")
+	l := start(t, p, "-web-url", "https://lens.test/")
+	p.putError(t, newID(0, 0), "BeforeItWasAdded")
 	l.waitFor(t, status{Stored: 1})
-	p.setWebhook(t, h.serve(t))
+	id := p.connect(t, "webhook", "hook", h.serve(t))
 
 	p.putError(t, newID(0, 1), "First")
 	h.waitForNotices(t, l, 1)
@@ -144,10 +159,13 @@ func TestNewAndResolvedIssuesAreSent(t *testing.T) {
 	if first := got[0].Issues[0]; first.Environment != "production" || first.Release != "1.4.2" {
 		t.Errorf("got %+v", first)
 	}
+	if first := got[0].Issues[0]; first.Link != fmt.Sprint("https://lens.test/issues/", first.ID) {
+		t.Errorf("got %+v", first)
+	}
 	l.checkNoSecret(t)
 
-	p.setWebhook(t, "")
-	p.putError(t, newID(0, 4), "AfterItWasTurnedOff")
+	p.disconnect(t, id)
+	p.putError(t, newID(0, 4), "AfterItWasRemoved")
 	l.waitFor(t, status{Stored: 5})
 	l.waitForPage(t, "alerts_waiting", 0.0)
 	l.stop(t)
@@ -254,13 +272,16 @@ func TestKilledWhileSending(t *testing.T) {
 	arrived := make(chan struct{}, 1000)
 	p, h := newPlace(t), &hook{answer: func(http.ResponseWriter, int) { arrived <- struct{}{} }}
 	l := startWithWebhook(t, p, h.serve(t))
+	second := &hook{}
+	p.connect(t, "webhook", "second", second.serve(t))
+	p.connect(t, "slack", "dead", "http://127.0.0.1:1/secret-path")
 	l.stop(t)
 	for round := range rounds {
 		p.putError(t, newID(0, round), fmt.Sprint("Error", round))
 		l := start(t, p)
 		switch {
 		case round%10 == 9:
-			l.waitForPage(t, "alerts_waiting", 0.0)
+			l.waitForPage(t, "alerts_waiting", float64(round+1)) // those of the dead one
 		case round%2 == 0:
 			select {
 			case <-arrived:
@@ -277,8 +298,17 @@ func TestKilledWhileSending(t *testing.T) {
 	}
 	l = start(t, p)
 	l.waitFor(t, status{Stored: rounds})
-	l.waitForPage(t, "alerts_waiting", 0.0)
+	l.waitForPage(t, "alerts_waiting", float64(rounds))
+	l.checkNoSecret(t)
 	l.stop(t)
+	for name, h := range map[string]*hook{"first": h, "second": second} {
+		h.checkAllArrived(t, name, rounds)
+	}
+}
+
+// checkAllArrived wants each issue once or more.
+func (h *hook) checkAllArrived(t *testing.T, name string, rounds int) {
+	t.Helper()
 	times := map[string]int{}
 	for _, n := range h.notices() {
 		for _, issue := range n.Issues {
@@ -292,43 +322,62 @@ func TestKilledWhileSending(t *testing.T) {
 	for round := range rounds {
 		switch n := times[fmt.Sprint("Error", round)]; {
 		case n == 0:
-			t.Errorf("the notice of issue %d is lost", round)
+			t.Errorf("%s: the notice of issue %d is lost", name, round)
 		case n > 1:
 			twice++
 		}
 	}
-	t.Logf("%d kills, %d notices, %d of %d issues were sent more than once", rounds, len(h.notices()), twice, rounds)
+	t.Logf("%s: %d kills, %d notices, %d of %d issues were sent more than once", name, rounds, len(h.notices()), twice, rounds)
 }
 
-func TestWebhookCommand(t *testing.T) {
+func TestConnectionCommand(t *testing.T) {
 	t.Parallel()
-	p, h := newPlace(t), &hook{answer: func(w http.ResponseWriter, number int) {
-		if number > 1 {
-			w.WriteHeader(404)
+	p := newPlace(t)
+	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/secret-path/gone" {
+			http.Error(w, "no_service", http.StatusNotFound)
+			return
 		}
-	}}
-	address := h.serve(t)
-	run := func(works bool, want, input string, words ...string) {
+		io.WriteString(w, "ok")
+	}))
+	defer slack.Close()
+	address := slack.URL + "/secret-path"
+	run := func(works bool, want, input, action string, words ...string) {
 		t.Helper()
-		out, err := lensdWebhook(p, input, words...)
+		out, err := lensdConnection(p, input, action, words...)
 		if (err == nil) != works || !strings.Contains(out, want) || strings.Contains(out, "secret-path") {
-			t.Errorf("got %v %q, want %q", err, out, want)
+			t.Errorf("%s %v: got %v %q, want %q", action, words, err, out, want)
 		}
 	}
-	run(false, "start lensd once", address+"\n")
+	run(false, "start lensd once", address+"\n", "add", "slack", "Team")
 	l := start(t, p)
 	l.waitForLog(t, "lensd started")
-	run(false, "no address is set", "", "-test")
-	run(false, "standard input", "", address)
-	run(false, "begins with https://", "ftp://example.com/secret-path\n")
-	run(false, "read standard input", "")
-	run(true, "Alerts are on", "  "+address) // without an end of line
-	run(true, "took the notice", "", "-test")
-	if got := h.notices(); len(got) != 1 || !strings.Contains(got[0].Text, "This is a test") {
-		t.Errorf("got %+v", got)
+
+	run(false, "say what to do", "", "secret-path")
+	run(false, "standard input", "", "add", "slack", "Team", address)
+	run(false, "must not be an address", address, "add", "slack", address)
+	run(false, "one of: slack, webhook", address, "add", "secret-path", "Team")
+	run(false, "begins with https://", "ftp://example.com/secret-path\n", "add", "slack", "Team")
+	run(false, "read standard input", "", "add", "slack", "Team")
+	team := p.connect(t, "slack", "Team", "  "+address)
+	gone := p.connect(t, "slack", "Gone", address+"/gone")
+	run(true, team+"  slack  Team", "", "list")
+	run(true, "It took", "", "try", team)
+	run(false, "make a new one in Slack", "", "try", gone)
+	run(false, "no such connection", "", "try", "abc")
+	run(true, "Removed", "", "remove", gone)
+	run(false, "no such connection", "", "remove", gone)
+
+	if err := os.Remove(p.database + ".key"); err != nil {
+		t.Fatal(err)
 	}
-	run(false, "answered 404 Not Found", "", "-test")
-	run(true, "Alerts are off", "\n")
-	run(false, "no address is set", "", "-test")
+	run(true, "have to be entered again", "", "list")
+	run(false, "have to be entered again", "", "try", team)
+	h := &hook{}
+	p.connect(t, "webhook", "hook", h.serve(t))
+	p.putError(t, newID(0, 0), "First")
+	h.waitForNotices(t, l, 1)
+	l.waitForLog(t, "have to be entered again")
+	l.checkNoSecret(t)
 	l.stop(t)
 }

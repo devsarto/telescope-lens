@@ -4,11 +4,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"lensd/internal/connect"
 	"lensd/internal/intake/httpin"
 )
 
@@ -17,6 +19,7 @@ type settings struct {
 	database    string
 	port        int
 	webAddress  string
+	webURL      string
 	memoryMB    int64
 	reserveMB   int64
 	maxDBMB     int64
@@ -41,6 +44,7 @@ func readSettings() settings {
 	flag.StringVar(&s.database, "db", defaultDatabase, "SQLite file, made when it is not there")
 	flag.IntVar(&s.port, "port", 4870, "port of the status page on 127.0.0.1; 0 picks a free one")
 	flag.StringVar(&s.webAddress, "web-address", "127.0.0.1:4880", "where the dashboard listens; to reach it from elsewhere, put a proxy with HTTPS in front of it; empty turns it off")
+	flag.StringVar(&s.webURL, "web-url", "", "where people open the dashboard, such as https://lens.example.com; alerts link to it, and have no links without it")
 	flag.Int64Var(&s.memoryMB, "memory-mb", 64, "memory to stay under, in MB; a soft limit")
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is
 	// for deleting old data, which needs some room itself.
@@ -110,6 +114,9 @@ func (s *settings) complete() error {
 	if s.maxDBMB < minMaxDBMB {
 		return fmt.Errorf("-max-db-mb must be %d or more: with less there is no room for the largest messages", minMaxDBMB)
 	}
+	if err := s.checkWebURL(); err != nil {
+		return err
+	}
 	if err := s.http.Check(); err != nil {
 		return fmt.Errorf("-http settings: %w", err)
 	}
@@ -119,6 +126,19 @@ func (s *settings) complete() error {
 			return err
 		}
 		*path = absolute
+	}
+	return nil
+}
+
+// checkWebURL refuses a path: the links in the dashboard begin at the root.
+func (s *settings) checkWebURL() error {
+	if s.webURL == "" {
+		return nil
+	}
+	s.webURL = strings.TrimSuffix(s.webURL, "/")
+	parsed, err := url.Parse(s.webURL)
+	if err != nil || connect.CheckAddress(s.webURL) != nil || parsed.Scheme+"://"+parsed.Host != s.webURL {
+		return errors.New("-web-url must be like https://lens.example.com, with nothing after the name and the port")
 	}
 	return nil
 }
