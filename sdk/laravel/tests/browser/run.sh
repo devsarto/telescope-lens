@@ -17,7 +17,7 @@ php=$((port + 2))
 php_server=
 nginx=
 workers() { test -z "$php_server" || cat "/proc/$php_server/task/$php_server/children"; }   # they do not end with it
-trap 'for id in $(workers) $php_server $nginx $(cat "$work/lensd.pid" 2> /dev/null); do kill -CONT "$id"; kill "$id"; done 2> /dev/null; rm -rf "$work"' EXIT
+trap 'for id in $(workers) $php_server $nginx $(cat "$work/lensd.pid" 2> /dev/null); do kill -CONT "$id" || true; kill "$id" || true; done 2> /dev/null; rm -rf "$work"' EXIT
 command -v "${NGINX:-nginx}" > /dev/null || { echo 'This needs nginx.'; exit 1; }
 
 fail() { echo "WRONG $1"; cat "$work/out" "$work/lensd.log" 2> /dev/null; exit 1; }
