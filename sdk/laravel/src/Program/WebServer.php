@@ -25,15 +25,30 @@ final class WebServer
             $name   = basename(strtok($words[0], ' :') ?: '');
             $isPhp  = str_starts_with($name, 'php') && preg_match(self::PHP_SERVERS, implode(' ', $words)) === 1;
             $rights = $isPhp || preg_match(self::NAMES, $name) === 1 ? Processes::rights($id) : null;
-            if ($rights !== null && self::blockedAt($application, $rights) === null) {
+            if ($rights !== null && ! self::onlyStarts($name, $rights['user']) && self::blockedAt($application, $rights) === null) {
                 $found["{$name} {$rights['user']}"] = ['name' => $name] + $rights;
             }
         }
-        // The first process of PHP-FPM and Apache is root and only starts the others, which do the work.
-        $isMaster = static fn (array $one): bool => $one['user'] === 0
-            && array_filter($found, static fn (array $other): bool => $other['name'] === $one['name'] && $other['user'] !== 0) !== [];
 
-        return array_values(array_filter($found, static fn (array $one): bool => ! $isMaster($one)));
+        return array_values($found);
+    }
+
+    /** The first process of PHP-FPM and Apache is root and answers nothing. It can be alone: "pm = ondemand". */
+    private static function onlyStarts(string $name, int $user): bool
+    {
+        return $user === 0 && preg_match('~^(php-fpm|apache2|httpd)~', $name) === 1;
+    }
+
+    /**
+     * Whether $reader can read what $writer puts in the inbox. Lens lets the group of the inbox read its files, and
+     * nobody else. Root writes as the owner of the inbox.
+     */
+    public static function isReadBy(string $inbox, array $writer, array $reader): bool
+    {
+        $stat = stat($inbox);
+
+        return in_array($writer['user'], [0, $reader['user']], true)
+            || (($stat['mode'] & 0020) !== 0 && in_array($stat['gid'], $writer['groups'], true) && in_array($stat['gid'], $reader['groups'], true));
     }
 
     /**

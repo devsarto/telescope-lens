@@ -95,7 +95,17 @@ final class Lensd
         $installed = stat($this->program());
 
         return $runs !== false && [$runs['dev'], $runs['ino']] === [$installed['dev'], $installed['ino']]
-            && Processes::words($process) === $this->command();
+            && Processes::words($process) === $this->command()
+            && $this->canReadInbox($process);
+    }
+
+    /** A process keeps the groups it began with. Without the one of the inbox it cannot read what the web server writes. */
+    private function canReadInbox(int $process): bool
+    {
+        $group = filegroup($this->inbox());
+
+        return in_array($group, Processes::rights($process)['groups'] ?? [], true)
+            || ! in_array($group, Processes::rights(getmypid())['groups'], true);
     }
 
     /** False: it still runs, for example because it belongs to another user. */

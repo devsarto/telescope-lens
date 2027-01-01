@@ -97,3 +97,18 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
       - run: sdk/laravel/tests/real-app/run.sh ${{ matrix.laravel }}
+
+  container:
+    name: Several users, small disks, no pcntl
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: sdk/laravel/tests/container/run.sh
