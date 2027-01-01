@@ -14,6 +14,7 @@ func TestSpeedOfSearch(t *testing.T) {
 		t.Skip("only when LENS_TEST_SPEED is set")
 	}
 	s := loggedIn(t)
+	s.latestTime, s.searchTime, s.idTime = latestTime, searchTime, idTime
 	now := time.Now()
 	fill(t, s.store, 200, 200_000, now)
 	if _, err := s.store.Exec(`WITH n (i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 20000)

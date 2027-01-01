@@ -125,7 +125,7 @@ type Search struct {
 	Words  db.Words // in its name, its path or its user
 	After  Position
 	Limit  int
-	Within time.Duration // less time than maxLooking, for a page that looks for several things; 0 is maxLooking
+	Within time.Duration
 }
 
 // Found is what Newest found.
@@ -137,17 +137,13 @@ type Found struct {
 }
 
 // Newest returns messages of one kind, the one that began last first. Nothing but the time has an index, so for a search
-// that finds little it would read everything there is: it stops after maxLooked messages or maxLooking.
+// that finds little it would read everything there is: it stops after maxLooked messages or some time.
 func (t *Trace) Newest(ctx context.Context, s Search) (f Found, err error) {
 	before, id := s.After.Time.UnixMilli(), s.After.ID
 	if s.After == (Position{}) {
 		before, id = math.MaxInt64, math.MaxInt64
 	}
-	stop := db.Stop{Found: s.Limit, Looked: t.maxLooked, Looking: t.maxLooking}
-	if s.Within > 0 {
-		stop.Looking = s.Within
-	}
-	found, err := db.Look(ctx, t.db, stop, func(rows *sql.Rows) (p Position, matches bool, err error) {
+	found, err := db.Look(ctx, t.db, db.Stop{Found: s.Limit, Looked: t.maxLooked, Looking: s.Within}, func(rows *sql.Rows) (p Position, matches bool, err error) {
 		var at int64
 		var name, path, user string
 		err = rows.Scan(&p.ID, &at, &matches, &name, &path, &user)

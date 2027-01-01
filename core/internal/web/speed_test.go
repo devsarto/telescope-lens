@@ -24,6 +24,7 @@ func TestSpeed(t *testing.T) {
 	}
 	const routes, requests = 200, 200_000
 	s := loggedIn(t)
+	s.latestTime = latestTime
 	now := time.Now()
 	fill(t, s.store, routes, requests, now)
 	var size int64
@@ -108,6 +109,7 @@ func TestSpeedOfTheLargest(t *testing.T) {
 		t.Skip("only when LENS_TEST_SPEED is set")
 	}
 	s := loggedIn(t)
+	s.latestTime = latestTime
 	for n := range 100 {
 		e := failedRequest()
 		e.ID, e.Time, e.Errors = fmt.Sprintf("%032x", n), e.Time-int64(n), nil

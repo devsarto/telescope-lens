@@ -281,7 +281,7 @@ func TestNewest(t *testing.T) {
 		"no result or error": {Search{Words: db.NewWords("failed")}, ""},
 		"as many as it asks": {Search{Limit: 4}, "full second first late"},
 	} {
-		test.search.Kind = event.Request
+		test.search.Kind, test.search.Within = event.Request, time.Hour
 		if test.search.Limit == 0 {
 			test.search.Limit = 10
 		}
@@ -291,7 +291,7 @@ func TestNewest(t *testing.T) {
 		}
 	}
 
-	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 1})
+	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 1, Within: time.Hour})
 	want := Summary{Position: Position{time.UnixMilli(50), 1}, MessageID: "full", Name: "GET /a", Path: "/a", Outcome: event.Failed, Status: 500, Ms: 84.5, User: "42", Queries: 17, Errors: 2, DetailsDropped: true}
 	if err != nil || len(f.List) != 1 || f.List[0] != want || f.Older != want.Position || f.Cut {
 		t.Errorf("got %+v %v, want %+v", f, err, want)
@@ -317,7 +317,7 @@ func TestNewestStopsAndGoesOn(t *testing.T) {
 	var got []string
 	parts, after := 0, Position{}
 	for {
-		f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Name: "rare", After: after, Limit: 2})
+		f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Name: "rare", After: after, Limit: 2, Within: time.Hour})
 		if err != nil || f.Looked > 7 || f.Cut != (f.Older != (Position{})) {
 			t.Fatalf("got %+v %v", f, err)
 		}
@@ -337,16 +337,10 @@ func TestNewestStopsAndGoesOn(t *testing.T) {
 // With very large messages the time ends a search. It still gets one message further each time.
 func TestNewestStopsAfterSomeTime(t *testing.T) {
 	tr, _ := setUp(t)
-	tr.maxLooking = 0
 	process(t, tr, event.Event{ID: "old", Kind: event.Request, Time: 1}, event.Event{ID: "new", Kind: event.Request, Time: 2})
 	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10})
 	if err != nil || f.ids() != "new" || !f.Cut || f.Looked != 1 {
 		t.Errorf("got %+v %v", f, err)
-	}
-	// A page can give it less time than it has itself.
-	tr.maxLooking = time.Hour
-	if f, err = tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10, Within: 1}); err != nil || f.Looked != 1 || !f.Cut {
-		t.Errorf("within no time: got %+v %v", f, err)
 	}
 	if f, err = tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10, After: f.Older}); err != nil || f.ids() != "old" || f.Cut {
 		t.Errorf("going on: got %+v %v", f, err)

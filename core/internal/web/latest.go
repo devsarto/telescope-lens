@@ -81,7 +81,7 @@ func (w *Web) listLatest(r *http.Request, s section) (view, error) {
 	}
 	text, _ := searchText(r)
 	address := func(name, only, after string) string { return withText(s.latest(name, only, after), text) }
-	search := trace.Search{Kind: s.Kind, Name: name, Failed: only == onlyFailed, Words: db.NewWords(text), After: trace.Position{Time: at, ID: id}, Limit: latestOnPage}
+	search := trace.Search{Kind: s.Kind, Name: name, Failed: only == onlyFailed, Words: db.NewWords(text), After: trace.Position{Time: at, ID: id}, Limit: latestOnPage, Within: w.latestTime}
 	if only == onlySlow {
 		search.FromMs = s.FromMs
 	}

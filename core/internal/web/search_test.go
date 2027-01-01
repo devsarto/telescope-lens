@@ -231,4 +231,6 @@ func TestTextInTheLatestGoesOn(t *testing.T) {
 	if got := s.shown(s.follow(path, "Look further back")); got != "rare" {
 		t.Errorf("going on leads to %q", got)
 	}
+	s.latestTime = 0
+	s.wantWords(path, "Looked at 1 requests", "Look further back")
 }
