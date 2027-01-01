@@ -27,9 +27,9 @@ func (p place) setRules(t *testing.T, id string, rules alert.Rules) {
 }
 
 // quietNow are quiet hours that began an hour ago and end in some hours, whatever the time is.
-func quietNow() alert.QuietHours {
+func quietNow() alert.Rules {
 	now := time.Now().UTC()
-	return alert.QuietHours{From: now.Add(-time.Hour).Format("15:04"), To: now.Add(5 * time.Hour).Format("15:04"), Zone: "UTC"}
+	return alert.Rules{Quiet: alert.QuietHours{From: now.Add(-time.Hour).Format("15:04"), To: now.Add(5 * time.Hour).Format("15:04")}, Zone: "UTC"}
 }
 
 // What was noted in quiet hours is there after each kill, and comes as one notice.
@@ -40,7 +40,9 @@ func TestKilledInQuietHours(t *testing.T) {
 	l := start(t, p)
 	l.waitForLog(t, "lensd started")
 	id := p.connect(t, "webhook", "hook", h.serve(t))
-	p.setRules(t, id, alert.Rules{Environments: []string{"production"}, Quiet: quietNow()})
+	rules := quietNow()
+	rules.Environments = []string{"production"}
+	p.setRules(t, id, rules)
 	for round := range rounds {
 		p.putError(t, newID(0, round), fmt.Sprint("Error", round))
 		if round%2 == 0 {

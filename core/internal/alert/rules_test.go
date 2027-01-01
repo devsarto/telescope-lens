@@ -34,7 +34,7 @@ func (x *test) at(day, clock string) {
 
 var (
 	berlin, _ = time.LoadLocation("Europe/Berlin")
-	night     = Rules{Quiet: QuietHours{From: "22:00", To: "08:00", Zone: "Europe/Berlin"}}
+	night     = Rules{Quiet: QuietHours{From: "22:00", To: "08:00"}, Zone: "Europe/Berlin"}
 )
 
 func TestWhatAConnectionHearsOf(t *testing.T) {
@@ -71,7 +71,7 @@ func TestWhatAConnectionHearsOf(t *testing.T) {
 
 // Such as one from before there were rules, or after a newer lensd.
 func TestWithoutRulesItHearsOfAll(t *testing.T) {
-	for _, row := range []any{nil, `{"news":"some","changed":1}`, `{"quiet":{"from":"22:00"}}`, `{"quiet":{"from":"22:00","to":"08:00","zone":"Moon/Crater"}}`, "{", 7, []byte{0xff}} {
+	for _, row := range []any{nil, `{"news":"some","changed":1}`, `{"quiet":{"from":"22:00"},"zone":"UTC"}`, `{"quiet":{"from":"22:00","to":"08:00"},"zone":"Moon/Crater"}`, "{", 7, []byte{0xff}} {
 		x := setUp(t)
 		if row != nil {
 			if _, err := x.db.Exec("INSERT INTO state VALUES (?, ?)", keyRules+x.id, row); err != nil {
@@ -137,7 +137,7 @@ func TestQuietHoursWhenTheClockChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := ""
-		if end := (QuietHours{test.from, test.to, "Europe/Berlin"}).time().end(now); !end.IsZero() {
+		if end := (Rules{Quiet: QuietHours{test.from, test.to}, Zone: "Europe/Berlin"}).quietTime().end(now); !end.IsZero() {
 			got = end.Format(time.RFC3339)
 		}
 		if got != test.end {
@@ -184,7 +184,7 @@ func TestNewRulesGiveWhatWaitsAnotherDay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		x := setUp(t)
 		x.service.answer = func(Notice) error { return errors.New("down") }
-		x.rule(Rules{Quiet: QuietHours{From: "00:00", To: "23:59", Zone: "Europe/Berlin"}})
+		x.rule(Rules{Quiet: QuietHours{From: "00:00", To: "23:59"}, Zone: "Europe/Berlin"})
 		x.at("2027-01-04", "12:00")
 		x.note(1, 1)
 		x.at("2027-01-08", "12:00")
@@ -264,7 +264,7 @@ func (x *test) row(key string) (row string) {
 
 func TestRulesThatAreRefused(t *testing.T) {
 	x := setUp(t)
-	quiet := func(from, to, zone string) Rules { return Rules{Quiet: QuietHours{from, to, zone}} }
+	quiet := func(from, to, zone string) Rules { return Rules{Quiet: QuietHours{from, to}, Zone: zone} }
 	in := func(names ...string) Rules { return Rules{Environments: names} }
 	for _, test := range []struct {
 		rules Rules
@@ -304,9 +304,9 @@ func TestTheSentence(t *testing.T) {
 		{Rules{}, "It hears of new issues and of those that came back, at any time."},
 		{Rules{News: NewOnly, Environments: []string{" production ", "", "Production", "qa"}},
 			"It hears of new issues only, in the environment production or qa or an unknown one, at any time."},
-		{Rules{News: BackOnly, Quiet: QuietHours{"9:00", "17:30", "Africa/Cairo"}},
+		{Rules{News: BackOnly, Quiet: QuietHours{"9:00", "17:30"}, Zone: "Africa/Cairo"},
 			"It hears of issues that came back only, but not from 09:00 to 17:30 (Africa/Cairo): what happens then comes as one message afterwards."},
-		{Rules{Environments: []string{" "}, Quiet: QuietHours{Zone: "UTC"}}, "It hears of new issues and of those that came back, at any time."},
+		{Rules{Environments: []string{" "}, Zone: "UTC"}, "It hears of new issues and of those that came back, at any time."},
 	} {
 		x.rule(test.rules)
 		if got := x.connections()[0].Hears(); got != test.want {
@@ -318,7 +318,7 @@ func TestTheSentence(t *testing.T) {
 // CI runs this also where the system has no time zones.
 func TestEveryZoneIsKnown(t *testing.T) {
 	for _, name := range Zones() {
-		if (QuietHours{"22:00", "08:00", name}).time().zone == nil {
+		if (Rules{Quiet: night.Quiet, Zone: name}).quietTime().zone == nil {
 			t.Errorf("%s is not known", name)
 		}
 	}
@@ -330,7 +330,7 @@ func TestEveryZoneIsKnown(t *testing.T) {
 func TestATestComesInQuietHours(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		x := setUp(t)
-		x.rule(Rules{News: BackOnly, Environments: []string{"qa"}, Quiet: night.Quiet})
+		x.rule(Rules{News: BackOnly, Environments: []string{"qa"}, Quiet: night.Quiet, Zone: night.Zone})
 		for _, test := range []struct{ clock, want string }{{"12:00", "nothing is wrong"}, {"23:00", "nothing is wrong. Quiet hours are on until 08:00, and only a test comes now"}} {
 			x.service.got = nil
 			x.at("2027-01-04", test.clock)

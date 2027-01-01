@@ -162,7 +162,7 @@ func (a *Alerts) show(ctx context.Context, c stored) (Connection, error) {
 	}
 	shown.Worked, shown.Failed, shown.Reason = timeOf(last.Worked), timeOf(last.Failed), last.Reason
 	shown.GivenUp, shown.Missed = last.GivenUp, last.Missed
-	shown.Rules, shown.RulesLost, shown.QuietUntil = c.rules.Rules, c.rules.lost, c.rules.Quiet.time().end(time.Now())
+	shown.Rules, shown.RulesLost, shown.QuietUntil = c.rules.Rules, c.rules.lost, c.rules.quietTime().end(time.Now())
 	shown.Waiting, err = readWaiting(ctx, a.db, c.ID)
 	return shown, err
 }
@@ -215,7 +215,7 @@ func (a *Alerts) Try(ctx context.Context, id string) error {
 		return err
 	}
 	message := "This is a test, nothing is wrong"
-	if end := c.rules.Quiet.time().end(time.Now()); !end.IsZero() {
+	if end := c.rules.quietTime().end(time.Now()); !end.IsZero() {
 		message += fmt.Sprintf(". Quiet hours are on until %s, and only a test comes now", end.Format(clockLayout))
 	}
 	err = channel.Send(ctx, Notice{Link: a.link(""), Issues: []Issue{{

@@ -32,7 +32,7 @@ func (f rulesForm) Zones() []choice {
 	for _, name := range alert.Zones() {
 		all = append(all, alert.Choice{Value: name, Label: strings.ReplaceAll(name, "_", " ")})
 	}
-	return options(f.Quiet.Zone, all...)
+	return options(f.Zone, all...)
 }
 
 func options(current string, all ...alert.Choice) []choice {
@@ -47,7 +47,8 @@ func givenRules(r *http.Request) alert.Rules {
 	return alert.Rules{
 		News:         alert.News(r.PostFormValue("news")),
 		Environments: strings.Split(r.PostFormValue("environments"), ","),
-		Quiet:        alert.QuietHours{From: r.PostFormValue("from"), To: r.PostFormValue("to"), Zone: r.PostFormValue("zone")},
+		Quiet:        alert.QuietHours{From: r.PostFormValue("from"), To: r.PostFormValue("to")},
+		Zone:         r.PostFormValue("zone"),
 	}
 }
 

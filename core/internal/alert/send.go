@@ -104,7 +104,7 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	if c.row != p.to { // what was changed may work, so it does not wait for the next try
 		*p = progress{to: c.row}
 	}
-	if now.Before(p.next) || c.rules.Quiet.time().at(now) {
+	if now.Before(p.next) || c.rules.quietTime().at(now) {
 		return nil
 	}
 	notes, err := a.waiting(ctx, c)
@@ -208,7 +208,7 @@ func (a *Alerts) failed(now time.Time, c stored, p *progress, notes []note, reas
 	p.failures++
 	p.next = now.Add(pause)
 
-	tooOld := c.rules.Quiet.time().before(now, giveUpAfter) // waiting through quiet hours is no failure
+	tooOld := c.rules.quietTime().before(now, giveUpAfter) // waiting through quiet hours is no failure
 	for _, n := range notes {
 		if !time.UnixMilli(max(n.Since, c.rules.Changed)).After(tooOld) {
 			hopeless = append(hopeless, n)

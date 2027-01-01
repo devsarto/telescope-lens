@@ -18,6 +18,7 @@ type Rules struct {
 	News         News       `json:"news,omitzero"`
 	Environments []string   `json:"environments,omitempty"` // such as production; empty: all
 	Quiet        QuietHours `json:"quiet,omitzero"`
+	Zone         string     `json:"zone,omitzero"` // of the quiet hours, one of Zones; empty without them
 }
 
 // News is which issues are told.
@@ -29,12 +30,11 @@ const (
 	BackOnly News = "back"
 )
 
-// QuietHours are from one time of the day to another, by the clock on the wall there. They can go over midnight. What
+// QuietHours are from one time of the day to another, by the clock on the wall. They can go over midnight. What
 // happens in them waits.
 type QuietHours struct {
 	From string `json:"from,omitzero"` // such as 22:00; empty: there are none
 	To   string `json:"to,omitzero"`
-	Zone string `json:"zone,omitzero"` // one of Zones
 }
 
 // storedRules are beside the connection and not in it, so that new rules say nothing about how sending went, and are
@@ -100,15 +100,24 @@ func (r Rules) checked() (Rules, error) {
 		return r, fmt.Errorf("these are more than %d environments", maxEnvironments)
 	}
 	r.Environments = environments
-	var err error
-	r.Quiet, err = r.Quiet.checked()
-	return r, err
+	if r.Quiet == (QuietHours{}) {
+		r.Zone = ""
+		return r, nil
+	}
+	quiet, err := r.Quiet.checked()
+	switch {
+	case err != nil:
+		return r, err
+	case r.Zone == "":
+		return r, errors.New("choose the time zone of the quiet hours")
+	case !slices.Contains(Zones(), r.Zone):
+		return r, errors.New("this time zone is not known")
+	}
+	r.Quiet = quiet
+	return r, nil
 }
 
 func (q QuietHours) checked() (QuietHours, error) {
-	if q.From == "" && q.To == "" {
-		return QuietHours{}, nil
-	}
 	from, wrongFrom := time.Parse(clockLayout, q.From)
 	to, wrongTo := time.Parse(clockLayout, q.To)
 	switch {
@@ -118,12 +127,8 @@ func (q QuietHours) checked() (QuietHours, error) {
 		return q, errors.New("the times of the quiet hours must be from 00:00 to 23:59")
 	case from.Equal(to):
 		return q, errors.New("the quiet hours begin and end at the same time")
-	case q.Zone == "":
-		return q, errors.New("choose the time zone of the quiet hours")
-	case !slices.Contains(Zones(), q.Zone):
-		return q, errors.New("this time zone is not known")
 	}
-	return QuietHours{From: from.Format(clockLayout), To: to.Format(clockLayout), Zone: q.Zone}, nil
+	return QuietHours{From: from.Format(clockLayout), To: to.Format(clockLayout)}, nil
 }
 
 // hears says whether an issue is told. One that does not say its environment is: nobody would know that it was left out.
@@ -158,7 +163,7 @@ func (r Rules) Sentence() string {
 	if r.Quiet == (QuietHours{}) {
 		return text + ", at any time."
 	}
-	return text + fmt.Sprintf(", but not from %s to %s (%s): what happens then comes as one message afterwards.", r.Quiet.From, r.Quiet.To, r.Quiet.Zone)
+	return text + fmt.Sprintf(", but not from %s to %s (%s): what happens then comes as one message afterwards.", r.Quiet.From, r.Quiet.To, r.Zone)
 }
 
 // quietTime is QuietHours to count with.
@@ -167,10 +172,13 @@ type quietTime struct {
 	zone     *time.Location // nil: there are no quiet hours
 }
 
-func (q QuietHours) time() quietTime {
-	from, wrongFrom := time.Parse(clockLayout, q.From)
-	to, wrongTo := time.Parse(clockLayout, q.To)
-	zone, wrongZone := time.LoadLocation(q.Zone)
+func (r Rules) quietTime() quietTime {
+	if r.Quiet == (QuietHours{}) {
+		return quietTime{}
+	}
+	from, wrongFrom := time.Parse(clockLayout, r.Quiet.From)
+	to, wrongTo := time.Parse(clockLayout, r.Quiet.To)
+	zone, wrongZone := time.LoadLocation(r.Zone)
 	if errors.Join(wrongFrom, wrongTo, wrongZone) != nil {
 		return quietTime{}
 	}
