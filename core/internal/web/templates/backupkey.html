@@ -1,0 +1,11 @@
+{{define "content"}}{{with .Data}}
+<div class="empty">
+  <h1>Keep this recovery key now</h1>
+  <p>The storage works, and it is saved. This is the key that opens the copies. <b>It is shown only now</b>, and not when you load this page again.</p>
+  <pre class="command recovery" tabindex="0">{{.Recovery}}</pre>
+  {{if .Replaced}}<p>It takes the place of the one from before, which opens nothing now: there is no copy in that folder. Throw that one away.</p>{{end}}
+  <p>Put it in a password manager or on paper, and not on this server. Keep there too what opens the storage: its address, region, bucket, folder, key id and secret. When the server is lost, that is all you need. Without this key nobody can open a copy, you neither.</p>
+  {{if .Plan.At}}<p>From now on a copy is made each day at {{.Plan.At}} ({{.Plan.Zone}}), and the newest {{.Plan.Keep}} are kept. You can change both on the next page, and make the first copy there now.</p>{{end}}
+  <p><a class="button main" href="/backup">I have kept it</a></p>
+</div>
+{{end}}{{end}}

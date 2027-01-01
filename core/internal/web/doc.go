@@ -28,6 +28,10 @@
 // tasks.go is the button on the page of an issue that has a task made in such as Jira. It waits as a test does, and
 // has limits as a test has. What came of it is in the database, so everybody sees it.
 //
+// backup.go is the page of the backup. What it shows comes from backup.Look, which does not ask the storage. Only the form
+// that sets one up waits, as a test of a connection does. Its answer has the recovery key, the only time it is shown, and is
+// given to the browser that sent the form or to nobody. No secret that was typed goes back, in whatever field it was.
+//
 // It reads through connections of its own, so that a slow page does not hold up storing, and each session has a number of
 // pages in a minute: storing and pages share one processor core. Only a login, a logout,
 // a new password, and what somebody changes write, through the one connection that everything is written with.

@@ -1,0 +1,91 @@
+{{define "content"}}{{with .Data}}
+<div class="head"><h1>Backup</h1></div>
+{{if not .IsSet}}
+<p class="help">Lens can put a copy of everything it has in a storage each night: issues, numbers, users and connections. The copy is encrypted. When this server is lost, a new one goes on from it.</p>
+<ol class="help steps-to">
+  <li>Rent a storage that speaks S3. One that you run on this server or in a private network, such as Garage or MinIO, has to be set up with the command <code class="code">lensd backup set</code>: this page refuses such an address.</li>
+  <li>Make a bucket there, and a key that may list, read, write and delete files in it.</li>
+  <li>Fill in the form. Lens writes, reads and deletes a small file to try it.</li>
+  <li>Then you see the recovery key, once. Keep it: without it nobody can open a copy.</li>
+</ol>
+{{template "storage form" .Storage}}
+{{else}}
+{{if eq .Saved "storage"}}<div class="notice good" role="status"><p><b>The storage works, and it is saved.</b> A small file was written, read and deleted. The recovery key stays the one from before.</p></div>
+{{else if eq .Saved "plan"}}<div class="notice good" role="status"><p><b>It is saved.</b> It counts from now on.</p></div>{{end}}
+{{if .Restored}}<div class="notice bad" role="alert">
+  <p><b>No copies are made yet.</b> This Lens was restored from a copy, and the server from before could still write its copies to the folder “{{.Place.Folder}}”. Two servers must not share one.</p>
+  <p>If the old server is gone, go on in that folder. If it still runs, enter another folder below.</p>
+  <form class="actions" method="post" action="/backup/go-on"><button>The old server is gone: go on in this folder</button></form>
+</div>{{end}}
+{{with .Problem}}<div class="notice bad" role="alert"><p><b>No copy can be made.</b> {{sentence .}} You can do that below.</p></div>{{end}}
+{{if .NoPlan}}<div class="notice bad" role="alert"><p><b>No copy is made by itself.</b> Nobody has said when, or that cannot be read any more. Choose it below.</p></div>{{end}}
+
+<div class="state">
+  {{if not .Making.IsZero}}<p role="status"><b>A copy is being made</b> since {{clock .Making}}. This page does not wait for it. <a href="/backup">Look again</a></p>
+  {{else if not .Busy.IsZero}}<p role="status"><b class="wrong">No copy was begun at {{clock .Busy}}.</b> A command on the server was making one or setting up the storage then. Try again when it is done.</p>{{end}}
+  {{if .Good.Name}}<p><b class="right">Last good copy:</b> {{template "when" .Good.Time}}, on {{exact .Good.Time}}, {{size .Good.Size}}. What arrived was compared with what was sent.</p>
+  {{else}}<p><b>No good copy was noted here yet.</b>{{if .Copies}} The copies below were made before Lens noted that, or by the server before this one. The next one is checked and noted.{{end}}</p>{{end}}
+  {{if not .Failed.IsZero}}<p><b class="wrong">The last try did not work.</b> {{sentence .Reason}} That was {{template "when" .Failed}}.{{if gt .Tries 1}} {{.Tries}} tries were made this night.{{end}}</p>
+  {{else if not .Cut.IsZero}}<p><b class="wrong">The last try did not end.</b> It began {{template "when" .Cut}}, and then lensd was ended.</p>{{end}}
+  {{if .Next}}<p><b>Next copy:</b> {{.Next}}.</p>{{else if not (or .Restored .NoPlan)}}<p>No copy is made by itself, because no time is chosen below.</p>{{end}}
+  {{if .Deleted}}<p>After the last good copy {{if eq .Deleted 1}}1 old one was{{else}}{{.Deleted}} old ones were{{end}} deleted. The log of lensd has the names.</p>{{end}}
+  {{with .NotDeleted}}<p><b class="wrong">Old copies are still there.</b> {{sentence .}} The next good copy tries again. Until then they can cost money.</p>{{end}}
+</div>
+{{if not (or .Restored .Problem)}}
+<form class="now" method="post" action="/backup/now"><button class="main">Make a copy now</button></form>
+{{if not .NoPlan}}<p class="plain">It counts like any other: when there are more than {{.Plan.Keep}}, the oldest goes. So {{.Plan.Keep}} by hand push out all those of the nights before.</p>{{end}}{{end}}
+
+<section class="part">
+  <h2>Copies in the storage</h2>
+  {{with .ReadError}}<p><b class="wrong">The storage did not give its list.</b> {{sentence .}}</p>{{end}}
+  {{if .Problem}}<p>Lens cannot read the list without these settings.</p>
+  {{else if .Read.IsZero}}{{if not .ReadError}}<p>Lens is reading the list. <a href="/backup">Look again</a> in a moment.</p>{{end}}
+  {{else if not .Copies}}<p class="plain">There are none. That was so {{template "when" .Read}}.</p>
+  {{else}}<p class="plain">{{if eq (len .Copies) 1}}1 copy{{else}}{{len .Copies}} copies{{end}}, as the storage listed them {{template "when" .Read}}.</p>
+  <table class="data copies">
+    <thead><tr><th scope="col">Made</th><th scope="col">Size</th></tr></thead>
+    <tbody>{{range .Shown}}<tr>
+      <td><time datetime="{{iso .Time}}">{{exact .Time}}</time>{{if .IsGood}} <span class="mark">last good copy</span>{{end}}{{if .IsUnchecked}} <span class="mark back" title="lensd was ended, or the line broke, before it was checked. It goes after the next good copy.">never checked</span>{{end}}{{if .IsAhead}} <span class="mark back" title="It is not counted and not deleted because of its time. Delete it in the storage when you do not need it.">from a wrong clock</span>{{end}}<bdi class="code name">{{.Name}}</bdi></td>
+      <td>{{size .Size}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  {{with .More}}<p class="plain">And {{.}} older.</p>{{end}}{{end}}
+  <p class="plain">A new server gets one of these with the command <code class="code">lensd restore</code>. It asks for the storage and for the recovery key.</p>
+</section>
+
+<section class="part" id="plan">
+  <h2>When, and how many</h2>
+  <form class="form" method="post" action="/backup/plan#plan">
+    {{with .Form}}{{with .Problem}}<div class="notice bad" id="problem" role="alert"><p><b>Nothing was saved.</b> {{sentence .}}</p></div>{{end}}
+    <label for="at">Make a copy each day at</label>
+    <input id="at" name="at" type="time" value="{{.At}}" aria-describedby="about-at">
+    <p class="note" id="about-at">Choose an hour when few people use your application: the disk has more to do then. When lensd does not run at that time, it makes the copy after its next start. Empty means no copy by itself.</p>
+    <label for="zone">Time zone</label>
+    <select id="zone" name="zone">{{range .Zones}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    <label for="keep">How many copies are kept</label>
+    <input id="keep" name="keep" type="number" min="1" max="10000" required value="{{.Keep}}" aria-describedby="about-keep">{{end}}
+    {{if .Plan.KeepAll}}<p class="note">This Lens was restored. When the storage has more than that, the next good copy raises this number, so that none of them goes.</p>{{end}}
+    <p class="note" id="about-keep">Older ones are deleted only after a new copy was made and checked. 14 gives you two weeks to notice that something went wrong.</p>
+    <p class="actions"><button>Save</button></p>
+  </form>
+</section>
+
+<section class="part" id="storage">
+  <h2>Storage</h2>
+  {{if .Place.Unprotected}}<p><b class="wrong">The address begins with http://.</b> The copies are encrypted and the secret is not sent, but anybody on the way can see when copies are made, and replace or delete them. Use https:// when the storage has it.</p>{{end}}
+  <p>In another folder or bucket the copies begin anew. Those in the old place stay there, and nobody deletes them.</p>
+  {{template "storage form" .Storage}}
+  <p><b>You do not have the recovery key?</b> Then nobody can open the copies when this server is lost. {{if and (not .Copies) (not .Read.IsZero)}}There are none yet: send the form above again with the same folder, and you get a new key. Otherwise run{{else}}Run{{end}} <code class="code">lensd backup remove</code> on the server, and set the storage up again here with another folder. That makes a new key.</p>
+</section>
+{{end}}
+{{end}}{{end}}
+
+{{define "storage form"}}<p class="plain">Each Lens needs a folder of its own, a clone of this server too: two in one folder delete each other’s copies.</p>
+<form class="form" method="post" action="/backup/storage#storage">
+  {{with .Problem}}<div class="notice bad" role="alert"><p><b>Nothing was saved.</b> {{sentence .}}</p></div>{{end}}
+  {{range .Fields}}<label for="storage-{{.Name}}">{{.Label}}</label>
+  <input id="storage-{{.Name}}" name="{{.Name}}"{{if .Secret}} type="password" autocomplete="new-password" required{{else}} value="{{.Value}}" autocomplete="off"{{end}} spellcheck="false" autocapitalize="none"{{if .Note}} aria-describedby="about-storage-{{.Name}}"{{end}}>
+  {{if .Note}}<p class="note" id="about-storage-{{.Name}}">{{.Note}}</p>{{end}}{{end}}
+  <p class="actions"><button>Try it and save</button></p>
+  <p class="plain">This waits up to 15 seconds for the storage.</p>
+</form>{{end}}

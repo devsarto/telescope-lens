@@ -72,6 +72,14 @@ func number(n int64) string {
 	return digits
 }
 
+// size is that of a file.
+func size(bytes int64) string {
+	if bytes < 1<<20 {
+		return fmt.Sprintf("%d KB", (bytes+1023)>>10)
+	}
+	return fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
+}
+
 // count is such as "1 request" and "2 requests".
 func count(n int64, one string) string {
 	if n != 1 {

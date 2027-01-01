@@ -1,6 +1,6 @@
 // Command lensd is the core of Lens: it reads the messages an application leaves in a local folder,
 // and those browsers send when that is turned on, stores them in its own SQLite file, and shows them on its dashboard.
-// It can tell Slack and others about new issues, and have tasks made in Jira and ClickUp.
+// It can tell Slack and others about new issues, have tasks made in Jira and ClickUp, and make a copy of its file each night.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
 // what it inherits, its limits, its locks, its log, its status page and the commands: to add users and connections, to
@@ -20,6 +20,7 @@ import (
 	"syscall"
 
 	"lensd/internal/alert"
+	"lensd/internal/backup"
 	"lensd/internal/clean"
 	"lensd/internal/connect/clickup"
 	"lensd/internal/connect/jira"
@@ -117,7 +118,9 @@ func run(s settings, log *slog.Logger) error {
 	box := inbox.New(s.inbox, store, log)
 	maps := sourcemap.New(sourcemap.Beside(s.database), log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: readMapped(maps), WhenSkipped: sentry.StopSending}, store, log)
-	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser(), Alerts: telling},
+	backups := backup.New(store, s.database, (s.reserveMB+moreForBackup)<<20)
+	backups.Log = log
+	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser(), Alerts: telling, Backups: backups},
 		reader, store, log)
 	sources := []intake.Source{box, remote}
 
@@ -128,6 +131,7 @@ func run(s settings, log *slog.Logger) error {
 	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
 	running.Go(func() { cleaner.Run(ctx) })
 	running.Go(func() { alerts.Run(ctx) })
+	running.Go(func() { backups.Run(ctx) })
 	running.Go(func() { maps.Run(ctx) })
 	running.Go(func() {
 		serveStatus(ctx, s.port, log, statusPage{file: file, pipe: pipe,

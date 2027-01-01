@@ -14,10 +14,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// maxAnswer is far more than a page of a list has.
-const maxAnswer = 16 << 20
+// maxAnswer is more than a page of a list has: 1,000 names of 1,024 bytes. In memory it becomes several times as much.
+const maxAnswer = 2 << 20
 
 // File is one in the folder.
 type File struct {
@@ -28,7 +29,10 @@ type File struct {
 // mostPages is for a storage that never comes to an end. A page has 1,000 files mostly.
 const mostPages = 100
 
-// List gives the files whose name begins with a text, in the order of their names.
+const mostFiles = mostPages * 1000
+
+// List gives the files whose name begins with a text, in the order of their names: all of them or an error, because who
+// deletes old files must not take a part for the whole.
 func (s *Storage) List(ctx context.Context, begin string) ([]File, error) {
 	folder := s.place.Folder + "/"
 	var files []File
@@ -53,8 +57,14 @@ func (s *Storage) List(ctx context.Context, begin string) ([]File, error) {
 		for _, found := range page.Contents {
 			files = append(files, File{Name: strings.TrimPrefix(found.Key, folder), Size: found.Size})
 		}
-		if !page.IsTruncated || page.NextContinuationToken == "" || page.NextContinuationToken == next {
+		if len(files) > mostFiles {
+			break
+		}
+		if !page.IsTruncated {
 			return files, nil
+		}
+		if page.NextContinuationToken == "" || page.NextContinuationToken == next {
+			return nil, errors.New("the storage has more files than it lists, and does not say how to get the rest")
 		}
 		next = page.NextContinuationToken
 	}
@@ -97,7 +107,10 @@ func (s *Storage) Try(ctx context.Context) error {
 		return err
 	}
 	err := once.tryRest(ctx, name, text)
-	return errors.Join(err, once.Delete(context.WithoutCancel(ctx), name))
+	// Also when the time is over, but somebody can be waiting for the answer.
+	deleting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	return errors.Join(err, once.Delete(deleting, name))
 }
 
 func (s *Storage) tryRest(ctx context.Context, name string, text []byte) error {

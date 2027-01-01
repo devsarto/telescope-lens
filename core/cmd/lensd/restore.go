@@ -82,22 +82,25 @@ func restoreCommand(words []string, in *os.File, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "Restoring %s\n", chosen.Name)
-	if err := source.Restore(ctx, chosen.Name, path, *reserve<<20, endSessions); err != nil {
+	if err := source.Restore(ctx, chosen.Name, path, *reserve<<20, makeReady); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, `Restored and checked: %s, as it was on %s. Start lensd now.
 Everybody has to log in again. The passwords are those of that time: when you restore because somebody knew one, change it
 now with "lensd user".
+No copies are made until you say where they go, on the page Backup or with "lensd backup set": the same folder when the
+server from before is gone, and another one when it still runs.
 `, path, chosen.Time.Format("2006-01-02 at 15:04 UTC"))
 	return nil
 }
 
-func endSessions(ctx context.Context, database string) error {
+// makeReady takes out of a copy what must not come back.
+func makeReady(ctx context.Context, database string) error {
 	store, err := db.Open(database)
 	if err != nil {
 		return err
 	}
-	return errors.Join(web.EndSessions(ctx, store), store.Close())
+	return errors.Join(web.EndSessions(ctx, store), backup.HoldBack(ctx, store), store.Close())
 }
 
 func choose(copies []backup.Copy, name string) (backup.Copy, error) {

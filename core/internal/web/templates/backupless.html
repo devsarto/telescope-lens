@@ -1,0 +1,12 @@
+{{define "content"}}{{with .Data}}
+<div class="empty">
+  <h1>Keep only {{.Keep}}?</h1>
+  {{if .Unknown}}<p>The storage has not given its list yet, so Lens cannot say how many copies go. <b>All but the newest {{.Keep}} are deleted</b> after the next good copy.</p>
+  {{else}}<p>There {{if eq .There 1}}is 1 copy{{else}}are {{.There}} copies{{end}} in the storage. <b>{{if eq .Going 1}}The oldest one is deleted{{else}}The oldest {{.Going}} are deleted{{end}}</b> after the next good copy.</p>{{end}}
+  <p>Nobody can bring them back. Nothing is deleted before a new copy was made and checked.</p>
+  <form class="actions" method="post" action="/backup/plan">
+    <input type="hidden" name="at" value="{{.At}}"><input type="hidden" name="zone" value="{{.Zone}}"><input type="hidden" name="keep" value="{{.Keep}}"><input type="hidden" name="sure" value="{{.Keep}}">
+    <button class="danger">Keep only {{.Keep}}</button> <a class="button" href="/backup#plan">Change nothing</a>
+  </form>
+</div>
+{{end}}{{end}}

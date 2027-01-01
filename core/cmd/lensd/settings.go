@@ -33,6 +33,9 @@ type settings struct {
 // nothing left even deleting fails.
 const minReserveMB = 16
 
+// moreForBackup is how much more must stay free while a copy is made, in MB: storing waits when the reserve is touched.
+const moreForBackup = 100
+
 const defaultDatabase = "storage/lens/lens.sqlite"
 
 // minMaxDBMB: up to 32 MB of it are kept free, for the next batch and so that old data is not deleted all the time.
