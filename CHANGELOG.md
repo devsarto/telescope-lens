@@ -7,6 +7,7 @@
 ### Added
 
 - The Laravel SDK records requests and errors, on Laravel 11, 12 and 13. There is no program to read them yet.
+- Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
 
 ### Removed
 

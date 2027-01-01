@@ -21,6 +21,17 @@ final class Work
     /** @var list<array{type: string, at: float, ms: float, of: string|int}> "of" is a key of the lists above, or a text */
     private array $steps = [];
 
+    /** @var array<string, array{n: int, sent: int, failed: int, ms: float}> by notification and channel. Each is one step */
+    private array $notifications = [];
+
+    /** What happens too often for a step each, by the name of its fact: see CacheUse. A 0 is not sent. */
+    public array $totals = ['cache_hits' => 0, 'cache_misses' => 0, 'cache_writes' => 0, 'cache_deletes' => 0];
+
+    public int $cacheReads = 0;
+
+    /** @var array<string, true> read from the cache by Laravel itself, and not counted */
+    public array $keysOfLaravel = [];
+
     private int $errorCount = 0;
 
     /** Whether something is missing. */
@@ -48,6 +59,27 @@ final class Work
         }
         $this->trim($this->errors, Message::MAX_ERRORS);
         $this->isCut = $this->isCut || $isCut;
+    }
+
+    /** One receiver more, see Notifications. */
+    public function notification(string $what): void
+    {
+        if (! isset($this->notifications[$what])) {
+            $this->notifications[$what] = ['n' => 0, 'sent' => 0, 'failed' => 0, 'ms' => 0.0];
+            $this->step('notification', $what);
+        }
+        $this->notifications[$what]['n']++;
+    }
+
+    public function notified(string $what, bool $isFailed, float $ms): void
+    {
+        $this->notifications[$what][$isFailed ? 'failed' : 'sent']++;
+        $this->notifications[$what]['ms'] += $ms;
+    }
+
+    public static function receivers(int $n): string
+    {
+        return $n === 1 ? '1 receiver' : "{$n} receivers";
     }
 
     public function step(string $type, string|int $of, float $ms = 0): void
@@ -83,6 +115,10 @@ final class Work
 
         $timeline = [];
         foreach ($this->steps as $step) {
+            if ($step['type'] === 'notification') {
+                $sent = $this->notifications[$step['of']];
+                $step = ['of' => self::notificationText($step['of'], $sent), 'ms' => $sent['ms']] + $step;
+            }
             $entry = ['type' => $step['type'], 'at' => $step['at'] - $this->startedAt * 1000, 'ms' => $step['ms']];
             // -1, of one that is gone: Message leaves the step out and says so.
             $timeline[] = $entry + (isset($places[$step['type']])
@@ -90,13 +126,25 @@ final class Work
                 : ['text' => Sql::message((string) $step['of'])]);
         }
 
-        return $this->about + [
+        return ['facts' => ($this->about['facts'] ?? []) + array_filter($this->totals)] + $this->about + [
             'time'            => (int) ($this->startedAt * 1000),
             'queries'         => array_values($queries),
             'errors'          => array_values($errors),
             'timeline'        => $timeline,
             'details_dropped' => $isCut,
         ];
+    }
+
+    private static function notificationText(string $what, array $sent): string
+    {
+        $problems = [];
+        foreach (['failed' => $sent['failed'], 'not sent' => $sent['n'] - $sent['sent'] - $sent['failed']] as $how => $n) {
+            if ($n > 0) {
+                $problems[] = $sent['n'] === 1 ? $how : "{$n} {$how}";
+            }
+        }
+
+        return "{$what} to " . self::receivers($sent['n']) . ($problems === [] ? '' : ' (' . implode(', ', $problems) . ')');
     }
 
     private static function cut(string $text): string
