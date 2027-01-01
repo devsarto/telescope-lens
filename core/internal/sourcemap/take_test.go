@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	hashed  = "https://shop.example.com/build/assets/app-Czouq0r6.js"
+	hashed  = "https://shop.example.com/build/assets/app-Cz0uq0r6.js"
 	plainJS = "https://shop.example.com/build/app.js"
 )
 
@@ -35,7 +35,7 @@ func withoutSource(t testing.TB, line int) string {
 }
 
 func TestTakenMapsAreUsed(t *testing.T) {
-	maps, build := t.TempDir(), builtAs(t, "assets/app-Czouq0r6.js", 3)
+	maps, build := t.TempDir(), builtAs(t, "assets/app-Cz0uq0r6.js", 3)
 	m := newMaps(t, maps)
 	if got := placeOf(m, errorAt(hashed, 1, 22)); got != "none" {
 		t.Errorf("before: %s", got)
@@ -59,7 +59,7 @@ func TestWhichMapFits(t *testing.T) {
 		release string
 		debugID string
 	}
-	withHash, without := "assets/app-Czouq0r6.js", "app.js"
+	withHash, without := "assets/app-Cz0uq0r6.js", "app.js"
 	for name, c := range map[string]struct {
 		taken                     []one
 		address, release, debugID string
@@ -67,11 +67,11 @@ func TestWhichMapFits(t *testing.T) {
 	}{
 		"a hash": {[]one{{withHash, 3, "", ""}}, hashed, "", "", "3"},
 		"a hash, in the build of another release": {[]one{{withHash, 3, "1", ""}}, hashed, "2", "", "3"},
-		"a hash, on a server for files":           {[]one{{withHash, 3, "", ""}}, "https://cdn.example.com/x/app-Czouq0r6.js", "", "", "3"},
+		"a hash, on a server for files":           {[]one{{withHash, 3, "", ""}}, "https://cdn.example.com/x/app-Cz0uq0r6.js", "", "", "3"},
 		"a hash, the same in two builds":          {[]one{{withHash, 3, "1", ""}, {withHash, 3, "2", ""}}, hashed, "", "", "3"},
 		"a hash, but two scripts have it":         {[]one{{withHash, 3, "", ""}, {withHash, 4, "", ""}}, hashed, "", "", "unsure"},
 		"two scripts with a hash, and a release":  {[]one{{withHash, 3, "1", ""}, {withHash, 4, "2", ""}}, hashed, "1", "", "3"},
-		"another hash":                            {[]one{{withHash, 3, "1", ""}}, "https://shop.example.com/build/assets/app-Xzouq0r6.js", "1", "", "none"},
+		"another hash":                            {[]one{{withHash, 3, "1", ""}}, "https://shop.example.com/build/assets/app-Xz0uq0r6.js", "1", "", "none"},
 		"no hash and no release":                  {[]one{{without, 3, "", ""}}, plainJS, "", "", "unsure"},
 		"only the page has a release":             {[]one{{without, 3, "", ""}}, plainJS, "1", "", "unsure"},
 		"only the map has a release":              {[]one{{without, 3, "1", ""}}, plainJS, "", "", "unsure"},
@@ -84,6 +84,10 @@ func TestWhichMapFits(t *testing.T) {
 		"another debug id, and a hash":            {[]one{{withHash, 3, "1", id}}, hashed, "1", otherID, "unsure"},
 		"a debug id that only the browser has":    {[]one{{withHash, 3, "", ""}}, hashed, "", id, "3"},
 		"an address that is written otherwise":    {[]one{{"my app/app.js", 3, "1", ""}}, "https://shop.example.com/build/my%20app/app.js", "1", "", "3"},
+		"the same release, on another host":       {[]one{{without, 3, "1", ""}}, "https://ads.example.net/build/app.js", "1", "", "unsure"},
+		"the same release, in an extension":       {[]one{{without, 3, "1", ""}}, "chrome-extension://abcdef/build/app.js", "1", "", "unsure"},
+		"the same release, nearer to the root":    {[]one{{"admin/main.js", 3, "1", ""}}, "https://shop.example.com/main.js", "1", "", "unsure"},
+		"the same release, below another folder":  {[]one{{without, 3, "1", ""}}, "https://shop.example.com/v1/build/app.js", "1", "", "unsure"},
 		"no script":                               {[]one{{without, 3, "1", ""}}, "https://shop.example.com/checkout", "1", "", "https://shop.example.com/checkout:1:22 t"},
 		"a path out of the folder":                {[]one{{without, 3, "1", ""}}, "https://shop.example.com/../../etc/passwd.js", "1", "", "none"},
 	} {
@@ -114,11 +118,11 @@ func TestWhichMapFits(t *testing.T) {
 // The script that the browser ran can be another one than the map is for, whatever its name says.
 func TestPlaceThatTheScriptDoesNotHave(t *testing.T) {
 	maps := t.TempDir()
-	take(t, maps, usual, builtAs(t, "assets/app-Czouq0r6.js", 3))
+	take(t, maps, usual, builtAs(t, "assets/app-Cz0uq0r6.js", 3))
 	for _, c := range []struct {
 		line, column int
 		want         string
-	}{{1, 22, "src/pay.js:3:5 pay"}, {1, 1000, "unsure"}, {2, 1, "unsure"}, {0, 0, "unsure"}, {1, 0, "unsure"}, {1, 1, "src/pay.js:2:8 "}, {1, 21, "src/pay.js:2:17 pay"}} {
+	}{{1, 22, "src/pay.js:3:5 pay"}, {1, 1000, "outside"}, {2, 1, "outside"}, {0, 0, "outside"}, {1, 0, "outside"}, {1, 1, "src/pay.js:2:8 "}, {1, 21, "src/pay.js:2:17 pay"}} {
 		if got := placeOf(newMaps(t, maps), errorAt(hashed, c.line, c.column)); got != c.want {
 			t.Errorf("%d:%d: got %s, want %s", c.line, c.column, got, c.want)
 		}
@@ -130,21 +134,21 @@ func TestWhatAnErrorGets(t *testing.T) {
 	library := smallMap(3, map[string]any{"sources": []string{"../node_modules/table/index.js"}})
 	nowhere := smallMap(3, map[string]any{"mappings": "A"})
 	take(t, maps, usual, put(t, t.TempDir(), map[string]string{
-		"app-Czouq0r6.js": smallScript, "app-Czouq0r6.js.map": smallMap(3, nil),
-		"vendor-Dzouq0r6.js": smallScript, "vendor-Dzouq0r6.js.map": library,
-		"run-Ezouq0r6.js": smallScript, "run-Ezouq0r6.js.map": nowhere}))
+		"app-Cz0uq0r6.js": smallScript, "app-Cz0uq0r6.js.map": smallMap(3, nil),
+		"vendor-Dz0uq0r6.js": smallScript, "vendor-Dz0uq0r6.js.map": library,
+		"run-Ez0uq0r6.js": smallScript, "run-Ez0uq0r6.js.map": nowhere}))
 	frame := func(name string) event.Frame {
 		return event.Frame{File: "https://shop.example.com/" + name, Line: 1, Column: 22, Function: "t", InApp: true}
 	}
 	e := event.Event{Errors: []event.Error{
-		{Frames: []event.Frame{frame("vendor-Dzouq0r6.js"), frame("run-Ezouq0r6.js"), frame("app-Czouq0r6.js"), frame("app-Czouq0r6.js"), frame("other.js")}},
-		{Frames: []event.Frame{frame("app-Czouq0r6.js")}, Cause: true}}}
+		{Frames: []event.Frame{frame("vendor-Dz0uq0r6.js"), frame("run-Ez0uq0r6.js"), frame("app-Cz0uq0r6.js"), frame("app-Cz0uq0r6.js"), frame("other.js")}},
+		{Frames: []event.Frame{frame("app-Cz0uq0r6.js")}, Cause: true}}}
 	newMaps(t, maps).Apply(&e)
 	code := "// more\nexport function pay() {\n    throw Error('no');\n}"
 	own := event.Frame{File: "src/pay.js", Line: 3, Column: 5, Function: "pay", InApp: true}
 	ownWithCode := own
 	ownWithCode.Code, ownWithCode.CodeFrom = code, 1
-	made, other := frame("run-Ezouq0r6.js"), frame("other.js")
+	made, other := frame("run-Ez0uq0r6.js"), frame("other.js")
 	made.NoMap, made.InApp, other.NoMap = event.MapHasNoPlace, false, event.NoMapThere
 	want := []event.Frame{{File: "node_modules/table/index.js", Line: 3, Column: 5, Function: "pay"}, made, ownWithCode, own, other}
 	if got := e.Errors[0].Frames; !slices.Equal(got, want) {
@@ -195,7 +199,7 @@ func TestOldBuildsMakeRoom(t *testing.T) {
 	for i := 10; i < 20; i++ {
 		s.Release = fmt.Sprint(i)
 		taken := take(t, maps, s, withoutSource(t, i))
-		if want := min(i-9, 3); countForms(t, maps) != want || taken.Older != max(0, min(i-12, 1)) {
+		if want := min(i-9, 3); countForms(t, maps) != want || taken.Older != max(0, min(i-12, 1)) || taken.NoRoom != (i > 12) {
 			t.Fatalf("build %d: %d files, %+v", i, countForms(t, maps), taken)
 		}
 	}
@@ -232,8 +236,8 @@ func TestManyScriptsPushOutOldBuilds(t *testing.T) {
 	for range 5 {
 		all.Builds = append(all.Builds, build{Keep: 1 << 40, Scripts: make([]scriptFile, maxFiles/3)})
 	}
-	if left := all.limited(time.Now(), 1<<40, func(string) int64 { return 1 }); len(left.Builds) != 3 {
-		t.Errorf("%d builds", len(left.Builds))
+	if left, noRoom := all.limited(time.Now(), 1<<40, func(string) int64 { return 1 }); len(left.Builds) != 3 || !noRoom {
+		t.Errorf("%d builds, %v", len(left.Builds), noRoom)
 	}
 }
 
@@ -297,17 +301,17 @@ func TestFullDisk(t *testing.T) {
 
 func TestMapsOfTheBuildAreDeleted(t *testing.T) {
 	maps := t.TempDir()
-	build := put(t, builtAs(t, "app-Czouq0r6.js", 3), map[string]string{
-		"app-Azouq0r6.css": "a{}", "app-Azouq0r6.css.map": "{}", "broken-Bzouq0r6.js": "x", "broken-Bzouq0r6.js.map": "{",
+	build := put(t, builtAs(t, "app-Cz0uq0r6.js", 3), map[string]string{
+		"app-Az0uq0r6.css": "a{}", "app-Az0uq0r6.css.map": `{"version":3,"sources":[],"mappings":""}`, "broken-Bz0uq0r6.js": "x", "broken-Bz0uq0r6.js.map": "{",
 		"plain.js": "x", "node_modules/a/a.js.map": "{}", ".git/a.js.map": "{}"})
 	s := usual
 	s.Delete = true
 	taken := take(t, maps, s, build)
-	if taken.Scripts != 1 || taken.Deleted != 3 || len(taken.Skipped) != 1 || !slices.Equal(taken.Without, []string{"plain.js"}) {
+	if taken.Scripts != 1 || taken.Deleted != 2 || taken.Left != 1 || len(taken.Skipped) != 1 || !slices.Equal(taken.Without, []string{"plain.js"}) {
 		t.Errorf("got %+v", taken)
 	}
 	left, err := filepath.Glob(filepath.Join(build, "*.map"))
-	if err != nil || len(left) != 0 {
+	if err != nil || len(left) != 1 {
 		t.Errorf("left: %v %v", left, err)
 	}
 	for _, name := range []string{"node_modules/a/a.js.map", ".git/a.js.map"} {
@@ -316,20 +320,98 @@ func TestMapsOfTheBuildAreDeleted(t *testing.T) {
 		}
 	}
 	// The same build once more, such as in a deploy that is repeated: its maps are known, and it is the newest again.
-	taken = take(t, maps, s, builtAs(t, "app-Dzouq0r6.js", 4))
+	taken = take(t, maps, s, builtAs(t, "app-Dz0uq0r6.js", 4))
 	if taken = take(t, maps, s, build); taken.Scripts != 1 || taken.Known != 1 {
 		t.Errorf("again: %+v", taken)
 	}
-	if got := placeOf(newMaps(t, maps), errorAt("https://shop.example.com/app-Czouq0r6.js", 1, 22)); got != "src/pay.js:3:5 pay" {
+	if got := placeOf(newMaps(t, maps), errorAt("https://shop.example.com/app-Cz0uq0r6.js", 1, 22)); got != "src/pay.js:3:5 pay" {
 		t.Error(got)
+	}
+}
+
+// The folder is the whole project by mistake. It has maps of other kinds, and what lensd keeps.
+func TestOnlySourceMapsAreDeleted(t *testing.T) {
+	const aMap = `{"version":3,"sections":[]}`
+	project := put(t, t.TempDir(), map[string]string{"public/build/app-Cz0uq0r6.js": smallScript, "public/build/app-Cz0uq0r6.js.map": smallMap(3, nil),
+		"a.mjs.map": ")]}'\n" + aMap, "a.cjs.map": aMap, "a.css.map": aMap,
+		"world.map": aMap, "level.js.map": `{"version":3,"tiles":[]}`, "text.js.map": "north", "list.js.map": "[" + aMap + "]", "two.js.map": aMap + aMap,
+		"storage/lens.sqlite.maps/old.js.map": aMap})
+	s := usual
+	s.Delete = true
+	maps := filepath.Join(project, "storage/lens.sqlite.maps")
+	if taken := take(t, maps, s, project); taken.Deleted != 4 || taken.Left != 5 {
+		t.Errorf("got %+v", taken)
+	}
+	for name, want := range map[string]bool{"public/build/app-Cz0uq0r6.js.map": false, "a.mjs.map": false, "a.cjs.map": false, "a.css.map": false,
+		"world.map": true, "level.js.map": true, "text.js.map": true, "list.js.map": true, "two.js.map": true} {
+		if _, err := os.Stat(filepath.Join(project, name)); (err == nil) != want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if got := placeOf(newMaps(t, maps), errorAt("https://shop.example.com/build/app-Cz0uq0r6.js", 1, 22)); got != "src/pay.js:3:5 pay" {
+		t.Error(got)
+	}
+	if _, err := Take(maps, []string{maps}, s); !errors.Is(err, ErrNone) {
+		t.Errorf("the folder of the maps itself: %v", err)
+	}
+}
+
+// A folder of the build becomes a link while the command runs.
+func TestDeletingFollowsNoLinkOutOfTheBuild(t *testing.T) {
+	outside := put(t, t.TempDir(), map[string]string{"a.js.map": smallMap(3, nil)})
+	build := put(t, t.TempDir(), map[string]string{"js/a.js.map": smallMap(3, nil)})
+	root, err := os.OpenRoot(build)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	found := mapFile{root, "js/a.js.map"}
+	if !isMap(found) {
+		t.Fatal("it is a map")
+	}
+	if err := errors.Join(os.RemoveAll(filepath.Join(build, "js")), os.Symlink(outside, filepath.Join(build, "js"))); err != nil {
+		t.Fatal(err)
+	}
+	if isMap(found) {
+		t.Error("it was read through the link")
+	}
+	if err := found.remove(); err == nil {
+		t.Error("it was deleted through the link")
+	}
+}
+
+// Only a comment was changed between two releases: the script is the same, and the lines of its source are not.
+func TestSameScriptWithTwoMaps(t *testing.T) {
+	for _, script := range []string{"assets/app-Cz0uq0r6.js", "app.js"} {
+		maps, folders := t.TempDir(), map[string]string{}
+		s := usual
+		s.Delete = true
+		for release, line := range map[string]int{"1": 23, "2": 26} {
+			folders[release] = put(t, filepath.Join(t.TempDir(), "public", "build"), map[string]string{script: smallScript, script + ".map": smallMap(line, nil)})
+		}
+		lineIn := func(release string) string {
+			e := errorAt("https://shop.example.com/build/"+script, 1, 22)
+			e.App.Release = release
+			return placeOf(newMaps(t, maps), e)
+		}
+		for _, release := range []string{"1", "2", "1"} { // the last is deployed once more, without its .map files
+			s.Release = release
+			take(t, maps, s, folders[release])
+			if got := lineIn("1"); got != "src/pay.js:23:5 pay" {
+				t.Errorf("%s, release 1 after %s was taken: got %s", script, release, got)
+			}
+		}
+		if got := lineIn("2"); got != "src/pay.js:26:5 pay" {
+			t.Errorf("%s, release 2: got %s", script, got)
+		}
 	}
 }
 
 // What is in a folder of a build must not lead out of it.
 func TestLinksAreNotFollowed(t *testing.T) {
-	outside := put(t, t.TempDir(), map[string]string{"app-Czouq0r6.js": smallScript, "app-Czouq0r6.js.map": smallMap(3, nil)})
-	build := put(t, t.TempDir(), map[string]string{"app-Dzouq0r6.js": smallScript})
-	for from, to := range map[string]string{"app-Dzouq0r6.js.map": "app-Czouq0r6.js.map", "folder": ".", "b.js": "app-Czouq0r6.js"} {
+	outside := put(t, t.TempDir(), map[string]string{"app-Cz0uq0r6.js": smallScript, "app-Cz0uq0r6.js.map": smallMap(3, nil)})
+	build := put(t, t.TempDir(), map[string]string{"app-Dz0uq0r6.js": smallScript})
+	for from, to := range map[string]string{"app-Dz0uq0r6.js.map": "app-Cz0uq0r6.js.map", "folder": ".", "b.js": "app-Cz0uq0r6.js"} {
 		if err := os.Symlink(filepath.Join(outside, to), filepath.Join(build, from)); err != nil {
 			t.Fatal(err)
 		}
@@ -337,15 +419,15 @@ func TestLinksAreNotFollowed(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(build, "c.js"), 0o600); err != nil { // reading it would never end
 		t.Fatal(err)
 	}
-	if taken, err := Take(t.TempDir(), []string{build}, usual); !errors.Is(err, ErrNone) || !slices.Equal(taken.Without, []string{"app-Dzouq0r6.js"}) {
+	if taken, err := Take(t.TempDir(), []string{build}, usual); !errors.Is(err, ErrNone) || !slices.Equal(taken.Without, []string{"app-Dz0uq0r6.js"}) {
 		t.Errorf("got %+v %v", taken, err)
 	}
 }
 
 func TestTooLargeMapsAreLeftOut(t *testing.T) {
-	build := builtAs(t, "app-Czouq0r6.js", 3)
-	put(t, build, map[string]string{"large-Dzouq0r6.js": "x", "large-Dzouq0r6.js.map": "x"})
-	if err := os.Truncate(filepath.Join(build, "large-Dzouq0r6.js.map"), maxMap+1); err != nil {
+	build := builtAs(t, "app-Cz0uq0r6.js", 3)
+	put(t, build, map[string]string{"large-Dz0uq0r6.js": "x", "large-Dz0uq0r6.js.map": "x"})
+	if err := os.Truncate(filepath.Join(build, "large-Dz0uq0r6.js.map"), maxMap+1); err != nil {
 		t.Fatal(err)
 	}
 	if taken := take(t, t.TempDir(), usual, build); taken.Scripts != 1 || len(taken.Skipped) != 1 || !strings.Contains(taken.Skipped[0], "too large") {
@@ -370,7 +452,7 @@ func TestManifestKnowsAHashThatIsAWord(t *testing.T) {
 
 // A damaged index costs the old maps, and a damaged map its errors. Neither stops anything.
 func TestDamagedFiles(t *testing.T) {
-	maps, build := t.TempDir(), builtAs(t, "app-Czouq0r6.js", 3)
+	maps, build := t.TempDir(), builtAs(t, "app-Cz0uq0r6.js", 3)
 	take(t, maps, usual, build)
 	forms, err := filepath.Glob(filepath.Join(maps, "*"+formEnd))
 	if err != nil || len(forms) != 1 {

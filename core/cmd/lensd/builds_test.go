@@ -338,7 +338,7 @@ func compareLookups(t *testing.T, front shopFront) {
 		}
 		e := event.Event{App: event.App{Release: "one"}, Errors: []event.Error{{}}}
 		for _, w := range want {
-			e.Errors[0].Frames = append(e.Errors[0].Frames, event.Frame{File: "https://shop.example.com/" + script, Line: w.Line + 1, Column: w.Column + 1})
+			e.Errors[0].Frames = append(e.Errors[0].Frames, event.Frame{File: "https://shop.example.com/" + script, Line: w.Line + 1, Column: w.Column + 1, OwnHost: true})
 		}
 		known.Apply(&e)
 		fromSource, named, wrong := 0, 0, 0

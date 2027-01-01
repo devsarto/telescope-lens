@@ -145,6 +145,30 @@ func readMap(in io.Reader, base string) (*sourceMap, error) {
 	return m, nil
 }
 
+// looksLikeMap says that a file is one JSON object with a version, and with mappings or sections. It keeps nothing of it.
+func looksLikeMap(data []byte) bool {
+	in := jsontext.NewDecoder(withoutGuard(bytes.NewBuffer(data)), jsontext.AllowInvalidUTF8(true))
+	if start, err := in.ReadToken(); err != nil || start.Kind() != '{' {
+		return false
+	}
+	hasVersion, hasPlaces := false, false
+	for in.PeekKind() == '"' {
+		name, err := in.ReadToken()
+		if err != nil {
+			return false
+		}
+		key, kind := name.String(), in.PeekKind()
+		hasVersion = hasVersion || key == "version" && kind == '0'
+		hasPlaces = hasPlaces || key == "mappings" && kind == '"' || key == "sections" && kind == '['
+		if in.SkipValue() != nil {
+			return false
+		}
+	}
+	_, err := in.ReadToken() // the }
+	_, after := in.ReadToken()
+	return err == nil && after == io.EOF && hasVersion && hasPlaces
+}
+
 // withoutGuard leaves out a first line that begins with )]}' which a server can send so that a map is no script.
 func withoutGuard(in io.Reader) io.Reader {
 	lines := bufio.NewReader(in)

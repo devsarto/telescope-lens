@@ -1,6 +1,7 @@
 package sourcemap
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -80,6 +81,20 @@ func TestFunctions(t *testing.T) {
 	} {
 		if got := strings.Join(around(t, script), " "); got != want {
 			t.Errorf("%s\n got %q\nwant %q", script, got, want)
+		}
+	}
+}
+
+func TestHostileScriptTakesLittleMemory(t *testing.T) {
+	for name, script := range map[string]string{"brackets": strings.Repeat("[", 3_000_000), "functions": strings.Repeat("a=>", 3_000_000)} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if got := readFunctions(script); got != nil {
+			t.Errorf("%s: %d functions", name, len(got))
+		}
+		runtime.ReadMemStats(&after)
+		if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 500 {
+			t.Errorf("%s: %d MB", name, used)
 		}
 	}
 }

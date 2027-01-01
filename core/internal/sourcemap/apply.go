@@ -1,6 +1,7 @@
 package sourcemap
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -8,7 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -65,7 +65,7 @@ func (m *Maps) Apply(e *event.Event) {
 			if !isScript(path.Base(pathOf(f.File))) {
 				continue
 			}
-			form, why := m.choose(f.File, e.App.Release, f.DebugID)
+			form, why := m.choose(f, e.App.Release)
 			if why == "" {
 				if opened[form] == nil {
 					opened[form] = m.open(form)
@@ -81,26 +81,27 @@ func (m *Maps) Apply(e *event.Event) {
 	}
 }
 
-// choose returns the form of the map that surely belongs to a script, or why there is none.
-func (m *Maps) choose(address, release, debugID string) (form string, why event.NoMap) {
-	where := pathOf(address)
+// choose returns the form of the map that surely belongs to the script of a frame, or why there is none.
+func (m *Maps) choose(f *event.Frame, release string) (form string, why event.NoMap) {
+	where := pathOf(f.File)
 	var byID, byHash, byRelease []known
 	all := m.named(path.Base(where))
 	for _, k := range all {
 		switch {
-		case debugID != "" && k.DebugID == debugID:
+		case f.DebugID != "" && k.DebugID == f.DebugID:
 			byID = append(byID, k)
-		case debugID != "" && k.DebugID != "": // another build
+			continue
+		case f.DebugID != "" && k.DebugID != "": // another build
+			continue
 		case k.HasHash:
 			byHash = append(byHash, k)
 		}
-		// The address has to be the end of the path on the disk: another folder can have a script with the same name.
-		if release != "" && k.release == release && strings.HasSuffix(k.Path, where) && (debugID == "" || k.DebugID == "") {
+		if release != "" && k.release == release && f.OwnHost && webPath(k.Path) == where {
 			byRelease = append(byRelease, k)
 		}
 	}
 	for _, fitting := range [][]known{byID, byHash, byRelease} {
-		if form := onlyOne(fitting); form != "" {
+		if form := onlyOne(fitting, release); form != "" {
 			return form, ""
 		}
 	}
@@ -110,17 +111,21 @@ func (m *Maps) choose(address, release, debugID string) (form string, why event.
 	return "", event.NoMapSurelyFits
 }
 
-// onlyOne returns the newest form when all are of the same script. Two scripts with one name prove that the name has
-// no hash, whatever it looks like.
-func onlyOne(list []known) string {
-	form := ""
+// onlyOne returns a form when all are of the same script. Two scripts with one name prove that the name has no hash,
+// whatever it looks like. The same script can have several maps: a changed comment moves the lines of the source only.
+// Then it is the one of the same release, or else the newest.
+func onlyOne(list []known, release string) string {
+	newest, same := "", ""
 	for _, k := range list {
 		if k.Hash != list[0].Hash {
 			return ""
 		}
-		form = k.Form
+		newest = k.Form
+		if release != "" && k.release == release {
+			same = k.Form
+		}
 	}
-	return form
+	return cmp.Or(same, newest)
 }
 
 // named returns the scripts with this name of all builds, the newest last. It reads the index again when that is another file.
@@ -189,11 +194,11 @@ func (o *openedForm) apply(f *event.Frame, withCode bool) event.NoMap {
 		return event.MapNotReadable
 	}
 	if f.Line < 1 || f.Column < 1 {
-		return event.NoMapSurelyFits
+		return event.MapEndsBefore
 	}
 	at := newPlace(f.Line-1, f.Column-1)
 	if at > o.end {
-		return event.NoMapSurelyFits // the script that the browser ran is another one
+		return event.MapEndsBefore // the script that the browser ran is another one
 	}
 	found, ok, err := o.look(at)
 	code, first := "", 0

@@ -69,7 +69,7 @@ func TestMapsWhileLensdRuns(t *testing.T) {
 	t.Parallel()
 	p := newPlace(t)
 	folder := filepath.Join(t.TempDir(), "public", "build")
-	smallBuild(t, folder, "assets/app-Czouq0r6.js", "")
+	smallBuild(t, folder, "assets/app-Cz0uq0r6.js", "")
 	if out, err := mapsCommandOf(p, folder).CombinedOutput(); err == nil || !strings.Contains(string(out), "start lensd once") {
 		t.Errorf("without a database: %v %s", err, out)
 	}
@@ -80,16 +80,16 @@ func TestMapsWhileLensdRuns(t *testing.T) {
 			t.Fatalf("status %d\n%s", got, b.log)
 		}
 	}
-	send(1, "assets/app-Czouq0r6.js")
+	send(1, "assets/app-Cz0uq0r6.js")
 	if out := lensdMaps(t, p, "-delete", folder); !strings.Contains(out, "Took the maps of 1 script") || !strings.Contains(out, "Deleted 1 .map files") {
 		t.Errorf("it said: %s", out)
 	}
-	send(2, "assets/app-Czouq0r6.js")
-	smallBuild(t, folder, "assets/app-Dzouq0r6.js", "// more\n")
+	send(2, "assets/app-Cz0uq0r6.js")
+	smallBuild(t, folder, "assets/app-Dz0uq0r6.js", "// more\n")
 	if out := lensdMaps(t, p, "-delete", folder); !strings.Contains(out, "Took the maps of 2 scripts") || !strings.Contains(out, "1 of them were there already") {
 		t.Errorf("it said: %s", out)
 	}
-	send(3, "assets/app-Dzouq0r6.js")
+	send(3, "assets/app-Dz0uq0r6.js")
 	b.waitFor(t, status{Stored: 3})
 	if strings.Contains(b.log.String(), "level=ERROR") {
 		t.Error(b.log)
@@ -109,7 +109,7 @@ func TestMapsWhileLensdRuns(t *testing.T) {
 	for _, one := range list {
 		got[one.Place] = one.Count
 	}
-	if len(got) != 2 || got["src/pay.js:3"] != 2 || got["https://shop.example.com/build/assets/app-Czouq0r6.js:1"] != 1 {
+	if len(got) != 2 || got["src/pay.js:3"] != 2 || got["https://shop.example.com/build/assets/app-Cz0uq0r6.js:1"] != 1 {
 		t.Errorf("the issues: %v", got)
 	}
 }
@@ -119,7 +119,7 @@ func TestMapsCommandSaysWhatIsWrong(t *testing.T) {
 	p := newPlace(t)
 	start(t, p).waitForLog(t, "lensd started")
 	empty, build := t.TempDir(), t.TempDir()
-	smallBuild(t, build, "app-Czouq0r6.js", "")
+	smallBuild(t, build, "app-Cz0uq0r6.js", "")
 	for name, c := range map[string]struct {
 		words []string
 		want  string
@@ -168,10 +168,10 @@ func TestMapsKilledAtAnyMoment(t *testing.T) {
 	}
 
 	small := t.TempDir()
-	smallBuild(t, small, "app-Czouq0r6.js", "")
+	smallBuild(t, small, "app-Cz0uq0r6.js", "")
 	lensdMaps(t, p, small)
 
-	all := []string{"app-Czouq0r6.js"} // the scripts of every build that was taken
+	all := []string{"app-Cz0uq0r6.js"} // the scripts of every build that was taken
 	whileTaking, whileDeleting, rounds := 0, 0, 0
 	for ; (whileTaking < wantOfEach || whileDeleting < wantOfEach) && rounds < mostRounds; rounds++ {
 		build := t.TempDir()

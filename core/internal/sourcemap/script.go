@@ -18,9 +18,11 @@ type function struct {
 // returns nil when the brackets do not fit in the end: then it has misread something, such as a division for a regular
 // expression, and no function is better than a wrong one.
 func readFunctions(script string) []function {
+	// A bracket costs much more memory than its one letter. No real script comes near these.
+	const maxOpen, maxFunctions = 10_000, 1_000_000
 	r := scriptReader{text: script, open: []bracket{{kind: '{', function: -1, wrapped: -1}}, closed: bracket{function: -1, wrapped: -1}}
 	for r.next() {
-		if !r.take() {
+		if !r.take() || len(r.open) > maxOpen || len(r.functions) > maxFunctions {
 			return nil
 		}
 	}

@@ -26,7 +26,7 @@ func mapsCommand(words []string, _ *os.File, out io.Writer) error {
 	database := flags.String("db", defaultDatabase, "the SQLite file of the lensd that is meant; the maps go into a folder beside it")
 	var s sourcemap.Settings
 	flags.StringVar(&s.Release, "release", "", "the release that the pages of this build send; needed when the names of the scripts have no hash")
-	flags.BoolVar(&s.Delete, "delete", false, "afterwards delete every .map file in the folders, so that visitors cannot read the sources")
+	flags.BoolVar(&s.Delete, "delete", false, "afterwards delete the source maps of scripts and styles in the folders, so that visitors cannot read the sources")
 	flags.DurationVar(&s.Keep, "keep", 30*24*time.Hour, "how long these maps stay after a newer build came")
 	size := flags.Int64("max-mb", 500, "the most that the maps of all builds may take on the disk, in MB: the oldest builds are deleted first")
 	reserve := flags.Int64("reserve-mb", 300, "disk space to leave free, in MB; more than that of lensd, which waits with less")
@@ -80,12 +80,19 @@ func sayTaken(out io.Writer, t sourcemap.Taken) {
 	}
 	sayList(out, t.Skipped, "These maps cannot be used")
 	sayList(out, t.Without, "No map for")
-	sayList(out, t.Unsure, "These names can be the same in the next build. Their errors show the real place only when the page sends the same -release as was given here")
+	sayList(out, t.Unsure, "These names can be the same in the next build. Their errors show the real place only when the page sends the same -release as was given here, and the scripts are on its host, below a folder public")
 	if t.Older > 0 {
-		fmt.Fprintf(out, "Deleted the maps of %d older builds.\n", t.Older)
+		why := ""
+		if t.NoRoom {
+			why = ", because all together were larger than -max-mb allows or had too many scripts"
+		}
+		fmt.Fprintf(out, "Deleted the maps of %d older builds%s.\n", t.Older, why)
 	}
 	if t.Deleted > 0 {
 		fmt.Fprintf(out, "Deleted %d .map files from the build.\n", t.Deleted)
+	}
+	if t.Left > 0 {
+		fmt.Fprintf(out, "Left %d .map files alone: they are not source maps of scripts or styles, or cannot be read.\n", t.Left)
 	}
 }
 

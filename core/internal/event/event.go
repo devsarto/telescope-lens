@@ -83,6 +83,7 @@ type Frame struct {
 	CodeFrom int    `json:"code_from"` // the number of the first
 	NoMap    NoMap  `json:"no_map"`    // why this is still a place in the script, and not in its source
 	DebugID  string `json:"-"`         // of the script, when the browser knows it
+	OwnHost  bool   `json:"-"`         // the script came over HTTP from the host of the page
 }
 
 // NoMap is empty when a source map was used, or when nobody looked for one.
@@ -93,6 +94,7 @@ const (
 	NoMapSurelyFits NoMap = "unsure" // there is one for a script with this name, which can be of another build
 	MapHasNoPlace   NoMap = "place"  // the map says nothing about this place
 	MapNotReadable  NoMap = "unreadable"
+	MapEndsBefore   NoMap = "outside" // the script of the map has no such place, or the browser did not say which it is
 )
 
 // Query is one statement, however often it ran.

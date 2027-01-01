@@ -188,7 +188,9 @@ func whyMinified(chain []event.Error) string {
 	case event.NoMapThere:
 		return "This is the place in the script that the browser ran, because Lens had no source map for it when the error came: run \"lensd maps\" after each build, and later errors show the real file and line."
 	case event.NoMapSurelyFits:
-		return "This is the place in the script that the browser ran, because Lens cannot be sure that its source map for this name is from the same build: give the scripts a hash in their names, or send the same release from the page that \"lensd maps -release\" gets."
+		return "This is the place in the script that the browser ran, because Lens cannot be sure that its source map for this name is from the same build: the scripts need a hash in their names that Lens knows, or a page on the same host that sends the release given to \"lensd maps -release\"."
+	case event.MapEndsBefore:
+		return "This is the place in the script that the browser ran, because it is not in the script that Lens has the source map for, or the browser gave no exact place: make sure that nothing changes the scripts after \"lensd maps\" took their maps."
 	case event.MapHasNoPlace:
 		return "This is the place in the script that the browser ran, because its source map says nothing about it: most likely the build tool made this code itself."
 	case event.MapNotReadable:

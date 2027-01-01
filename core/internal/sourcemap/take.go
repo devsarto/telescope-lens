@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -35,7 +36,9 @@ type Taken struct {
 	Known   int      // of these, those whose map was there already
 	Size    int64    // of the maps of this build here
 	Deleted int      // .map files
+	Left    int      // .map files that were not deleted, because they are no source maps of scripts or styles
 	Older   int      // builds that were deleted
+	NoRoom  bool     // some of these before their time, because all together were too large
 	Without []string // scripts without a map
 	Unsure  []string // scripts whose name can be the same in another build
 	Skipped []string // maps that cannot be used, and why
@@ -64,7 +67,8 @@ func Take(folder string, builds []string, s Settings) (t Taken, err error) {
 	if err := deleteUnused(folder, all); err != nil {
 		return t, err
 	}
-	k := keeper{folder: folder, settings: s, known: all.newestForms(), taken: &t}
+	k := keeper{folder: folder, settings: s, known: all.newestForms(s.Release), taken: &t}
+	defer k.close()
 	defer func() {
 		if err != nil { // what was written for this build
 			err = errors.Join(err, deleteUnused(folder, all))
@@ -81,7 +85,7 @@ func Take(folder string, builds []string, s Settings) (t Taken, err error) {
 	now := time.Now()
 	left := index{Builds: append(all.Builds[:len(all.Builds):len(all.Builds)], build{
 		Taken: now.Unix(), Keep: int64(s.Keep / time.Second), Release: s.Release, Scripts: k.scripts})}
-	left = left.limited(now, s.MaxSize, sizeOf(folder))
+	left, t.NoRoom = left.limited(now, s.MaxSize, sizeOf(folder))
 	if err := left.write(folder); err != nil {
 		return t, fmt.Errorf("write which maps there are: %w", err)
 	}
@@ -92,7 +96,11 @@ func Take(folder string, builds []string, s Settings) (t Taken, err error) {
 	}
 	if s.Delete {
 		for _, file := range k.maps {
-			if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if !isMap(file) {
+				t.Left++
+				continue
+			}
+			if err := file.remove(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return t, fmt.Errorf("the maps were taken, but visitors can still read the sources: %w", err)
 			}
 			t.Deleted++
@@ -101,14 +109,30 @@ func Take(folder string, builds []string, s Settings) (t Taken, err error) {
 	return t, nil
 }
 
-// newestForms has the form of each script by its hash. It is for a script whose .map file was deleted after it was taken.
-func (all index) newestForms() map[string]scriptFile {
-	forms := map[string]scriptFile{}
+// isMap says that a file is a source map of a script or a style, and not another kind of map, such as one of a game. Only
+// such a file is deleted.
+func isMap(file mapFile) bool {
+	before := strings.TrimSuffix(file.name, ".map")
+	if !isScript(before) && path.Ext(before) != ".css" {
+		return false
+	}
+	data, err := readSome(file.root, file.name, maxMap)
+	return err == nil && looksLikeMap(data)
+}
+
+// newestForms has the form of each script by its hash, that of the same release before all others. It is for a script
+// whose .map file was deleted after it was taken.
+func (all index) newestForms(release string) map[string]scriptFile {
+	forms, same := map[string]scriptFile{}, map[string]scriptFile{}
 	for _, b := range all.Builds {
 		for _, s := range b.Scripts {
 			forms[s.Hash] = s
+			if release != "" && b.Release == release {
+				same[s.Hash] = s
+			}
 		}
 	}
+	maps.Copy(forms, same)
 	return forms
 }
 
@@ -120,8 +144,23 @@ type keeper struct {
 	named    map[string]string // scripts of one folder in the manifest, by their path in it: the name without the hash
 	scripts  []scriptFile
 	counted  map[string]bool // forms
-	maps     []string        // every .map file of the build
+	maps     []mapFile       // every .map file of the build
+	roots    []*os.Root      // the folders of the build
 	taken    *Taken
+}
+
+// mapFile is found through its root again when it is deleted, so a folder that became a link leads nowhere outside.
+type mapFile struct {
+	root *os.Root
+	name string
+}
+
+func (f mapFile) remove() error { return f.root.Remove(f.name) }
+
+func (k *keeper) close() {
+	for _, root := range k.roots {
+		root.Close()
+	}
 }
 
 // walk takes the scripts of one folder and of those in it, but not of node_modules or a folder whose name begins with a dot.
@@ -138,7 +177,11 @@ func (k *keeper) walk(name string) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	k.roots = append(k.roots, root)
+	own, err := os.Stat(k.folder)
+	if err != nil {
+		return err
+	}
 	k.named = readManifest(root)
 	return fs.WalkDir(root.FS(), ".", func(file string, entry fs.DirEntry, err error) error {
 		switch {
@@ -148,11 +191,14 @@ func (k *keeper) walk(name string) error {
 			if file != "." && (entry.Name() == "node_modules" || strings.HasPrefix(entry.Name(), ".")) {
 				return fs.SkipDir
 			}
+			if info, err := entry.Info(); err != nil || os.SameFile(info, own) {
+				return cmp.Or(err, fs.SkipDir)
+			}
 			return nil
 		case !entry.Type().IsRegular():
 			return nil
 		case path.Ext(file) == ".map":
-			k.maps = append(k.maps, filepath.Join(top, file))
+			k.maps = append(k.maps, mapFile{root, file})
 			return nil
 		case !isScript(file):
 			return nil

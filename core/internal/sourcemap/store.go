@@ -121,11 +121,11 @@ func syncFolder(folder string) error {
 }
 
 // limited leaves out the oldest builds: those that are too old, and those that are too much. Never the newest. size
-// says how large the file of a form is.
-func (all index) limited(now time.Time, maxSize int64, size func(form string) int64) index {
+// says how large the file of a form is. noRoom is true when one had to go before its time.
+func (all index) limited(now time.Time, maxSize int64, size func(form string) int64) (left index, noRoom bool) {
 	builds := all.Builds
 	if len(builds) == 0 {
-		return all
+		return all, false
 	}
 	counted := map[string]bool{}
 	var bytes int64
@@ -139,12 +139,15 @@ func (all index) limited(now time.Time, maxSize int64, size func(form string) in
 			}
 		}
 		scripts += len(b.Scripts)
-		isNewest := i == len(builds)-1
-		if !isNewest && (bytes > maxSize || scripts > maxFiles || now.Unix()-builds[i+1].Taken > b.Keep) {
-			return index{Builds: builds[i+1:]}
+		if i == len(builds)-1 {
+			continue
+		}
+		tooMuch, tooOld := bytes > maxSize || scripts > maxFiles, now.Unix()-builds[i+1].Taken > b.Keep
+		if tooMuch || tooOld {
+			return index{Builds: builds[i+1:]}, !tooOld
 		}
 	}
-	return all
+	return all, false
 }
 
 // deleteUnused deletes what no build has, and what was left half-written. It touches only names of its own.
@@ -202,7 +205,7 @@ func deleteOld(folder string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	left := all.limited(now, 1<<62, func(string) int64 { return 0 })
+	left, _ := all.limited(now, 1<<62, func(string) int64 { return 0 })
 	if len(left.Builds) < len(all.Builds) {
 		if err := left.write(folder); err != nil {
 			return fmt.Errorf("write which maps there are: %w", err)

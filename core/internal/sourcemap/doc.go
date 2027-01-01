@@ -1,5 +1,5 @@
 // Package sourcemap finds the real file, line and function of a place in a script that a build tool made, such as
-// app-Czouq0r6.js:1:48213. Take keeps the maps of a build, and Apply uses them for an error before it is grouped.
+// app-Cz0uq0r6.js:1:48213. Take keeps the maps of a build, and Apply uses them for an error before it is grouped.
 //
 // It was written from the public standard for source maps, ECMA-426, and the proposal for debug ids in it.
 //
@@ -8,11 +8,15 @@
 // A wrong map shows a wrong line, which is worse than none. So a map is used only when one of these is certain, in this
 // order:
 //  1. The script and the map have the same debug id. When both have one and it differs, the map is never used.
-//  2. The name of the script has a hash, so another script has another name. It has one when it looks like one (hasHash),
-//     or when Vite's manifest.json gives the name without it, as Laravel's does. By its look alone one in ten hashes of
-//     Vite could be a word, and is not trusted. Two builds that have different scripts with one name prove that it has none.
-//  3. The page sends the same release as the command was given, and the address is the end of the script's path on the
-//     disk. Two different scripts for one release are again no proof.
+//  2. The name of the script has a hash, so another script has another name. Vite's manifest.json says so by giving the
+//     name without it, as Laravel's does. By its look (hasHash) only a part is sure: many could be words. Two builds that
+//     have different scripts with one name prove that it has none.
+//  3. The page sends the same release as the command was given, the script came over HTTP from the host of the page, and
+//     its whole path is the one that the file has below the folder public. A script on another host, such as a CDN or
+//     an advertisement, or of a web root with another name needs a hash or a debug id. Two different scripts for one
+//     release are again no proof.
+//
+// One script can have several maps, when only comments changed: then it is the map of the same release, or else the newest.
 //
 // A place after the end of the script proves that the browser ran another one. In all other cases the frame stays as it
 // was, and NoMap says why.
@@ -48,7 +52,7 @@
 //
 // Everything in a map is counted before it costs memory, and a map that is broken or too large is named and left out. A
 // name in it is only shown, never opened. Control characters are taken out of it, and the page escapes the rest. Links in
-// the folder of a build are not followed.
+// the folder of a build are not followed. Only what reads as the map of a script or a style is deleted.
 //
 // It must not group or store anything (issue, trace), or know what an envelope looks like (sentry). Only cmd may use it.
 package sourcemap

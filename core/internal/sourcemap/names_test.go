@@ -41,12 +41,16 @@ func TestNamesOfSources(t *testing.T) {
 
 func TestHashInAName(t *testing.T) {
 	for name, want := range map[string]bool{
-		"app-Czouq0r6.js": true, "stock-RNB73IBc.js": true, "index-legacy-B_x3-f9a.js": true, "main.4c4be5744e5a883df0af.js": true,
-		"633.cf5b6e68e9005cbaabf2.js": true, "chunk-HXQ3KZLM.js": true, "chunk-HXQKZLMN.mjs": true, "app.3f2a9c1b.min.js": true, "3f2a9c1b.js": true,
+		"app-Cz0uq0r6.js": true, "index-legacy-B_x3-f9a.js": true, "main.4c4be5744e5a883df0af.js": true,
+		"633.cf5b6e68e9005cbaabf2.js": true, "stock-R7n-3IBc.mjs": true, "app.3f2a9c1b.min.js": true, "3f2a9c1b.js": true,
 		"app.js": false, "app.min.js": false, "user-settings.js": false, "admin-Settings.js": false, "admin-UserView.js": false, "admin-HTMLView.js": false,
 		"admin-MyAPIKey.js": false, "app-20270101.js": false, "jquery-3.7.1.js": false, "admin-v2-final.js": false, "scene-3d-model.js": false,
 		"user-my-pages.js": false, "myHTMLEditor.js": false, "vendor-html5shiv.js": false, "polyfills-es2015.js": false, "app-Version2.js": false,
-		"app-deadbeef.js": false, "app-BxK3f9.js": false, "": false, "-.js": false,
+		"app-deadbeef.js": false, "app-BxK3f9.js": false, "": false,
+		// What looks most like a hash, and is none for sure.
+		"app-iPhone12.js": false, "page-CHECKOUT.js": false, "I18nData.js": false, "page-Html5App.js": false, "page-WEB3AUTH.js": false,
+		"page-A11yI18n.js": false, "page-MyUiToDo.js": false, "app-cafe2026.js": false, "app-2026dec.js": false, "app-20260101a.js": false,
+		"stock-RNB73IBc.js": false, "chunk-HXQ3KZLM.js": false, "-.js": false,
 	} {
 		if got := hasHash(name); got != want {
 			t.Errorf("%s: %v", name, got)
@@ -54,8 +58,8 @@ func TestHashInAName(t *testing.T) {
 	}
 }
 
-// How many hashes of Vite count without its manifest. The text of hasHash says 9 of 10.
-func TestMostHashesOfViteAreKnown(t *testing.T) {
+// How many hashes of Vite count without its manifest. The text of hasHash says 1 of 4.
+func TestHashesOfViteThatAreKnown(t *testing.T) {
 	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 	random := rand.New(rand.NewPCG(1, 2))
 	known, sure := 0, 0
@@ -72,7 +76,7 @@ func TestMostHashesOfViteAreKnown(t *testing.T) {
 			sure++
 		}
 	}
-	if known < all*88/100 || sure < all*995/1000 {
+	if known < all*22/100 || sure < all*995/1000 {
 		t.Errorf("%d of %d by their look, and %d with the manifest", known, all, sure)
 	}
 }
@@ -91,6 +95,17 @@ func TestHashBesideAKnownName(t *testing.T) {
 	} {
 		if got := endsInHash(c.file, c.name); got != c.want {
 			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
+func TestPathBelowTheWebRoot(t *testing.T) {
+	for file, want := range map[string]string{
+		"/srv/shop/public/build/app.js": "/build/app.js", "/srv/shop/public/app.js": "/app.js", "/srv/shop/dist/app.js": "",
+		"/srv/public/shop/public/build/app.js": "", "/srv/shop/public/public/app.js": "", "/srv/shop/public.js": "", "/srv/shop/my-public/app.js": "",
+	} {
+		if got := webPath(file); got != want {
+			t.Errorf("%s: %q, want %q", file, got, want)
 		}
 	}
 }

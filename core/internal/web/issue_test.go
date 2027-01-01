@@ -500,7 +500,8 @@ func TestPlaceFromASourceMap(t *testing.T) {
 func TestWhyAPlaceIsNotFromASourceMap(t *testing.T) {
 	for reason, want := range map[event.NoMap]string{
 		event.NoMapThere:      `had no source map for it when the error came: run "lensd maps" after each build`,
-		event.NoMapSurelyFits: `cannot be sure that its source map for this name is from the same build: give the scripts a hash in their names, or send the same release`,
+		event.NoMapSurelyFits: `cannot be sure that its source map for this name is from the same build: the scripts need a hash in their names that Lens knows, or a page on the same host`,
+		event.MapEndsBefore:   "it is not in the script that Lens has the source map for, or the browser gave no exact place: make sure that nothing changes the scripts",
 		event.MapHasNoPlace:   "its source map says nothing about it",
 		event.MapNotReadable:  "could not read its source map: the log of lensd says why",
 		"":                    "",

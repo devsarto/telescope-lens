@@ -316,6 +316,29 @@ func TestDebugIDsOfScripts(t *testing.T) {
 	}
 }
 
+func TestScriptsFromTheHostOfThePage(t *testing.T) {
+	for _, c := range []struct {
+		page, script string
+		want         bool
+	}{
+		{"https://shop.example.com/orders?page=2", "https://shop.example.com/app.js", true},
+		{"https://shop.example.com/", "http://SHOP.example.com/app.js?v=1", true},
+		{"https://shop.example.com/", "https://cdn.example.com/app.js", false},
+		{"https://shop.example.com/", "https://shop.example.com:8443/app.js", false},
+		{"https://shop.example.com/", "https://shop.example.com@ads.example.net/app.js", false},
+		{"https://shop.example.com/", "chrome-extension://shop.example.com/app.js", false},
+		{"chrome-extension://abc/", "chrome-extension://abc/app.js", false},
+		{"https://shop.example.com/", "/app.js", false},
+		{"", "https://shop.example.com/app.js", false},
+		{"", "app.js", false},
+	} {
+		e := read(t, envelope(fmt.Sprintf(`{"request":{"url":%q},"exception":{"values":[{"type":"Error","stacktrace":{"frames":[{"filename":%q,"lineno":1}]}}]}}`, c.page, c.script)))
+		if got := e.Errors[0].Frames[0].OwnHost; got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
 func TestPage(t *testing.T) {
 	for address, want := range map[string]string{
 		"https://shop.example.com/orders/7?token=x#y": "/orders/7",

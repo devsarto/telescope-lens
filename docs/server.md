@@ -296,12 +296,18 @@ sudo -u www-data /srv/shop/storage/lens/lensd maps -delete -db /srv/shop/storage
 It says how many maps it took. It has to run as the user of `lensd`, and needs the database: start `lensd` once before.
 The user who deploys needs the right for this command too, as for the one above.
 
-- **`-delete` deletes the `.map` files from the folder afterwards.** Without that every visitor can read your source. The
-  user of `lensd` needs the right to write there. If it has not, leave `-delete` out and delete them in the next line, as
-  the user who built: `find public/build -name '*.map' -delete`.
+- **`-delete` deletes the source maps of scripts and styles from the folder afterwards.** Without that every visitor can
+  read your source. The user of `lensd` needs the right to write there. If it has not, leave `-delete` out and delete them
+  in the next line, as the user who built: `find public/build -name '*.js.map' -delete`.
 - **Names without a hash**, such as `app.js`, are the same in each build. Then give `-release 1.4.0`, and let the page send
-  the same `release`. Without it Lens shows the place in the script, because it cannot know which build it is from.
-- **Several front ends**: give all folders in one command.
+  the same `release`. The script has to be on the host of the page, and at the same path as below your `public` folder.
+  Otherwise Lens shows the place in the script, because it cannot know which build it is from. Laravel's Vite plugin
+  writes a `manifest.json` that says which names have a hash. Without it Lens knows only some of them.
+- **A release that is live again** after a newer one: without `-release` Lens uses the newest map of a script, so when only
+  comments had changed, the lines are those of the newer release.
+- **Several front ends**: give all folders in one command. When they are deployed separately, the older one loses its maps
+  after 30 days, though it is still in use.
+- Issues from browsers that you have already become new ones once their maps are there, because their places change.
 - The maps are in `storage/lens/lens.sqlite.maps`, with at most 500 MB (`-max-mb`). They go 30 days after a newer build
   came (`-keep`), and those of the newest build stay. The backup does not have them: run the command again after a restore.
 

@@ -110,6 +110,16 @@ func pathOf(address string) string {
 	return address
 }
 
+// webPath is the path of a script below the root of the web server, for a place on the disk. That root is known only when
+// exactly one folder of the path has the name public, as Laravel's. Otherwise it is empty.
+func webPath(file string) string {
+	_, below, found := strings.Cut(file, "/public/")
+	if !found || strings.Contains("/"+below, "/public/") {
+		return ""
+	}
+	return "/" + below
+}
+
 func isScript(name string) bool {
 	switch path.Ext(name) {
 	case ".js", ".mjs", ".cjs":
@@ -119,15 +129,16 @@ func isScript(name string) bool {
 }
 
 var (
-	hexHash = regexp.MustCompile(`^[0-9a-f]{8,}$`)          // webpack
-	capital = regexp.MustCompile(`^[A-Z2-7]{8}$`)           // esbuild
-	mixed   = regexp.MustCompile(`^[0-9A-Za-z_-]{8}$`)      // Vite and Rollup
-	pieces  = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+|\d+`) // of a name such as HTMLView2
+	hexHash = regexp.MustCompile(`^(?:[a-f]+[0-9]+[a-f]|[0-9]+[a-f]+[0-9])[0-9a-f]*$`) // webpack
+	mixed   = regexp.MustCompile(`^[0-9A-Za-z_-]{8}$`)                                 // Vite and Rollup
+	// What somebody can have written: a word, or a short form such as i18n.
+	wordLike = regexp.MustCompile(`[A-Z]{3}|[A-Za-z][a-z]{2}|[A-Za-z][0-9]{2}[A-Za-z]`)
+	inside   = regexp.MustCompile(`[0-9][A-Za-z]`)
 )
 
-// hasHash says that a name seems to have a hash of the script in it, so that another build of the script has another
-// name: app-Czouq0r6.js, main.4c4be5744e5a883df0af.js, chunk-HXQ3KZLM.js. About 1 in 10 of Vite's hashes could as well be
-// a word, such as SaveItem, and does not count: see readManifest.
+// hasHash says that a name surely has a hash of the script in it, so that another script has another name:
+// main.4c4be5744e5a883df0af.js, app-Cz0uq0r6.js. It is strict, because page-CHECKOUT.js and app-iPhone12.js look much
+// like a hash: only 1 in 4 of Vite's hashes counts by its look, and none of esbuild's. See readManifest for the others.
 func hasHash(name string) bool {
 	for part := range strings.SplitSeq(strings.TrimSuffix(name, path.Ext(name)), ".") {
 		if isHash(part) {
@@ -143,27 +154,10 @@ func hasHash(name string) bool {
 }
 
 func isHash(text string) bool {
-	hasLetter, hasDigit := strings.ContainsFunc(text, unicode.IsLetter), strings.ContainsFunc(text, unicode.IsDigit)
-	switch {
-	case hexHash.MatchString(text):
-		return hasLetter && hasDigit
-	case capital.MatchString(text):
-		return hasLetter
-	case mixed.MatchString(text) && strings.ContainsFunc(text, unicode.IsUpper):
-		return !isWords(pieces.FindAllString(text, -1))
+	if len(text) >= 8 && hexHash.MatchString(text) {
+		return true
 	}
-	return false
-}
-
-// isWords says that somebody can have written this: a few words, none of one letter, and a number only after them.
-func isWords(pieces []string) bool {
-	for i, piece := range pieces {
-		isNumber := unicode.IsDigit(rune(piece[0]))
-		if isNumber && i < len(pieces)-1 || !isNumber && (len(piece) == 1 || i > 2) {
-			return false
-		}
-	}
-	return true
+	return mixed.MatchString(text) && strings.ContainsFunc(text, unicode.IsUpper) && inside.MatchString(text) && !wordLike.MatchString(text)
 }
 
 // endsInHash is for a name that is known without its hash.

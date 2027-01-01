@@ -97,9 +97,10 @@ func take(t testing.TB, maps string, s Settings, builds ...string) Taken {
 	return taken
 }
 
-// errorAt is what comes from a browser.
+// errorAt is what comes from a browser with a page of shop.example.com.
 func errorAt(address string, line, column int) event.Event {
-	return event.Event{Errors: []event.Error{{Class: "Error", Frames: []event.Frame{{File: address, Line: line, Column: column, Function: "t", InApp: true}}}}}
+	return event.Event{Errors: []event.Error{{Class: "Error", Frames: []event.Frame{{File: address, Line: line, Column: column, Function: "t", InApp: true,
+		OwnHost: strings.HasPrefix(address, "https://shop.example.com/")}}}}}
 }
 
 // placeOf says what Apply makes of a place: file:line:column function, or why it did nothing.
