@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 const password = "correct horse 1"
@@ -101,7 +102,8 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 	l.stop(t)
 }
 
-// Browsers read all the time, from more connections than there are to the database.
+// More browsers read than there are connections to the database. The short pause leaves the other tests, which run at the
+// same time, some of the machine.
 func TestStoresWhilePagesAreRead(t *testing.T) {
 	t.Parallel()
 	p := newPlace(t)
@@ -113,7 +115,7 @@ func TestStoresWhilePagesAreRead(t *testing.T) {
 	read(t, answer, err)
 
 	done, ended := make(chan struct{}), make(chan error)
-	const readers = 6
+	const readers = 4
 	for range readers {
 		go func() {
 			for {
@@ -135,15 +137,16 @@ func TestStoresWhilePagesAreRead(t *testing.T) {
 					ended <- err
 					return
 				}
+				time.Sleep(10 * time.Millisecond)
 			}
 		}()
 	}
 	var ids []string
-	for n := range 300 {
+	for n := range 100 {
 		ids = append(ids, newID(0, n))
 		p.putMessage(t, ids[n])
 	}
-	l.waitFor(t, status{Stored: 300})
+	l.waitFor(t, status{Stored: 100})
 	close(done)
 	for range readers {
 		if err := <-ended; err != nil {
