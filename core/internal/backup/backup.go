@@ -72,22 +72,32 @@ func (e *WrongError) Unwrap() error { return e.Err }
 // WasSet is what Set has to tell.
 type WasSet struct {
 	Recovery string // the new recovery key; empty when the one from before stays
+	Replaced bool   // there was another one for this place, and nothing was made with it
 	Left     error  // why parts of an upload that was cut may still be in the storage from before
 	Plan     Plan   // when copies are made from now on, and how many are kept
 	Copies   int    // how many are in the folder already
 }
 
 // Set tries the storage and keeps the settings. It is for the command: who can run that may use near addresses.
+//
+// While the folder has no copy, each call makes a new recovery key: nobody knows whether the one from before was seen.
 func (b *Backups) Set(ctx context.Context, place s3.Place) (WasSet, error) {
-	return b.set(ctx, place, false)
+	return b.set(ctx, place, 0)
 }
 
 // SetFromPage is for somebody who is logged in to the dashboard. An address that was set with the command stays allowed.
+//
+// A second click sends the form again, and the browser shows only the last answer. So a call that began before another
+// one saves nothing after it, in whatever order they end.
 func (b *Backups) SetFromPage(ctx context.Context, place s3.Place) (WasSet, error) {
-	return b.set(ctx, place, true)
+	var form int
+	b.live.change(func() { b.live.forms++; form = b.live.forms })
+	return b.set(ctx, place, form)
 }
 
-func (b *Backups) set(ctx context.Context, place s3.Place, fromPage bool) (done WasSet, err error) {
+// set: form is the number of a form of the page, and 0 for the command.
+func (b *Backups) set(ctx context.Context, place s3.Place, form int) (done WasSet, err error) {
+	fromPage := form > 0
 	place, err = place.Complete()
 	if err != nil {
 		return done, &WrongError{err}
@@ -107,24 +117,38 @@ func (b *Backups) set(ctx context.Context, place s3.Place, fromPage bool) (done 
 		return done, err
 	}
 	unlock, err := b.lock()
+	for end := time.Now().Add(3 * time.Second); fromPage && errors.Is(err, ErrBusy) && time.Now().Before(end); { // mostly the first of two clicks
+		time.Sleep(20 * time.Millisecond)
+		unlock, err = b.lock()
+	}
 	if err != nil {
 		return done, err
 	}
 	defer unlock()
 	before, err = b.read(storing, b.db)
-	isNew := err != nil || before.Place.Address != place.Address || before.Place.Bucket != place.Bucket || before.Place.Folder != place.Folder
+	isNew := err != nil || !sameFolder(before.Place, place)
+	isFirst := err != nil // there are none, or they cannot be read: then old copies need the old recovery key
 	next.Recovery = before.Recovery
-	if err != nil { // there are none, or they cannot be read: then old copies need the old recovery key
-		next.Recovery = make([]byte, recoverySize)
-		_, _ = rand.Read(next.Recovery) // never fails
-		done.Recovery = writeRecovery(next.Recovery)
+	if isFirst {
+		next.Recovery = newRecovery()
 	}
 	copies, err := checkFolder(ctx, storage, next.Recovery)
 	if err != nil {
 		return WasSet{}, &WrongError{err}
 	}
+	if done.Replaced = !isNew && len(copies) == 0; done.Replaced {
+		next.Recovery = newRecovery()
+	}
+	if isFirst || done.Replaced {
+		done.Recovery = writeRecovery(next.Recovery)
+	}
 	if ctx.Err() != nil { // who asked has left, and would not see the recovery key
 		return WasSet{}, &WrongError{ctx.Err()}
+	}
+	isLast := true
+	b.live.change(func() { isLast = form == 0 || form == b.live.forms })
+	if !isLast {
+		return WasSet{}, &WrongError{errors.New("this form was sent again after that, and only the last one counts")}
 	}
 	held, err := isRestored(storing, b.db)
 	if err != nil {
@@ -146,6 +170,16 @@ func (b *Backups) set(ctx context.Context, place s3.Place, fromPage bool) (done 
 	}
 	done.Left = b.cleanUp(ctx, from)
 	return done, nil
+}
+
+func newRecovery() []byte {
+	key := make([]byte, recoverySize)
+	_, _ = rand.Read(key) // never fails
+	return key
+}
+
+func sameFolder(a, b s3.Place) bool {
+	return a.Address == b.Address && a.Bucket == b.Bucket && a.Folder == b.Folder
 }
 
 // planFor is the plan from now on. Nobody has been told that copies go that are in the folder already, so they stay.
@@ -243,15 +277,21 @@ func (b *Backups) Remove(ctx context.Context) (left, err error) {
 
 // List has the oldest first.
 func (b *Backups) List(ctx context.Context) ([]Copy, error) {
+	_, copies, err := b.listWithPlace(ctx)
+	return copies, err
+}
+
+func (b *Backups) listWithPlace(ctx context.Context) (s3.Place, []Copy, error) {
 	set, err := b.read(ctx, b.db)
 	if err != nil {
-		return nil, err
+		return set.Place, nil, err
 	}
 	storage, err := b.open(set)
 	if err != nil {
-		return nil, err
+		return set.Place, nil, err
 	}
-	return list(ctx, storage.Once())
+	copies, err := list(ctx, storage.Once())
+	return set.Place, copies, err
 }
 
 const (
@@ -352,7 +392,7 @@ func (b *Backups) nowLocked(ctx context.Context) (made Made, err error) {
 	if err != nil || !isGood {
 		return made, err
 	}
-	made.Deleted, made.NotDeleted = b.deleteOld(ctx, storage, made.Copy)
+	made.Deleted, made.NotDeleted = b.deleteOld(ctx, set.Place, storage, made.Copy)
 	if made.NotDeleted != nil && ctx.Err() == nil {
 		err = b.changeHistory(ctx, func(h *history) { h.NotDeleted = made.NotDeleted.Error() })
 	}

@@ -87,7 +87,7 @@ func TestTheOldestOf200Go(t *testing.T) {
 	if err != nil || len(copies) != 200 {
 		t.Fatalf("listed %d, %v", len(copies), err)
 	}
-	x.saw(copies)
+	x.saw(x.state().Place, copies)
 	if n := x.state().WouldGo(14, x.clock()); n != 187 {
 		t.Errorf("it is said that %d go", n)
 	}
@@ -100,8 +100,8 @@ func TestTheOldestOf200Go(t *testing.T) {
 	if gone := x.missing(others); len(gone) > 0 {
 		t.Errorf("files of others are gone: %v", gone)
 	}
-	if s := x.state(); s.Deleted != 187 || len(s.DeletedNames) != mostNames || "lens/"+s.DeletedNames[0] != ours[0] || s.NotDeleted != "" || len(s.Copies) != 14 {
-		t.Errorf("the page has %d %d %q, and %d copies", s.Deleted, len(s.DeletedNames), s.NotDeleted, len(s.Copies))
+	if s := x.state(); s.Deleted != 187 || s.NotDeleted != "" || len(s.Copies) != 14 {
+		t.Errorf("the page has %d %q, and %d copies", s.Deleted, s.NotDeleted, len(s.Copies))
 	}
 	if !strings.Contains(log.String(), "count=187") || !strings.Contains(log.String(), strings.TrimPrefix(ours[0], "lens/")) {
 		t.Errorf("the log has\n%s", log)
@@ -208,7 +208,7 @@ func TestDeletingThatDoesNotWork(t *testing.T) {
 	if n := x.night("2027-01-05 04:00"); n != 1 {
 		t.Fatalf("%d were made", n)
 	}
-	if s := x.state(); s.Deleted != 3 || len(s.DeletedNames) != 3 || !strings.Contains(s.NotDeleted, "does not allow deleting") || !s.Failed.IsZero() {
+	if s := x.state(); s.Deleted != 3 || !strings.Contains(s.NotDeleted, "does not allow deleting") || !s.Failed.IsZero() {
 		t.Errorf("the page has %+v", s)
 	}
 	if gone := x.missing(ours); !slices.Equal(gone, ours[:3]) {

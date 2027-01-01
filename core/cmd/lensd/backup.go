@@ -110,7 +110,7 @@ func setBackup(ctx context.Context, backups *backup.Backups, in *os.File, out io
 		return nil
 	}
 	fmt.Fprintf(out, `
-This is the recovery key. It is shown only now:
+This is the recovery key, and no other from before. It is shown only now:
 
     %s
 

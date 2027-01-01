@@ -43,7 +43,7 @@ func parseTemplates() map[string]*template.Template {
 		pages[path.Base(name)] = template.Must(template.New("layout.html").Funcs(template.FuncMap{
 			"ago":   func(t time.Time) string { return ago(time.Now(), t) },
 			"exact": exact, "iso": iso, "clock": clock, "number": number, "count": count, "took": took, "class": splitClass, "place": splitPlace,
-			"sentence": sentence, "size": size,
+			"sentence": sentence, "size": size, "code": codeLines,
 		}).ParseFS(files, append(slices.Clone(shared), name)...))
 	}
 	return pages

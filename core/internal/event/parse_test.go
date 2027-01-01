@@ -317,6 +317,19 @@ func TestParseReadsEveryField(t *testing.T) {
 	}
 }
 
+// Only lensd knows what a source map says.
+func TestParseDropsWhatOnlyASourceMapHas(t *testing.T) {
+	line := `{"v":1,"id":"000000000000000000000000000000a1","kind":"error","time":1798740000123,"app":{"sdk":{"name":"example","version":"2.0.0"}},
+		"errors":[{"class":"Declined","frames":[{"file":"a.x","line":8,"code":"secret()","code_from":7,"no_map":"none","debug_id":"1"}]}]}`
+	got, err := Parse([]byte(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Frame{File: "a.x", Line: 8}); got.Errors[0].Frames[0] != want {
+		t.Errorf("got %+v", got.Errors[0].Frames[0])
+	}
+}
+
 func TestLongestLine(t *testing.T) {
 	message := string(readExamples(t, "valid")["request-smallest"])
 	fits := strings.TrimSuffix(message, "\n")

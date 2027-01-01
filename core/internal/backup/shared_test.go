@@ -196,7 +196,7 @@ func TestStoppedWhileItDeletes(t *testing.T) {
 	x.at("2027-01-05 04:00")
 	_ = x.step(ctx)
 	x.server.SetBefore(nil)
-	if s, gone := x.state(), x.missing(ours); len(gone) != 3 || s.Deleted != 3 || !slices.Equal(gone, ours[:3]) || len(s.DeletedNames) != 3 {
+	if s, gone := x.state(), x.missing(ours); len(gone) != 3 || s.Deleted != 3 || !slices.Equal(gone, ours[:3]) {
 		t.Errorf("%d are gone, and the page has %d", len(gone), s.Deleted)
 	}
 }

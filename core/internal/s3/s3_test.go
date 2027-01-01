@@ -155,6 +155,7 @@ func TestAListThatIsCut(t *testing.T) {
 		"it ends in the middle":        "<ListBucketResult>" + one + "<Contents><Key>lens/b",
 		"another page":                 "<html><body>Log in</body></html>",
 		"nothing":                      "",
+		"more than can be kept":        "<ListBucketResult>" + strings.Repeat(one, 50_000) + "</ListBucketResult>",
 	} {
 		server.SetBefore(func(w http.ResponseWriter, _ *http.Request) bool {
 			_, _ = io.WriteString(w, answer)

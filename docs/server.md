@@ -284,6 +284,38 @@ git rev-parse HEAD > REVISION
 
 `lens:install` says which commit it found.
 
+#### Source maps, for errors from browsers
+
+A build makes one long line of your scripts, and an error in a browser names a place in that line. With the source maps of
+the build Lens shows your own file, line and function instead, and the same error stays one issue after the next build.
+Let Vite make them, with `build: { sourcemap: 'hidden' }` in `vite.config.js`. `hidden` leaves the address of the map out
+of the script. Then add this to the deploy, after `npm run build` and before the release goes live:
+
+```bash
+sudo -u www-data /srv/shop/storage/lens/lensd maps -delete -db /srv/shop/storage/lens/lens.sqlite public/build
+```
+
+It says how many maps it took. It has to run as the user of `lensd`, and needs the database: start `lensd` once before.
+The user who deploys needs the right for this command too, as for the one above.
+
+- **`-delete` deletes the source maps of scripts and styles from the folder afterwards.** Without that every visitor can
+  read your source. The user of `lensd` needs the right to write there. If it has not, leave `-delete` out and delete them
+  in the next line, as the user who built: `find public/build -name '*.js.map' -delete`.
+- **Names without a hash**, such as `app.js`, are the same in each build. Then give `-release 1.4.0`, and let the page send
+  the same: the package sends `LENS_RELEASE`, or else the whole id of the commit. The script has to be on the host of the page, and at the same path as below your `public` folder.
+  Otherwise Lens shows the place in the script, because it cannot know which build it is from. Laravel's Vite plugin
+  writes a `manifest.json` that says which names have a hash. Without it Lens knows only some of them.
+- **A release that is live again** after a newer one: without `-release` Lens uses the newest map of a script, so when only
+  comments had changed, the lines are those of the newer release.
+- **Several front ends**: give all folders in one command. When they are deployed separately, the older one loses its maps
+  after 30 days, though it is still in use.
+- Issues from browsers that you have already become new ones once their maps are there, because their places change.
+- The maps are in `storage/lens/lens.sqlite.maps`, with at most 500 MB (`-max-mb`). They go 30 days after a newer build
+  came (`-keep`), and those of the newest build stay. The backup does not have them: run the command again after a restore.
+
+Run it before visitors get the new scripts: an error that comes before its map is not changed later. The build has to be on
+the server of `lensd`; maps cannot be sent from another one yet.
+
 #### Several releases in folders
 
 Envoyer, Deployer and others make a new folder for each release, and a link `current` to the newest. Then:
@@ -411,6 +443,9 @@ Answer one question at a time there: a secret that is pasted before it is asked 
 **Then it shows the recovery key, only this once. Keep it somewhere else than on this server**: in your password manager or
 on paper. When the server is lost, that key and the storage are all you need. Without it nobody can open a copy, you
 neither. So keep what opens the storage in the same place: its address, region, bucket, folder, key id and secret.
+
+If you did not see the key, or lost it: while the folder has no copy, set the same storage up again, and you get a new one.
+With copies there, run `lensd backup remove` and set it up again with another folder.
 
 **From then on a copy is made each night** at 04:00 in the time zone of the server, and the newest 14 are kept, which gives you
 two weeks to notice that something went wrong. You can change all three on the page. It also shows the last good copy, what went

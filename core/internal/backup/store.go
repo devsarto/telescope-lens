@@ -137,14 +137,13 @@ func isRestored(ctx context.Context, from db.Querier) (bool, error) {
 
 // history is how the backups went in this storage. Times are unix milliseconds, 0 for never.
 type history struct {
-	Good         int64    `json:"good,omitzero"` // when the last good copy was begun
-	Name         string   `json:"name,omitzero"`
-	Size         int64    `json:"size,omitzero"`
-	Failed       int64    `json:"failed,omitzero"` // the last failure after that
-	Reason       string   `json:"reason,omitzero"`
-	Deleted      int      `json:"deleted,omitzero"` // after the last good copy
-	DeletedNames []string `json:"deleted_names,omitempty"`
-	NotDeleted   string   `json:"not_deleted,omitzero"`
+	Good       int64  `json:"good,omitzero"` // when the last good copy was begun
+	Name       string `json:"name,omitzero"`
+	Size       int64  `json:"size,omitzero"`
+	Failed     int64  `json:"failed,omitzero"` // the last failure after that
+	Reason     string `json:"reason,omitzero"`
+	Deleted    int    `json:"deleted,omitzero"` // after the last good copy
+	NotDeleted string `json:"not_deleted,omitzero"`
 
 	// Own are the names of the last good copies, at most 3. No other Lens writes there when all since From are ours.
 	Own  []string `json:"own,omitempty"`

@@ -17,8 +17,8 @@ import (
 	"time"
 )
 
-// maxAnswer is far more than a page of a list has.
-const maxAnswer = 16 << 20
+// maxAnswer is more than a page of a list has: 1,000 names of 1,024 bytes. In memory it becomes several times as much.
+const maxAnswer = 2 << 20
 
 // File is one in the folder.
 type File struct {
@@ -28,6 +28,8 @@ type File struct {
 
 // mostPages is for a storage that never comes to an end. A page has 1,000 files mostly.
 const mostPages = 100
+
+const mostFiles = mostPages * 1000
 
 // List gives the files whose name begins with a text, in the order of their names: all of them or an error, because who
 // deletes old files must not take a part for the whole.
@@ -54,6 +56,9 @@ func (s *Storage) List(ctx context.Context, begin string) ([]File, error) {
 		}
 		for _, found := range page.Contents {
 			files = append(files, File{Name: strings.TrimPrefix(found.Key, folder), Size: found.Size})
+		}
+		if len(files) > mostFiles {
+			break
 		}
 		if !page.IsTruncated {
 			return files, nil
@@ -103,7 +108,7 @@ func (s *Storage) Try(ctx context.Context) error {
 	}
 	err := once.tryRest(ctx, name, text)
 	// Also when the time is over, but somebody can be waiting for the answer.
-	deleting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	deleting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	return errors.Join(err, once.Delete(deleting, name))
 }

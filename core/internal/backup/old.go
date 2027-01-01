@@ -45,7 +45,7 @@ func strangers(copies []Copy, made Copy, h history, unchecked []string) bool {
 
 // deleteOld is called when made is in the storage and was checked. Those that were never checked go too: nobody knows
 // whether they open, and they must not be counted. It returns how many it deleted.
-func (b *Backups) deleteOld(ctx context.Context, storage *s3.Storage, made Copy) (deleted int, err error) {
+func (b *Backups) deleteOld(ctx context.Context, place s3.Place, storage *s3.Storage, made Copy) (deleted int, err error) {
 	copies, err := list(ctx, storage)
 	if err != nil {
 		return 0, fmt.Errorf("read which copies there are: %w", err)
@@ -53,7 +53,7 @@ func (b *Backups) deleteOld(ctx context.Context, storage *s3.Storage, made Copy)
 	if !slices.ContainsFunc(copies, func(c Copy) bool { return c.Name == made.Name && c.Size == made.Size }) {
 		return 0, errors.New("the storage does not list the copy that was just made, so its list is not complete")
 	}
-	b.saw(copies)
+	b.saw(place, copies)
 	plan, ok, err := readPlan(ctx, b.db)
 	if err != nil || !ok { // nobody has said how many are kept
 		return 0, err
@@ -90,20 +90,20 @@ func (b *Backups) deleteOld(ctx context.Context, storage *s3.Storage, made Copy)
 	b.Log.Info("deleting old copies of the database", "count", len(gone), "names", shortList(gone), "kept", plan.Keep)
 	for i, name := range gone {
 		// First, so that it is said also when lensd is killed now.
-		if err := b.changeHistory(ctx, func(h *history) { h.Deleted, h.DeletedNames = i+1, shortList(gone[:i+1]) }); err != nil {
+		if err := b.changeHistory(ctx, func(h *history) { h.Deleted = i + 1 }); err != nil {
 			return i, err
 		}
 		if err := storage.Delete(ctx, name); err != nil {
 			after, cancel := afterwards(ctx) // it can be that lensd stops
 			defer cancel()
-			return i, errors.Join(err, b.changeHistory(after, func(h *history) { h.Deleted, h.DeletedNames = i, shortList(gone[:i]) }))
+			return i, errors.Join(err, b.changeHistory(after, func(h *history) { h.Deleted = i }))
 		}
 	}
 	left, err := list(ctx, storage)
 	if err != nil {
 		return len(gone), nil // they are deleted, and the page reads the list itself
 	}
-	b.saw(left)
+	b.saw(place, left)
 	if slices.ContainsFunc(left, func(c Copy) bool { return slices.Contains(gone, c.Name) }) {
 		return len(gone), errors.New("the storage still lists copies that it was told to delete")
 	}
@@ -112,5 +112,5 @@ func (b *Backups) deleteOld(ctx context.Context, storage *s3.Storage, made Copy)
 
 const mostNames = 20
 
-// shortList is for the log and the page: after a smaller number was chosen there can be hundreds.
+// shortList is for the log: after a smaller number was chosen there can be hundreds.
 func shortList(names []string) []string { return names[:min(len(names), mostNames)] }

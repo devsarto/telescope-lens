@@ -160,7 +160,7 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 .title form, .title .button { flex: none; }
 .title h1 > .code { font-size: inherit; }
 .said { font-size: 1rem; max-width: 80ch; margin-top: var(--gap); white-space: pre-wrap; overflow-wrap: anywhere; }
-.said + .calls, .plain + .data { margin-top: calc(var(--gap) * 1.5); }
+.said + .calls, .plain + .calls, .plain + .data { margin-top: calc(var(--gap) * 1.5); }
 .part .said { font-size: var(--size); }
 .said.none { color: var(--quiet); }
 .numbers { display: flex; flex-wrap: wrap; gap: var(--gap) calc(var(--gap) * 4); margin: calc(var(--gap) * 2) 0 0; }
@@ -204,6 +204,11 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .calls .others[open] { padding-bottom: calc(var(--gap) / 2); }
 .calls .file { font-weight: 400; color: var(--accent); }
 .calls .others .file { color: inherit; }
+/* The lines around a place, when a source map had them. They scroll: a line that wraps is harder to read. */
+.calls .source { flex-basis: 100%; margin-top: calc(var(--gap) / 2); overflow-x: auto; white-space: pre; overflow-wrap: normal; tab-size: 4; font-weight: 400; }
+.calls .source span { display: block; width: max-content; min-width: 100%; }
+.calls .source .number { display: inline-block; width: auto; min-width: 3.5em; padding-right: var(--gap); text-align: right; color: var(--quiet); user-select: none; }
+.calls .source .this { background: var(--bad-ground); font-weight: 650; }
 .more > summary { margin-top: calc(var(--gap) / 2); }
 
 /* What happened, in order */
@@ -278,7 +283,6 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .copies .name { display: block; color: var(--quiet); }
 .copies + p { margin-top: var(--gap); }
 .now { margin-bottom: calc(var(--gap) / 2); }
-.names-gone { list-style: none; }
 .steps-to { padding-left: 1.25rem; margin-block: calc(var(--gap) * 1.5); }
 .recovery { font-size: 1.0625rem; user-select: all; }
 

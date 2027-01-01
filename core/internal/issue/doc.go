@@ -19,9 +19,9 @@
 // issue that counts from 1. The old issue stays as it was and is never counted again, and an error that was
 // resolved comes back as a new one, not as a regression.
 //
-// A browser sends minified files, whose names and functions change with each build. Source maps must
-// therefore be applied before Process gets the message, so that the frames hold the real file and function,
-// and in_app has to be decided again from the real file.
+// A browser sends minified files, whose names and functions change with each build. So the package sourcemap puts the
+// real file and function into the frames before Process gets the message, and decides in_app again from the real file.
+// An error without a map that fits is grouped by the minified ones, and is a new issue after each build.
 //
 // Find looks for a text in the class, the newest message and the place of each issue. These have no index.
 //
@@ -35,5 +35,5 @@
 // Nobody knows where they happened, and a guess would tell of all of them as new in production on the day of the upgrade.
 //
 // It says when an issue is new, came back or happened in another environment for the first time since then, to a function that New is
-// given. It must not send anything to anybody itself (alert), store whole messages (trace), or decide which frames are the application's own: the SDK says so.
+// given. It must not send anything to anybody itself (alert), store whole messages (trace), or decide which frames are the application's own: the SDK or a source map says so.
 package issue

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"math"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -38,6 +39,15 @@ type payload struct {
 	Contexts maybe[struct {
 		Trace maybe[link] `json:"trace"`
 	}] `json:"contexts"`
+	DebugMeta maybe[struct {
+		Images last[image] `json:"images"`
+	}] `json:"debug_meta"`
+}
+
+// image says which build a script is of, when the build tool put an id into it.
+type image struct {
+	CodeFile text `json:"code_file"`
+	DebugID  text `json:"debug_id"`
 }
 
 type sdk struct {
@@ -112,6 +122,7 @@ func (p *payload) translate(head envelopeHeader, now time.Time) (event.Event, er
 	if e.ID == "" {
 		e.ID = newID()
 	}
+	p.addOrigins(&e)
 	maskEvent(&e)
 	e.Cut()
 	return e, e.Check()
@@ -159,6 +170,32 @@ func (p *payload) errors() []event.Error {
 		list = []event.Error{{Class: classMessage, Message: said}}
 	}
 	return list
+}
+
+// addOrigins says what decides which source map fits. It is called while the names of the files are still those that the
+// SDK sent.
+func (p *payload) addOrigins(e *event.Event) {
+	page := hostOf(string(p.Request.value.URL))
+	ids := map[string]string{}
+	for _, one := range p.DebugMeta.value.Images.list {
+		ids[string(withoutQuery(one.CodeFile))] = hexID(one.DebugID)
+	}
+	for _, failure := range e.Errors {
+		for i := range failure.Frames {
+			f := &failure.Frames[i]
+			f.DebugID = ids[f.File]
+			f.OwnHost = page != "" && hostOf(f.File) == page
+		}
+	}
+}
+
+// hostOf returns the host and port of an address, or nothing when it is not one of a web server.
+func hostOf(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return ""
+	}
+	return strings.ToLower(parsed.Host)
 }
 
 func (x exception) translate() event.Error {

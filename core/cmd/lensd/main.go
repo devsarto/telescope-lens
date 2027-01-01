@@ -3,8 +3,8 @@
 // It can tell Slack and others about new issues, have tasks made in Jira and ClickUp, and make a copy of its file each night.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
-// what it inherits, its limits, its locks, its log, its status page and the commands: to add users and connections, and to
-// make and restore backups.
+// what it inherits, its limits, its locks, its log, its status page and the commands: to add users and connections, to
+// make and restore backups, and to take the source maps of a front end.
 package main
 
 import (
@@ -35,6 +35,7 @@ import (
 	"lensd/internal/issue"
 	"lensd/internal/metric"
 	"lensd/internal/pipeline"
+	"lensd/internal/sourcemap"
 	"lensd/internal/trace"
 	"lensd/internal/web"
 )
@@ -50,7 +51,8 @@ func kinds() []alert.Kind {
 
 func main() {
 	commands := map[string]func(words []string, in *os.File, out io.Writer) error{
-		"user": userCommand, "connection": connectionCommand, "backup": backupCommand, "restore": restoreCommand}
+		"user": userCommand, "connection": connectionCommand, "backup": backupCommand, "restore": restoreCommand,
+		"maps": mapsCommand}
 	if len(os.Args) > 1 && commands[os.Args[1]] != nil {
 		if err := commands[os.Args[1]](os.Args[2:], os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "lensd %s: %v\n", os.Args[1], err)
@@ -114,7 +116,8 @@ func run(s settings, log *slog.Logger) error {
 	pipe := pipeline.New(store, file, log, traces, issues, metrics)
 	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
 	box := inbox.New(s.inbox, store, log)
-	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
+	maps := sourcemap.New(sourcemap.Beside(s.database), log)
+	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: readMapped(maps), WhenSkipped: sentry.StopSending}, store, log)
 	backups := backup.New(store, s.database, (s.reserveMB+moreForBackup)<<20)
 	backups.Log = log
 	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser(), Alerts: telling, Backups: backups},
@@ -129,6 +132,7 @@ func run(s settings, log *slog.Logger) error {
 	running.Go(func() { cleaner.Run(ctx) })
 	running.Go(func() { alerts.Run(ctx) })
 	running.Go(func() { backups.Run(ctx) })
+	running.Go(func() { maps.Run(ctx) })
 	running.Go(func() {
 		serveStatus(ctx, s.port, log, statusPage{file: file, pipe: pipe,
 			waiting: []waiting{pipe.Waiting, box.Waiting}, parts: []counts{pipe.Counts, box.Counts, remote.Counts, alerts.Counts}})

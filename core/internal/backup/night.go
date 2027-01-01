@@ -27,6 +27,8 @@ type live struct {
 	asked  bool      // somebody wants a copy now
 	making time.Time // since when one is being made; zero: none is
 	busy   time.Time // when a copy that somebody wanted was not begun, because a command was making one
+	forms  int       // how many times somebody sent the form of the storage
+	place  s3.Place  // where copies are, and the rest here: a command can set up another one at any time
 	copies []Copy
 	read   time.Time // when copies were asked for; zero: never
 	fresh  time.Time // a list that was asked for before this is an old one
@@ -52,7 +54,7 @@ func ring(bell chan struct{}) {
 
 // Ask has a copy made now by the lensd that runs, and does not wait for it.
 func (b *Backups) Ask() {
-	b.live.change(func() { b.live.asked = true })
+	b.live.change(func() { b.live.asked = b.live.making.IsZero() }) // a second click wants no second copy
 	ring(b.live.wake)
 }
 
@@ -186,7 +188,7 @@ func (b *Backups) keepReading(ctx context.Context) {
 		}
 		began := time.Now()
 		reading, cancel := context.WithTimeout(ctx, readTime)
-		copies, err := b.List(reading)
+		place, copies, err := b.listWithPlace(reading)
 		cancel()
 		if ctx.Err() != nil || errors.Is(err, ErrNotSet) {
 			continue
@@ -194,19 +196,23 @@ func (b *Backups) keepReading(ctx context.Context) {
 		b.live.change(func() {
 			switch {
 			case began.Before(b.live.fresh): // something has changed since then
-			case err != nil:
+			case err != nil && sameFolder(place, b.live.place):
 				b.live.failed = err
+			case err != nil:
+				b.live.place, b.live.copies, b.live.read, b.live.failed = place, nil, time.Time{}, err
 			default:
-				b.live.copies, b.live.read, b.live.failed = copies, began, nil
+				b.live.place, b.live.copies, b.live.read, b.live.failed = place, copies, began, nil
 			}
 		})
 	}
 }
 
 // saw is for a list that was read after something has changed.
-func (b *Backups) saw(copies []Copy) {
+func (b *Backups) saw(place s3.Place, copies []Copy) {
 	now := time.Now()
-	b.live.change(func() { b.live.copies, b.live.read, b.live.fresh, b.live.failed = copies, now, now, nil })
+	b.live.change(func() {
+		b.live.place, b.live.copies, b.live.read, b.live.fresh, b.live.failed = place, copies, now, now, nil
+	})
 }
 
 // forgetSeen is for another storage.
@@ -227,16 +233,15 @@ type State struct {
 	Next   time.Time // in the time zone of the plan; zero: none comes by itself
 
 	Making time.Time // since when one is being made; zero: none is
-	Busy   bool      // just now one that somebody wanted was not begun, because a command was making one
+	Busy   time.Time // when one that somebody wanted was not begun, because a command was making one; zero: not in this minute
 
-	Good         Copy // the last one that was made and checked; without a name there is none
-	Failed       time.Time
-	Reason       string
-	Tries        int       // in the night of Next, when that has failed already
-	Cut          time.Time // when a try began that lensd did not survive
-	Deleted      int       // after Good
-	DeletedNames []string  // some of them
-	NotDeleted   string    // why
+	Good       Copy // the last one that was made and checked; without a name there is none
+	Failed     time.Time
+	Reason     string
+	Tries      int       // in the night of Next, when that has failed already
+	Cut        time.Time // when a try began that lensd did not survive
+	Deleted    int       // after Good
+	NotDeleted string    // why
 
 	Copies    []Copy // the oldest first
 	Read      time.Time
@@ -268,25 +273,30 @@ func (b *Backups) Look(ctx context.Context, from db.Querier, now time.Time) (s S
 	}
 	s.Good = Copy{Name: h.Name, Time: timeOfMs(h.Good), Size: h.Size}
 	s.Failed, s.Reason = timeOfMs(h.Failed), h.Reason
-	s.Deleted, s.DeletedNames, s.NotDeleted = h.Deleted, h.DeletedNames, h.NotDeleted
+	s.Deleted, s.NotDeleted = h.Deleted, h.NotDeleted
 	if s.Unchecked, err = readUnchecked(ctx, from); err != nil {
 		return s, err
 	}
 	b.live.change(func() {
 		l := b.live
-		s.Making, s.Busy = l.making, now.Sub(l.busy).Abs() < time.Minute
+		if s.Making = l.making; now.Sub(l.busy).Abs() < time.Minute {
+			s.Busy = l.busy
+		}
 		if l.asked && l.making.IsZero() { // it begins in a moment
 			s.Making = now
 		}
-		s.Copies, s.Read = slices.Clone(l.copies), l.read
-		if l.failed != nil {
+		isHere := sameFolder(l.place, set.Place)
+		if isHere {
+			s.Copies, s.Read = slices.Clone(l.copies), l.read
+		}
+		if isHere && l.failed != nil && s.Problem == "" {
 			s.ReadError = l.failed.Error()
 		}
-		if now.Sub(l.read).Abs() > readAgain {
+		if !isHere || now.Sub(l.read).Abs() > readAgain {
 			ring(l.look)
 		}
 	})
-	if ok && !s.Restored {
+	if ok && !s.Restored && s.Problem == "" {
 		var night time.Time
 		if s.Next, night, err = plan.due(h, now); err != nil {
 			return s, err

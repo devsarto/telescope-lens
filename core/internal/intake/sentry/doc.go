@@ -19,6 +19,7 @@
 //   - when the first error has no frames, as that of Promise.any in Chromium, it gets those of the next one
 //   - a frame without in_app counts as the application's own: Sentry's browser SDK marks all of them so,
 //     because in a browser nothing tells a library from the rest before source maps are used.
+//   - the debug id of a script, which finds its source map. It is not stored.
 //   - a message an application sends by itself, as an error of the class Message
 //   - release, environment, the trace id, and the id of the user, never the user's e-mail, name or IP address
 //   - the page, without its query string, and its route when the SDK knows it

@@ -19,7 +19,7 @@ import (
 
 const (
 	backupPath = "/backup"
-	// mostShown is how many copies the page lists, and how many names of those that were deleted.
+	// mostShown is how many copies the page lists.
 	mostShown = 30
 )
 

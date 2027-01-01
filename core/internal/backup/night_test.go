@@ -262,11 +262,11 @@ func TestTheNightWaitsForACommand(t *testing.T) {
 	if n := x.night("2027-01-05 04:00"); n != 0 {
 		t.Errorf("%d were made", n)
 	}
-	if s := x.state(); !s.Busy || !s.Failed.IsZero() || s.Tries != 0 || !s.Making.IsZero() {
+	if s := x.state(); s.Busy.IsZero() || !s.Failed.IsZero() || s.Tries != 0 || !s.Making.IsZero() {
 		t.Errorf("the page has %+v", s)
 	}
 	unlock()
-	if n := x.night("2027-01-05 04:01"); n != 1 || x.state().Busy {
+	if n := x.night("2027-01-05 04:01"); n != 1 || !x.state().Busy.IsZero() {
 		t.Errorf("%d were made afterwards", n)
 	}
 }
@@ -359,9 +359,14 @@ func TestThePageDoesNotWait(t *testing.T) {
 	if s := x.state(); s.Making.IsZero() {
 		t.Error("the page does not say that one is being made")
 	}
+	x.Ask() // somebody is impatient
 	close(goOn)
 	for x.state().Good.Name == "" || !x.state().Making.IsZero() {
 		time.Sleep(time.Millisecond)
+	}
+	x.at("2027-01-05 03:01")
+	if n := x.night("2027-01-05 03:02"); n != 0 {
+		t.Error("the second click made a second one")
 	}
 	if s := x.state(); len(s.Copies) != 1 || s.Copies[0].Name != s.Good.Name {
 		t.Errorf("the page has %+v", s)

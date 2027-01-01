@@ -42,5 +42,11 @@ func decode(line []byte) (Event, error) {
 	} else if e.Kind != Failure {
 		return Event{}, errors.New("ms: missing")
 	}
+	for _, failure := range e.Errors {
+		for i := range failure.Frames {
+			f := &failure.Frames[i]
+			f.Code, f.CodeFrom, f.NoMap = "", 0, "" // only lensd knows these
+		}
+	}
 	return e, nil
 }

@@ -200,6 +200,11 @@ It needs `script-src 'self'` and `connect-src 'self'`, and nothing inline. On a 
 `http://127.0.0.1:4890`. With a nonce, as `Vite::useCspNonce()` makes it, `@lensBrowserScript` uses it by itself; one of
 your own goes in as `@lensBrowserScript($nonce)`.
 
+## Your own lines instead of one long one
+
+A build makes one line of your scripts. [Give Lens its source maps](server.md#source-maps-for-errors-from-browsers) in the
+deploy, and an error shows your own file, line and function.
+
 ## What is kept
 
 Of an error: its type, message and place, the address of the page without what comes after `?`, what happened just before

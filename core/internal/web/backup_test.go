@@ -6,12 +6,14 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"lensd/internal/backup"
+	"lensd/internal/s3"
 	"lensd/internal/s3/s3test"
 )
 
@@ -74,10 +76,14 @@ func TestSetUpABackup(t *testing.T) {
 	s.has(a, "shown only now", "a copy is made each day at 04:00", "newest 14 are kept", "!"+s3test.Secret)
 
 	page = s.get("/backup")
-	s.has(page, "There is no good copy yet", "Next copy:", "Make a copy now", `value="shop"`, `value="04:00"`, `value="14"`, "!begins with http://", "!Nobody has said when")
-	again := s.send("POST", "/backup/storage", storageOf(server)) // as when somebody loads the answer again
-	s.hides(recovery, page, again, s.get(again.Header.Get("Location")))
-	s.has(s.get(again.Header.Get("Location")), "stays the one from before")
+	s.has(page, "No good copy was noted here yet", "Next copy:", "Make a copy now", `value="shop"`, `value="04:00"`, `value="14"`, "!begins with http://", "!Nobody has said when")
+	// A second click, or somebody loads the answer again: the one before was perhaps never seen.
+	again := s.send("POST", "/backup/storage", storageOf(server))
+	s.want(again, 200, "shown only now", "takes the place of the one from before")
+	s.hides(recovery, page, again)
+	if recovery = recoveryKey.FindString(again.text); recovery == "" {
+		t.Error("the second answer has no key")
+	}
 
 	if a := s.send("POST", "/backup/now", url.Values{}); a.StatusCode != 303 || a.Header.Get("Location") != "/backup" {
 		t.Errorf("got %d %v", a.StatusCode, a.Header)
@@ -90,6 +96,11 @@ func TestSetUpABackup(t *testing.T) {
 	if copies := len(server.Files()); copies != 1 {
 		t.Errorf("there is %v", server.Files())
 	}
+	again = s.send("POST", "/backup/storage", storageOf(server)) // the copy needs the key from before
+	s.want(again, 303)
+	page = s.get(again.Header.Get("Location"))
+	s.has(page, "stays the one from before", "<b>You do not have the recovery key?</b>", "lensd backup remove")
+	s.hides(recovery, again, page)
 }
 
 // Nothing is saved, what was right stays, and no secret comes back, wherever it was typed.
@@ -229,8 +240,8 @@ func TestWhatTheBackupPageSaysOfTrouble(t *testing.T) {
 	s, server := withStorage(t)
 	s.send("POST", "/backup/storage", storageOf(server))
 	s.exec(`INSERT OR REPLACE INTO state VALUES ('backup.history', json_object('failed', unixepoch() * 1000, 'reason', 'the storage is <b>full', 'not_deleted', 'it does not allow that',
-		'deleted', 30, 'deleted_names', json_array('lensd-a', 'lensd-b'), 'good', unixepoch() * 1000 - 200000000, 'name', 'lensd-c', 'size', 3500000))`)
-	s.has(s.get("/backup"), "The last try did not work.", "The storage is &lt;b&gt;full.", "Old copies are still there.", "It does not allow that.", "30 old ones were deleted", "lensd-a", "And more.", "3.3 MB", "2 days ago")
+		'deleted', 30, 'good', unixepoch() * 1000 - 200000000, 'name', 'lensd-c', 'size', 3500000))`)
+	s.has(s.get("/backup"), "The last try did not work.", "The storage is &lt;b&gt;full.", "Old copies are still there.", "It does not allow that.", "30 old ones were deleted", "3.3 MB", "2 days ago")
 	s.exec(`UPDATE state SET value = json_set(value, '$.place.address', 'http://storage.test') WHERE key = 'backup.storage'`)
 	s.has(s.get("/backup"), "begins with http://")
 	s.exec(`UPDATE state SET value = 'x' WHERE key = 'backup.plan'`)
@@ -244,4 +255,40 @@ func (s *site) exec(statement string) {
 	if _, err := s.store.Exec(statement); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// A command sets up another folder while the page knows the copies of the one before.
+func TestTheListOfAnotherFolder(t *testing.T) {
+	s, server := withStorage(t)
+	s.send("POST", "/backup/storage", storageOf(server))
+	for n := range 3 {
+		server.SetFile(fmt.Sprintf("shop/lensd-%s-abcdefgh.backup", time.Now().UTC().AddDate(0, 0, -n).Format("20060102T150405Z")), []byte("x"))
+	}
+	s.wait("3 copies, as the storage listed them")
+	command := backup.New(s.store, s.settings.Alerts.Database, 0)
+	place := s3.Place{Address: server.URL, Region: s3test.Region, Bucket: s3test.Bucket, Folder: "other", KeyID: s3test.KeyID, Secret: s3test.Secret}
+	if _, err := command.Set(t.Context(), place); err != nil {
+		t.Fatal(err)
+	}
+	s.has(s.get("/backup"), `value="other"`, "Lens is reading the list", "!3 copies", "!lensd-20")
+	s.want(s.send("POST", "/backup/plan", url.Values{"at": {"04:00"}, "zone": {"UTC"}, "keep": {"5"}}), 200, "Keep only 5?", "has not given its list yet")
+	s.has(s.get("/backup"), `value="14"`)
+}
+
+// An older lensd made copies and noted nothing about them.
+func TestThePageAfterAnUpdate(t *testing.T) {
+	s, server := withStorage(t)
+	s.send("POST", "/backup/storage", storageOf(server))
+	s.exec("DELETE FROM state WHERE key IN ('backup.history', 'backup.plan')")
+	server.SetFile("shop/lensd-20270102T040000Z-abcdefgh.backup", []byte("x"))
+	s.has(s.wait("1 copy, as the storage listed them"), "No good copy was noted here yet.", "made before Lens noted that", "lensd-20270102T040000Z-abcdefgh.backup", "Nobody has said when", "!There is no good copy")
+}
+
+func TestThePageWithoutTheKeyFile(t *testing.T) {
+	s, server := withStorage(t)
+	s.send("POST", "/backup/storage", storageOf(server))
+	if err := os.Remove(s.settings.Alerts.Database + ".key"); err != nil {
+		t.Fatal(err)
+	}
+	s.has(s.wait("No copy can be made."), "is missing", "without these settings", "!Next copy:", "!The storage did not give its list", "!Make a copy now")
 }

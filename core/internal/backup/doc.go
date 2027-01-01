@@ -73,7 +73,8 @@
 //
 // It is made with the settings and shown once. Who has lost the server needs it and the storage, and nothing else. It is
 // also in the database, encrypted like the secrets of connections, because each copy is made with it. Settings that are
-// entered again keep it. All copies in a folder are made with one key, so each lensd needs a folder of its own.
+// entered again keep it when the folder has a copy. Without one they make a new key: perhaps nobody saw the one from before,
+// as after two clicks on the button of the page, where a browser shows only the second answer. All copies in a folder are made with one key, so each lensd needs a folder of its own.
 //
 // The key file beside the database is in the copy. So the connections of a restored server work at once.
 //
