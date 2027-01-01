@@ -24,7 +24,7 @@ func setUp(t *testing.T) (*Issues, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return New(store), store
+	return New(store, nil), store
 }
 
 func process(t *testing.T, i *Issues, batch ...event.Event) {
@@ -491,6 +491,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectRoom: "SCAN CONSTANT ROW\nSCALAR SUBQUERY 1\nSEARCH issues USING COVERING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
 			"SCALAR SUBQUERY 2\nSEARCH issues USING COVERING INDEX issues_spot (spot=?)",
 		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",
+		openAgain:         "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
 		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +
 			"SEARCH newer EXISTS USING COVERING INDEX events_issue (issue_id=? AND time>?)",

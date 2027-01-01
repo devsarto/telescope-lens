@@ -54,30 +54,53 @@ type Occurrence struct {
 	Timeline []event.Step  `json:"timeline"`
 }
 
-type Issues struct{ db *sql.DB }
+// News is an issue that is new, or was resolved and came back. A mixed one comes back too, though not as a
+// regression: nobody is looking at it any more.
+type News struct {
+	Issue    Issue
+	CameBack bool
+	App      event.App // where its newest error happened
+}
 
-func New(db *sql.DB) *Issues { return &Issues{db: db} }
+// Tell is called inside the transaction that stores the issues. An error it returns undoes that.
+type Tell func(ctx context.Context, tx *sql.Tx, news []News) error
+
+type Issues struct {
+	db   *sql.DB
+	tell Tell
+}
+
+// New takes who wants to hear about news: nil when nobody does.
+func New(db *sql.DB, tell Tell) *Issues { return &Issues{db: db, tell: tell} }
 
 // Process counts each error in the batch. An issue is written once, however many of its errors are there.
 func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {
+	var news []News
 	for _, g := range group(batch) {
 		if err := g.stayWithinLimit(ctx, tx); err != nil {
 			return err
 		}
-		id, err := save(ctx, tx, g)
+		saved, cameBack, err := save(ctx, tx, g)
 		if err != nil {
 			return err
 		}
+		isNew := saved.Count == int64(len(g.happenings))
+		if isNew || cameBack {
+			news = append(news, News{Issue: saved, CameBack: cameBack, App: g.last().in.App})
+		}
 		for _, h := range g.newest() {
-			if err := insertOccurrence(ctx, tx, id, h); err != nil {
+			if err := insertOccurrence(ctx, tx, saved.ID, h); err != nil {
 				return err
 			}
 		}
-		if err := deleteOccurrencesOverLimit(ctx, tx, id); err != nil {
+		if err := deleteOccurrencesOverLimit(ctx, tx, saved.ID); err != nil {
 			return err
 		}
 	}
-	return nil
+	if len(news) == 0 || i.tell == nil {
+		return nil
+	}
+	return i.tell(ctx, tx, news)
 }
 
 // happening is one error, with those that led to it, and the message it came in.

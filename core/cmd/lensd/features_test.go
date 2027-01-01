@@ -69,7 +69,7 @@ func TestAMessageProcessedAgainCountsOnce(t *testing.T) {
 				}
 				return test.fails(try, batch)
 			}}
-			pipe := pipeline.New(store, file, log, trace.New(store), issue.New(store), metric.New(store), last)
+			pipe := pipeline.New(store, file, log, trace.New(store), issue.New(store, nil), metric.New(store), last)
 
 			var batch []event.Event
 			for n := range 3 {
