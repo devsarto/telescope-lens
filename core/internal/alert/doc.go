@@ -53,7 +53,7 @@
 // can write to who knows it, are encrypted with a key in a file beside the database: its name with .key at the end. The
 // file is made with the first secret, and only the user who runs lensd can read it.
 //   - This protects a copy of the database: a backup, or a file sent to somebody, gives no secret away. So never keep
-//     the key with such a copy.
+//     the key with such a copy. What lensd backup makes has both, and is encrypted as a whole.
 //   - It does not protect from somebody who can read the files of lensd's user: the key is there too. And only secrets
 //     are encrypted: names, other settings, and the issues that wait can be read in a copy.
 //

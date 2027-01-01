@@ -19,7 +19,10 @@ func hideTyping(in *os.File) (show func(), isTerminal bool) {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	_, _ = terminal(in, syscall.TCSETS, hidden) // when it fails it is only shown
-	show = func() { _, _ = terminal(in, syscall.TCSETS, before) }
+	show = func() {
+		_, _ = terminal(in, syscall.TCSETS, before)
+		signal.Stop(stop) // what comes after the question can have something to clean up itself
+	}
 	go func() {
 		<-stop
 		show()

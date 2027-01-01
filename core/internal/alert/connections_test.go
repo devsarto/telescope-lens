@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"lensd/internal/db"
+	"lensd/internal/secret"
 )
 
 func (x *test) connections() []Connection {
@@ -54,7 +55,7 @@ func TestTheDatabaseGivesNoSecretAway(t *testing.T) {
 	if err != nil || len(c.Secrets) == 0 || bytes.Contains(c.Secrets, []byte("secret of")) {
 		t.Errorf("the secrets are not encrypted: %q %v", c.Secrets, err)
 	}
-	if info, err := os.Stat(x.key.path); err != nil || info.Mode() != 0o600 || info.Size() != keySize {
+	if info, err := os.Stat(x.key.Path); err != nil || info.Mode() != 0o600 || info.Size() != secret.Size {
 		t.Errorf("the key: %v %v", info, err)
 	}
 }
@@ -117,17 +118,17 @@ func TestWithoutTheRightKey(t *testing.T) {
 	for name, damage := range map[string]func(path string) error{
 		"is missing":      os.Remove,
 		"is not a key":    func(path string) error { return os.WriteFile(path, []byte("half"), 0o600) },
-		"is not the one":  func(path string) error { return os.WriteFile(path, make([]byte, keySize), 0o600) },
+		"is not the one":  func(path string) error { return os.WriteFile(path, make([]byte, secret.Size), 0o600) },
 		"cannot be read:": func(path string) error { return errors.Join(os.Remove(path), os.Mkdir(path, 0o700)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := setUp(t)
-			key, err := os.ReadFile(x.key.path)
+			key, err := os.ReadFile(x.key.Path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			x.note(1, 1)
-			if err := damage(x.key.path); err != nil {
+			if err := damage(x.key.Path); err != nil {
 				t.Fatal(err)
 			}
 			if c := x.connections()[0]; !strings.Contains(c.Problem, "entered again") || !strings.Contains(c.Problem, name) {
@@ -161,7 +162,7 @@ func TestWithoutTheRightKey(t *testing.T) {
 			if _, err := x.Add(t.Context(), "test", "two", map[string]string{"token": "t"}); err == nil {
 				t.Error("a file that is no key was replaced")
 			}
-			if err := errors.Join(os.Remove(x.key.path), os.WriteFile(x.key.path, key, 0o600)); err != nil {
+			if err := errors.Join(os.Remove(x.key.Path), os.WriteFile(x.key.Path, key, 0o600)); err != nil {
 				t.Fatal(err)
 			}
 			x.after(time.Hour)
@@ -189,7 +190,7 @@ func TestTheNewKeyFollowsNoLink(t *testing.T) {
 	x := setUp(t)
 	x.remove(x.id)
 	other := filepath.Join(t.TempDir(), "other")
-	err := errors.Join(os.Remove(x.key.path), os.WriteFile(other, []byte("precious"), 0o644), os.Symlink(other, x.key.path+".new"))
+	err := errors.Join(os.Remove(x.key.Path), os.WriteFile(other, []byte("precious"), 0o644), os.Symlink(other, x.key.Path+".new"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestTheNewKeyFollowsNoLink(t *testing.T) {
 	if data, err := os.ReadFile(other); err != nil || string(data) != "precious" {
 		t.Errorf("the other file has %q, %v", data, err)
 	}
-	if info, err := os.Lstat(x.key.path); err != nil || info.Mode() != 0o600 {
+	if info, err := os.Lstat(x.key.Path); err != nil || info.Mode() != 0o600 {
 		t.Errorf("the key: %v %v", info, err)
 	}
 	if c := x.connections()[0]; c.Problem != "" {
@@ -213,11 +214,11 @@ func TestTheKeyOfRootBelongsToLensd(t *testing.T) {
 	const user, group = 1234, 5678
 	x := setUp(t)
 	x.remove(x.id)
-	if err := errors.Join(os.Remove(x.key.path), os.Chown(x.settings.Database, user, group)); err != nil {
+	if err := errors.Join(os.Remove(x.key.Path), os.Chown(x.settings.Database, user, group)); err != nil {
 		t.Fatal(err)
 	}
 	x.add("one")
-	info, err := os.Stat(x.key.path)
+	info, err := os.Stat(x.key.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +274,7 @@ func TestADamagedConnectionIsLeftOut(t *testing.T) {
 func TestOneKeyIsMade(t *testing.T) {
 	x := setUp(t)
 	x.remove(x.id)
-	if err := os.Remove(x.key.path); err != nil {
+	if err := os.Remove(x.key.Path); err != nil {
 		t.Fatal(err)
 	}
 	var adding sync.WaitGroup
