@@ -63,6 +63,10 @@ func (c *Cleaner) Run(ctx context.Context) {
 
 // deleteBefore works in small steps, and storing goes on between them.
 func (c *Cleaner) deleteBefore(ctx context.Context, before time.Time) error {
+	// Nothing at all when another program is reading already: even a step each time would fill the disk in the end.
+	if blocked, err := c.isBlocked(ctx); err != nil || blocked {
+		return err
+	}
 	for changed := false; ; changed = true {
 		summarized, err := c.summarize(ctx, time.Now())
 		if err != nil {
@@ -87,18 +91,23 @@ func (c *Cleaner) deleteBefore(ctx context.Context, before time.Time) error {
 	}
 }
 
-// giveBack makes the file somewhat smaller. It is blocked when another program has been reading for so long that all
-// this only makes the -wal file grow: then the rest has to wait.
+// giveBack makes the file somewhat smaller. When it is blocked the rest has to wait.
 func (c *Cleaner) giveBack(ctx context.Context) (freed, blocked bool, err error) {
 	if freed, err = freeSome(ctx, c.db); err != nil {
 		return false, false, err
 	}
+	blocked, err = c.isBlocked(ctx)
+	return freed, blocked, err
+}
+
+// isBlocked says that another program has been reading for so long that deleting only makes the -wal file grow.
+func (c *Cleaner) isBlocked(ctx context.Context) (bool, error) {
 	long, err := c.file.HasLongWAL()
 	if err != nil || !long {
-		return freed, false, err
+		return false, err
 	}
 	done, err := c.shrinkFiles(ctx)
-	return freed, !done, err
+	return !done, err
 }
 
 func (c *Cleaner) shrinkFiles(ctx context.Context) (done bool, err error) {

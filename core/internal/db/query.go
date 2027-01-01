@@ -6,9 +6,15 @@ import (
 	"strings"
 )
 
+// Querier is the database or a transaction.
+type Querier interface {
+	QueryContext(ctx context.Context, query string, values ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, values ...any) *sql.Row
+}
+
 // ReadAll runs a query and returns what scan makes of each row.
-func ReadAll[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), query string, values ...any) ([]T, error) {
-	rows, err := db.QueryContext(ctx, query, values...)
+func ReadAll[T any](ctx context.Context, from Querier, scan func(*sql.Rows) (T, error), query string, values ...any) ([]T, error) {
+	rows, err := from.QueryContext(ctx, query, values...)
 	if err != nil {
 		return nil, err
 	}

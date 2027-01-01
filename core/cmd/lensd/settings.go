@@ -4,11 +4,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
+	"lensd/internal/connect"
 	"lensd/internal/intake/httpin"
 )
 
@@ -17,6 +20,7 @@ type settings struct {
 	database    string
 	port        int
 	webAddress  string
+	webURL      string
 	memoryMB    int64
 	reserveMB   int64
 	maxDBMB     int64
@@ -41,12 +45,13 @@ func readSettings() settings {
 	flag.StringVar(&s.database, "db", defaultDatabase, "SQLite file, made when it is not there")
 	flag.IntVar(&s.port, "port", 4870, "port of the status page on 127.0.0.1; 0 picks a free one")
 	flag.StringVar(&s.webAddress, "web-address", "127.0.0.1:4880", "where the dashboard listens; to reach it from elsewhere, put a proxy with HTTPS in front of it; empty turns it off")
+	flag.StringVar(&s.webURL, "web-url", "", "where people open the dashboard, such as https://lens.example.com; alerts link to it, and have no links without it")
 	flag.Int64Var(&s.memoryMB, "memory-mb", 64, "memory to stay under, in MB; a soft limit")
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is
 	// for deleting old data, which needs some room itself.
 	flag.Int64Var(&s.reserveMB, "reserve-mb", 200, "disk space to leave free, in MB: with less, storing waits; at least 16, or 0 to turn this off")
-	flag.Int64Var(&s.maxDBMB, "max-db-mb", 1024, "the most the database may take on the disk, in MB, at least 64: near it the oldest requests are deleted before their time, then the oldest errors; issues and numbers stay")
-	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands, cron runs and errors are kept; issues and their newest error stay")
+	flag.Int64Var(&s.maxDBMB, "max-db-mb", 1024, "the most the database may take on the disk, in MB, at least 64: near it the oldest requests are deleted before their time, then the oldest errors; issues and numbers stay; while another program, such as a backup, reads the database for long, storing waits before the limit is reached")
+	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands, cron runs and errors are kept; issues and their newest error stay; nothing is deleted while other programs read the database for long")
 	flag.StringVar(&s.http.Address, "http-address", "", "where to listen for errors from browsers, such as 127.0.0.1:4871 behind your proxy, which must read whole requests; empty turns this off")
 	flag.Func("http-keys", "public keys that may send, separated by commas; the key in the SDK's DSN", list(&s.http.Keys))
 	flag.Func("http-origins", "pages that may send, separated by commas, such as https://shop.example.com", list(&s.http.Origins))
@@ -110,6 +115,9 @@ func (s *settings) complete() error {
 	if s.maxDBMB < minMaxDBMB {
 		return fmt.Errorf("-max-db-mb must be %d or more: with less there is no room for the largest messages", minMaxDBMB)
 	}
+	if err := s.checkWebURL(); err != nil {
+		return err
+	}
 	if err := s.http.Check(); err != nil {
 		return fmt.Errorf("-http settings: %w", err)
 	}
@@ -121,4 +129,22 @@ func (s *settings) complete() error {
 		*path = absolute
 	}
 	return nil
+}
+
+// checkWebURL refuses a path: the links in the dashboard begin at the root.
+func (s *settings) checkWebURL() error {
+	if s.webURL == "" {
+		return nil
+	}
+	s.webURL = strings.TrimSuffix(s.webURL, "/")
+	parsed, err := url.Parse(s.webURL)
+	if err != nil || connect.CheckAddress(s.webURL) != nil || parsed.Scheme+"://"+parsed.Host != s.webURL || strings.ContainsFunc(parsed.Host, breaksLink) {
+		return errors.New("-web-url must be like https://lens.example.com, with nothing after the name and the port")
+	}
+	return nil
+}
+
+// breaksLink is for what Go takes in the name of a server, but what could end a link in a message, such as >.
+func breaksLink(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(".-_:[]", r)
 }
