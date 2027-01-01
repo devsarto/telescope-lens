@@ -137,7 +137,7 @@ final class Errors
     }
 
     /** The name of an anonymous class goes on with a zero byte, its file and its line. */
-    private static function className(string $class): string
+    public static function className(string $class): string
     {
         return explode("\0", $class, 2)[0];
     }

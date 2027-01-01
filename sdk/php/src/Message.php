@@ -270,6 +270,7 @@ final class Message
     private function timeline(array $steps, int $skipped, int $queries, int $errors): array
     {
         $left = self::MAX_MASKED;
+        $leftForNotifications = self::MAX_MASKED;   // one stands for many receivers, and long log lines after it must not push it out
         $kept = [];
         foreach (array_reverse($this->last($steps, self::MAX_STEPS)) as $step) {
             $step  = $this->arrayOf($step);
@@ -282,7 +283,7 @@ final class Message
                 $entry['ref'] = (int) $this->number($step, 'ref', -1, self::MAX_COUNT, -1) - ($type === 'query' ? $skipped : 0);
                 $isUsable     = $entry['ref'] >= 0 && $entry['ref'] < ($type === 'query' ? $queries : $errors);
             } else {
-                $text     = $this->masked($step, 'text', 1000, $left);
+                $text     = $type === 'notification' ? $this->masked($step, 'text', 1000, $leftForNotifications) : $this->masked($step, 'text', 1000, $left);
                 $isUsable = $type !== '' && $text !== null;
                 $entry   += (string) $text === '' ? [] : ['text' => $text];
             }

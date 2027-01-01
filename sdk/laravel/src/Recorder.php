@@ -7,6 +7,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Transport\LogTransport;
 use Lens\Inbox;
 use Lens\Message;
 use Lens\Signals;
@@ -161,7 +162,8 @@ final class Recorder
         return is_string($trace) && preg_match('/^(?!0{32})[0-9a-f]{32}$/D', $trace) === 1;
     }
 
-    private function innermost(): ?Work
+    /** The work that what happens now belongs to. Null: nothing is kept. */
+    public function innermost(): ?Work
     {
         return $this->running[count($this->running) - 1] ?? null;
     }
@@ -180,6 +182,10 @@ final class Recorder
 
     public function log(MessageLogged $event): void
     {
+        // The mailer "log" writes whole mails to the log, with their addresses. See Mails.
+        if (str_contains($event->message, 'MIME-Version: ') && Caller::isOneOf([LogTransport::class => true])) {
+            return;
+        }
         // Laravel logs what it reports: that one is in the timeline as an error.
         $e = $event->context['exception'] ?? null;
         if (! ($e instanceof Throwable && $this->errors->knows($e))) {

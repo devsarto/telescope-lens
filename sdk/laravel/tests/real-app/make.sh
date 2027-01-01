@@ -17,7 +17,7 @@ php artisan --version
 test ! -e vendor/devsarto/telescope-lens/core || { echo "The core is in the download"; exit 1; }
 
 cp "$here/routes.php" routes/web.php
-cp "$here/LensTask.php" app/LensTask.php
+cp "$here/LensTask.php" "$here/LensMail.php" "$here/LensNotice.php" app/
 printf '<p>\n{{ $missing->name() }}\n</p>' > resources/views/lens-broken.blade.php
 echo "Artisan::command('lens-broken', fn () => throw new RuntimeException('a command broke'));" >> routes/console.php
 cat > app/Providers/AppServiceProvider.php <<'PHP'

@@ -2,6 +2,8 @@
 
 // The routes/web.php of the application that make.sh makes.
 
+use App\LensMail;
+use App\LensNotice;
 use App\LensTask;
 use App\Models\User;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -9,8 +11,11 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\RecordsNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/lens/normal/{id}', function (int $id) {
@@ -44,6 +49,17 @@ Route::get('/lens/exit', function () {
 Route::get('/lens/memory', function () {
     ini_set('memory_limit', '40M');
     for ($all = []; ; $all[] = str_repeat('x', 100_000));
+});
+
+// A new application sends its mails to the log.
+Route::get('/lens/mails', function () {
+    Cache::put('orders of jane@example.com', 2, 60);
+    Cache::many(['orders of jane@example.com', 'a-secret']);
+    Cache::get('orders of jane@example.com');
+    Mail::to('jane@example.com')->cc('boss@example.com')->send(new LensMail);
+    Notification::send(User::factory()->count(3)->make(), new LensNotice);
+
+    return 'ok';
 });
 
 // For jobs.sh.
