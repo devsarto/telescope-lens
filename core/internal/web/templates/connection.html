@@ -6,6 +6,7 @@
 {{if .TestLater}}<div class="notice bad" role="alert"><p><b>No test was sent.</b> There were many tests in the last minute. Wait a minute, then try again.</p></div>
 {{else if .TestFailed}}<div class="notice bad" role="alert">
   <p><b>The test did not work.</b> {{sentence .TestFailed}}</p>
+  {{if .TestCut}}<p>A test waits only 12 seconds. A real alert gets more time, so a slow service can still work.</p>{{end}}
   <p>Put that right, then send another test. New alerts wait for a while meanwhile, and are sent when it works.</p>
 </div>
 {{else if .Tested}}<div class="notice good" role="status"><p><b>The test worked.</b> {{.Service.Title}} took the message “This is a test, nothing is wrong”. Check there that it came to the right place.</p></div>{{end}}

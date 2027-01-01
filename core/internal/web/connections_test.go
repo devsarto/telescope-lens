@@ -246,7 +246,7 @@ func TestASlowTestHoldsUpNothing(t *testing.T) {
 
 	s.testTimeout = time.Millisecond
 	s.answer("smtp.example.com", func(ctx context.Context) error { <-ctx.Done(); return errors.New("no answer in time") })
-	s.want(s.send("POST", to+"/test", url.Values{}), 200, "No answer in time.")
+	s.want(s.send("POST", to+"/test", url.Values{}), 200, "No answer in time.", "A test waits only 12 seconds.")
 	if longest := 3*queryTimeout + testTimeout; longest >= writeTimeout {
 		t.Errorf("a test can take %v, and the answer is cut off after %v", longest, writeTimeout)
 	}

@@ -194,6 +194,7 @@ type connectionPage struct {
 	Form       connectionForm
 	Tested     bool   // just now
 	TestFailed string // why
+	TestCut    bool   // the time for a test was over
 	TestLater  bool   // there were too many
 }
 
@@ -282,7 +283,7 @@ func (w *Web) testConnection(rw http.ResponseWriter, r *http.Request, who visito
 	}
 	p.Tested = true
 	if failure != nil {
-		p.TestFailed = alert.Reason(failure)
+		p.TestFailed, p.TestCut = alert.Reason(failure), ctx.Err() != nil
 	}
 	w.show(rw, http.StatusOK, who, p.view())
 	return nil

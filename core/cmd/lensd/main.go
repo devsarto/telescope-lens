@@ -20,6 +20,7 @@ import (
 
 	"lensd/internal/alert"
 	"lensd/internal/clean"
+	"lensd/internal/connect/mail"
 	"lensd/internal/connect/slack"
 	"lensd/internal/connect/webhook"
 	"lensd/internal/db"
@@ -38,7 +39,7 @@ import (
 var version = "dev"
 
 // kinds are the services that can be told about issues. A new one is a folder in connect, and a name here.
-func kinds() []alert.Kind { return []alert.Kind{slack.Kind(), webhook.Kind()} }
+func kinds() []alert.Kind { return []alert.Kind{slack.Kind(), webhook.Kind(), mail.Kind()} }
 
 func main() {
 	commands := map[string]func(words []string, in *os.File, out io.Writer) error{"user": userCommand, "connection": connectionCommand}

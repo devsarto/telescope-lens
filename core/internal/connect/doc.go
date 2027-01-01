@@ -11,12 +11,8 @@
 // at the address that is really connected to, so a name cannot hide it. What goes through a proxy of this server, which
 // is only so for what the command added, is not checked behind that proxy.
 //
-// Mail, for example, needs a folder mail with:
-//   - Fields: the server with its port, the user, the password (Secret), who it is from, who it goes to. What
-//     chooses the server and its encryption is a Target.
-//   - Check: the addresses are addresses, and a user has a password
-//   - Connect: a Channel that writes a subject and a text, and sends them with net/smtp through Dialer. An answer of 5xx wraps
-//     alert.ErrRefused, one of 4xx does not.
+// The folder webhook is the shortest example. Mail is one that uses only Title and Dialer from here: it has several fields,
+// of which one is a secret and three decide where that goes, and speaks SMTP. Its answers of 5xx wrap alert.ErrRefused, those of 4xx do not.
 //
 // It must not know one service, or decide when something is sent again.
 package connect
