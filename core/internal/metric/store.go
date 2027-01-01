@@ -1,10 +1,12 @@
 package metric
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"lensd/internal/db"
@@ -42,11 +44,9 @@ func countNames(ctx context.Context, tx *sql.Tx, p page) (n int, err error) {
 // hour in which the range begins, and its end.
 const (
 	inRange = "WHERE kind = ? AND hour >= ? AND (hour >= ? OR hour < (" + selectDaysUntil + ")) AND hour < ?"
-	// The last three are of all names, also of those over the limit.
-	selectNames = `SELECT key, sum(count) AS runs, sum(failed) AS failures, sum(total_ms) AS total, max(max_ms) AS slowest,
-		count(*) OVER (), sum(sum(count)) OVER (), sum(sum(failed)) OVER () FROM metrics
-		` + inRange + ` GROUP BY key ORDER BY `
-	thenNames   = ` DESC, total DESC, key LIMIT ?`
+	// In the order of the table, so SQLite has nothing to sort: it would write a month of hours to a file for that.
+	selectRuns = `SELECT key, count, failed, total_ms, max_ms FROM metrics
+		` + inRange + ` ORDER BY hour DESC`
 	selectFirst = "SELECT hour FROM metrics WHERE kind = ? ORDER BY hour LIMIT 1"
 	// selectLastLike reads back from a time until there is one.
 	selectLastLike = `SELECT hour, hour < (` + selectDaysUntil + `) FROM metrics
@@ -60,7 +60,7 @@ type Named struct {
 	Numbers
 }
 
-// Order is what Names puts first: the column with the highest number.
+// Order is what Names puts first: the highest of these numbers.
 type Order string
 
 const (
@@ -78,6 +78,7 @@ type Names struct {
 	Failed int64
 	From   time.Time // where the numbers really begin: see Began
 	Day    bool
+	Rest   bool // some names were counted together as Rest, so others can have had more than they say
 }
 
 // Names returns the first names of a kind in an order, from the hour of from up to to. Of what is older than
@@ -86,14 +87,64 @@ func (m *Metrics) Names(ctx context.Context, kind string, from, to time.Time, or
 	if n.From, n.Day, err = m.began(ctx, from); err != nil {
 		return n, err
 	}
-	n.List, err = db.ReadAll(ctx, m.db, func(rows *sql.Rows) (one Named, err error) {
-		err = rows.Scan(&one.Name, &one.Count, &one.Failed, &one.TotalMs, &one.MaxMs, &n.All, &n.Count, &n.Failed)
-		return one, err
-	}, selectNames+string(order)+thenNames, kind, dayOf(from.UnixMilli()), hourOf(from.UnixMilli()), to.UnixMilli(), limit)
+	sums, err := m.addUp(ctx, kind, from, to)
 	if err != nil {
 		return n, fmt.Errorf("read the names of %s: %w", kind, err)
 	}
+	for name, sum := range sums {
+		n.List = append(n.List, Named{name, *sum})
+		n.Count += sum.Count
+		n.Failed += sum.Failed
+	}
+	slices.SortFunc(n.List, func(a, b Named) int {
+		return cmp.Or(cmp.Compare(order.of(b), order.of(a)), cmp.Compare(b.TotalMs, a.TotalMs), cmp.Compare(a.Name, b.Name))
+	})
+	n.All, n.Rest = len(n.List), sums[Rest] != nil
+	n.List = n.List[:min(limit, n.All)]
 	return n, nil
+}
+
+// addUp reads each row of the range once. After maxSums different names, the newest hours first, it counts the others as
+// Rest: a client that puts an id in each name must not fill the memory.
+func (m *Metrics) addUp(ctx context.Context, kind string, from, to time.Time) (map[string]*Numbers, error) {
+	rows, err := m.db.QueryContext(ctx, selectRuns, kind, dayOf(from.UnixMilli()), hourOf(from.UnixMilli()), to.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sums := map[string]*Numbers{}
+	for rows.Next() {
+		var name sql.RawBytes // becomes a string only when it is new
+		var one Numbers
+		if err := rows.Scan(&name, &one.Count, &one.Failed, &one.TotalMs, &one.MaxMs); err != nil {
+			return nil, err
+		}
+		sum := sums[string(name)]
+		if sum == nil {
+			key := string(name)
+			if len(sums) >= m.maxSums {
+				key = Rest
+			}
+			if sum = sums[key]; sum == nil {
+				sum = &Numbers{}
+				sums[key] = sum
+			}
+		}
+		sum.add(one)
+	}
+	return sums, rows.Err()
+}
+
+func (o Order) of(n Named) float64 {
+	switch o {
+	case ByCount:
+		return float64(n.Count)
+	case ByFailed:
+		return float64(n.Failed)
+	case BySlowest:
+		return n.MaxMs
+	}
+	return n.TotalMs
 }
 
 // began is where a range begins: its first hour, or the whole day when the hours of that day were added together.

@@ -166,6 +166,7 @@ func TestABrokenClientDoesNotFillTheTable(t *testing.T) {
 func TestNamesAndHours(t *testing.T) {
 	m, _ := setUp(t)
 	process(t, m,
+		run(event.Request, "fast", -hour, 1, event.OK), // the same day, but before the range
 		run(event.Request, "fast", 0, 1, event.OK), run(event.Request, "fast", 2*hour, 2, event.Failed),
 		run(event.Request, "slow", hour, 50, event.OK), run(event.Request, "slow", 5*hour, 50, event.OK),
 		run(event.Job, "job", 0, 99, event.OK),
@@ -218,6 +219,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	const search = "SEARCH metrics USING PRIMARY KEY (kind=? AND hour>? AND hour<?)"
 	for query, want := range map[string]string{
+		selectRuns:     search,
 		selectHours:    search,
 		selectFirst:    "SEARCH metrics USING PRIMARY KEY (kind=?)",
 		selectLastLike: "SEARCH metrics USING PRIMARY KEY (kind=? AND hour<?)",
@@ -229,11 +231,19 @@ func TestQueriesUseAnIndex(t *testing.T) {
 			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)
 		}
 	}
-	// Adding up all names comes around the same search.
-	for _, order := range []Order{ByTotal, ByCount, ByFailed, BySlowest} {
-		got, err := db.QueryPlan(t.Context(), store, selectNames+string(order)+thenNames)
-		if err != nil || strings.Count(got, search) != 1 || strings.Count(got, "metrics") != 1 || strings.Contains(got, "SCAN state") {
-			t.Errorf("by %s: got %s %v", order, got, err)
-		}
+	// Sorting would write all rows of a month to a file.
+	if got, err := db.QueryPlan(t.Context(), store, selectRuns); err != nil || strings.Contains(got, "B-TREE") {
+		t.Errorf("got %s %v", got, err)
+	}
+}
+
+func TestTooManyNamesInARange(t *testing.T) {
+	m, _ := setUp(t)
+	m.maxSums = 2
+	process(t, m, run(event.Request, "old", 0, 1, event.Failed), run(event.Request, "older", 0, 2, event.OK), run(event.Request, "a", hour, 9, event.OK), run(event.Request, "b", hour, 8, event.OK), run(event.Request, "a", 0, 1, event.OK))
+	names, err := m.Names(t.Context(), "request", noon, noon.Add(2*time.Hour), ByTotal, 10)
+	want := []Named{{"a", Numbers{2, 0, 10, 9}}, {"b", Numbers{1, 0, 8, 8}}, {Rest, Numbers{2, 1, 3, 2}}}
+	if err != nil || !slices.Equal(names.List, want) || names.All != 3 || names.Count != 5 || names.Failed != 1 || !names.Rest {
+		t.Errorf("got %+v %v, want %+v", names, err, want)
 	}
 }

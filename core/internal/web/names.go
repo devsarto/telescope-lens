@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"time"
@@ -21,10 +22,13 @@ type namesPage struct {
 	Names   metric.Names
 	Rows    []nameRow
 	// Begins is when the first numbers are from, when that is later than the range. It is the zero time otherwise.
-	Begins  time.Time
-	None    bool // there never was one
-	CanSkip bool // one can be due and not run
-	Inbox   string
+	Begins time.Time
+	// RestIsLeftOut: some were counted together, and their row is after those on the page.
+	RestIsLeftOut bool
+	TooSlow       bool // there are no numbers, because adding them up took too long
+	None          bool // there never was one
+	CanSkip       bool // one can be due and not run
+	Inbox         string
 }
 
 type nameRow struct {
@@ -71,23 +75,29 @@ func (w *Web) listNames(r *http.Request, s section) (view, error) {
 		return view{}, errNoPage
 	}
 
-	now := time.Now()
-	var err error
-	if p.Names, err = w.metrics.Names(r.Context(), string(s.Kind), now.Add(-length), now, p.Order, namesOnPage); err != nil {
-		return view{}, err
-	}
+	// First of all: what comes after the names can be too late for the page's own time limit.
 	first, some, err := w.metrics.First(r.Context(), string(s.Kind))
 	if err != nil {
 		return view{}, err
 	}
 	p.None = !some
+	now := time.Now()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), w.namesTimeout)
+	defer cancel()
+	p.Names, err = w.metrics.Names(ctx, string(s.Kind), now.Add(-length), now, p.Order, namesOnPage)
+	if p.TooSlow = err != nil && ctx.Err() != nil; err != nil && !p.TooSlow {
+		return view{}, err
+	}
 	if first.After(p.Names.From) {
 		p.Begins = first
 	}
+	p.RestIsLeftOut = p.Names.Rest
 	for _, one := range p.Names.List {
 		row := nameRow{Named: one, Average: one.TotalMs / float64(max(1, one.Count))}
 		if one.Name != metric.Rest {
 			row.Latest = s.latest(one.Name, "", "")
+		} else {
+			p.RestIsLeftOut = false
 		}
 		p.Rows = append(p.Rows, row)
 	}

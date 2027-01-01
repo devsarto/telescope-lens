@@ -14,6 +14,7 @@ import (
 
 	"lensd/internal/event"
 	"lensd/internal/metric"
+	"lensd/internal/trace"
 )
 
 // work of a kind that began some time ago.
@@ -102,7 +103,42 @@ func TestWhatTheNumbersCoverIsSaid(t *testing.T) {
 	if _, err := s.store.Exec("INSERT INTO metrics VALUES ('request', ?, ?, 7, 0, 9999, 1)", time.Now().Truncate(time.Hour).UnixMilli(), metric.Rest); err != nil {
 		t.Fatal(err)
 	}
-	s.wantWords("/requests", "237 requests", "Only the first 200 of 231 are here", "(other) An hour had too many different names")
+	s.wantWords("/requests", "237 requests", "Only the first 200 of 231 are here", "(other) There were too many different names")
+	s.wantNo("/requests", "can have run more often")
+	if _, err := s.store.Exec("UPDATE metrics SET total_ms = 1 WHERE key = ?", metric.Rest); err != nil {
+		t.Fatal(err)
+	}
+	s.wantWords("/requests", "so one here can have run more often than it says")
+	s.wantNo("/requests", "(other)")
+}
+
+func TestNumbersThatTakeTooLong(t *testing.T) {
+	s := loggedIn(t)
+	s.work("a", event.Request, "GET /a", 0, nil)
+	s.namesTimeout = time.Nanosecond
+	s.wantWords("/requests?last=month", "This took too long", "Choose a shorter time", "Last hour")
+	s.wantNo("/requests?last=month", "0 requests", "None in this time")
+	s.reader.Close()
+	if a := s.get("/requests"); a.StatusCode != 500 {
+		t.Errorf("without a database: %d", a.StatusCode)
+	}
+}
+
+// Each range has what is in it, and the average is not the slowest.
+func TestRangesAndAverages(t *testing.T) {
+	s := loggedIn(t)
+	for n, ms := range []float64{10, 20, 60} {
+		s.work(fmt.Sprint(n), event.Request, "GET /now", 0, func(e *event.Event) { e.Ms = ms })
+	}
+	s.work("3h", event.Request, "GET /hours", 3*time.Hour, nil)
+	s.work("3d", event.Request, "GET /days", 3*24*time.Hour, nil)
+	s.work("20d", event.Request, "GET /weeks", 20*24*time.Hour, nil)
+	s.wantWords("/requests", "GET /now 3 0 30 ms 60 ms 90 ms")
+	for last, want := range map[string]int{"hour": 1, "day": 2, "week": 3, "month": 4} {
+		if got := len(codes.FindAllString(s.get("/requests?last="+last).text, -1)); got != want {
+			t.Errorf("last %s: %d routes, want %d", last, got, want)
+		}
+	}
 }
 
 var rows = regexp.MustCompile(`<a class="run" href="/\w+/([^"]*)">`)
@@ -171,6 +207,33 @@ func TestLatestPagesHaveNoGaps(t *testing.T) {
 	s.wantWords("/requests/latest?after=1-1", "No older ones", "Back to the newest")
 }
 
+func TestOlderKeepsTheFilters(t *testing.T) {
+	s := loggedIn(t)
+	for n := range latestOnPage + 1 {
+		s.work(fmt.Sprint("bad", n), event.Request, "GET /a", time.Duration(n+1)*time.Minute, failed)
+	}
+	s.work("good", event.Request, "GET /a", 2*time.Hour, nil)
+	s.work("other", event.Request, "GET /b", 2*time.Hour, failed)
+	for _, only := range []string{onlyFailed, onlySlow} {
+		found := regexp.MustCompile(`href="([^"]*)" rel="next"`).FindStringSubmatch(s.get("/requests/latest?name=GET+%2Fa&only=" + only).text)
+		if found == nil {
+			t.Fatalf("%s: no older ones", only)
+		}
+		if got, want := s.shown(html.UnescapeString(found[1])), fmt.Sprint("bad", latestOnPage); got != want {
+			t.Errorf("%s: the next page has %q, want %s", only, got, want)
+		}
+	}
+}
+
+func TestEachDayHasItsTitle(t *testing.T) {
+	at := time.Date(2027, 1, 2, 0, 0, 5, 0, time.UTC)
+	list := []trace.Summary{{Position: trace.Position{Time: at}}, {Position: trace.Position{Time: at.Add(-time.Second)}}, {Position: trace.Position{Time: at.Add(-time.Minute)}}}
+	days := byDay(list, sections[0])
+	if len(days) != 2 || days[0].Title != "2 January 2027 (UTC)" || len(days[0].Rows) != 2 || days[1].Title != "1 January 2027 (UTC)" || len(days[1].Rows) != 1 {
+		t.Errorf("got %+v", days)
+	}
+}
+
 // More than a search looks at, and the one that is looked for is behind all of them.
 func TestASearchThatStopsSaysSo(t *testing.T) {
 	s := loggedIn(t)
@@ -192,6 +255,10 @@ func TestASearchThatStopsSaysSo(t *testing.T) {
 			t.Errorf("%s leads to %q", name, got)
 		}
 	}
+	s.hintTimeout = time.Nanosecond
+	s.wantWords(path, "Looked at 10,000 requests", "Look further back")
+	s.wantNo(path, "By the numbers")
+	s.hintTimeout = hintTimeout
 	// The numbers stay when the request is deleted. They must not send anybody to nothing.
 	if _, err := s.store.Exec("DELETE FROM events WHERE message_id = 'rare'"); err != nil {
 		t.Fatal(err)
