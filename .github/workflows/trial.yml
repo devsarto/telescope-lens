@@ -1,0 +1,29 @@
+name: Trial checks
+
+on:
+  pull_request:
+    paths: ['sdk/**', 'core/**', 'tests/trial/**', 'release/build.sh', 'composer.json', '.github/workflows/trial.yml']
+
+concurrency:
+  group: trial-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    name: Nothing lost, no page waits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: tests/trial/run.sh quick
