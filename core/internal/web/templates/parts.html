@@ -131,20 +131,28 @@
 
 {{define "help"}}<p class="help">{{.Help}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">Read how (opens a new page)</a>{{end}}</p>{{end}}
 
-{{define "connection state"}}<div class="state">
+{{define "task state"}}<div class="state">
+  {{if .Problem}}<p><b class="wrong">Cannot be used.</b> {{sentence .Problem}}</p>
+  {{else if not .Failed.IsZero}}<p><b class="wrong">Does not work.</b> {{sentence .Reason}} That was so in the last check.</p>
+  {{else if not .Worked.IsZero}}<p><b class="right">Works.</b> That was checked {{template "when" .Worked}}.</p>
+  {{else}}<p>It was not checked since it was added or changed.</p>{{end}}
+  <p class="plain">It creates a task when somebody presses the button on the page of an issue. It is not told about issues.</p>
+</div>{{end}}
+
+{{define "connection state"}}{{if .Service.MakesTasks}}{{template "task state" .}}{{else}}<div class="state">
   {{if .Problem}}<p><b class="wrong">Cannot send.</b> {{sentence .Problem}}</p>
   {{else if not .Failed.IsZero}}<p><b class="wrong">Does not work.</b> {{sentence .Reason}} It began to fail {{template "when" .Failed}}.{{if not .Worked.IsZero}} It worked last {{template "when" .Worked}}.{{end}}</p>
   {{else if .Missed}}<p><b class="wrong">Works, but not for everybody.</b> {{sentence .Missed}} That was the last message, sent {{template "when" .Worked}}. It is not sent again.</p>
   {{else if not .Worked.IsZero}}<p><b class="right">Works.</b> The last message was sent {{template "when" .Worked}}.</p>
   {{else}}<p>Nothing was sent since it was added or changed. Send a test to see whether it works.</p>{{end}}
   <p class="plain">{{if eq .Waiting 0}}No alert waits.{{else if eq .Waiting 1}}1 alert waits.{{else}}{{.Waiting}} alerts wait.{{end}}{{if not .QuietUntil.IsZero}} Quiet hours are on until {{.QuietUntil.Format "15:04"}}.{{end}}{{template "given up" .}}</p>
-</div>{{end}}
+</div>{{end}}{{end}}
 
 {{define "connection fields"}}
 {{with .Problem}}<div class="notice bad" id="problem" role="alert"><p><b>Nothing was saved.</b> {{sentence .}}</p></div>{{end}}
 <label for="name">Name</label>
 <input id="name" name="name" value="{{.Name}}" required maxlength="100" autocomplete="off" aria-describedby="about-name">
-<p class="note" id="about-name">For yourself, such as the channel it goes to. It is shown in Lens, so put no password or address here.</p>
+<p class="note" id="about-name">For yourself, such as the channel or the project it goes to. It is shown in Lens, so put no password or address here.</p>
 {{range .Fields}}
 <label for="field-{{.Name}}">{{.Label}}</label>
 {{if and .Choices (not .Hidden)}}<select id="field-{{.Name}}" name="field.{{.Name}}"{{if .Note}} aria-describedby="about-field-{{.Name}}"{{end}}>

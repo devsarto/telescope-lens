@@ -32,6 +32,8 @@ const (
 
 	maxTests    = 5  // of connections in a minute for each session
 	maxAllTests = 15 // and for all together: each waits for a service somewhere
+	maxTasks    = 10 // in a minute for each session: somebody goes through a list of issues
+	maxAllTasks = 20 // and for all together: this also bounds the memory for their answers
 	// testTimeout is for the service. The queries around a test can take three times queryTimeout, and all of it has to
 	// end before writeTimeout, which cuts the answer off.
 	testTimeout  = 12 * time.Second
@@ -61,7 +63,9 @@ type Web struct {
 	loaded      *client.PerMinute // pages, by session
 	tests       *client.PerMinute // of connections, by session
 	allTests    *client.PerMinute // with one name for all
-	checking    chan struct{}     // holds one: a password is being checked
+	tasks       *client.PerMinute // that somebody wants to have made, by session
+	allTasks    *client.PerMinute
+	checking    chan struct{} // holds one: a password is being checked
 	connections atomic.Int64
 
 	namesTimeout, hintTimeout, latestTime, searchTime, idTime, testTimeout time.Duration
@@ -77,6 +81,8 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 		loaded:   client.NewPerMinute(maxPages),
 		tests:    client.NewPerMinute(maxTests),
 		allTests: client.NewPerMinute(maxAllTests),
+		tasks:    client.NewPerMinute(maxTasks),
+		allTasks: client.NewPerMinute(maxAllTasks),
 		checking: make(chan struct{}, 1),
 
 		namesTimeout: namesTimeout, hintTimeout: hintTimeout, latestTime: latestTime, searchTime: searchTime, idTime: idTime, testTimeout: testTimeout,
@@ -98,6 +104,7 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
 	w.addSections(routes)
 	w.addConnections(routes)
+	routes.HandleFunc("POST /issues/{id}/tasks/{connection}", w.forUser(w.makeTask))
 	routes.HandleFunc("GET "+searchPath, w.forUser(w.search))
 	routes.HandleFunc("GET "+searchPath+"/issues", w.page(w.searchIssues))
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
