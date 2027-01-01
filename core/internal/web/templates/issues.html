@@ -1,0 +1,71 @@
+{{define "content"}}{{with .Data}}
+<div class="head">
+  <h1>Issues</h1>
+  <nav class="switch" aria-label="Which issues">
+    <a href="/issues"{{if eq .Status "open"}} aria-current="page"{{end}}>Open</a>
+    <a href="/issues?status=resolved"{{if eq .Status "resolved"}} aria-current="page"{{end}}>Resolved</a>
+  </nav>
+</div>
+{{if .Groups}}
+<div class="issues">
+  <div class="columns" aria-hidden="true"><span></span><span>Times</span><span>Last seen</span><span>First seen</span></div>
+  {{range .Groups}}
+  <section>
+    <h2>{{.Title}}</h2>
+    <ul>
+      {{range .Issues}}<li>{{template "issue" .}}</li>{{end}}
+    </ul>
+  </section>
+  {{end}}
+</div>
+{{else}}{{template "no issues" .}}{{end}}
+{{if or .Older .Later}}
+<nav class="paging" aria-label="More issues">
+  {{if .Later}}<a class="button" href="/issues{{if eq .Status "resolved"}}?status=resolved{{end}}">Back to the newest</a>{{end}}
+  {{if .Older}}<a class="button" href="{{.Older}}" rel="next">Older issues</a>{{end}}
+</nav>
+{{end}}
+{{end}}{{end}}
+
+{{/* Opening a row shows the whole text: a list cuts it, and there is no page of one issue yet. */}}
+{{define "issue"}}<details class="issue">
+  <summary>
+    <span class="what">
+      <span class="names">
+        <span class="class">{{template "long" class .Class}}</span>
+        {{if .Regressed}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
+        {{if .Mixed}}<span class="mark" title="One function had too many different errors. They are counted together here, and the text is the newest one's.">various errors</span>{{end}}
+      </span>
+      {{if .Message}}<bdi class="message">{{.Message}}</bdi>{{else}}<span class="message none">No message</span>{{end}}
+      {{with .Place}}<span class="place">{{template "long" place .}}</span>{{end}}
+    </span>
+    <span class="times">{{number .Count}}<span class="label"> {{if eq .Count 1}}time{{else}}times{{end}}</span></span>
+    <span class="last"><span class="label">last </span><time datetime="{{iso .LastSeen}}" title="{{exact .LastSeen}}">{{ago .LastSeen}}</time></span>
+    <span class="first"><span class="label">first </span><time datetime="{{iso .FirstSeen}}" title="{{exact .FirstSeen}}">{{ago .FirstSeen}}</time></span>
+  </summary>
+</details>{{end}}
+
+{{define "no issues"}}<div class="empty">
+  {{if .Later}}
+  <h2>No older issues</h2>
+  <p>What was here has happened again or changed since, and moved.</p>
+  {{else if eq .Status "resolved"}}
+  <h2>No resolved issues</h2>
+  <p>An issue that is marked as resolved moves here. When it happens again, it opens again and says that it came back.</p>
+  {{else if .HasResolved}}
+  <h2>No open issues</h2>
+  <p>Everything so far is resolved. A new error, or one that comes back, is shown here.</p>
+  {{else if .Receives}}
+  <h2>No errors so far</h2>
+  <p>Lens works: the last message from your application came <time datetime="{{iso .LastMessage}}" title="{{exact .LastMessage}}">{{ago .LastMessage}}</time>. The first error is shown here a second or two after it happens.</p>
+  {{else}}
+  <h2>No errors, and no recent messages</h2>
+  <p>Lens runs, but it has nothing from your application. Requests and jobs are deleted after a while, so this is also what you see when the application was quiet for some time.</p>
+  <p>If you have not connected it yet:</p>
+  <ol>
+    <li>Install the Lens package in the application.</li>
+    <li>Let it write to the folder that Lens reads:<pre class="command" tabindex="0">{{.Inbox}}</pre></li>
+    <li>Open any page of the application, then reload this one.</li>
+  </ol>
+  {{end}}
+</div>{{end}}

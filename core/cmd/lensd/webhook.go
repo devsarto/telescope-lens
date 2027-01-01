@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -48,13 +47,15 @@ func webhookCommand(words []string, in *os.File, out io.Writer) error {
 	if flags.NArg() > 0 {  // not repeated: it is likely the address
 		return errors.New("the address is a secret, so it is read from standard input: other users can see the words of a command")
 	}
-	path, err := filepath.Abs(*database)
+	path, err := findDatabase(*database)
 	if err != nil {
 		return err
 	}
-	// A wrong path would make a new database, which no lensd reads.
-	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("start lensd once before this, or say with -db where its database is: %w", err)
+	var address string
+	if !*test {
+		if address, err = askAddress(in, out); err != nil {
+			return err
+		}
 	}
 	store, err := db.Open(path)
 	if err != nil {
@@ -66,23 +67,24 @@ func webhookCommand(words []string, in *os.File, out io.Writer) error {
 	if *test {
 		return testWebhook(ctx, store, out)
 	}
-	return setWebhook(ctx, store, in, out)
+	return setWebhook(ctx, store, address, out)
 }
 
-func setWebhook(ctx context.Context, store *sql.DB, in *os.File, out io.Writer) error {
+func askAddress(in *os.File, out io.Writer) (string, error) {
 	if info, err := in.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
 		fmt.Fprint(out, "Address of the webhook, or nothing to turn alerts off: ")
 	}
-	address, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && (err != io.EOF || address == "") { // no line at all is a mistake, not an empty line
-		return fmt.Errorf("read the address: %w", err)
+	address, err := readLine(bufio.NewReader(in))
+	if err != nil {
+		return "", err
 	}
-	address = strings.TrimSpace(address)
-	if address != "" {
-		if err := webhook.Check(address); err != nil {
-			return err
-		}
+	if address = strings.TrimSpace(address); address != "" {
+		err = webhook.Check(address)
 	}
+	return address, err
+}
+
+func setWebhook(ctx context.Context, store *sql.DB, address string, out io.Writer) error {
 	if err := alert.SetAddress(ctx, store, address); err != nil {
 		return err
 	}

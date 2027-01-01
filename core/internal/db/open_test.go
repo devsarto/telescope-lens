@@ -241,3 +241,52 @@ func addOne(db *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+// A page that is being read for long must not hold up storing, and storing must not hold up a page.
+func TestReaderBesideAWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a folder?x=1#y%20", "lens.sqlite")
+	writer, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if err := addOne(writer); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	reading, err := reader.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reading.Rollback()
+	count := func(from interface{ QueryRow(string, ...any) *sql.Row }) (n int) {
+		t.Helper()
+		if err := from.QueryRow("SELECT coalesce(sum(value), 0) FROM state").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count(reading)
+	if err := addOne(writer); err != nil {
+		t.Fatal(err)
+	}
+	writing, err := writer.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writing.Rollback()
+	if got := count(reading); got != before {
+		t.Errorf("what is read changed from %d to %d", before, got)
+	}
+	if got := count(reader); got != before+1 {
+		t.Errorf("a new read has %d, want %d", got, before+1)
+	}
+	if _, err := reader.Exec("DELETE FROM state"); err == nil {
+		t.Error("the reader can write")
+	}
+}

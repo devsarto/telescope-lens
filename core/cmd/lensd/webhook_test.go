@@ -47,9 +47,11 @@ func startWithWebhook(t *testing.T, p place, address string) *lensd {
 type notice struct {
 	Text   string `json:"text"`
 	Issues []struct {
-		ID       int64  `json:"id"`
-		Class    string `json:"class"`
-		CameBack bool   `json:"came_back"`
+		ID          int64  `json:"id"`
+		Class       string `json:"class"`
+		Environment string `json:"environment"`
+		Release     string `json:"release"`
+		CameBack    bool   `json:"came_back"`
 	} `json:"issues"`
 	More int `json:"more"`
 }
@@ -138,6 +140,9 @@ func TestNewAndResolvedIssuesAreSent(t *testing.T) {
 	l.waitForPage(t, "alerts_sent", 2.0)
 	if len(got) != 2 || got[0].Issues[0].Class != "First" || got[0].Issues[0].CameBack || len(got[1].Issues) != 1 || !got[1].Issues[0].CameBack {
 		t.Errorf("got %+v", got)
+	}
+	if first := got[0].Issues[0]; first.Environment != "production" || first.Release != "1.4.2" {
+		t.Errorf("got %+v", first)
 	}
 	l.checkNoSecret(t)
 
@@ -316,7 +321,7 @@ func TestWebhookCommand(t *testing.T) {
 	run(false, "no address is set", "", "-test")
 	run(false, "standard input", "", address)
 	run(false, "begins with https://", "ftp://example.com/secret-path\n")
-	run(false, "read the address", "")
+	run(false, "read standard input", "")
 	run(true, "Alerts are on", "  "+address) // without an end of line
 	run(true, "took the notice", "", "-test")
 	if got := h.notices(); len(got) != 1 || !strings.Contains(got[0].Text, "This is a test") {

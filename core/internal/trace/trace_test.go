@@ -161,11 +161,23 @@ func TestByTrace(t *testing.T) {
 	}
 }
 
+func TestLast(t *testing.T) {
+	tr, _ := setUp(t)
+	if at, ok, err := tr.Last(t.Context()); ok || err != nil {
+		t.Errorf("without messages: %v %v", at, err)
+	}
+	process(t, tr, event.Event{ID: "a", Kind: event.Job, Time: 3000}, event.Event{ID: "b", Kind: event.Request, Time: 2000}, event.Event{ID: "c", Kind: event.Failure, Time: 4000})
+	if at, ok, err := tr.Last(t.Context()); !ok || err != nil || at.UnixMilli() != 3000 {
+		t.Errorf("got %v %v %v", at, ok, err)
+	}
+}
+
 func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	for query, want := range map[string]string{
 		selectByID:    "SEARCH events USING INDEX events_message (message_id=?)",
 		selectByTrace: "SEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY",
+		selectLast:    "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
 	} {
 		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
 			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)

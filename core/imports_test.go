@@ -59,6 +59,9 @@ func badImports(tree fs.FS) ([]string, error) {
 	return bad, err
 }
 
+// shown are the features that web has pages for. Nothing but cmd may import web.
+var shown = []string{"internal/issue", "internal/trace", "internal/metric"}
+
 // mayImport holds the rules. folder is where the file is, such as internal/issue.
 func mayImport(folder, imported string) bool {
 	if !within(imported, module) {
@@ -70,10 +73,12 @@ func mayImport(folder, imported string) bool {
 		return true // a test that sits outside its own package
 	case within(folder, "cmd"):
 		return true
-	case within(folder, "internal/event"), within(folder, "internal/db"):
+	case within(folder, "internal/event"), within(folder, "internal/db"), within(folder, "internal/client"):
 		return false
-	case target == "internal/event", target == "internal/db":
+	case target == "internal/event", target == "internal/db", target == "internal/client":
 		return true
+	case within(folder, "internal/web"):
+		return slices.Contains(shown, target) || within(target, "internal/web")
 	case folder != "internal" && within(target, folder):
 		return true // a feature's own subfolder
 	case target == "internal/intake":
@@ -110,7 +115,8 @@ func TestBadImportsAreFound(t *testing.T) {
 	add("internal/connect/slack/slack.go", "lensd/internal/alert", "lensd/internal/event")
 	add("internal/connect/webhook/webhook.go", "lensd/internal/alert", "net/http")
 	add("internal/alert/send.go", "lensd/internal/db")
-	add("internal/web/web.go", "lensd/internal/web/login")
+	add("internal/web/web.go", "lensd/internal/web/login", "lensd/internal/issue", "lensd/internal/trace", "lensd/internal/metric", "lensd/internal/client", "lensd/internal/db")
+	add("internal/intake/httpin/httpin.go", "lensd/internal/client")
 	add("internal/issue/issue_test.go", "lensd/internal/issue")
 	add("internal/intake/inbox/inbox.go", "lensd/internal/intake", "lensd/internal/event")
 	if bad, err := badImports(tree); err != nil || len(bad) != 0 {
@@ -131,6 +137,9 @@ func TestBadImportsAreFound(t *testing.T) {
 	add("internal/intake/sentry/sentry.go", "lensd/internal/intake/inbox")
 	add("internal/pipeline/pipeline.go", "lensd/internal/intake")
 	add("internal/web/page.go", "lensd")
+	add("internal/web/show.go", "lensd/internal/intake/httpin", "lensd/internal/clean")
+	add("internal/client/address.go", "lensd/internal/event")
+	add("internal/issue/page.go", "lensd/internal/web")
 	add("other/other.go", "lensd/internal/issue")
 	want := []string{
 		"internal/alert/alert.go must not import lensd/internal/issue",
@@ -138,6 +147,7 @@ func TestBadImportsAreFound(t *testing.T) {
 		"internal/alert/channels.go must not import lensd/internal/connect/slack",
 		"internal/alert/channels.go must not import lensd/internal/connect/webhook",
 		"internal/all.go must not import lensd/internal/issue",
+		"internal/client/address.go must not import lensd/internal/event",
 		"internal/connect/mail/mail.go must not import lensd/internal/connect/slack",
 		"internal/connect/mail/send.go must not import github.com/someone/mail",
 		"internal/connect/webhook/text.go must not import lensd/internal/issue",
@@ -146,11 +156,14 @@ func TestBadImportsAreFound(t *testing.T) {
 		"internal/db/open.go must not import modernc.org/sqlitelike",
 		"internal/event/parse.go must not import lensd/internal/db",
 		"internal/intake/sentry/sentry.go must not import lensd/internal/intake/inbox",
+		"internal/issue/page.go must not import lensd/internal/web",
 		"internal/issue/store.go must not import modernc.org/sqlite",
 		"internal/issue/tell.go must not import lensd/internal/alert",
 		"internal/issue/tell.go must not import lensd/internal/connect/webhook",
 		"internal/pipeline/pipeline.go must not import lensd/internal/intake",
 		"internal/web/page.go must not import lensd",
+		"internal/web/show.go must not import lensd/internal/intake/httpin",
+		"internal/web/show.go must not import lensd/internal/clean",
 		"other/other.go must not import lensd/internal/issue",
 	}
 	got, err := badImports(tree)
