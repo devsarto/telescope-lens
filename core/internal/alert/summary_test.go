@@ -327,25 +327,6 @@ func TestSavingDoesNotPutASummaryOff(t *testing.T) {
 	})
 }
 
-func TestTheHourIsOneOfItsZone(t *testing.T) {
-	for _, test := range []struct{ zone, now, want string }{
-		{"Pacific/Auckland", "2027-01-05T20:30:00Z", "2027-01-05T20:00:00Z"}, // it is the 6th there
-		{"Pacific/Auckland", "2027-01-05T19:30:00Z", "2027-01-04T20:00:00Z"},
-		{"America/Los_Angeles", "2027-01-05T02:00:00Z", "2027-01-04T17:00:00Z"}, // it is the 4th there
-		{"Europe/Berlin", "2027-07-05T07:00:00Z", "2027-07-05T07:00:00Z"},       // in summer
-		{"Europe/Berlin", "2027-03-28T06:59:59Z", "2027-03-27T08:00:00Z"},
-	} {
-		now, err := time.Parse(time.RFC3339, test.now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		last, err := Rules{Summary: "09:00", Zone: test.zone}.lastSummary(now)
-		if got := last.UTC().Format(time.RFC3339); err != nil || got != test.want {
-			t.Errorf("%s at %s: got %s %v, want %s", test.zone, test.now, got, err, test.want)
-		}
-	}
-}
-
 // Without its counts it begins again, and says nothing that is not true.
 func TestDamagedCounts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

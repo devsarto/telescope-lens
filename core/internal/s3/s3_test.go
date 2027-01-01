@@ -144,6 +144,29 @@ func TestAListWithoutAnEnd(t *testing.T) {
 	}
 }
 
+// What is deleted depends on the list, so a part of one must never look like a whole one.
+func TestAListThatIsCut(t *testing.T) {
+	server := s3test.Start(t)
+	storage := open(t, placeOf(server))
+	one := "<Contents><Key>lens/a</Key><Size>1</Size></Contents>"
+	for name, answer := range map[string]string{
+		"there is more, and not where": "<ListBucketResult>" + one + "<IsTruncated>true</IsTruncated></ListBucketResult>",
+		"the same page again":          "<ListBucketResult>" + one + "<IsTruncated>true</IsTruncated><NextContinuationToken>a</NextContinuationToken></ListBucketResult>",
+		"it ends in the middle":        "<ListBucketResult>" + one + "<Contents><Key>lens/b",
+		"another page":                 "<html><body>Log in</body></html>",
+		"nothing":                      "",
+		"more than can be kept":        "<ListBucketResult>" + strings.Repeat(one, 50_000) + "</ListBucketResult>",
+	} {
+		server.SetBefore(func(w http.ResponseWriter, _ *http.Request) bool {
+			_, _ = io.WriteString(w, answer)
+			return true
+		})
+		if files, err := storage.List(t.Context(), ""); err == nil || files != nil {
+			t.Errorf("%s: got %v %v", name, files, err)
+		}
+	}
+}
+
 func TestUnprotected(t *testing.T) {
 	for address, want := range map[string]bool{
 		"http://storage.test": true, "http://10.0.0.7:9000": true, "http://127.0.0.1.storage.test": true,

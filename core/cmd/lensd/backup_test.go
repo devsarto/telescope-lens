@@ -60,7 +60,7 @@ var (
 	copyName    = regexp.MustCompile(`lensd-\d{8}T\d{6}Z-[a-z2-7]{8}\.backup`)
 )
 
-// setBackup returns the recovery key.
+// setBackup returns the recovery key. Copies are only made when a test asks for one.
 func (p place) setBackup(t *testing.T, server *s3test.Server) string {
 	t.Helper()
 	out := runCommand(t, storageLines(server), "backup", "set", "-db", p.database)
@@ -68,6 +68,7 @@ func (p place) setBackup(t *testing.T, server *s3test.Server) string {
 	if key == "" {
 		t.Fatalf("no recovery key:\n%s", out)
 	}
+	p.change(t, `UPDATE state SET value = '{"keep":1000,"since":1}' WHERE key = 'backup.plan'`)
 	return key
 }
 
@@ -129,7 +130,16 @@ func TestALostServer(t *testing.T) {
 	if got := h.waitForNotices(t, l, 3)[2]; got.Issues[0].Class != "Third" {
 		t.Errorf("got %+v", got)
 	}
-	runCommand(t, "", "backup", "now", "-db", lost.database) // its settings came back too
+	// Its settings came back too, and the old server can still be there.
+	files := len(server.Files())
+	refused(t, "was restored from a copy", "", "backup", "now", "-db", lost.database)
+	if len(server.Files()) != files {
+		t.Errorf("there is %v", server.Files())
+	}
+	if out := runCommand(t, storageLines(server), "backup", "set", "-db", lost.database); recoveryKey.MatchString(out) {
+		t.Errorf("the key is another one now:\n%s", out)
+	}
+	runCommand(t, "", "backup", "now", "-db", lost.database)
 }
 
 func TestRestoreRefuses(t *testing.T) {
