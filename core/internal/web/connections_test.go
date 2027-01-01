@@ -230,7 +230,7 @@ func TestTestsAreLimited(t *testing.T) {
 	}
 }
 
-// While a service does not answer, other pages and storing go on, and the test ends by itself.
+// While a service does not answer, other pages and storing go on. TestATestMayTakeLongerThanAQuery has how a test ends.
 func TestASlowTestHoldsUpNothing(t *testing.T) {
 	s := forUser(t)
 	to := s.add("mail", mailForm)
@@ -256,9 +256,6 @@ func TestASlowTestHoldsUpNothing(t *testing.T) {
 	close(end)
 	s.want(<-answered, 200, "It took long.")
 
-	s.testTimeout = time.Millisecond
-	s.answer("smtp.example.com", func(ctx context.Context) error { <-ctx.Done(); return errors.New("no answer in time") })
-	s.want(s.send("POST", to+"/test", url.Values{}), 200, "No answer in time.", "A test waits only 12 seconds.")
 	if longest := 3*queryTimeout + testTimeout; longest >= writeTimeout {
 		t.Errorf("a test can take %v, and the answer is cut off after %v", longest, writeTimeout)
 	}

@@ -118,7 +118,11 @@ func TestATestMayTakeLongerThanAQuery(t *testing.T) {
 		})
 		s.want(s.send("POST", to+"/test", url.Values{}), 200, "The test worked.")
 		s.answer("smtp.example.com", func(ctx context.Context) error { <-ctx.Done(); return fmt.Errorf("no answer in time") })
+		began := time.Now()
 		s.want(s.send("POST", to+"/test", url.Values{}), 200, "No answer in time.", "A test waits only 12 seconds.")
+		if took := time.Since(began); took != testTimeout {
+			t.Errorf("a test without an answer took %v", took)
+		}
 	})
 }
 
