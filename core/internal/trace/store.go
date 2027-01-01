@@ -66,6 +66,19 @@ func (t *Trace) ByTrace(ctx context.Context, trace string, limit int) ([][]byte,
 	return messages, nil
 }
 
+// selectLast asks for each kind apart: for all together SQLite would read every message there is.
+const selectLast = `SELECT coalesce(max((SELECT max(time) FROM events WHERE kind = kinds.column1)), 0)
+	FROM (VALUES ('request'), ('job'), ('command'), ('cron')) AS kinds`
+
+// Last returns when the newest message began. ok is false when there is none.
+func (t *Trace) Last(ctx context.Context) (at time.Time, ok bool, err error) {
+	var ms int64
+	if err := t.db.QueryRowContext(ctx, selectLast).Scan(&ms); err != nil {
+		return at, false, fmt.Errorf("read the time of the last message: %w", err)
+	}
+	return time.UnixMilli(ms), ms > 0, nil
+}
+
 // DeleteOld deletes some of the messages that began before a time. It returns false when there are none left.
 func (t *Trace) DeleteOld(ctx context.Context, before time.Time) (some bool, err error) {
 	result, err := t.db.ExecContext(ctx, "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE "+ours+" AND time < ? LIMIT ?)", before.UnixMilli(), deleteAtOnce)

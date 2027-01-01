@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ type settings struct {
 	inbox       string
 	database    string
 	port        int
+	webAddress  string
 	memoryMB    int64
 	reserveMB   int64
 	keep        time.Duration
@@ -26,11 +28,14 @@ type settings struct {
 // nothing left even deleting fails.
 const minReserveMB = 16
 
+const defaultDatabase = "storage/lens/lens.sqlite"
+
 func readSettings() settings {
 	var s settings
 	flag.StringVar(&s.inbox, "inbox", "storage/lens/inbox", "folder the application writes to; run lensd as the same user")
-	flag.StringVar(&s.database, "db", "storage/lens/lens.sqlite", "SQLite file, made when it is not there")
+	flag.StringVar(&s.database, "db", defaultDatabase, "SQLite file, made when it is not there")
 	flag.IntVar(&s.port, "port", 4870, "port of the status page on 127.0.0.1; 0 picks a free one")
+	flag.StringVar(&s.webAddress, "web-address", "127.0.0.1:4880", "where the dashboard listens; to reach it from elsewhere, put a proxy with HTTPS in front of it; empty turns it off")
 	flag.Int64Var(&s.memoryMB, "memory-mb", 64, "memory to stay under, in MB; a soft limit")
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is
 	// for deleting old data, which needs some room itself.
@@ -43,7 +48,21 @@ func readSettings() settings {
 	flag.IntVar(&s.http.AddressLimit, "http-address-limit", 120, "requests in a minute for each client address")
 	flag.BoolVar(&s.showVersion, "version", false, "print the version and stop")
 	flag.Parse()
+	if flag.NArg() > 0 { // such as "user" after a flag: it has to be the first word
+		fmt.Fprintf(flag.CommandLine.Output(), "lensd does not know %q\n", flag.Arg(0))
+		flag.Usage()
+		os.Exit(2)
+	}
 	return s
+}
+
+// addUser is the command that adds a user to this lensd.
+func (s *settings) addUser() string {
+	program, err := os.Executable()
+	if err != nil {
+		program = "lensd"
+	}
+	return quoted(program) + " user -db " + quoted(s.database) + " you@example.com"
 }
 
 func list(into *[]string) func(string) error {

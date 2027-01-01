@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -413,7 +412,7 @@ func TestStoredAlthoughTheClientLeft(t *testing.T) {
 }
 
 func TestLimitForAnAddress(t *testing.T) {
-	p := start(t, func(h *HTTP, _ *sink) { h.requests.limit = 5 })
+	p := start(t, func(h *HTTP, _ *sink) { h.requests.Limit = 5 })
 	from := func(address string) *http.Response { return p.post(t, "skip", "X-Forwarded-For", "6.6.6.6, "+address) }
 	for range 5 {
 		want(t, from("203.0.113.1"), 200)
@@ -430,7 +429,7 @@ func TestLimitForAnAddress(t *testing.T) {
 
 // Requests without an error, such as sessions, do not use up what a key has for errors.
 func TestLimitForAKey(t *testing.T) {
-	p := start(t, func(h *HTTP, _ *sink) { h.errors.limit = 3 })
+	p := start(t, func(h *HTTP, _ *sink) { h.errors.Limit = 3 })
 	for n := range 3 {
 		want(t, p.post(t, "skip"), 200)
 		want(t, p.post(t, id(n)), 200)
@@ -450,10 +449,10 @@ func TestHintWhenAllShareOneLimit(t *testing.T) {
 		header []string
 		want   int
 	}{
-		"requests":          {func(h *HTTP, _ *sink) { h.requests.limit = 1 }, nil, 1},
-		"errors":            {func(h *HTTP, _ *sink) { h.addressErrors.limit = 1 }, nil, 1},
-		"the key":           {func(h *HTTP, _ *sink) { h.errors.limit = 1 }, nil, 0},
-		"the proxy says it": {func(h *HTTP, _ *sink) { h.requests.limit = 1 }, []string{"X-Forwarded-For", "203.0.113.1"}, 0},
+		"requests":          {func(h *HTTP, _ *sink) { h.requests.Limit = 1 }, nil, 1},
+		"errors":            {func(h *HTTP, _ *sink) { h.addressErrors.Limit = 1 }, nil, 1},
+		"the key":           {func(h *HTTP, _ *sink) { h.errors.Limit = 1 }, nil, 0},
+		"the proxy says it": {func(h *HTTP, _ *sink) { h.requests.Limit = 1 }, []string{"X-Forwarded-For", "203.0.113.1"}, 0},
 	} {
 		p := start(t, test.change)
 		want(t, p.post(t, id(0), test.header...), 200)
@@ -468,7 +467,7 @@ func TestHintWhenAllShareOneLimit(t *testing.T) {
 
 // One address cannot use up what a key has.
 func TestErrorLimitForAnAddress(t *testing.T) {
-	p := start(t, func(h *HTTP, _ *sink) { h.addressErrors.limit = 2 })
+	p := start(t, func(h *HTTP, _ *sink) { h.addressErrors.Limit, h.errors.Limit = 2, 4 })
 	from := func(address string, n int) *http.Response { return p.post(t, id(n), "X-Forwarded-For", address) }
 	want(t, from("203.0.113.1", 1), 200)
 	want(t, from("203.0.113.1", 2), 200)
@@ -478,18 +477,18 @@ func TestErrorLimitForAnAddress(t *testing.T) {
 		t.Errorf("headers %v", answer.Header)
 	}
 	want(t, from("203.0.113.2", 4), 200)
-	if used := p.errors.names[key]; used != 3 {
-		t.Errorf("the key was charged %d times", used)
-	}
-	if h := New(Settings{KeyLimit: 600}, plain, nil, nil); h.addressErrors.limit != 60 {
-		t.Errorf("limit %d", h.addressErrors.limit)
+	// The one that was refused took nothing from the key, which has one left.
+	want(t, from("203.0.113.3", 5), 200)
+	want(t, from("203.0.113.3", 6), 429)
+	if h := New(Settings{KeyLimit: 600}, plain, nil, nil); h.addressErrors.Limit != 60 {
+		t.Errorf("limit %d", h.addressErrors.Limit)
 	}
 }
 
 // Many at once, more than there is room for: only a few are in memory, and what was answered with 200 is
 // stored.
 func TestFlood(t *testing.T) {
-	p := start(t, func(h *HTTP, _ *sink) { h.errors.limit = 400 })
+	p := start(t, func(h *HTTP, _ *sink) { h.errors.Limit = 400 })
 	const senders, each = 60, 20
 	var mutex sync.Mutex
 	statuses := map[int]int{}
@@ -675,62 +674,6 @@ func TestPortTaken(t *testing.T) {
 		t.Error(err)
 	}
 	p.wantCount(t, listening, 0)
-}
-
-func TestClientAddress(t *testing.T) {
-	for _, test := range []struct {
-		from      string
-		forwarded []string
-		want      string
-	}{
-		{"203.0.113.5:1", nil, "203.0.113.5"},
-		{"203.0.113.5:1", []string{"6.6.6.6"}, "203.0.113.5"}, // not from a proxy of the user
-		{"127.0.0.1:1", nil, "127.0.0.1"},
-		{"127.0.0.1:1", []string{"198.51.100.7"}, "198.51.100.7"},
-		{"10.0.0.2:1", []string{"6.6.6.6, 198.51.100.7"}, "198.51.100.7"},
-		{"127.0.0.1:1", []string{"6.6.6.6", "7.7.7.7,198.51.100.7"}, "198.51.100.7"},
-		{"127.0.0.1:1", []string{"198.51.100.7, nonsense"}, "127.0.0.1"},
-		{"127.0.0.1:1", []string{""}, "127.0.0.1"},
-		{"[::1]:1", []string{"2001:db8:1:2:3:4:5:6"}, "2001:db8:1:2::/64"},
-		{"[2001:db8:1:2:9::1]:1", nil, "2001:db8:1:2::/64"},
-		{"[::ffff:203.0.113.5]:1", nil, "203.0.113.5"},
-		{"127.0.0.1:1", []string{"::ffff:203.0.113.5"}, "203.0.113.5"},
-	} {
-		r := httptest.NewRequest("POST", "/", nil)
-		r.RemoteAddr = test.from
-		for _, line := range test.forwarded {
-			r.Header.Add("X-Forwarded-For", line)
-		}
-		if got := clientAddress(r); got != test.want {
-			t.Errorf("%s %q: got %s, want %s", test.from, test.forwarded, got, test.want)
-		}
-	}
-}
-
-func TestPerMinute(t *testing.T) {
-	now := time.Now()
-	p := newPerMinute(2)
-	p.take("a", now)
-	p.take("a", now)
-	if wait := p.take("a", now.Add(20*time.Second)); wait != 40*time.Second {
-		t.Errorf("waits %v", wait)
-	}
-	next := now.Add(time.Minute)
-	if p.take("b", now) != 0 || p.take("a", next) != 0 {
-		t.Error("refused")
-	}
-	for n := range maxNames {
-		p.take(fmt.Sprint(n), next)
-	}
-	// Full: a new name may go on and is not kept, and a known one keeps its limit.
-	for range 3 {
-		if p.take("new", next) != 0 {
-			t.Error("a new name was refused")
-		}
-	}
-	if p.take("a", next) != 0 || p.take("a", next) == 0 || p.look("a", next) == 0 || p.look("b", next) != 0 || len(p.names) != maxNames {
-		t.Errorf("%d names", len(p.names))
-	}
 }
 
 func TestSettings(t *testing.T) {

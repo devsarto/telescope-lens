@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"lensd/internal/db"
@@ -97,7 +98,7 @@ func (i *Issues) DeleteOld(ctx context.Context, before time.Time) (some bool, er
 const (
 	issueFields       = "SELECT id, mixed, class, message, place, status, regressed, count, first_seen, last_seen FROM issues "
 	selectIssue       = issueFields + "WHERE id = ?"
-	selectIssues      = issueFields + "WHERE status = ? ORDER BY last_seen DESC, id DESC LIMIT ?"
+	selectIssues      = issueFields + "WHERE status = ? AND (last_seen, id) < (?, ?) ORDER BY last_seen DESC, id DESC LIMIT ?"
 	selectOccurrences = "SELECT message_id, coalesce(trace, ''), time, data FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC"
 )
 
@@ -120,9 +121,22 @@ func (i *Issues) Get(ctx context.Context, id int64) (Issue, error) {
 	return found, nil
 }
 
-// List returns the issues with a status, the one that happened last first.
-func (i *Issues) List(ctx context.Context, status Status, limit int) ([]Issue, error) {
-	list, err := db.ReadAll(ctx, i.db, func(rows *sql.Rows) (Issue, error) { return scanIssue(rows.Scan) }, selectIssues, status, limit)
+// Position is a place in the list of issues: that of the issue with these two. The empty one is before the first.
+// An issue that happens again moves to the top, so a number of rows to pass over would leave some out.
+type Position struct {
+	LastSeen time.Time
+	ID       int64
+}
+
+func (i Issue) Position() Position { return Position{i.LastSeen, i.ID} }
+
+// List returns the issues with a status that come after a place in the list, the one that happened last first.
+func (i *Issues) List(ctx context.Context, status Status, after Position, limit int) ([]Issue, error) {
+	seen, id := after.LastSeen.UnixMilli(), after.ID
+	if after == (Position{}) {
+		seen, id = math.MaxInt64, math.MaxInt64
+	}
+	list, err := db.ReadAll(ctx, i.db, func(rows *sql.Rows) (Issue, error) { return scanIssue(rows.Scan) }, selectIssues, status, seen, id, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read the %s issues: %w", status, err)
 	}

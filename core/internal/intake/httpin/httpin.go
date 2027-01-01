@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"lensd/internal/client"
 	"lensd/internal/event"
 	"lensd/internal/intake"
 )
@@ -46,9 +47,9 @@ type HTTP struct {
 	log      *slog.Logger
 	counts   counter
 
-	requests      *perMinute // by address
-	errors        *perMinute // by key
-	addressErrors *perMinute // by address
+	requests      *client.PerMinute // by address
+	errors        *client.PerMinute // by key
+	addressErrors *client.PerMinute // by address
 	room          room
 	connections   atomic.Int64
 	listening     atomic.Int64 // 0 or 1
@@ -68,9 +69,9 @@ func New(settings Settings, format Format, store *sql.DB, log *slog.Logger) *HTT
 	return &HTTP{
 		settings: settings, format: format, db: store, log: log,
 		counts:        counter{waiting: map[string]int{}},
-		requests:      newPerMinute(settings.AddressLimit),
-		errors:        newPerMinute(settings.KeyLimit),
-		addressErrors: newPerMinute(max(1, settings.KeyLimit/10)),
+		requests:      client.NewPerMinute(settings.AddressLimit),
+		errors:        client.NewPerMinute(settings.KeyLimit),
+		addressErrors: client.NewPerMinute(max(1, settings.KeyLimit/10)),
 		room:          room{by: map[string]int{}, wait: 5 * time.Second},
 		readTimeout:   10 * time.Second,
 		retryFor:      5 * time.Second,

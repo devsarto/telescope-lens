@@ -1,0 +1,20 @@
+{{define "content"}}{{with .Data}}
+<div class="login">
+  <h1><img src="/assets/icon.svg?v={{$.Version}}" alt="" width="30" height="30">Log in to Lens</h1>
+  {{if .AddUser}}
+  <p>Nobody can log in yet. Add yourself with this command, on the server and as the user who runs Lens. It asks for a password.</p>
+  <pre class="command" tabindex="0">{{.AddUser}}</pre>
+  <p><a href="/login">I have added a user</a></p>
+  {{else}}
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <label for="email">E-mail</label>
+    <input id="email" name="email" type="email" value="{{.Email}}" autocomplete="username" required maxlength="254"{{if not .Email}} autofocus{{end}}>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required{{if .Email}} autofocus{{end}}{{if .Problem}} aria-describedby="problem"{{end}}>
+    {{with .Problem}}<p class="problem" id="problem" role="alert">{{.}}</p>{{end}}
+    <button>Log in</button>
+  </form>
+  {{end}}
+</div>
+{{end}}{{end}}

@@ -1,0 +1,59 @@
+package web
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ago says how long before now something was. After 30 days, and for a clock that is ahead, the date says more.
+func ago(now, t time.Time) string {
+	passed := now.Sub(t)
+	switch {
+	case passed < -time.Minute, passed >= 30*24*time.Hour:
+		return t.Format("2 Jan 2006")
+	case passed < time.Minute:
+		return "just now"
+	case passed < time.Hour:
+		return fmt.Sprintf("%d min ago", passed/time.Minute)
+	case passed < 2*time.Hour:
+		return "1 hour ago"
+	case passed < 24*time.Hour:
+		return fmt.Sprintf("%d hours ago", passed/time.Hour)
+	case passed < 48*time.Hour:
+		return "1 day ago"
+	}
+	return fmt.Sprintf("%d days ago", passed/(24*time.Hour))
+}
+
+// exact is in the time zone of the server, and says which one that is.
+func exact(t time.Time) string { return t.Format("2 Jan 2006, 15:04:05 MST") }
+
+func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// number writes 1234567 as 1,234,567.
+func number(n int64) string {
+	digits := strconv.FormatInt(n, 10)
+	for i := len(digits) - 3; i > 0 && digits[i-1] != '-'; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
+}
+
+// parts is a long name in two: the page shortens Start first, because End says more.
+type parts struct{ Start, End string }
+
+// splitClass cuts before the class's own name: App\Models\User, java.io.IOException.
+func splitClass(name string) parts { return split(name, `\/.`) }
+
+// splitPlace cuts before the file's name, and leaves that whole: src/Cart.php:12.
+func splitPlace(place string) parts { return split(place, `\/`) }
+
+func split(name, separators string) parts {
+	at := strings.LastIndexAny(name, separators) + 1
+	if at == len(name) {
+		return parts{End: name}
+	}
+	return parts{name[:at], name[at:]}
+}

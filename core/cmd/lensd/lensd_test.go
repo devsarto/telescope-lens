@@ -74,7 +74,7 @@ func start(t *testing.T, p place, more ...string) *lensd {
 }
 
 func prepare(p place, more ...string) *lensd {
-	args := append([]string{"-inbox", p.inbox, "-db", p.database, "-port", "0"}, more...)
+	args := append([]string{"-inbox", p.inbox, "-db", p.database, "-port", "0", "-web-address", ""}, more...)
 	l := &lensd{exec.Command(os.Args[0], args...), &output{}}
 	l.Env = append(os.Environ(), actAsLensd+"=1")
 	l.Stdout, l.Stderr = l.log, l.log

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} - Lens</title>
+<link rel="stylesheet" href="/assets/lens.css?v={{.Version}}">
+<link rel="icon" href="/assets/icon.svg?v={{.Version}}" type="image/svg+xml">
+</head>
+<body>
+{{if .User}}
+<a class="skip" href="#content">Skip to the content</a>
+<header class="bar">
+  <a class="logo" href="/issues"><img src="/assets/icon.svg?v={{.Version}}" alt="" width="22" height="22">Lens</a>
+  <nav class="menu" aria-label="Pages">
+    <a href="/issues"{{if eq .Section "issues"}} aria-current="page"{{end}}>Issues</a>
+  </nav>
+  <form class="account" method="post" action="/logout">
+    <span class="who" title="{{.User}}">{{.User}}</span>
+    <button class="quiet">Log out</button>
+  </form>
+</header>
+{{end}}
+<main id="content" class="{{if .User}}page{{else}}alone{{end}}">
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{/* A long name: the page shortens Start before End. The reader of a screen reader and the one who copies get all of it. */}}
+{{define "long"}}<bdi class="long"><span class="start">{{.Start}}</span><span class="end">{{.End}}</span></bdi>{{end}}
