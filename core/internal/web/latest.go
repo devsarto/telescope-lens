@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -96,8 +97,10 @@ func (w *Web) listLatest(r *http.Request, s section) (view, error) {
 	}
 	p.Days = byDay(p.Found.List, s)
 	if p.Found.Cut && len(p.Found.List) == 0 {
-		began, ended, ok, err := w.metrics.LastLike(r.Context(), string(s.Kind), metric.Like{Name: name, Failed: search.Failed, FromMs: search.FromMs}, p.Found.Older.Time)
-		if err != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), w.hintTimeout)
+		defer cancel()
+		began, ended, ok, err := w.metrics.LastLike(ctx, string(s.Kind), metric.Like{Name: name, Failed: search.Failed, FromMs: search.FromMs}, p.Found.Older.Time)
+		if err != nil && ctx.Err() == nil { // too late is no error: the page goes without the hint
 			return view{}, err
 		}
 		if ok && ended.Before(p.Found.Older.Time) && ended.After(p.Oldest) {

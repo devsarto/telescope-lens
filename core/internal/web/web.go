@@ -21,6 +21,10 @@ const (
 	maxPages       = 600 // in a minute for each session: pages loaded without a pause take the time that storing needs
 	// queryTimeout is for all that one page reads, or a login writes.
 	queryTimeout = 5 * time.Second
+	// namesTimeout is for the numbers of a month: 30 MB, which a slow disk needs longer for. WriteTimeout must be later.
+	namesTimeout = 15 * time.Second
+	// hintTimeout is for a help that a page can do without.
+	hintTimeout = 500 * time.Millisecond
 )
 
 type Settings struct {
@@ -43,6 +47,8 @@ type Web struct {
 	loaded      *client.PerMinute // pages, by session
 	checking    chan struct{}     // holds one: a password is being checked
 	connections atomic.Int64
+
+	namesTimeout, hintTimeout time.Duration
 }
 
 // New makes the dashboard. Pages are read through reader. writer is for users, sessions and what somebody changes.
@@ -53,6 +59,8 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),
 		checking: make(chan struct{}, 1),
+
+		namesTimeout: namesTimeout, hintTimeout: hintTimeout,
 	}
 }
 
