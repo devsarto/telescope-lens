@@ -115,6 +115,25 @@ func TestUpgradeKeepsData(t *testing.T) {
 	}
 }
 
+// Version 1 did not note the environments. Nothing may be made up for its issues.
+func TestUpgradeFromVersion1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lens.sqlite")
+	old := mustOpen(t, path, steps[:1])
+	insert := "INSERT INTO issues (fingerprint, spot, class, message, place, count, first_seen, last_seen) VALUES ('f', 's', 'c', 'm', 'p', 1, 2, 3)"
+	if _, err := old.Exec(insert); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	db := mustOpen(t, path, steps)
+	if got := one[bool](t, db, "SELECT environments IS NULL AND count = 1 AND last_seen = 3 FROM issues"); !got {
+		t.Error("the issue has changed")
+	}
+	db.Close()
+	if _, err := open(path, steps[:1]); !errors.Is(err, ErrNewer) || !strings.Contains(err.Error(), "install the newer one again") {
+		t.Errorf("a program that knows version 1 only: %v", err)
+	}
+}
+
 func TestFailedStepLeavesNothingBehind(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lens.sqlite")
 	if _, err := open(path, []string{"CREATE TABLE a (x)", "CREATE TABLE b (x); CREATE TABLE a (x)"}); err == nil {

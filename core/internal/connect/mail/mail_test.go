@@ -44,8 +44,9 @@ func opened(t *testing.T, mail string) (header netmail.Header, subject, text str
 }
 
 func TestWhatIsSent(t *testing.T) {
-	bare := new1
+	bare, reached := new1, new1
 	bare.Link = ""
+	reached.Reached, reached.FirstSeen = true, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
 		notice        alert.Notice
 		subject, text string
@@ -59,6 +60,11 @@ func TestWhatIsSent(t *testing.T) {
 		{alert.Notice{Issues: []alert.Issue{bare, back2}, More: 36, Link: "https://lens.test/issues"}, "38 issues are new or came back",
 			"38 issues are new or came back\n\n- New: PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, once\n\n" +
 				"- Came back: TypeError\n  41 times\n  https://lens.test/issues/8\n\nand 36 more: https://lens.test/issues\n"},
+		{alert.Notice{Issues: []alert.Issue{reached}}, "A known issue has reached production: PaymentDeclined in app/Gateway.php:88",
+			"A known issue has reached production\n\n  PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, known since 1 Dec 2026, 10:00 UTC, once\n\nOpen it in Lens: https://lens.test/issues/7\n"},
+		{alert.Notice{Issues: []alert.Issue{reached, back2}}, "2 issues are new, came back or reached another environment",
+			"2 issues are new, came back or reached another environment\n\n- A known issue has reached production: PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, known since 1 Dec 2026, 10:00 UTC, once\n  https://lens.test/issues/7\n\n" +
+				"- Came back: TypeError\n  41 times\n  https://lens.test/issues/8\n"},
 		{alert.Notice{Issues: []alert.Issue{new1}, Link: "https://lens.test/issues", Summary: &alert.Summary{Since: time.Date(2027, 1, 30, 9, 0, 0, 0, time.UTC), New: 3, CameBack: 1, Open: 12}},
 			"Daily summary: 3 new, 1 came back, 12 open",
 			"Daily summary: 3 new, 1 came back, 12 open\n\nSince 30 January, 09:00 these came in most often:\n\n- PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, once\n" +

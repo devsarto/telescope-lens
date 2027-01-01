@@ -104,6 +104,32 @@ func TestOneSummaryADay(t *testing.T) {
 	})
 }
 
+// It comes back on staging and then reaches production: two notices for some connections, and one return.
+func TestASummaryCountsAReturnOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		x := setUp(t)
+		x.withNumbers()
+		rules := daily
+		rules.Environments = []string{"production"}
+		x.at("2027-01-04", "12:00")
+		x.rule(rules)
+		x.cameBack(4)
+		x.noteAll([]Issue{{ID: 4, CameBack: true, Environment: "production", Before: []string{"staging"}}})
+		x.after(0)
+		if got := x.service.got; len(got) != 1 || !got[0].Issues[0].Reached || !got[0].Issues[0].CameBack {
+			t.Errorf("got %+v", got)
+		}
+		x.service.got = nil
+		x.at("2027-01-05", "09:00")
+		for _, issue := range x.service.got[0].Issues {
+			if issue.Reached || issue.CameBack {
+				t.Errorf("an issue of a summary is no news: %+v", issue)
+			}
+		}
+		x.summaries("4 Jan 12:00: 1 1 12")
+	})
+}
+
 func TestASummaryWhenTheClockChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		x := setUp(t)

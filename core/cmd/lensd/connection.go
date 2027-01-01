@@ -24,8 +24,12 @@ func tellOf(alerts *alert.Alerts) issue.Tell {
 	return func(ctx context.Context, tx *sql.Tx, news []issue.News) error {
 		var issues []alert.Issue
 		for _, n := range news {
+			var alsoIn []alert.Seen
+			for _, app := range n.AlsoIn {
+				alsoIn = append(alsoIn, alert.Seen{Environment: app.Environment, Release: app.Release})
+			}
 			issues = append(issues, alert.Issue{ID: n.Issue.ID, Class: n.Issue.Class, Message: n.Issue.Message, Place: n.Issue.Place,
-				Environment: n.App.Environment, AlsoIn: n.AlsoIn, Release: n.App.Release,
+				Environment: n.App.Environment, Release: n.App.Release, AlsoIn: alsoIn, Before: n.Before,
 				CameBack: n.CameBack, FirstSeen: n.Issue.FirstSeen.UTC(), Count: n.Issue.Count})
 		}
 		return alerts.Note(ctx, tx, issues)

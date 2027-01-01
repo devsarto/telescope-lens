@@ -261,6 +261,10 @@ the new one. What is recorded meanwhile waits in the inbox. A new version of you
 there is a release it cannot download it: copy the file to the server, and after the deploy run the command once by hand
 with `--from=`.
 
+Any command of the new `lensd` upgrades the database, such as `connection list`, also while the old one still runs. The old
+one cannot start again after that, and says so. So replace the program and restart `lensd` at once, as `lens:install` does,
+and run no command of a new `lensd` before. To go back, restore a copy from before the update.
+
 **Settings.** With `config:cache` Laravel does not read `.env` any more. After a change of a `LENS_` setting run the
 commands above, in this order.
 
@@ -319,16 +323,23 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
 
 ### Alerts
 
-`lensd` can tell people about a new issue, and about one that was resolved and came back. There are three kinds:
+`lensd` can tell people about a new issue, about one that was resolved and came back, and about one that reached an
+environment that they chose, such as `production`. There are three kinds:
 `slack`, `mail` and `webhook`. Add one on the page "Connections" of the dashboard, which says what it needs and can send a
 test.
 
 **What each one hears of, and when.** A connection hears of everything at any time, until you choose something else on its
 page:
 
-- New issues, those that came back, or both.
-- The environments, such as `production`. Empty means all. An issue that does not say its environment is always told. Each
-  issue is told when it is new, so one that began on `staging` is not told again when it comes to `production`.
+- New issues, those that came back, or both. One that was resolved and happens again counts as one that came back, wherever
+  that is, also where it never happened before. So choose both to miss nothing.
+- The environments, such as `production`. Empty means all. An issue that does not say its environment is always told.
+  One that began on `staging` is told when it happens on `production` for the first time, and the alert says since when it
+  is known. The same is so for one that was resolved and came back on `staging` first: it is told as one that came back
+  when it reaches `production`. Lens notes the environments of an issue since version 2 of its database. It does not know
+  them for older issues, so it says of these that they reached `production` only after they were resolved and came back.
+  It remembers 50 environments for each issue: when an issue happened in so many, such as one for each branch, one more is
+  not told, not even `production`.
 - Quiet hours, such as from 22:00 to 08:00, in a time zone that you choose. What happens then waits, and comes as one
   message afterwards. At most 1,000 alerts wait for each connection; what comes after that is not sent, and the page says
   how many those were. A test is sent in quiet hours too.

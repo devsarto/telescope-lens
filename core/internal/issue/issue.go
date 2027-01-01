@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 	"time"
 
 	"lensd/internal/event"
@@ -17,6 +18,9 @@ const (
 	maxAtSpot = 20
 	// maxLooked is where a search for text stops that finds little.
 	maxLooked = 20_000
+	// maxEnvironments is how many an issue can hold, the first. One more is not news: nobody could know the next time
+	// that it was told.
+	maxEnvironments = 50
 )
 
 type Status string
@@ -33,7 +37,7 @@ type Issue struct {
 	Message   string // of the newest occurrence, as Place
 	Place     string // file:line
 	Status    Status
-	Regressed bool // open because it happened again after it was resolved
+	Regressed bool // it happened again after it was resolved; stays when it is resolved once more
 	Count     int64
 	FirstSeen time.Time
 	LastSeen  time.Time
@@ -60,13 +64,16 @@ type Occurrence struct {
 	DetailsDropped bool `json:"details_dropped"`
 }
 
-// News is an issue that is new, or was resolved and came back. A mixed one comes back too, though not as a
-// regression: nobody is looking at it any more.
+// News is an issue that is new, was resolved and came back, or happened in an environment for the first time since one of
+// these. A mixed one comes back too, though not as a regression: nobody is looking at it any more.
 type News struct {
 	Issue    Issue
-	CameBack bool
-	App      event.App // where its newest error happened
-	AlsoIn   []string  // the other environments of its errors in this batch
+	CameBack bool        // now, or before it happened in this environment
+	App      event.App   // where its newest error happened
+	AlsoIn   []event.App // the newest in each other environment of this batch
+	// Before is where it happened since it was new or came back, when this batch has another environment. Empty when it is
+	// new or comes back now. An empty name is one that an error did not say.
+	Before []string
 }
 
 // Tell is called inside the transaction that stores the issues. An error it returns undoes that.
@@ -87,13 +94,14 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 		if err := g.stayWithinLimit(ctx, tx); err != nil {
 			return err
 		}
-		saved, cameBack, err := save(ctx, tx, g)
+		saved, err := save(ctx, tx, g)
 		if err != nil {
 			return err
 		}
 		isNew := saved.Count == int64(len(g.happenings))
-		if isNew || cameBack {
-			news = append(news, News{Issue: saved, CameBack: cameBack, App: g.last().in.App, AlsoIn: g.otherEnvironments()})
+		if isNew || saved.cameBack || len(saved.before) > 0 {
+			apps := appsOf(g.after(saved.resolved))
+			news = append(news, News{Issue: saved.Issue, CameBack: saved.resolved > 0 || saved.Regressed, App: apps[0], AlsoIn: apps[1:], Before: saved.before})
 		}
 		for _, h := range g.newest() {
 			if err := insertOccurrence(ctx, tx, saved.ID, h); err != nil {
@@ -201,14 +209,40 @@ func (g *issueGroup) stayWithinLimit(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// otherEnvironments are those that its newest error did not happen in.
-func (g *issueGroup) otherEnvironments() (others []string) {
-	for _, h := range g.happenings {
-		if name := h.in.App.Environment; name != g.last().in.App.Environment && !slices.Contains(others, name) {
-			others = append(others, name)
+// after leaves out what began before the issue was last resolved and arrives late: that opens nothing, and says nothing
+// about where it happens now. 0 is for one that was not resolved.
+func (g *issueGroup) after(resolved int64) []happening {
+	n := slices.IndexFunc(g.happenings, func(h happening) bool { return resolved == 0 || h.in.Time > resolved })
+	if n < 0 {
+		return nil
+	}
+	return g.happenings[n:]
+}
+
+// appsOf is the newest in each environment, the newest of all first.
+func appsOf(list []happening) (apps []event.App) {
+	var names []string
+	for _, h := range slices.Backward(list) {
+		if name := h.in.App.Environment; !hasName(names, name) {
+			names, apps = append(names, name), append(apps, h.in.App)
 		}
 	}
-	return others
+	return apps
+}
+
+// withEnvironments adds those of the list to the names, as long as there is room.
+func withEnvironments(names []string, list []happening) []string {
+	for _, h := range list {
+		if name := h.in.App.Environment; len(names) < maxEnvironments && !hasName(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// hasName takes Production and production for the same, as the rules of alerts do.
+func hasName(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(one string) bool { return strings.EqualFold(one, name) })
 }
 
 func (g *issueGroup) first() happening { return g.happenings[0] }

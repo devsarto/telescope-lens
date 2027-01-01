@@ -187,14 +187,14 @@ func TestResolve(t *testing.T) {
 	if _, err := i.Get(t.Context(), 7); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
-	// Each time it comes back is a regression, and resolving it takes the mark away.
+	// Each time it comes back is a regression. Resolving it does not take that away: a person can open it again.
 	process(t, i, failure(1, ""))
 	id := only(t, i, Open).ID
-	for _, at := range []int64{10, 20} {
+	for n, at := range []int64{10, 20} {
 		if err := i.Resolve(t.Context(), id, time.UnixMilli(start+at)); err != nil {
 			t.Fatal(err)
 		}
-		if got := only(t, i, Resolved); got.Regressed {
+		if got := only(t, i, Resolved); got.Regressed != (n > 0) {
 			t.Errorf("got %+v", got)
 		}
 		process(t, i, failure(at+1, ""), failure(at+2, ""))

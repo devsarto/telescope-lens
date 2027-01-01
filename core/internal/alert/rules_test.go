@@ -54,7 +54,7 @@ func TestWhatAConnectionHearsOf(t *testing.T) {
 		x.inTransaction(func(tx *sql.Tx) error {
 			return x.Note(t.Context(), tx, []Issue{{ID: 1, Environment: "production"}, {ID: 2, Environment: "production", CameBack: true},
 				{ID: 3, Environment: "staging"}, {ID: 4, Environment: "staging", CameBack: true}, {ID: 5},
-				{ID: 6, Environment: "staging", AlsoIn: []string{"production"}}})
+				{ID: 6, Environment: "staging", AlsoIn: []Seen{{"production", "1.4"}}}})
 		})
 		x.after(0)
 		var got []int64
@@ -65,6 +65,70 @@ func TestWhatAConnectionHearsOf(t *testing.T) {
 		}
 		if fmt.Sprint(got) != test.want {
 			t.Errorf("%+v: told of %v, want %s", test.rules, got, test.want)
+		}
+	}
+}
+
+// A known issue in an environment that is new for it.
+func TestAKnownIssueReachesAnEnvironment(t *testing.T) {
+	from := func(before ...string) Issue { return Issue{ID: 1, Environment: "production", Before: before} }
+	back := from("staging")
+	back.CameBack = true
+	unknown := from("staging")
+	unknown.Environment = ""
+	for _, test := range []struct {
+		what  string
+		rules Rules
+		issue Issue
+		want  string
+	}{
+		{"all environments", Rules{}, from("staging"), "nothing"},
+		{"the chosen one", Rules{Environments: []string{"Production"}}, from("staging"), "reached production"},
+		{"another one", Rules{Environments: []string{"qa"}}, from("staging"), "nothing"},
+		{"it was told because of another chosen one", Rules{Environments: []string{"production", "QA"}}, from("staging", "qa"), "nothing"},
+		{"it was told because nobody knew where it was", Rules{Environments: []string{"production"}}, from("staging", ""), "nothing"},
+		{"nobody knows where it is now", Rules{Environments: []string{"production"}}, unknown, "reached "},
+		{"new ones only", Rules{News: NewOnly, Environments: []string{"production"}}, from("staging"), "reached production"},
+		{"those that came back only", Rules{News: BackOnly, Environments: []string{"production"}}, from("staging"), "nothing"},
+		{"it came back elsewhere", Rules{Environments: []string{"production"}}, back, "reached production"},
+		{"it came back elsewhere, new ones only", Rules{News: NewOnly, Environments: []string{"production"}}, back, "nothing"},
+		{"it came back elsewhere, those only", Rules{News: BackOnly, Environments: []string{"production"}}, back, "reached production"},
+		{"it came back elsewhere, all environments", Rules{}, back, "nothing"},
+		{"it came back in another chosen one", Rules{Environments: []string{"production", "staging"}}, back, "nothing"},
+	} {
+		got := "nothing"
+		if heard, ok := test.rules.heard(test.issue); ok {
+			got = "told of " + heard.Environment
+			if heard.Reached {
+				got = "reached " + heard.Environment
+			}
+		}
+		if got != test.want {
+			t.Errorf("%s: got %q, want %q", test.what, got, test.want)
+		}
+	}
+}
+
+// The newest error can be from an environment that the connection did not choose. The release is of the one it names.
+func TestANoticeNamesAChosenEnvironment(t *testing.T) {
+	x := setUp(t)
+	x.rule(Rules{Environments: []string{"production", "qa"}})
+	all := x.add("all")
+	x.inTransaction(func(tx *sql.Tx) error {
+		return x.Note(t.Context(), tx, []Issue{
+			{ID: 1, Environment: "staging", Release: "2", AlsoIn: []Seen{{"", "3"}, {"production", "1"}, {"qa", "0"}}},
+			{ID: 2, Environment: "staging", Release: "2", AlsoIn: []Seen{{"", "3"}}},
+			{ID: 3, Environment: "qa", Release: "2", AlsoIn: []Seen{{"production", "1"}}},
+		})
+	})
+	x.after(0)
+	for name, want := range map[string]string{"one": "production 1,  3, qa 2", "all": "staging 2, staging 2, qa 2"} {
+		var got []string
+		for _, issue := range x.services[name].got[0].Issues {
+			got = append(got, issue.Environment+" "+issue.Release)
+		}
+		if strings.Join(got, ", ") != want {
+			t.Errorf("%s (%s): got %q, want %q", name, all, strings.Join(got, ", "), want)
 		}
 	}
 }

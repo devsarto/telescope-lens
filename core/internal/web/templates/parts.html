@@ -88,7 +88,7 @@
       <span class="names">
         <span class="class">{{template "long" class .Class}}</span>
         {{if .SaysResolved}}<span class="mark">resolved</span>{{end}}
-        {{if .Regressed}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
+        {{if and .Regressed (eq .Status "open")}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
         {{if .Mixed}}<span class="mark" title="One function had too many different errors. They are counted together here, and the text is the newest one's.">various errors</span>{{end}}
       </span>
       {{if .Message}}<bdi class="message">{{.Message}}</bdi>{{else}}<span class="message none">No message</span>{{end}}

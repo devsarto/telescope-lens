@@ -21,20 +21,21 @@ var ErrNotFound = errors.New("no such issue")
 const issueColumns = "id, mixed, class, message, place, status, regressed, count, first_seen, last_seen"
 
 // openAgain is for an error that began after the issue was resolved: messages can arrive late. A mixed issue has not
-// regressed then: it can be another error.
-const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed
+// regressed then: it can be another error. Its environments begin again, so that it is news in each of them once more.
+const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, environments = '[]'
 	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ?`
 
-// In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer.
-const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+// In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer. The
+// environments stay as they were and come back, so that looking whether there is another one takes no query.
+const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen, environments)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
 		count      = count + excluded.count,
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
 		first_seen = min(first_seen, excluded.first_seen),
 		last_seen  = max(last_seen, excluded.last_seen)
-	RETURNING ` + issueColumns
+	RETURNING ` + issueColumns + ", environments, coalesce(resolved_at, 0)"
 
 // selectRoom is true when the issue is there already, or can be added.
 const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
@@ -47,24 +48,60 @@ func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error
 	return ok, nil
 }
 
-// save also says whether the issue was resolved until now.
-func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (saved Issue, cameBack bool, err error) {
+// saved is an issue after a batch was added to it.
+type saved struct {
+	Issue
+	cameBack bool     // it was resolved until now
+	resolved int64    // when that was the last time, in unix milliseconds; 0: never, or a person took it back
+	before   []string // see News
+}
+
+func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 	last := g.last()
 	e := last.errors[0]
 	result, err := tx.ExecContext(ctx, openAgain, g.fingerprint, last.in.Time)
 	if err != nil {
-		return Issue{}, false, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
+		return s, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
 	}
 	opened, err := result.RowsAffected()
 	if err != nil {
-		return Issue{}, false, err
+		return s, err
 	}
-	saved, err = scanIssue(tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
-		len(g.happenings), g.first().in.Time, last.in.Time).Scan)
+	s.cameBack = opened > 0
+	these, err := json.Marshal(withEnvironments(nil, g.happenings))
 	if err != nil {
-		return Issue{}, false, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+		return s, fmt.Errorf("write the environments of message %s as JSON: %w", last.in.ID, err)
 	}
-	return saved, opened > 0, nil
+	row := tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
+		len(g.happenings), g.first().in.Time, last.in.Time, string(these))
+	var noted sql.NullString
+	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted, &s.resolved)...) })
+	if err != nil {
+		return s, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+	}
+	if noted.Valid && noted.String != string(these) {
+		s.before, err = noteEnvironments(ctx, tx, s.ID, noted.String, g.after(s.resolved))
+	}
+	return s, err
+}
+
+// noteEnvironments adds those of the list to the noted ones of an issue, and returns what was noted when one is added.
+func noteEnvironments(ctx context.Context, tx *sql.Tx, issue int64, noted string, list []happening) (before []string, err error) {
+	if json.Unmarshal([]byte(noted), &before) != nil {
+		return nil, nil // damaged, so as for one that has none: it must not stop an error from being stored
+	}
+	all := withEnvironments(slices.Clone(before), list)
+	if len(all) == len(before) {
+		return nil, nil
+	}
+	row, err := json.Marshal(all)
+	if err != nil {
+		return nil, fmt.Errorf("write the environments of issue %d as JSON: %w", issue, err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE issues SET environments = ? WHERE id = ?", string(row), issue); err != nil {
+		return nil, fmt.Errorf("note the environments of issue %d: %w", issue, err)
+	}
+	return before, nil
 }
 
 func insertOccurrence(ctx context.Context, tx *sql.Tx, issue int64, h happening) error {
@@ -349,12 +386,12 @@ func scanOccurrence(scan func(...any) error) (o Occurrence, err error) {
 
 // Resolve marks an issue as solved at a time. An occurrence that begins later opens it again.
 func (i *Issues) Resolve(ctx context.Context, id int64, at time.Time) error {
-	return i.change(ctx, id, "UPDATE issues SET status = 'resolved', resolved_at = ?, regressed = 0 WHERE id = ?", at.UnixMilli(), id)
+	return i.change(ctx, id, "UPDATE issues SET status = 'resolved', resolved_at = ? WHERE id = ?", at.UnixMilli(), id)
 }
 
-// Reopen takes that back. It has not regressed: nothing happened again.
+// Reopen takes that back: nothing happened again, so an issue has regressed only when it had before.
 func (i *Issues) Reopen(ctx context.Context, id int64) error {
-	return i.change(ctx, id, "UPDATE issues SET status = 'open' WHERE id = ?", id)
+	return i.change(ctx, id, "UPDATE issues SET status = 'open', resolved_at = NULL WHERE id = ?", id)
 }
 
 func (i *Issues) change(ctx context.Context, id int64, update string, values ...any) error {

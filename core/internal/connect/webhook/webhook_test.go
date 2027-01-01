@@ -37,6 +37,22 @@ func TestWhatIsSent(t *testing.T) {
 	}
 }
 
+func TestAnIssueThatReachedAnEnvironment(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		got = string(data)
+	}))
+	defer server.Close()
+	err := Kind().Connect(map[string]string{"address": server.URL}, true).Send(t.Context(), alert.Notice{Issues: []alert.Issue{{ID: 7, Class: "Declined",
+		Environment: "production", Reached: true, FirstSeen: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Count: 3}}})
+	want := `{"text":"A known issue has reached ` + "`production`: `Declined`, `production`" + `, known since 1 Dec 2026, 10:00 UTC",` +
+		`"issues":[{"id":7,"class":"Declined","environment":"production","came_back":false,"reached":true,"first_seen":"2026-12-01T10:00:00Z","count":3}],"more":0}`
+	if err != nil || got != want {
+		t.Errorf("%v, got\n%s\nwant\n%s", err, got, want)
+	}
+}
+
 func TestTheDailySummary(t *testing.T) {
 	var got string
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
