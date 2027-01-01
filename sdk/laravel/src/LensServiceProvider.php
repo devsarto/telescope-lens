@@ -10,6 +10,8 @@ use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\ServiceProvider;
 use Lens\Inbox;
+use Lens\Laravel\Console\InstallCommand;
+use Lens\Laravel\Console\StartCommand;
 use Throwable;
 
 final class LensServiceProvider extends ServiceProvider
@@ -23,6 +25,7 @@ final class LensServiceProvider extends ServiceProvider
         Recorder::safely(function (): void {
             $this->mergeConfigFrom(self::CONFIG, 'lens');
             $config = $this->settings();
+            $this->app['config']->set('lens', $config);   // the commands need the same ones
             if ($config['enabled']) {
                 $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath())), (array) $config['ignore_paths']);
             }
@@ -32,6 +35,7 @@ final class LensServiceProvider extends ServiceProvider
     public function boot(): void
     {
         if ($this->app->runningInConsole()) {
+            $this->commands([InstallCommand::class, StartCommand::class]);
             $this->publishes([self::CONFIG => $this->app->configPath('lens.php')], 'lens-config');
         }
     }

@@ -56,6 +56,24 @@ final class Inbox
         return Signals::later(fn (): bool => $this->write($bytes, $isError));
     }
 
+    /**
+     * Makes the folder when it is not there. In words, why this process cannot use it, or null. For what goes on
+     * running as this user: root is refused where put() would write as the owner.
+     */
+    public function problem(): ?string
+    {
+        set_error_handler(static fn (): bool => true);
+        try {
+            if (($problem = Rights::rootProblem($this->folder)) !== null) {
+                return $problem;
+            }
+
+            return $this->folder() !== null && is_writable($this->folder) ? null : Rights::whyNot($this->folder);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
     private function write(?string $bytes, bool $isError): bool
     {
         // Unlike "@", this also keeps the application's own error handler out of it.

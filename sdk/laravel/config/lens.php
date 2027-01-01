@@ -13,4 +13,22 @@ return [
 
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.
     'ignore_paths' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_PATHS', 'up')))),
+
+    // The rest is for the Lens program, lensd. After a change, run "php artisan lens:install" again: it restarts lensd.
+    // Empty means what is said here.
+
+    // Its database: lens.sqlite, in the folder the inbox is in.
+    'database' => env('LENS_DATABASE'),
+
+    // Where lens:install puts the program: beside the database. Elsewhere when programs cannot run on that disk.
+    'program' => env('LENS_PROGRAM'),
+
+    // Its status page is on http://127.0.0.1:4870/status. A second application on this server needs another port.
+    'port' => env('LENS_PORT'),
+
+    // The memory it tries to stay under: 64 MB.
+    'memory_mb' => env('LENS_MEMORY_MB'),
+
+    // How long requests and errors are kept: 48 hours. The issues made of the errors stay.
+    'keep_hours' => env('LENS_KEEP_HOURS'),
 ];
