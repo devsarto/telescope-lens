@@ -305,7 +305,7 @@ func (p place) beginReading(t *testing.T) (end func()) {
 }
 
 // A shell or a backup that reads the database keeps its files from getting smaller. The limit holds all the same,
-// and what waits is stored afterwards.
+// and what waits in the inbox is stored afterwards.
 func TestAnotherProgramReads(t *testing.T) {
 	t.Parallel()
 	p := newPlace(t)
