@@ -4,10 +4,11 @@
   {{if .Data}}<a class="button" href="/connections/add">Add a connection</a>{{end}}
 </div>
 {{if .Data}}
-<p class="plain">Each of these is told when a new issue appears, and when a resolved one comes back, unless it is for tasks.</p>
+<p class="plain">Each of these is told about issues, unless it is for tasks. Open one to choose which, and when.</p>
 <ul class="connections">
   {{range .Data}}<li>
     <h2><a href="{{.Address}}"><bdi>{{.Name}}</bdi></a> <span class="mark">{{.Service.Title}}{{if .Service.MakesTasks}}, tasks{{end}}</span></h2>
+    {{if and .Service.Fields (not .Service.MakesTasks)}}<p>{{.Hears}}</p>{{end}}
     {{template "connection state" .}}
     {{template "facts" .Facts}}
   </li>{{end}}

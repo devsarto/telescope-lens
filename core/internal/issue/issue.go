@@ -66,6 +66,7 @@ type News struct {
 	Issue    Issue
 	CameBack bool
 	App      event.App // where its newest error happened
+	AlsoIn   []string  // the other environments of its errors in this batch
 }
 
 // Tell is called inside the transaction that stores the issues. An error it returns undoes that.
@@ -92,7 +93,7 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 		}
 		isNew := saved.Count == int64(len(g.happenings))
 		if isNew || cameBack {
-			news = append(news, News{Issue: saved, CameBack: cameBack, App: g.last().in.App})
+			news = append(news, News{Issue: saved, CameBack: cameBack, App: g.last().in.App, AlsoIn: g.otherEnvironments()})
 		}
 		for _, h := range g.newest() {
 			if err := insertOccurrence(ctx, tx, saved.ID, h); err != nil {
@@ -198,6 +199,16 @@ func (g *issueGroup) stayWithinLimit(ctx context.Context, tx *sql.Tx) error {
 		g.fingerprint, g.mixed = restOf(g.spot), true
 	}
 	return err
+}
+
+// otherEnvironments are those that its newest error did not happen in.
+func (g *issueGroup) otherEnvironments() (others []string) {
+	for _, h := range g.happenings {
+		if name := h.in.App.Environment; name != g.last().in.App.Environment && !slices.Contains(others, name) {
+			others = append(others, name)
+		}
+	}
+	return others
 }
 
 func (g *issueGroup) first() happening { return g.happenings[0] }

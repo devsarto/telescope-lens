@@ -242,6 +242,16 @@ func TestAServiceForTasksHearsNoAlerts(t *testing.T) {
 	}
 }
 
+func TestAServiceForTasksHasNoRules(t *testing.T) {
+	x, _, id := withBoard(t)
+	if err := x.SetRules(t.Context(), id, Rules{News: NewOnly}); !errors.Is(err, ErrNoConnection) {
+		t.Errorf("got %v", err)
+	}
+	if c, err := x.Connection(t.Context(), id); err != nil || c.Rules.News != AllNews {
+		t.Errorf("got %+v %v", c.Rules, err)
+	}
+}
+
 func TestTheTaskOfARemovedConnectionStays(t *testing.T) {
 	x, _, id := withBoard(t)
 	x.makeTask(id, false)

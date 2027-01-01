@@ -15,7 +15,8 @@ import (
 // The names in the table state: "alert.connection." and its id; "alert.outbox.", the id of the connection, "." and the
 // id of the issue, so that each issue waits once at most for each connection; "alert.waiting." and the id of the
 // connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing;
-// "alert.result." and the id of the connection, for how sending went last; "alert.task.", the id of the issue, "." and
+// "alert.result." and the id of the connection, for how sending went last; "alert.rules." and the id of the connection,
+// for what it hears of and when: one without this row hears of everything; "alert.task.", the id of the issue, "." and
 // the id of the connection, for the task that was made. Those stay when the connection is removed, as the task does.
 const (
 	keyConnection = "alert.connection."
@@ -31,6 +32,11 @@ const (
 
 	keyTask = "alert.task."
 	inTasks = "key > 'alert.task.' || ?1 || '.' AND key < 'alert.task.' || ?1 || '/'"
+
+	keyRules = "alert.rules."
+
+	// Each comes with its rules, so that deciding whom to tell takes one query.
+	selectConnections = "SELECT substr(key, 18), value, (SELECT value FROM state AS r WHERE r.key = 'alert.rules.' || substr(c.key, 18)) FROM state AS c WHERE "
 
 	upsert = "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value"
 
@@ -54,10 +60,8 @@ func inTransaction(ctx context.Context, store *sql.DB, do func(tx *sql.Tx) error
 // it fail for all.
 func readConnections(ctx context.Context, from db.Querier) ([]stored, error) {
 	all, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (stored, error) {
-		var key, row string
-		err := rows.Scan(&key, &row)
-		return parseConnection(strings.TrimPrefix(key, keyConnection), row), err
-	}, "SELECT key, value FROM state WHERE "+inConnections)
+		return scanConnection(rows.Scan)
+	}, selectConnections+inConnections)
 	if err != nil {
 		return nil, fmt.Errorf("read the connections: %w", err)
 	}
@@ -66,15 +70,50 @@ func readConnections(ctx context.Context, from db.Querier) ([]stored, error) {
 }
 
 func readConnection(ctx context.Context, from db.Querier, id string) (stored, error) {
-	var row string
-	err := from.QueryRowContext(ctx, "SELECT value FROM state WHERE key = ?", keyConnection+id).Scan(&row)
+	c, err := scanConnection(from.QueryRowContext(ctx, selectConnections+"key = ?", keyConnection+id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return stored{}, ErrNoConnection
 	}
 	if err != nil {
 		return stored{}, fmt.Errorf("read a connection: %w", err)
 	}
-	return parseConnection(id, row), nil
+	return c, nil
+}
+
+// scanConnection takes a row's Scan, of one row or of several.
+func scanConnection(scan func(...any) error) (stored, error) {
+	var id, row string
+	var rules sql.NullString
+	err := scan(&id, &row, &rules)
+	c := parseConnection(id, row)
+	if rules.Valid {
+		c.rules = parseRules(rules.String)
+	}
+	return c, err
+}
+
+// parseRules makes all news, at any time, of rules that are damaged or from a newer lensd: too much is better than
+// silence.
+func parseRules(row string) storedRules {
+	var r storedRules
+	if err := json.Unmarshal([]byte(row), &r); err != nil {
+		return storedRules{lost: true}
+	}
+	if _, err := r.checked(); err != nil {
+		return storedRules{lost: true}
+	}
+	return r
+}
+
+func storeRules(ctx context.Context, tx *sql.Tx, id string, r storedRules) error {
+	row, err := json.Marshal(r)
+	if err != nil {
+		return fmt.Errorf("write the rules of a connection as JSON: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, upsert, keyRules+id, string(row)); err != nil {
+		return fmt.Errorf("store the rules of a connection: %w", err)
+	}
+	return nil
 }
 
 func parseConnection(id, row string) stored {
@@ -111,6 +150,9 @@ func deleteConnection(ctx context.Context, tx *sql.Tx, id string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyWaiting+id); err != nil {
 		return fmt.Errorf("delete how many wait for a connection: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyRules+id); err != nil {
+		return fmt.Errorf("delete the rules of a connection: %w", err)
+	}
 	return deleteResult(ctx, tx, id)
 }
 
@@ -119,6 +161,7 @@ type result struct {
 	Worked  int64  `json:"worked,omitzero"`   // the last time
 	Failed  int64  `json:"failed,omitzero"`   // the first time after that
 	Reason  string `json:"reason,omitzero"`   // of the last failure
+	Missed  string `json:"missed,omitzero"`   // who did not get what was sent last, and why
 	GivenUp int    `json:"given_up,omitzero"` // issues
 }
 

@@ -90,6 +90,19 @@ type Connection struct {
 	Worked   time.Time         // the last success since it was added or changed; zero: none
 	Failed   time.Time         // the first failure since then; zero: none
 	Reason   string            // of the last failure
+	Missed   string            // who did not get the last message that was sent, and why; empty when everybody got it
+
+	Rules      Rules
+	RulesLost  bool      // they cannot be read, so it hears of everything
+	QuietUntil time.Time // when the quiet hours end that are on now, in their time zone; zero: none are on
+}
+
+// Hears says for people what it hears of and when.
+func (c Connection) Hears() string {
+	if c.RulesLost {
+		return "What it hears of was set but cannot be read, so it hears of everything, at any time. Set it again."
+	}
+	return c.Rules.Sentence()
 }
 
 // stored is a connection as it is in the database.
@@ -102,6 +115,7 @@ type stored struct {
 	Near     bool              `json:"near,omitempty"`    // where it goes was chosen with the command, on the server
 	row      string            // as it was read
 	damaged  bool              // only the id is known
+	rules    storedRules       // they have a row of their own
 }
 
 // owner is what its secrets are bound to.
@@ -153,7 +167,8 @@ func (a *Alerts) show(ctx context.Context, c stored) (Connection, error) {
 		return shown, err
 	}
 	shown.Worked, shown.Failed, shown.Reason = timeOf(last.Worked), timeOf(last.Failed), last.Reason
-	shown.GivenUp = last.GivenUp
+	shown.GivenUp, shown.Missed = last.GivenUp, last.Missed
+	shown.Rules, shown.RulesLost, shown.QuietUntil = c.rules.Rules, c.rules.lost, c.rules.quietTime().end(time.Now())
 	shown.Waiting, err = readWaiting(ctx, a.db, c.ID)
 	return shown, err
 }
@@ -194,8 +209,9 @@ func (a *Alerts) Remove(ctx context.Context, id string) error {
 	return inTransaction(ctx, a.db, func(tx *sql.Tx) error { return deleteConnection(ctx, tx, id) })
 }
 
-// Try sends a made-up notice at once, and keeps how that went. The error says what a person can do about it. A service
-// for tasks is only asked whether it would work: a made-up task would stay there.
+// Try sends a made-up notice at once, whatever the rules say, and keeps how that went. The error says what a person can
+// do about it. After a PartlyError some have got it. A service for tasks is only asked whether it would work: a made-up
+// task would stay there.
 func (a *Alerts) Try(ctx context.Context, id string) error {
 	c, err := readConnection(ctx, a.db, id)
 	if err != nil {
@@ -208,9 +224,9 @@ func (a *Alerts) Try(ctx context.Context, id string) error {
 	if kind.MakesTasks() {
 		err = kind.Tasks(settings, c.Near).Check(ctx)
 	} else {
-		err = kind.Connect(settings, c.Near).Send(ctx, a.madeUp())
+		err = kind.Connect(settings, c.Near).Send(ctx, a.madeUp(c))
 	}
-	if err != nil && ctx.Err() != nil {
+	if err != nil && !isPartly(err) && ctx.Err() != nil {
 		return err // a notice gets more time than this, so it says nothing about the service
 	}
 	if problem := a.keepResult(ctx, c, err, 0); problem != nil {
@@ -219,9 +235,13 @@ func (a *Alerts) Try(ctx context.Context, id string) error {
 	return err
 }
 
-func (a *Alerts) madeUp() Notice {
+func (a *Alerts) madeUp(c stored) Notice {
+	message := "This is a test, nothing is wrong"
+	if end := c.rules.quietTime().end(time.Now()); !end.IsZero() {
+		message += fmt.Sprintf(". Quiet hours are on until %s, and only a test comes now", end.Format(clockLayout))
+	}
 	return Notice{Link: a.link(""), Issues: []Issue{{
-		Class: "LensTest", Message: "This is a test, nothing is wrong", Place: "app/Example.php:1",
+		Class: "LensTest", Message: message, Place: "app/Example.php:1",
 		FirstSeen: time.Now().UTC().Truncate(time.Second), Count: 1, Link: a.link(""),
 	}}}
 }

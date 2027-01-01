@@ -38,6 +38,13 @@ type BusyError struct {
 func (e *BusyError) Error() string { return e.Err.Error() }
 func (e *BusyError) Unwrap() error { return e.Err }
 
+// PartlyError is for a notice that was taken, but not for everybody it is for. It counts as sent and is not sent again:
+// the others would get it twice.
+type PartlyError struct{ Err error }
+
+func (e *PartlyError) Error() string { return e.Err.Error() }
+func (e *PartlyError) Unwrap() error { return e.Err }
+
 // Channel is a service that takes notices. Its errors must not contain a secret, such as the address. After one that
 // wraps ErrRefused it is tried a few times only.
 type Channel interface {
@@ -58,6 +65,7 @@ type Issue struct {
 	Message     string    `json:"message,omitzero"`
 	Place       string    `json:"place,omitzero"`
 	Environment string    `json:"environment,omitzero"`
+	AlsoIn      []string  `json:"-"` // other environments it happened in at the same moment; only for the rules
 	Release     string    `json:"release,omitzero"`
 	CameBack    bool      `json:"came_back"` // it was resolved
 	FirstSeen   time.Time `json:"first_seen"`
@@ -91,7 +99,7 @@ func New(store *sql.DB, log *slog.Logger, settings Settings) *Alerts {
 		key: keyFile{path: settings.Database + ".key", database: settings.Database}}
 }
 
-// Note writes the issues to the outbox of each connection.
+// Note writes the issues to the outbox of each connection that wants to hear of them.
 func (a *Alerts) Note(ctx context.Context, tx *sql.Tx, issues []Issue) error {
 	connections, _, err := a.told(ctx, tx)
 	if err != nil {
@@ -109,7 +117,12 @@ func (a *Alerts) noteFor(ctx context.Context, tx *sql.Tx, c stored, issues []Iss
 	now := time.Now().UnixMilli()
 	var notes []note
 	for _, issue := range issues {
-		notes = append(notes, note{Since: now, Issue: issue.shortened()})
+		if c.rules.hears(issue) {
+			notes = append(notes, note{Since: now, Issue: issue.shortened()})
+		}
+	}
+	if len(notes) == 0 {
+		return nil
 	}
 	over, err := put(ctx, tx, c.ID, notes)
 	if err != nil || over == 0 {

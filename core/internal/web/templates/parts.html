@@ -142,9 +142,10 @@
 {{define "connection state"}}{{if .Service.MakesTasks}}{{template "task state" .}}{{else}}<div class="state">
   {{if .Problem}}<p><b class="wrong">Cannot send.</b> {{sentence .Problem}}</p>
   {{else if not .Failed.IsZero}}<p><b class="wrong">Does not work.</b> {{sentence .Reason}} It began to fail {{template "when" .Failed}}.{{if not .Worked.IsZero}} It worked last {{template "when" .Worked}}.{{end}}</p>
+  {{else if .Missed}}<p><b class="wrong">Works, but not for everybody.</b> {{sentence .Missed}} That was the last message, sent {{template "when" .Worked}}. It is not sent again.</p>
   {{else if not .Worked.IsZero}}<p><b class="right">Works.</b> The last message was sent {{template "when" .Worked}}.</p>
   {{else}}<p>Nothing was sent since it was added or changed. Send a test to see whether it works.</p>{{end}}
-  <p class="plain">{{if eq .Waiting 0}}No alert waits.{{else if eq .Waiting 1}}1 alert waits.{{else}}{{.Waiting}} alerts wait.{{end}}{{template "given up" .}}</p>
+  <p class="plain">{{if eq .Waiting 0}}No alert waits.{{else if eq .Waiting 1}}1 alert waits.{{else}}{{.Waiting}} alerts wait.{{end}}{{if not .QuietUntil.IsZero}} Quiet hours are on until {{.QuietUntil.Format "15:04"}}.{{end}}{{template "given up" .}}</p>
 </div>{{end}}{{end}}
 
 {{define "connection fields"}}

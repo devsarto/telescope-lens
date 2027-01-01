@@ -97,6 +97,10 @@ func TestATaskInJira(t *testing.T) {
 	p.putError(t, newID(0, 0), "First")
 	l.waitFor(t, status{Stored: 1})
 
+	list, err := lensdConnection(p, "", "list")
+	if err != nil || !strings.Contains(list, "Nothing, it is for tasks.") || strings.Contains(list, "It hears of") {
+		t.Errorf("got %v %s", err, list)
+	}
 	answer, err := browser.PostForm(address+"/connections/"+id+"/test", nil)
 	if page := read(t, answer, err); !strings.Contains(page, "no task was created") {
 		t.Errorf("the check:\n%s", page)

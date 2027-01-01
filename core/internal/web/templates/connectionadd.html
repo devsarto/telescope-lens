@@ -15,7 +15,7 @@
 <form class="form" method="post" action="/connections/add?kind={{.Kind.Name}}">
   {{template "connection fields" .Form}}
   <p class="actions"><button class="main">Save</button> <a class="button" href="/connections">Cancel</a></p>
-  <p class="plain">Nothing is sent when you save. On the next page you can {{if .Kind.MakesTasks}}check whether it works{{else}}send a test{{end}}.</p>
+  <p class="plain">Nothing is sent when you save. On the next page you can {{if .Kind.MakesTasks}}check whether it works{{else}}send a test, and choose which issues it hears of and when{{end}}.</p>
 </form>
 {{end}}
 {{end}}{{end}}
