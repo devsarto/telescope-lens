@@ -47,12 +47,21 @@ func (f *File) CheckRoom() error {
 	if f.reserve == 0 {
 		return nil
 	}
-	var disk syscall.Statfs_t
-	if err := syscall.Statfs(filepath.Dir(f.path), &disk); err != nil {
-		return fmt.Errorf("read the free space: %w", err)
+	free, err := FreeBytes(filepath.Dir(f.path))
+	if err != nil {
+		return err
 	}
-	if free := int64(disk.Bavail) * disk.Bsize; free < f.reserve {
+	if free < f.reserve {
 		return fmt.Errorf("%w: %d MB free, %d MB must stay free", ErrNoRoom, free>>20, f.reserve>>20)
 	}
 	return nil
+}
+
+// FreeBytes is how much room the disk of a folder has.
+func FreeBytes(folder string) (int64, error) {
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(folder, &disk); err != nil {
+		return 0, fmt.Errorf("read the free space: %w", err)
+	}
+	return int64(disk.Bavail) * disk.Bsize, nil
 }

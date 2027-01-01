@@ -371,38 +371,77 @@ nothing else: a status or a comment is not copied in either direction.
 Two files matter, both in `storage/lens`:
 
 - `lens.sqlite` has everything: issues, numbers, users and connections.
-- `lens.sqlite.key` is there when you have connections. Their addresses, passwords and tokens are encrypted with it.
-  **Keep it in another place than the database**, such as your password manager or another server: who has both can read
-  them.
+- `lens.sqlite.key` is there when you have connections or a backup. Their addresses, passwords and tokens are encrypted
+  with it.
 
-Do not copy `lens.sqlite` while `lensd` runs: what was stored last is in a second file, and the copy can be broken. This
-makes a good copy while it runs, and needs the package `sqlite3`. The copy has personal data of your visitors, so the
-first line makes a folder that only `www-data` can open. The file of the copy must not exist yet:
+`lensd backup` puts a compressed and encrypted copy of both in a storage that speaks S3, while `lensd` runs. Many hosts
+rent one, and programs such as Garage are one on a server of your own. Make a bucket there, and a key that may list, read,
+write and delete files in this bucket only. *(Tried with Garage; no rented storage was.)*
 
-```bash
-sudo install -d -o www-data -g www-data -m 700 /var/backups/lens &&
-sudo -u www-data sqlite3 /srv/shop/storage/lens/lens.sqlite "VACUUM INTO '/var/backups/lens/lens-$(date +%F).sqlite'"
-```
-
-To bring it back, `lensd` must not run. Copy all of this at once: after a step that fails, such as a wrong name of the
-copy, nothing more happens *(the two lines with systemctl were not run)*:
+**Set it up.** It asks for the address, the region, the bucket, a folder in it, the key id and its secret, and tries them:
 
 ```bash
-sudo test -f /var/backups/lens/lens-2027-01-31.sqlite &&
-sudo -u www-data mkdir /srv/shop/storage/lens/before &&
-sudo systemctl stop lens-shop &&
-sudo -u www-data sh -c 'cd /srv/shop/storage/lens && mv lens.sqlite* before/' &&
-sudo install -o www-data -g www-data -m 600 /var/backups/lens/lens-2027-01-31.sqlite /srv/shop/storage/lens/lens.sqlite &&
-sudo install -o www-data -g www-data -m 600 /path/to/lens.sqlite.key /srv/shop/storage/lens/lens.sqlite.key &&
-sudo systemctl start lens-shop
+sudo -u www-data /srv/shop/storage/lens/lensd backup set -db /srv/shop/storage/lens/lens.sqlite
 ```
 
-Without connections there is no key: leave that line out. If the server still had the key, it is now
-`/srv/shop/storage/lens/before/lens.sqlite.key`. When a step failed after `lensd` was stopped, put right what it says, and
-go on from that line.
+Each Lens needs a folder of its own. Answer one question at a time: a secret that is pasted before it is asked for can be
+seen on the screen.
 
-Delete the folder `before` when all is well. Without the key everything else works, and `connection list` says which connections
-need their secrets again: remove those and add them anew.
+**Then it shows the recovery key, only this once. Keep it somewhere else than on this server**: in your password manager or
+on paper. When the server is lost, that key and the storage are all you need. Without it nobody can open a copy, you
+neither. So keep what opens the storage in the same place: its address, region, bucket, folder, key id and secret.
+
+**Make a copy, and see which there are:**
+
+```bash
+sudo -u www-data /srv/shop/storage/lens/lensd backup now -db /srv/shop/storage/lens/lens.sqlite
+sudo -u www-data /srv/shop/storage/lens/lensd backup list -db /srv/shop/storage/lens/lens.sqlite
+```
+
+Lens does not do that by itself yet, and deletes no old copies. Until it does, this line in the crontab of `www-data`
+makes one each night *(not run)*, and you delete old ones in the storage:
+
+```
+17 4 * * * /srv/shop/storage/lens/lensd backup now -db /srv/shop/storage/lens/lens.sqlite
+```
+
+Choose a quiet hour. `lensd` goes on storing meanwhile, but the disk has more to do, and some requests of your application
+can wait for it when they record. With a database of 1 GB on a laptop with an encrypted disk, about 1 of 2,000 waited
+longer than 50 milliseconds while the copy was made, the longest 0.6 seconds. On a slow disk it can be more.
+
+After sending a copy `lensd` checks what the storage has, and deletes a copy that is not the same. Mostly that is one small
+request. A storage that encrypts with a key of its own does not tell: then the copy is read back once, which costs as much
+traffic as sending it.
+
+The copy needs room on the disk until it is sent, mostly a third of the database or less, and it stops before less than
+300 MB are free. When `lensd backup now` is killed or the connection breaks, parts of the copy can stay in the storage and
+cost money; the next one deletes them. For a server that is lost just then, set a rule in the bucket that deletes unfinished
+uploads after some days.
+
+**Restore on a new server:**
+
+1. Bring the application there and run `lens:install`, as [above](#which-user). It starts nothing on a new server.
+2. `lensd` must not run yet. If it did, stop it, and move its database away, because nothing is replaced *(the line with
+   systemctl was not run)*:
+
+   ```bash
+   sudo systemctl stop lens-shop &&
+   sudo -u www-data mkdir /srv/shop/storage/lens/before &&
+   sudo -u www-data sh -c 'cd /srv/shop/storage/lens && mv lens.sqlite* before/'
+   ```
+3. Restore, as the user that `lensd` runs as. It asks for what you entered in `backup set`, and for the recovery key. It
+   takes the newest copy, or the one whose name you write at the end of the line; `-list` only shows them.
+
+   ```bash
+   sudo -u www-data /srv/shop/storage/lens/lensd restore -db /srv/shop/storage/lens/lens.sqlite
+   ```
+4. Start `lensd`, as in [Keep lensd running](#keep-lensd-running).
+5. Log in again: everybody has to. The passwords are those from when the copy was made. If you restore because somebody
+   knew one, change it at once with `php artisan lens:user`.
+6. If the old server still runs, stop `lensd` there, or both send alerts and write copies to the same folder.
+
+Connections and the backup work again without entering anything. An alert that was waiting when the copy was made is sent
+again, so it can come twice. What happened after the copy is lost.
 
 Requests, jobs and errors are kept for 48 hours, or as `LENS_KEEP_HOURS` says. Issues and the numbers of each hour stay.
 

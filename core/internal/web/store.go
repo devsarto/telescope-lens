@@ -130,6 +130,15 @@ func deleteSession(ctx context.Context, writer *sql.DB, hash string) error {
 	return nil
 }
 
+// EndSessions is for a database that comes from a backup: a session that somebody has ended since then would be there
+// again.
+func EndSessions(ctx context.Context, store *sql.DB) error {
+	if _, err := store.ExecContext(ctx, "DELETE FROM state WHERE key > 'session.' AND key < 'session/'"); err != nil {
+		return fmt.Errorf("end all sessions: %w", err)
+	}
+	return nil
+}
+
 func inTransaction(ctx context.Context, store *sql.DB, do func(*sql.Tx) error) error {
 	tx, err := store.BeginTx(ctx, nil)
 	if err != nil {

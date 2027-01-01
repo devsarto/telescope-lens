@@ -16,6 +16,8 @@
   takes its place.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
   dashboard is taken.
+- `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and
+  `lensd restore` brings a lost server back with it.
 - [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed
