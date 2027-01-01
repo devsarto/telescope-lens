@@ -136,6 +136,7 @@ func maskQueries(s string) string {
 
 var domain = regexp.MustCompile(`^(?:@|%40)(?:[\pL\pN-]+\.)+\pL{2,}`)
 
+// Emails is s without e-mail addresses, for a text that needs nothing else masked, such as a path.
 func Emails(s string) string {
 	var out strings.Builder
 	done := 0

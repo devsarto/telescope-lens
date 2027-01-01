@@ -4,8 +4,8 @@
 // When somebody asks for it, a provider of AI explains an issue.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
-// what it inherits, its limits, its locks, its log, its status page and the commands: to add users and connections, to set who explains issues, to
-// make and restore backups, and to take the source maps of a front end.
+// what it inherits, its limits, its locks, its log, its status page and the commands: to add users and connections, to
+// set who explains issues, to make and restore backups, and to take the source maps of a front end.
 package main
 
 import (
