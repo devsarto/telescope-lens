@@ -32,7 +32,8 @@
 // too long is cut: only broken JSON costs the error.
 //
 // The Laravel package sets all of this up: see docs/browser.md and sdk/laravel/browser/lens.js. That one keeps the trace of
-// the page until it is loaded again, also when its address changes.
+// the page until it is loaded again, also when its address changes. It sends no user: a page can come from a cache, and
+// the linked request has the user.
 //
 // What any other page needs. The address of Lens goes in the DSN, with one of the keys of -http-keys and any number:
 //

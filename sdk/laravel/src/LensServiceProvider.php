@@ -58,7 +58,9 @@ final class LensServiceProvider extends ServiceProvider
             if ($config['enabled']) {
                 // Not kept in the configuration: config:cache would keep the commit of today for the next deploy.
                 $version = ['release' => $config['release'] ?? null, 'commit' => Commit::of($this->app->basePath())];
-                if (Settings::current()->isOn()) {
+                // The setting first: when it is off, a request does not even load the class.
+                if (($config['browser'] ?? false) && Settings::current()->isOn()) {
+                    $config['ignore_paths'] = [...(array) $config['ignore_paths'], Settings::PATH . '/*'];
                     $this->takeFromBrowsers($version);   // first: RecordRequest must be outside of its middleware
                 }
                 $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath()), $version), $config);
@@ -103,7 +105,7 @@ final class LensServiceProvider extends ServiceProvider
 
     private function record(Recorder $recorder, array $config): void
     {
-        $requests = new Requests($recorder, [...(array) $config['ignore_paths'], Settings::PATH . '/*']);
+        $requests = new Requests($recorder, (array) $config['ignore_paths']);
         $this->app->instance(Requests::class, $requests);
         // These are made when the first of their events comes: most requests have none.
         $this->app->singleton(Jobs::class, static fn (): Jobs => new Jobs($recorder, (array) $config['ignore_jobs']));

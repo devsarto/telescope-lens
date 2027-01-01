@@ -163,7 +163,7 @@ final class Requests
     }
 
     /** Only a user the application has loaded already: asking for another one would be a query. */
-    public static function user(): mixed
+    private static function user(): mixed
     {
         $id = null;
         Recorder::safely(static function () use (&$id): void {

@@ -8,8 +8,8 @@ import { fetchTracingIntegration, getCurrentScope, init, makeFetchTransport, xhr
 const AT_ONCE = 2;
 const PATIENCE = 10_000;
 
-// A page that is older than this when it arrives came from a cache, or the clock here is wrong. Its trace and its user can
-// be somebody else's, and no link is better than a wrong one.
+// A page that is older than this when it arrives came from a cache, or the clock here is wrong. Its trace can be somebody
+// else's, and no link is better than a wrong one.
 const FRESH = 10_000;
 
 const send = window.fetch.bind(window);
@@ -42,7 +42,7 @@ function isFresh(time) {
 
 function start(element) {
     element.remove(); // started once, also when two scripts do this
-    const { apis, time, user, ...options } = JSON.parse(element.textContent);
+    const { apis, time, ...options } = JSON.parse(element.textContent);
     init({
         ...options,
         tracePropagationTargets: traceTargets(apis),
@@ -54,17 +54,18 @@ function start(element) {
     if (!isFresh(time)) {
         return;
     }
-    const scope = getCurrentScope();
     const trace = document.querySelector('meta[name=sentry-trace]')?.content.match(/^([0-9a-f]{32})-([0-9a-f]{16})/);
     if (trace) {
-        scope.setPropagationContext({ traceId: trace[1], parentSpanId: trace[2], sampleRand: Math.random() });
-    }
-    if (user) {
-        scope.setUser({ id: user });
+        getCurrentScope().setPropagationContext({ traceId: trace[1], parentSpanId: trace[2], sampleRand: Math.random() });
     }
 }
 
+/** Two of them in one page take errors from each other, and the page's own one was there first. Each version has its part. */
+function hasOwnSentry() {
+    return Object.values(window.__SENTRY__ ?? {}).some((part) => (part?.defaultCurrentScope ?? part)?.getClient?.());
+}
+
 const element = document.getElementById('lens-browser');
-if (element) {
+if (element && !hasOwnSentry()) {
     start(element);
 }

@@ -80,6 +80,10 @@ boundary caught by itself *(Vue was tried, React and Inertia were not)*.
 
 Use one of the two, not both on one page. A page with neither is not changed at all.
 
+**A page that has a Sentry of its own** keeps it: two of them in one page take errors from each other. When that Sentry
+starts first, Lens does not start, Sentry gets everything, and Lens gets nothing from that page. When it starts after Lens,
+Lens silently gets nothing, or not everything. To use Lens on such a page, take the other one out.
+
 ## 3. Let nginx pass it on
 
 On a laptop, with `APP_ENV=local`, there is nothing to do: the pages send to `lensd` at `http://127.0.0.1:4890`. This
@@ -126,10 +130,10 @@ handle /lens-browser/api/* {
 php artisan lens:browser
 ```
 
-Run it as the user of `lensd` too. It follows the way of an error: whether this is on, whether `lensd` runs with the settings of now, whether it listens, and
-whether nginx passes on. At the first thing that is missing it stops and says what to do. At the end it prints a link,
-good for an hour, to a page with a button that sends a test error, and that says what became of it. With
-`php artisan serve` put `http://127.0.0.1:8000` in front of the link.
+Run it as the user of `lensd` too. It follows the way of an error: whether this is on, whether `lensd` runs with the
+settings of now, whether it listens, and whether nginx passes on. At the first thing that is missing it stops and says
+what to do. At the end it prints a link, good for an hour, to a page with a button that sends a test error, and that
+says what became of it. With `php artisan serve` put `http://127.0.0.1:8000` in front of the link.
 
 To try one of your own pages, open it, and write this in the console of the browser:
 
@@ -158,9 +162,7 @@ LENS_BROWSER_APIS=https://api.example.com
 ```
 
 The calls then have two more headers, `sentry-trace` and `baggage`. The CORS settings of that API must allow them, **or the
-calls fail**. Laravel allows all headers, unless
-`config/cors.php` says otherwise. Because of them a browser
-also asks that API first whether it may, with a small request of its own, which it does not do for every call otherwise.
+calls fail**. Laravel allows all headers, unless `config/cors.php` says otherwise. Because of them a browser also asks that API first whether it may, with a small request of its own, which it does not do for every call otherwise.
 
 **The pages are not made by Laravel**, such as an SPA at `https://app.example.com` with Laravel as its API. Turn this on in
 the API, and allow the pages:
@@ -180,15 +182,17 @@ nearest in time.
 
 ## Pages from a cache
 
-A page that was made for one visitor and is given to others must not say that they are the first one.
+The only thing in a page that belongs to one visitor is the trace, which links an error to the request. When a cache gives
+the page to others:
 
-- **A cache in PHP**, such as `Cache::remember` around a page or a package for it: Lens puts the trace and the user of now
-  into the page, each time.
-- **A page with `Cache-Control: public`** or `s-maxage`, or with a header for a CDN: it gets no trace and no user.
-- **A cache that your application does not know of**, such as nginx told to ignore these headers: a page older than 10
-  seconds when it arrives counts as no longer yours, and gets no link. Within the first 10 seconds it can have the
-  trace and the user id of the first visitor. Do not put pages of signed-in users in such a cache, with or without Lens.
-  For the same reason a visitor whose clock is wrong by more than 10 seconds has errors without the link to the page.
+- **Your application answers, and takes the page from a cache**, such as `Cache::remember` or a middleware that keeps
+  answers: Lens puts the trace of now into the page, each time.
+- **A page with `Cache-Control: public`** or `s-maxage`, or with a header for a CDN: it gets no trace.
+- **The page comes from a cache and your application is not asked**: a static file that a package wrote for the web server,
+  or an nginx or CDN that ignores those headers. It keeps the trace of the first visitor. The browser does not use it when
+  the page is older than 10 seconds. So within the first 10 seconds an error can be linked to a wrong request.
+
+For the same reason a visitor whose clock is wrong by more than 10 seconds has errors without the link to the page.
 
 ## Content-Security-Policy
 
@@ -199,11 +203,8 @@ your own goes in as `@lensBrowserScript($nonce)`.
 ## What is kept
 
 Of an error: its type, message and place, the address of the page without what comes after `?`, what happened just before
-(clicks, calls, the console), the environment, the release, and the id of a signed-in user if the page knows it. Never the
-e-mail, the name, the IP address, headers or cookies. An id that is an e-mail address is left out.
-
-In an application that signs people in without loading a new page, the id is that of when the page was loaded. Tell it
-yourself: `import { setUser } from '@sentry/browser'`, and then `setUser({ id: user.id })`, or `setUser(null)`.
+(clicks, calls, the console), the environment and the release. Never the IP address, headers or cookies, and not who was signed in: the linked request says
+that.
 
 **The key is not a secret.** Everybody can read it in the page and send errors with it, as with every such tool. What
 protects you is that `lensd` only takes what browsers send from your pages, 60 errors a minute from one address and 600 in
@@ -212,8 +213,9 @@ proof of anything.
 
 ## What it costs
 
-- **A request** of PHP that makes such a page: about 0.03 ms more, and 0.02 ms when the routes
-  are not cached. Measured on a laptop with PHP 8.5.
+- **A request** of PHP that makes such a page: about 0.09 ms more. While this is on, other requests cost about 0.03 ms
+  more, and while it is off nothing that could be measured. Measured on a laptop with PHP 8.5, opcache, and the
+  configuration and the routes cached, against a Lens without this.
 - **A page**: about 350 bytes more, before packing.
 - **The script**: 125 KB, 44 KB packed. A browser loads it once and keeps it for a year. Your application serves it, not `lensd`,
   and with `defer`: a page does not wait for it. So an error in a script inside the page, while it is still loading, comes

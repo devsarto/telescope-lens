@@ -55,8 +55,12 @@ npm install --no-audit --no-fund > /dev/null 2>&1
 npm install --no-audit --no-fund vue axios '@sentry/browser@^11.30' > /dev/null 2>&1
 { echo "import '../../vendor/devsarto/telescope-lens/sdk/laravel/browser/lens.js';"; cat resources/js/app.js "$here/vue.js"; } > app.js
 mv app.js resources/js/app.js
+for version in 9 11; do   # of an application that uses Sentry already
+    printf "import * as Sentry from 'sentry-%s';\nSentry.init({ dsn: location.origin.replace('//', '//0123@') + '/own/1' });\nwindow.ownSentry = Sentry;\n" "$version" > "$work/own-$version.js"
+    "$work/node_modules/.bin/esbuild" "$work/own-$version.js" --bundle --minify --format=iife --log-level=error --outfile="public/own-$version.js"
+done
 npm run build > "$work/out" 2>&1 || fail 'Vite'
-echo "ok    a new Laravel $laravel with a front end of Vite and Vue"
+echo "ok    a new Laravel $laravel with a front end of Vite and Vue, and with pages that have a Sentry of their own"
 
 # On a laptop. APP_ENV is local in a new application.
 set_env LENS_PORT 0

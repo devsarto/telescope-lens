@@ -95,7 +95,8 @@ const parts = {
         const event = await error(`blade ${name}`);
         await Promise.all([`/b/call/blade-${name}`, `/api/b/blade-${name}`].map((path) => request(path, event.trace)));
         await request('/b/blade', event.trace);
-        ok(event.user === '42' && event.app.environment === 'production', 'user and environment', event);
+        ok(event.user === undefined && event.app.environment === 'production', 'environment, and no user', event);
+        ok((await request('/b/blade', event.trace)).user === '42', 'the linked request has the user');
         ok(!JSON.stringify(event).includes('jane@'), 'no e-mail', event);
 
         // With Vite and Vue, and with axios, which uses XMLHttpRequest.
@@ -110,6 +111,18 @@ const parts = {
         // A strict policy stops nothing.
         const strict = await open(browser, '/b/csp');
         ok(await strict.evaluate(() => document.getElementById('lens-browser') === null), 'the script runs with a strict policy');
+
+        // A Sentry that was there before Lens gets all that it got before.
+        for (const version of ['9', '11']) {
+            const own = await browser.newPage();
+            const sent = { own: '', lens: '' };
+            own.on('request', (request) => request.url().includes('/envelope/') && (sent[request.url().includes('/own/') ? 'own' : 'lens'] += request.postData()));
+            await own.goto(`${home}/b/own/${version}`, { waitUntil: 'load' });
+            await throwsIn(own, 'nobody caught this');
+            await own.evaluate(() => window.ownSentry.captureException(new Error('somebody caught this')));
+            await until(`both errors at Sentry ${version}`, () => sent.own.includes('nobody caught this') && sent.own.includes('somebody caught this'));
+            ok(sent.lens === '', `Lens does nothing beside Sentry ${version}`, sent.lens);
+        }
 
         // Two visitors of a page that PHP has in a cache, and of one that nginx has.
         for (const path of ['/b/cached', '/b/public', '/b/old']) {

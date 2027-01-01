@@ -45,8 +45,9 @@ final class Page
     }
 
     /**
-     * A page from a cache in PHP has the trace and the user of whoever it was made for: it gets those of now. One that a
-     * cache on the way may keep gets none.
+     * A page that the application took from a cache has the trace of whoever it was made for: it gets the one of now. One
+     * that a cache on the way may keep gets none. A file that a cache writes for the web server has passed already: so
+     * nothing of a visitor is in a page but the trace.
      */
     public function correct(Response $response): void
     {
@@ -92,20 +93,11 @@ final class Page
             'release'     => $this->version['release'] ?? $this->version['commit'] ?? null,
             'apis'        => $this->settings->apis(),
             'time'        => $trace === null ? null : (int) (microtime(true) * 1000),
-            'user'        => $trace === null ? null : self::user(),
         ]);
 
         return self::BEGIN . ($trace === null ? '' : $trace . '-' . bin2hex(random_bytes(8))) . '">'
             . '<script type="application/json" id="lens-browser">'
             . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)
             . self::END;
-    }
-
-    /** An application can use the e-mail address as the id. That one stays here. */
-    private static function user(): ?string
-    {
-        $id = Requests::user();
-
-        return is_scalar($id) && ! str_contains((string) $id, '@') ? (string) $id : null;
     }
 }

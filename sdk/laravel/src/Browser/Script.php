@@ -17,7 +17,7 @@ final class Script
     private const TEST = 'lens.browser.test';
 
     /** The beginning of the SHA-256 sum of page.js. It is in the address, so that a browser can keep the file for a year. */
-    public const VERSION = '31e96d2d';
+    public const VERSION = 'c5c292a7';
 
     private const YEAR = 31_536_000;
 
@@ -91,6 +91,7 @@ final class Script
             <h1>Errors from browsers</h1>
             <p><button id="send">Send a test error</button></p>
             <p id="result" role="status">This page makes an error, as a page of yours could, and says what became of it.</p>
+            <p>A page that starts Sentry itself sends nothing to Lens.</p>
             </html>
             HTML, 200, ['Cache-Control' => 'no-store']);
     }

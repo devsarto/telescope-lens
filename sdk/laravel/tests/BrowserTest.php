@@ -4,7 +4,6 @@ namespace Lens\Laravel\Tests;
 
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Auth\User;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
@@ -78,27 +77,24 @@ final class BrowserTest extends TestCase
         self::assertSame("</script><b>'&\u{fffd}", self::data($html)['release']);
     }
 
-    public function test_the_user_is_an_id_and_never_an_address(): void
+    /** A cache can give the page to others, and not every cache asks. The linked request has the user. */
+    public function test_nothing_in_the_page_says_who_is_signed_in(): void
     {
-        $this->page('@lensBrowser');
-        self::assertSame('42', self::data($this->actingAs(self::user('42'))->get('/page')->getContent())['user']);
-        $html = $this->actingAs(self::user('jane@example.com'))->get('/page')->getContent();
-        self::assertStringNotContainsString('jane', $html);
-        self::assertArrayNotHasKey('user', self::data($html));
+        $this->page('@lensBrowserScript');
+        $html = $this->actingAs(self::user('visitor-42'))->get('/page')->getContent();
+        self::assertSame('visitor-42', $this->message()['user']);
+        self::assertStringNotContainsString('visitor-42', $html);
+        self::assertSame(['dsn', 'environment', 'release', 'time'], array_keys(self::data($html)));
     }
 
     public function test_a_page_from_a_cache_in_php_gets_what_is_true_now(): void
     {
-        // Filled by user 42 and then given to everybody.
         Route::get('/page', static fn (): string => Cache::remember('page', 60, static fn (): string => '<head>' . Blade::render('@lensBrowser') . '</head><p>Hello'));
-        $first  = $this->actingAs(self::user('42'))->get('/page')->getContent();
-        Auth::forgetGuards();
+        $first  = $this->get('/page')->getContent();
         $second = $this->get('/page')->getContent();
-        $third  = $this->actingAs(self::user('7'))->get('/page')->getContent();
         $traces = array_column($this->messages(), 'trace');
-        self::assertCount(3, array_unique($traces));
-        self::assertSame($traces, [self::trace($first), self::trace($second), self::trace($third)]);
-        self::assertSame(['42', null, '7'], [self::data($first)['user'] ?? null, self::data($second)['user'] ?? null, self::data($third)['user'] ?? null]);
+        self::assertCount(2, array_unique($traces));
+        self::assertSame($traces, [self::trace($first), self::trace($second)]);
         self::assertStringEndsWith('</script></head><p>Hello', $second);
     }
 
@@ -112,7 +108,7 @@ final class BrowserTest extends TestCase
     public function test_a_page_that_others_may_cache_has_nothing_of_one_visitor(string $name, string $value): void
     {
         Route::get('/page', static fn () => response('<head>' . Blade::render('@lensBrowser') . '</head>')->header($name, $value)->header('Content-Length', '1'));
-        $response = $this->actingAs(self::user('42'))->get('/page');
+        $response = $this->get('/page');
         $html     = $response->getContent();
         self::assertStringContainsString('name="sentry-trace" content="">', $html);
         self::assertSame(['dsn', 'environment', 'release'], array_keys(self::data($html)));
