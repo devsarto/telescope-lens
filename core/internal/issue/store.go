@@ -14,9 +14,15 @@ import (
 
 var ErrNotFound = errors.New("no such issue")
 
-// In DO UPDATE a name alone is the value from before this statement. Messages can arrive late, so the text
-// changes only when this one is newer, and only one that began after the issue was resolved opens it again.
-// A mixed issue has not regressed then: it can be another error.
+// issueColumns are what scanIssue reads.
+const issueColumns = "id, mixed, class, message, place, status, regressed, count, first_seen, last_seen"
+
+// openAgain is for an error that began after the issue was resolved: messages can arrive late. A mixed issue has not
+// regressed then: it can be another error.
+const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed
+	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ?`
+
+// In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer.
 const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
@@ -24,10 +30,8 @@ const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, messag
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
 		first_seen = min(first_seen, excluded.first_seen),
-		last_seen  = max(last_seen, excluded.last_seen),
-		regressed  = iif(NOT mixed AND status = 'resolved' AND excluded.last_seen > resolved_at, 1, regressed),
-		status     = iif(status = 'resolved' AND excluded.last_seen > resolved_at, 'open', status)
-	RETURNING id`
+		last_seen  = max(last_seen, excluded.last_seen)
+	RETURNING ` + issueColumns
 
 // selectRoom is true when the issue is there already, or can be added.
 const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
@@ -40,15 +44,24 @@ func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error
 	return ok, nil
 }
 
-func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (id int64, err error) {
+// save also says whether the issue was resolved until now.
+func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (saved Issue, cameBack bool, err error) {
 	last := g.last()
 	e := last.errors[0]
-	err = tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
-		len(g.happenings), g.first().in.Time, last.in.Time).Scan(&id)
+	result, err := tx.ExecContext(ctx, openAgain, g.fingerprint, last.in.Time)
 	if err != nil {
-		return 0, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+		return Issue{}, false, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
 	}
-	return id, nil
+	opened, err := result.RowsAffected()
+	if err != nil {
+		return Issue{}, false, err
+	}
+	saved, err = scanIssue(tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
+		len(g.happenings), g.first().in.Time, last.in.Time).Scan)
+	if err != nil {
+		return Issue{}, false, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+	}
+	return saved, opened > 0, nil
 }
 
 func insertOccurrence(ctx context.Context, tx *sql.Tx, issue int64, h happening) error {
@@ -96,7 +109,7 @@ func (i *Issues) DeleteOld(ctx context.Context, before time.Time) (some bool, er
 }
 
 const (
-	issueFields  = "SELECT id, mixed, class, message, place, status, regressed, count, first_seen, last_seen FROM issues "
+	issueFields  = "SELECT " + issueColumns + " FROM issues "
 	selectIssue  = issueFields + "WHERE id = ?"
 	selectIssues = issueFields + "WHERE status = ? AND (last_seen, id) < (?, ?) ORDER BY last_seen DESC, id DESC LIMIT ?"
 

@@ -27,7 +27,7 @@ func (s *site) put(e event.Event) {
 		s.t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := issue.New(s.store).Process(s.t.Context(), tx, []event.Event{e}); err != nil {
+	if err := issue.New(s.store, nil).Process(s.t.Context(), tx, []event.Event{e}); err != nil {
 		s.t.Fatal(err)
 	}
 	if err := s.traces.Process(s.t.Context(), tx, []event.Event{e}); err != nil {
@@ -45,7 +45,7 @@ func (s *site) resolveAll(at time.Time) {
 		s.t.Fatal(err)
 	}
 	for _, one := range list {
-		if err := issue.New(s.store).Resolve(s.t.Context(), one.ID, at); err != nil {
+		if err := issue.New(s.store, nil).Resolve(s.t.Context(), one.ID, at); err != nil {
 			s.t.Fatal(err)
 		}
 	}

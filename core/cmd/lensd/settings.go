@@ -71,6 +71,19 @@ func (s *settings) addUser() string {
 	return quoted(program) + " user -db " + quoted(s.database) + " you@example.com"
 }
 
+// findDatabase is for a command that changes the database of a lensd. A wrong path would make a new one, which no lensd
+// reads.
+func findDatabase(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("start lensd once before this, or say with -db where its database is: %w", err)
+	}
+	return path, nil
+}
+
 func list(into *[]string) func(string) error {
 	return func(value string) error {
 		if value == "" {

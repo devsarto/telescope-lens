@@ -47,7 +47,7 @@ type Web struct {
 func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 	return &Web{
 		settings: settings, reader: reader, writer: writer, log: log,
-		issues: issue.New(reader), traces: trace.New(reader), changes: issue.New(writer),
+		issues: issue.New(reader, nil), traces: trace.New(reader), changes: issue.New(writer, nil),
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),
 		checking: make(chan struct{}, 1),

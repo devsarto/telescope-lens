@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,13 +33,9 @@ func userCommand(words []string, in *os.File, out io.Writer) error {
 	if err := web.CheckEmail(email); err != nil {
 		return err
 	}
-	path, err := filepath.Abs(*database)
+	path, err := findDatabase(*database)
 	if err != nil {
 		return err
-	}
-	// A wrong path would make a new database, with a user nobody can log in as.
-	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("start lensd once before this, or say with -db where its database is: %w", err)
 	}
 
 	password, err := askPassword(in, out)
@@ -91,7 +86,7 @@ func askPassword(in *os.File, out io.Writer) (string, error) {
 func readLine(from *bufio.Reader) (string, error) {
 	line, err := from.ReadString('\n')
 	if err != nil && (err != io.EOF || line == "") {
-		return "", fmt.Errorf("read the password: %w", err)
+		return "", fmt.Errorf("read standard input: %w", err)
 	}
 	return strings.TrimRight(line, "\r\n"), nil
 }

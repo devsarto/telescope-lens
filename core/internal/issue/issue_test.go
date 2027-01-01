@@ -1,6 +1,7 @@
 package issue
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ func setUp(t *testing.T) (*Issues, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return New(store), store
+	return New(store, nil), store
 }
 
 func process(t *testing.T, i *Issues, batch ...event.Event) {
@@ -510,8 +511,14 @@ func TestCountByTrace(t *testing.T) {
 	}
 }
 
+// Somebody who opens an issue again knows about it: that is no news, and neither is the next error.
 func TestReopen(t *testing.T) {
-	i, _ := setUp(t)
+	_, store := setUp(t)
+	told := 0
+	i := New(store, func(_ context.Context, _ *sql.Tx, news []News) error {
+		told += len(news)
+		return nil
+	})
 	process(t, i, failure(1, ""))
 	id := only(t, i, Open).ID
 	if err := i.Resolve(t.Context(), id, time.UnixMilli(start+5)); err != nil {
@@ -520,8 +527,9 @@ func TestReopen(t *testing.T) {
 	if err := i.Reopen(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if got := only(t, i, Open); got.Regressed {
-		t.Errorf("got %+v", got)
+	process(t, i, failure(10, ""))
+	if got := only(t, i, Open); got.Regressed || got.Count != 2 || told != 1 {
+		t.Errorf("told %d times, got %+v", told, got)
 	}
 	if err := i.Reopen(t.Context(), id+1); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another: %v", err)
@@ -558,6 +566,8 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectKept:        "SEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		selectOccurrence:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)",
 		selectByTrace:     "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
+		countByTrace:      "CO-ROUTINE (subquery-1)\nSEARCH events USING INDEX events_trace (trace=?)\nSCAN (subquery-1)",
+		openAgain:         "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
 		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +
 			"SEARCH newer EXISTS USING COVERING INDEX events_issue (issue_id=? AND time>?)",
