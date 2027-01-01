@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,9 +28,37 @@ const (
 type site struct {
 	*Web
 	t      *testing.T
+	log    *output
 	store  *sql.DB
 	routes http.Handler
 	cookie *http.Cookie
+}
+
+// output is a log that is written and read at the same time.
+type output struct {
+	lock sync.Mutex
+	text strings.Builder
+}
+
+func (o *output) Write(p []byte) (int, error) {
+	o.lock.Lock()
+	defer o.lock.Unlock()
+	return o.text.Write(p)
+}
+
+func (o *output) String() string {
+	o.lock.Lock()
+	defer o.lock.Unlock()
+	return o.text.String()
+}
+
+func (s *site) wantLog(texts ...string) {
+	s.t.Helper()
+	for _, text := range texts {
+		if !strings.Contains(s.log.String(), text) {
+			s.t.Errorf("%q is not in the log:\n%s", text, s.log)
+		}
+	}
 }
 
 func newSite(t *testing.T) *site {
@@ -45,9 +74,10 @@ func newSite(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { reader.Close() })
+	log := &output{}
 	w := New(Settings{Inbox: "/srv/shop/inbox", AddUser: "lensd user -db /srv/lens.sqlite you@example.com"},
-		reader, store, slog.New(slog.DiscardHandler))
-	return &site{Web: w, t: t, store: store, routes: w.routes()}
+		reader, store, slog.New(slog.NewTextHandler(log, nil)))
+	return &site{Web: w, t: t, log: log, store: store, routes: w.routes()}
 }
 
 func (s *site) addUser() {
@@ -174,7 +204,7 @@ func TestHeaders(t *testing.T) {
 
 func TestLogin(t *testing.T) {
 	s := newSite(t)
-	if a := s.get("/login"); !strings.Contains(a.text, "lensd user -db /srv/lens.sqlite you@example.com") || strings.Contains(a.text, `type="password"`) {
+	if a := s.get("/login"); !strings.Contains(a.text, "lensd user you@example.com") || strings.Contains(a.text, "/srv") || strings.Contains(a.text, `type="password"`) {
 		t.Errorf("without a user:\n%s", a.text)
 	}
 	s.addUser()
@@ -394,6 +424,46 @@ func TestErrorsHaveAPage(t *testing.T) {
 	if a := s.get("/issues"); a.StatusCode != 500 || strings.Contains(a.text, "sql") {
 		t.Errorf("without a database: %d\n%s", a.StatusCode, a.text)
 	}
+	s.wantLog("the dashboard cannot use the database", "sql: database is closed")
+}
+
+func TestAPageThatCannotBeMadeIsLogged(t *testing.T) {
+	s := newSite(t)
+	a := httptest.NewRecorder()
+	s.show(a, http.StatusOK, "", view{Template: "issues.html", Data: "not what it needs"})
+	if a.Code != 500 || strings.Contains(a.Body.String(), "<") {
+		t.Errorf("got %d %s", a.Code, a.Body)
+	}
+	s.wantLog("cannot make a page", "page=issues.html")
+}
+
+// A handler that panics ends only its own request, and the log says where.
+func TestAPanicIsLogged(t *testing.T) {
+	s := newSite(t)
+	s.settings.Address = "127.0.0.1:0"
+	s.failed = nil // the login needs it
+	s.addUser()
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	defer func() { stop(); <-done }()
+	address := regexp.MustCompile(`url=(\S+)`)
+	for end := time.Now().Add(10 * time.Second); !address.MatchString(s.log.String()); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it does not start")
+		}
+	}
+	url := address.FindStringSubmatch(s.log.String())[1]
+	if answer, err := http.PostForm(url+"/login", nil); err == nil {
+		answer.Body.Close()
+		t.Errorf("got %d", answer.StatusCode)
+	}
+	s.wantLog("level=ERROR", "panic serving", "startSession")
+	answer, err := http.Get(url + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.Body.Close()
 }
 
 func TestTemplatesAreWhole(t *testing.T) {

@@ -56,8 +56,9 @@
   <h2>No errors so far</h2>
   <p>Lens works: the last message from your application came <time datetime="{{iso .LastMessage}}" title="{{exact .LastMessage}}">{{ago .LastMessage}}</time>. The first error is shown here a second or two after it happens.</p>
   {{else}}
-  <h2>Nothing has arrived yet</h2>
-  <p>Lens runs and waits for the first message from your application.</p>
+  <h2>No errors, and no recent messages</h2>
+  <p>Lens runs, but it has nothing from your application. Requests and jobs are deleted after a while, so this is also what you see when the application was quiet for some time.</p>
+  <p>If you have not connected it yet:</p>
   <ol>
     <li>Install the Lens package in the application.</li>
     <li>Let it write to the folder that Lens reads:<pre class="command" tabindex="0">{{.Inbox}}</pre></li>

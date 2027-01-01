@@ -1,5 +1,7 @@
 // Package metric keeps numbers for each hour: how often each request, job, command, cron run and statement
 // ran, how often it failed, and how long it took. The numbers stay when the messages are deleted.
+// After 30 days the hours of a day (UTC) are added together, because hours would grow by a gigabyte in a year.
+// A range that begins or ends inside such a day has the whole day.
 //
 //   - A run that was skipped is not counted: it did not run, and its 0 ms would make the others look faster.
 //   - An error outside of these has no duration and no name to count by. Its issue counts it.

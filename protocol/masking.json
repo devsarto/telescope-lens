@@ -161,7 +161,8 @@
   {"text": "{\"name\":\"city\",\"value\":\"Berlin\"}", "masked": "{\"name\":\"city\",\"value\":\"Berlin\"}"},
   {"text": "{\"hostname\":\"password\",\"value\":\"hunter2\"}", "masked": "{\"hostname\":\"password\",\"value\":\"hunter2\"}"},
   {"text": "{\"name\":\"token_type\",\"value\":\"bearer\"}", "masked": "{\"name\":\"token_type\",\"value\":\"bearer\"}"},
-  {"text": "GET https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe 401", "masked": "GET https://api.telegram.org/[key]/getMe 401", "core": "GET https://api.telegram.org/bot123456789:[redacted]/getMe 401", "why": "The core does not know this shape yet. It masks the secret part, not the number of the bot."},
-  {"text": "POST https://discord.com/api/v10/webhooks/123456789012345678/aB-c_d 404", "masked": "POST https://discord.com/api/v10/webhooks/[redacted] 404", "core": "POST https://discord.com/api/v10/webhooks/123456789012345678/aB-c_d 404", "why": "The core does not know this address yet."},
-  {"text": "GET https://discordapp.com/api/webhooks/123456789012345678/aB-c_d 404", "masked": "GET https://discordapp.com/api/webhooks/[redacted] 404", "core": "GET https://discordapp.com/api/webhooks/123456789012345678/aB-c_d 404", "why": "The core does not know this address yet."}
+  {"text": "GET https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe 401", "masked": "GET https://api.telegram.org/[key]/getMe 401"},
+  {"text": "POST https://discord.com/api/v10/webhooks/123456789012345678/aB-c_d 404", "masked": "POST https://discord.com/api/v10/webhooks/[redacted] 404"},
+  {"text": "GET https://discordapp.com/api/webhooks/123456789012345678/aB-c_d 404", "masked": "GET https://discordapp.com/api/webhooks/[redacted] 404"},
+  {"text": "using 123456789:AAHdqTcvCH1vGWJ-fSeofSAs0K5_ALDsaw today", "masked": "using [key] today"}
 ]

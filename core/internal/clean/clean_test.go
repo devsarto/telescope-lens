@@ -27,6 +27,8 @@ func (r rows) DeleteOld(ctx context.Context, before time.Time) (bool, error) {
 	return n > 0, err
 }
 
+func nothing(context.Context, time.Time) (bool, error) { return false, nil }
+
 func setUp(t *testing.T, reserve int64) (*Cleaner, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "lens.sqlite")
@@ -35,11 +37,11 @@ func setUp(t *testing.T, reserve int64) (*Cleaner, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	file, err := db.Watch(path, reserve)
+	file, err := db.Watch(path, reserve, 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(store, file, slog.New(slog.DiscardHandler), time.Hour, rows{store, "a"}, rows{store, "b"}), path
+	return New(store, file, slog.New(slog.DiscardHandler), time.Hour, nothing, rows{store, "a"}, rows{store, "b"}), path
 }
 
 // insert adds rows of 9 KB.

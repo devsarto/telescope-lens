@@ -22,11 +22,13 @@ const (
 // TO ADD THE SHAPE of a token: shapes. TO ADD A NAME that holds a secret: named.go. And to both an example.
 
 // shape is a secret that can be known by how it looks. Each begins with fixed letters, which Go's regexp
-// finds fast: with a class in front it reads every letter slowly, and a page can send a lot of text.
+// finds fast: with a class in front it reads every letter slowly, and a page can send a lot of text. One that has to
+// begin with a class says in only what must be there before the slow search is worth it.
 type shape struct {
 	find    *regexp.Regexp
 	replace string
 	inside  bool // it counts in the middle of a word too
+	only    *regexp.Regexp
 }
 
 // shapes are masked in this order.
@@ -43,6 +45,7 @@ var shapes = []shape{
 	// Slack
 	{find: regexp.MustCompile(`xox[a-z]-[\w-]{10,}`), replace: "[key]"},
 	{find: regexp.MustCompile(`xapp-[\w-]{10,}`), replace: "[key]"},
+	{find: regexp.MustCompile(`(discord(?:app)?\.com/api/(?:v\d{1,3}/)?webhooks/)[\w/-]+`), replace: "$1" + masked, inside: true},
 	{find: regexp.MustCompile(`(hooks\.slack\.com/)[\w/-]+`), replace: "$1" + masked, inside: true},
 	// GitHub, GitLab
 	{find: regexp.MustCompile(`gh[pousr]_\w{20,}`), replace: "[key]"},
@@ -52,6 +55,8 @@ var shapes = []shape{
 	{find: regexp.MustCompile(`AIza[\w-]{30,}`), replace: "[key]"},
 	{find: regexp.MustCompile(`SG\.[\w.-]{20,}`), replace: "[key]"},
 	{find: regexp.MustCompile(`npm_\w{20,}`), replace: "[key]"},
+	// Telegram
+	{find: regexp.MustCompile(`(?:bot)?\d{6,16}:[\w-]{30,}`), only: regexp.MustCompile(`:[\w-]{30}`), replace: "[key]"},
 	{find: regexp.MustCompile(`eyJ[\w-]{8,}(?:\.[\w-]*){0,4}`), replace: "[jwt]"},
 	// https://user:password@host
 	{find: regexp.MustCompile(`(://[^\s/:@]*:)[^\s/@]+@`), replace: "$1" + masked + "@", inside: true},
@@ -67,6 +72,9 @@ var schemes = []shape{
 }
 
 func (x shape) mask(s string) string {
+	if x.only != nil && !x.only.MatchString(s) {
+		return s
+	}
 	found := x.find.FindAllStringSubmatchIndex(s, -1)
 	if found == nil {
 		return s

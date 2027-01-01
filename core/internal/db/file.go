@@ -14,20 +14,22 @@ var (
 )
 
 // File watches the database's file from outside, for what SQLite does not see: it goes on writing to a
-// file that was deleted, and it needs free space even to delete rows.
+// file that was deleted, it needs free space even to delete rows, and it grows without end.
 type File struct {
 	path    string
 	opened  os.FileInfo
 	reserve int64
+	limit   limit
 }
 
-// Watch is called just after Open. reserve is how many bytes of the disk must stay free; 0 turns that off.
-func Watch(path string, reserve int64) (*File, error) {
+// Watch is called just after Open. reserve is how many bytes of the disk must stay free; 0 turns that off. maxSize
+// is how many the database may take.
+func Watch(path string, reserve, maxSize int64) (*File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("watch the database: %w", err)
 	}
-	return &File{path, info, reserve}, nil
+	return &File{path: path, opened: info, reserve: reserve, limit: limit{max: maxSize}}, nil
 }
 
 // CheckSame returns ErrReplaced when the path no longer leads to the file that was opened. Only a

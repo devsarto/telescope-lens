@@ -1,6 +1,6 @@
 {{define "content"}}{{with .Data}}
 <div class="title">
-  <h1>{{with class .Issue.Class}}<bdi class="whole"><span class="before">{{.Start}}</span><wbr>{{.End}}</bdi>{{end}}
+  <h1>{{with class .Issue.Class}}<bdi class="whole" dir="ltr"><bdi class="before" dir="ltr">{{.Start}}</bdi><wbr><bdi dir="ltr">{{.End}}</bdi></bdi>{{end}}
     {{if .Issue.Regressed}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
     {{if .Issue.Mixed}}<span class="mark" title="One function had too many different errors. They are counted together here.">various errors</span>{{end}}
   </h1>
@@ -41,7 +41,7 @@
     <h2>Same trace</h2>
     {{if .Links}}<ul class="links">{{range .Links}}<li>
       <span class="where">{{if .InBrowser}}In the browser{{else}}On the server{{end}}</span>
-      <span class="what">{{if .Address}}<a class="code" href="{{.Address}}">{{.Title}}</a>{{else}}<span class="code">{{.Title}}</span>{{end}}<bdi class="text">{{.Text}}</bdi></span>
+      <span class="what">{{if .Address}}<a href="{{.Address}}"><bdi class="code">{{.Title}}</bdi></a>{{else}}<bdi class="code">{{.Title}}</bdi>{{end}}<bdi class="text">{{.Text}}</bdi></span>
       <span class="when">{{.When}}</span>
     </li>{{end}}</ul>{{else}}<p class="plain">{{.NoLinks}}</p>{{end}}
   </section>
@@ -50,7 +50,7 @@
   {{else}}{{template "activity" .Own}}{{end}}
 
   {{with .Server}}<section class="part behind">
-    <h2>On the server: <span class="code">{{.Name}}</span></h2>
+    <h2>On the server: <bdi class="code">{{.Name}}</bdi></h2>
     <p>The {{.Kind}} with the same trace, {{.Result}}.{{if .Issue}} <a href="{{.Issue}}">Its error</a>{{end}}</p>
     <details><summary>About this {{.Kind}}</summary>{{template "facts" .Facts}}{{with .Input}}<h3>Input</h3>{{template "input" .}}{{end}}</details>
     {{template "activity" .Activity}}
@@ -102,8 +102,8 @@
 {{end}}
 
 {{define "steps"}}<ol class="steps">{{range .}}<li class="{{if .IsBad}}bad{{end}}{{if .IsThis}} this{{end}}"{{if .IsThis}} aria-current="true"{{end}}>
-  <span class="at">{{.At}}</span><span class="type">{{.Type}}</span>
-  <bdi class="text{{if .Query}} code{{end}}">{{if .Query}}<a href="{{.Query}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if gt .Times 1}} <span class="mark{{if .InLoop}} back{{end}}">{{.Times}} times in a row</span>{{end}}</bdi>
+  <span class="at">{{.At}}</span><bdi class="type">{{.Type}}</bdi>
+  <span class="text{{if .Query}} code{{end}}">{{if .Query}}<a href="{{.Query}}"><bdi>{{.Text}}</bdi></a>{{else}}<bdi>{{.Text}}</bdi>{{end}}{{if gt .Times 1}} <span class="mark{{if .InLoop}} back{{end}}">{{.Times}} times in a row</span>{{end}}</span>
   <span class="took">{{.Took}}</span>
 </li>{{end}}</ol>{{end}}
 

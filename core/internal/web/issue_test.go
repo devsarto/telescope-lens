@@ -107,7 +107,7 @@ func TestIssueOfABrowser(t *testing.T) {
 		"On the server: GET /orders/{id}", "500 after 84 ms", "warning: stock is low", "select sleep(1)")
 	// The two issues lead to each other.
 	for _, class := range []string{"TypeError", `App\PaymentDeclined`} {
-		found := regexp.MustCompile(`<a class="code" href="([^"]*)"`).FindStringSubmatch(s.get(s.address(class)).text)
+		found := regexp.MustCompile(`<span class="what"><a href="([^"]*)"`).FindStringSubmatch(s.get(s.address(class)).text)
 		if found == nil {
 			t.Fatalf("%s has no link", class)
 		}

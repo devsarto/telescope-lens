@@ -69,13 +69,18 @@ func (s *site) wantTexts(path string, texts ...string) {
 	}
 }
 
+var timesShown = regexp.MustCompile(`<span class="times">([^<]*)<`)
+
 func TestIssues(t *testing.T) {
 	s := loggedIn(t)
 	s.happen(`App\Errors\OutOfStock`, "no chairs", 3*time.Minute)
 	s.happen(`App\Errors\OutOfStock`, "no chairs", 50*time.Hour)
 	s.happen("TypeError", "", 2*time.Hour)
+	if got := timesShown.FindAllStringSubmatch(s.get("/issues").text, -1); len(got) != 2 || got[0][1] != "2" || got[1][1] != "1" {
+		t.Errorf("how often: %q", got)
+	}
 	s.wantTexts("/issues", "Last hour", "Last 24 hours", `App\Errors\`, "OutOfStock", "no chairs", "app/", "Cart.php:12", "3 min ago", "2 days ago", "No message", "2 hours ago")
-	if page := s.get("/issues").text; strings.Contains(page, "came back") || strings.Contains(page, "Older issues") {
+	if page := s.get("/issues").text; strings.Contains(page, "came back") || strings.Contains(page, "various errors") || strings.Contains(page, "Older issues") {
 		t.Errorf("too much:\n%s", page)
 	}
 
@@ -84,11 +89,15 @@ func TestIssues(t *testing.T) {
 	s.wantTexts("/issues?status=resolved", "OutOfStock", "TypeError")
 	s.happen("TypeError", "", 0)
 	s.wantTexts("/issues", "TypeError", "came back", "just now")
+	if _, err := s.store.Exec("UPDATE issues SET mixed = 1"); err != nil {
+		t.Fatal(err)
+	}
+	s.wantTexts("/issues", "various errors")
 }
 
 func TestPagesWithoutIssues(t *testing.T) {
 	s := loggedIn(t)
-	s.wantTexts("/issues", "Nothing has arrived yet", "/srv/shop/inbox")
+	s.wantTexts("/issues", "No errors, and no recent messages", "/srv/shop/inbox")
 	s.wantTexts("/issues?status=resolved", "No resolved issues")
 	s.wantTexts("/issues?after=1-1", "No older issues")
 	s.put(event.Event{ID: "a", Kind: event.Job, Time: time.Now().Add(-5 * time.Minute).UnixMilli(), Name: "mail"})
@@ -105,6 +114,10 @@ func TestHostileText(t *testing.T) {
 	page := s.get("/issues").text
 	if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Contains(page, "</details>") {
 		t.Errorf("not escaped:\n%s", page)
+	}
+	// One sign that turns the direction round must not put the end of a name before its beginning.
+	if strings.Count(page, `<bdi class="long" dir="ltr">`) != 2 || strings.Count(page, `<bdi class="end" dir="ltr">`) != 2 {
+		t.Errorf("a name can turn round:\n%s", page)
 	}
 	// Between the marks that keep its direction to itself, and with a sign where the null byte was.
 	want := `<bdi class="message">` + "([^<]*)</bdi>"

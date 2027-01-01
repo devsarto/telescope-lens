@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"time"
 
 	"lensd/internal/event"
 )
@@ -41,7 +40,7 @@ type Metrics struct {
 
 func New(db *sql.DB) *Metrics { return &Metrics{db: db, maxNames: maxNames} }
 
-// page is what is limited together: one kind in one hour.
+// page is what is limited together: one kind in one hour, or in one day when its hours were added together.
 type page struct {
 	kind string
 	hour int64
@@ -54,10 +53,14 @@ type key struct {
 
 // Process adds the batch up in memory, and then writes each name once.
 func (m *Metrics) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {
-	return m.save(ctx, tx, sum(batch))
+	daysUntil, err := readDaysUntil(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return m.save(ctx, tx, sum(batch, daysUntil))
 }
 
-func sum(batch []event.Event) map[key]*Numbers {
+func sum(batch []event.Event, daysUntil int64) map[key]*Numbers {
 	sums := map[key]*Numbers{}
 	add := func(kind string, hour int64, name string, n Numbers) {
 		k := key{page{kind, hour}, name}
@@ -69,6 +72,9 @@ func sum(batch []event.Event) map[key]*Numbers {
 	for i := range batch {
 		e := &batch[i]
 		hour := hourOf(e.Time)
+		if hour < daysUntil {
+			hour = dayOf(hour)
+		}
 		if e.Kind != event.Failure && e.Outcome != event.Skipped {
 			run := Numbers{Count: 1, TotalMs: e.Ms, MaxMs: e.Ms}
 			if e.Outcome == event.Failed {
@@ -97,10 +103,6 @@ func slowestRuns(e *event.Event) []float64 {
 		}
 	}
 	return slowest
-}
-
-func hourOf(milliseconds int64) int64 {
-	return milliseconds - milliseconds%time.Hour.Milliseconds()
 }
 
 // save writes in a fixed order, so that the same batch always gives the same names their place.

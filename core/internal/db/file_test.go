@@ -17,7 +17,7 @@ func TestCheckSame(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "lens.sqlite")
 			mustOpen(t, path, steps)
-			file, err := Watch(path, 0)
+			file, err := Watch(path, 0, 1<<30)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +42,7 @@ func TestCheckRoom(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lens.sqlite")
 	mustOpen(t, path, steps)
 	for reserve, want := range map[int64]error{0: nil, 1: nil, 1 << 60: ErrNoRoom} {
-		file, err := Watch(path, reserve)
+		file, err := Watch(path, reserve, 1<<30)
 		if err != nil {
 			t.Fatal(err)
 		}

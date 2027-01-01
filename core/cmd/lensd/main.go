@@ -82,14 +82,14 @@ func run(s settings, log *slog.Logger) error {
 		return err
 	}
 	defer reader.Close()
-	file, err := db.Watch(s.database, s.reserveMB<<20)
+	file, err := db.Watch(s.database, s.reserveMB<<20, s.maxDBMB<<20)
 	if err != nil {
 		return err
 	}
 
-	traces, issues := trace.New(store), issue.New(store)
-	pipe := pipeline.New(store, file, log, traces, issues, metric.New(store))
-	cleaner := clean.New(store, file, log, s.keep, traces, issues)
+	traces, issues, metrics := trace.New(store), issue.New(store), metric.New(store)
+	pipe := pipeline.New(store, file, log, traces, issues, metrics)
+	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
 	box := inbox.New(s.inbox, store, log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
 	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser()},
@@ -102,7 +102,10 @@ func run(s settings, log *slog.Logger) error {
 	var running sync.WaitGroup
 	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
 	running.Go(func() { cleaner.Run(ctx) })
-	running.Go(func() { serveStatus(ctx, s.port, log, pipe.Counts, box.Counts, remote.Counts) })
+	running.Go(func() {
+		serveStatus(ctx, s.port, log, statusPage{file: file, pipe: pipe,
+			waiting: []waiting{pipe.Waiting, box.Waiting}, parts: []counts{pipe.Counts, box.Counts, remote.Counts}})
+	})
 	running.Go(func() { dashboard.Run(ctx) })
 	for _, source := range sources {
 		running.Go(func() {

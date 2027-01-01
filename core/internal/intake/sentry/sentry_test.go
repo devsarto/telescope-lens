@@ -494,11 +494,14 @@ func TestMaskingTakesTimeInProportion(t *testing.T) {
 	parts := []string{
 		"?", "#", "/?", "/ ?", "a?", "/a?b ", "a", "1", "aB3", "a.", "a@", "a@a.", "a%40", "@", "%40", "4242 ", "4242-", "4", " ", "\n", "\\", "\"", "'", ":", "=", ">", "=>", "::", "[", "{", "]", "}",
 		"pin=", "pin=a", "pin=a ", "pin=no ", "pin:", "pin=\"", "pin=\"\"", "pin='", "pin=\\\"", "pin={", "pin[", "pin[0]", "pin\"'`]", "token=a.token", "token=a.", "token=a.token=", "cookie: ", "cookie:",
-		"value\":", "\"name\":\"pin\",\"value\":", "name:pin,value:", "tokens=1", "Unexpected token: ", "sk_", "sk-a ", "xoxb-", "ghp_", "eyJ", "eyJaaaaaaaa.", "SG.", "://", "://a:", "://a:b", "hooks.slack.com/",
+		"value\":", "\"name\":\"pin\",\"value\":", "name:pin,value:", "tokens=1", "Unexpected token: ", "sk_", "sk-a ", "xoxb-", "ghp_", "eyJ", "eyJaaaaaaaa.", "SG.", "://", "://a:", "://a:b", "hooks.slack.com/", "discord.com/api/", "bot123456:", "1234567:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ",
 		"Bearer ", "basic ", "-----BEGIN ", "-----BEGIN PRIVATE KEY-----", "-----BEGIN PRIVATE KEY----- -----END ", "\u00e9", "\xff",
 	}
+	telegram := shapes[slices.IndexFunc(shapes, func(x shape) bool { return x.only != nil })]
+	telegram.only = nil // the slow part, at its slowest
 	ways := map[string]func(string){
-		"queries": func(s string) { maskQueries(s) }, "named": func(s string) { maskNamed(s) }, "emails": func(s string) { maskEmails(s) },
+		"telegram": func(s string) { telegram.mask(s) },
+		"queries":  func(s string) { maskQueries(s) }, "named": func(s string) { maskNamed(s) }, "emails": func(s string) { maskEmails(s) },
 		"words": func(s string) { maskLongWords(s) }, "cards": func(s string) { maskCards(s) },
 	}
 	for name, way := range ways {
