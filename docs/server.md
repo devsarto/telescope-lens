@@ -409,6 +409,10 @@ Choose a quiet hour. `lensd` goes on storing meanwhile, but the disk has more to
 can wait for it when they record. With a database of 1 GB on a laptop with an encrypted disk, about 1 of 7,000 waited
 longer than 50 milliseconds while the copy was made, the longest 0.24 seconds. On a slow disk it can be more.
 
+After sending a copy `lensd` checks what the storage has, and deletes a copy that is not the same. Mostly that is one small
+request. A storage that encrypts with a key of its own does not tell: then the copy is read back once, which costs as much
+traffic as sending it.
+
 The copy needs room on the disk until it is sent, mostly a third of the database or less, and it stops before less than
 300 MB are free. When `lensd backup now` is killed or the connection breaks, parts of the copy can stay in the storage and
 cost money; the next one deletes them. For a server that is lost just then, set a rule in the bucket that deletes unfinished
