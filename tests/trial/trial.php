@@ -78,19 +78,17 @@ Lensd::signal(18);
 $all = $account();
 $result('4 inbox full: drops counted, errors last', $all['is_exact'] && $tooSoon === 0 && $all['dropped_pages'] > 0 && $all['dropped_errors'] > 0, $all['text']);
 
-// 5 to 7. Without the package before and after: the machine may become slower in between.
-$for     = static fn (float $seconds): Closure => static fn (float $since): bool => $since < $seconds;
-$without = load('load-without', 10, $for($seconds / 4));
+// 5 and 6
+$for = static fn (float $seconds): Closure => static fn (float $since): bool => $since < $seconds;
 Lensd::stop();
 Lensd::start();   // its highest memory begins again
-$cpu      = Lensd::cpuSeconds();
-$with     = load('load-with', 10, $for($seconds));
+$cpu = Lensd::cpuSeconds();
+load('load-with', 10, $for($seconds));
 $began    = microtime(true);
 $all      = $account();
 $finished = microtime(true) - $began;
 $cpu      = Lensd::cpuSeconds() - $cpu;
 $memory   = Lensd::highestMemoryMb();
-$without  = ($without + load('load-without', 10, $for($seconds / 4))) / 2;
 $result("5 full load, {$seconds} s: no error lost", $all['is_exact'] && $all['dropped_errors'] === 0, $all['text']);
 
 $isKilled = $isStarted = false;
@@ -110,7 +108,18 @@ $killed = $account();
 $result('5 the same with kill -9: no error lost', $killed['is_exact'] && $killed['dropped_errors'] === 0, $killed['text']);
 $result('6 lensd under that load', null, sprintf('%.0f ms of processor for 1,000 stored, %.0f MB memory at most, done %.0f s after the load',
     $cpu * 1e6 / ($all['pages'] + $all['errors']), $memory, $finished));
-$result('7 pages per second, same processors', null, sprintf('%.0f without Lens, %.0f with: %.1f%% fewer', $without, $with, (1 - $with / $without) * 100));
+
+// 7. In turns, because the machine may be slower for a while.
+$rates = [];
+for ($round = 0; $round < 6; $round++) {
+    foreach ($round % 2 === 0 ? ['with', 'without'] : ['without', 'with'] as $app) {
+        $rates[$app][] = load("load-{$app}", 10, $for($seconds / 12));
+        Lensd::finish();   // what it still had to do is not the other one's problem
+    }
+}
+$lost = array_map(static fn (float $with, float $without): float => (1 - $with / $without) * 100, $rates['with'], $rates['without']);
+$result('7 pages per second, same processors', null, sprintf('%.0f without Lens, %.0f with: %.1f%% fewer (in turns: %.1f to %.1f%%)',
+    at(0.5, $rates['without']), at(0.5, $rates['with']), at(0.5, $lost), min($lost), max($lost)));
 
 echo "\n", implode("\n", $table), "\n";
 exit($failed ? 1 : 0);

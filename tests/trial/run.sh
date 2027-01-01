@@ -1,7 +1,7 @@
 #!/bin/sh
 # The trial checks: a real Laravel application in PHP-FPM behind nginx with opcache, lensd beside it, and a table of what
 # Lens costs and whether anything was lost: run.sh [quick]
-# In full it takes 5 minutes, and wants a machine that does nothing else. "quick" takes one, and only lost messages and
+# In full it takes 4 minutes, and wants a machine that does nothing else. "quick" takes one, and only lost messages and
 # pages that wait for lensd can fail it. Needs Docker, Composer and Go.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
