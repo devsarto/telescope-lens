@@ -72,8 +72,10 @@ type notice struct {
 		CameBack    bool   `json:"came_back"`
 		Reached     bool   `json:"reached"`
 		Link        string `json:"link"`
+		Count       int64  `json:"count"`
 	} `json:"issues"`
-	More int `json:"more"`
+	More    int           `json:"more"`
+	Summary alert.Summary `json:"summary"`
 }
 
 // hook is a server that takes notices. answer comes after one was read, and can be nil.

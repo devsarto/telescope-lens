@@ -36,6 +36,17 @@ func tellOf(alerts *alert.Alerts) issue.Tell {
 	}
 }
 
+// numbers is what a daily summary says about all issues.
+func numbers(ctx context.Context, tx *sql.Tx, before map[int64]int64, most int) (alert.Numbers, error) {
+	c, err := issue.ChangeSince(ctx, tx, before, most)
+	n := alert.Numbers{New: c.New, Open: c.Open, Counts: c.Counts}
+	for _, o := range c.Most {
+		n.Most = append(n.Most, alert.Issue{ID: o.Issue.ID, Class: o.Issue.Class, Message: o.Issue.Message, Place: o.Issue.Place,
+			FirstSeen: o.Issue.FirstSeen.UTC(), Count: o.Times})
+	}
+	return n, err
+}
+
 const connectionUsage = `lensd connection add [-db path] <kind> <name>     adds a service that is told about issues, or that makes tasks
 lensd connection list [-db path]
 lensd connection try [-db path] <id>             sends a made-up issue; one for tasks is only checked

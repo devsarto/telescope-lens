@@ -107,7 +107,7 @@ func run(s settings, log *slog.Logger) error {
 		return err
 	}
 
-	telling := alert.Settings{Database: s.database, WebURL: s.webURL, Kinds: kinds()}
+	telling := alert.Settings{Database: s.database, WebURL: s.webURL, Kinds: kinds(), Numbers: numbers, Reader: reader}
 	alerts := alert.New(store, log, telling)
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts)), metric.New(store)
 	pipe := pipeline.New(store, file, log, traces, issues, metrics)

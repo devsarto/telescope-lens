@@ -31,9 +31,11 @@ type progress struct {
 	to       string    // the connection as it was stored
 	next     time.Time // when something may be sent again
 	failures int       // since the last success
+	summary  time.Time // when a summary that could not be sent may be tried again
 	refusals int       // of these, the refused ones
 	refused  []note    // what was sent when the first of them came
-	sent     []note    // what was sent and could not be removed yet
+	// settle writes that something was sent. It stays until that worked, and nothing else is sent before.
+	settle func(context.Context) error
 }
 
 // Run sends what waits until ctx is done.
@@ -98,7 +100,7 @@ func (a *Alerts) say(ctx context.Context, err error) {
 
 func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress) error {
 	// Without this, a database that cannot be written to would have the same notice sent again and again.
-	if err := a.removeSent(ctx, c, p); err != nil {
+	if err := p.settled(ctx); err != nil {
 		return err
 	}
 	if c.row != p.to { // what was changed may work, so it does not wait for the next try
@@ -108,8 +110,11 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 		return nil
 	}
 	notes, err := a.waiting(ctx, c)
-	if err != nil || len(notes) == 0 {
+	if err != nil {
 		return err
+	}
+	if len(notes) == 0 { // news first: a summary that fails must not hold it up
+		return a.sendSummary(ctx, now, c, p)
 	}
 	kind, settings, err := a.opened(c)
 	if err == nil {
@@ -117,11 +122,7 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	}
 	switch {
 	case err == nil, isPartly(err):
-		if err != nil {
-			a.log.Warn("an alert was sent, but not to everybody", "connection", c.Name, "reason", err, "issues", len(notes))
-		}
-		*p = progress{to: c.row, next: now.Add(sendEvery), sent: notes}
-		return errors.Join(a.removeSent(ctx, c, p), a.keepResult(ctx, c, err, 0))
+		return a.sent(ctx, now, c, p, func(ctx context.Context) error { return a.remove(ctx, c, notes, sentCount) }, err)
 	case ctx.Err() != nil:
 		return nil // lensd stops: this says nothing about the service
 	}
@@ -129,12 +130,21 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	return errors.Join(a.giveUp(ctx, c, hopeless), a.keepResult(ctx, c, err, len(hopeless)))
 }
 
+// sent is for what the service took. partly is nil when everybody got it.
+func (a *Alerts) sent(ctx context.Context, now time.Time, c stored, p *progress, settle func(context.Context) error, partly error) error {
+	if partly != nil {
+		a.log.Warn("an alert was sent, but not to everybody", "connection", c.Name, "reason", partly)
+	}
+	*p = progress{to: c.row, next: now.Add(sendEvery), settle: settle}
+	return errors.Join(p.settled(ctx), a.keepResult(ctx, c, partly, 0))
+}
+
 func isPartly(err error) bool {
 	_, partly := errors.AsType[*PartlyError](err)
 	return partly
 }
 
-// keepResult keeps for people how sending ended. It goes on when lensd stops, as removeSent does.
+// keepResult keeps for people how sending ended. It goes on when lensd stops, as settled does.
 func (a *Alerts) keepResult(ctx context.Context, c stored, failure error, givenUp int) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -175,16 +185,16 @@ func (a *Alerts) remove(ctx context.Context, c stored, notes []note, count strin
 	return remove(ctx, a.db, c.ID, notes, count)
 }
 
-// removeSent goes on when lensd stops, so that the notice is not sent again after a restart.
-func (a *Alerts) removeSent(ctx context.Context, c stored, p *progress) error {
-	if len(p.sent) == 0 {
+// settled goes on when lensd stops, so that the notice is not sent again after a restart.
+func (p *progress) settled(ctx context.Context) error {
+	if p.settle == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err := a.remove(ctx, c, p.sent, sentCount)
+	err := p.settle(ctx)
 	if err == nil {
-		p.sent = nil
+		p.settle = nil
 	}
 	return err
 }
@@ -201,13 +211,9 @@ func (a *Alerts) notice(notes []note) Notice {
 
 // failed decides when to try again, and returns what to give up.
 func (a *Alerts) failed(now time.Time, c stored, p *progress, notes []note, reason error) (hopeless []note) {
-	pause := pauseAfter(p.failures)
-	if busy, ok := errors.AsType[*BusyError](reason); ok {
-		pause = min(max(pause, busy.Pause), maxPause)
-	}
+	pause := pauseAfter(p.failures, reason)
 	p.failures++
 	p.next = now.Add(pause)
-
 	var refused []note // often enough
 	if errors.Is(reason, ErrRefused) {
 		if p.refusals++; p.refusals == 1 {
@@ -243,7 +249,11 @@ func (a *Alerts) giveUp(ctx context.Context, c stored, hopeless []note) error {
 	return a.remove(ctx, c, hopeless, givenUpCount)
 }
 
-// pauseAfter doubles with each failure: 10 s, 20 s, 40 s, up to an hour.
-func pauseAfter(failures int) time.Duration {
-	return min(sendEvery<<min(failures, 10), maxPause)
+// pauseAfter doubles with each failure: 10 s, 20 s, 40 s, up to an hour. It is longer when the service asks for that.
+func pauseAfter(failures int, reason error) time.Duration {
+	pause := min(sendEvery<<min(failures, 10), maxPause)
+	if busy, ok := errors.AsType[*BusyError](reason); ok {
+		pause = min(max(pause, busy.Pause), maxPause)
+	}
+	return pause
 }

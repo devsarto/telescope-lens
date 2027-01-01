@@ -215,10 +215,10 @@ func TestThePagesOfAConnectionForTasks(t *testing.T) {
 	page := s.get(connection + "?saved=yes")
 	s.has(page, "Check now whether it works.", "looks for the list. It creates no task.", "!Send a test", "!made-up")
 	s.has(s.get(connection), "It was not checked since", "It is not told about issues", "!alert waits", "!Nothing was sent", "!told nothing any more",
-		"!What it hears of", "!It hears of", "!uiet hours", "!/rules")
+		"!What it hears of", "!It hears of", "!uiet hours", "!/rules", "!aily summary", `!name="summary"`, "!A summary comes")
 	s.want(s.send("POST", connection+"/rules", rulesOf("news", "new")), 404)
 	s.want(s.send("POST", connection+"/test", url.Values{}), 200, "It works.</b> Board accepts the login, and Lens found the list. That is all that was checked, and no task was created.")
-	s.has(s.get("/connections"), "Works.</b> That was checked", "Board, tasks", "!alert waits", "!It hears of", "!uiet hours")
+	s.has(s.get("/connections"), "Works.</b> That was checked", "Board, tasks", "!alert waits", "!It hears of", "!uiet hours", "!A summary comes")
 	b.check = errors.New("there is no list 7")
 	page = s.send("POST", connection+"/test", url.Values{})
 	s.want(page, 200, "It does not work.</b> There is no list 7.")

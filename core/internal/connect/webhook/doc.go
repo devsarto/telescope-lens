@@ -8,6 +8,10 @@
 // "reached": true. first_seen says since when it is known. With "came_back": true too, it was resolved, came back in another
 // environment, and has now reached this one.
 //
+// The daily summary has one more, and its issues are those that came in most often, with their count since then:
+//
+//	"summary": {"since": "2027-01-30T09:00:00+02:00", "new": 3, "came_back": 1, "open": 12}
+//
 // What is not known is left out. text says the same for people, in the way that Slack and many chats like it take it
 // from an incoming webhook. Text from an application is shown as code in it: a name or link in there must not ping
 // anybody.

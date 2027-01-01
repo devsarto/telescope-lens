@@ -44,6 +44,7 @@ type test struct {
 	services map[string]*service
 	logged   *bytes.Buffer
 	now      time.Time
+	happened map[int64]int64 // how often each issue was noted
 }
 
 func setUp(t *testing.T) *test {
@@ -54,7 +55,7 @@ func setUp(t *testing.T) *test {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	x := &test{T: t, services: map[string]*service{}, logged: &bytes.Buffer{}, now: time.Now()}
+	x := &test{T: t, services: map[string]*service{}, logged: &bytes.Buffer{}, now: time.Now(), happened: map[int64]int64{}}
 	x.Alerts = New(store, slog.New(slog.NewTextHandler(x.logged, nil)), Settings{Database: path, WebURL: "https://lens.test", Kinds: []Kind{{
 		Name:   "test",
 		Fields: []Field{{Name: "place"}, {Name: "token", Secret: true}},
@@ -111,7 +112,15 @@ func (x *test) note(first, last int64) {
 	for id := first; id <= last; id++ {
 		issues = append(issues, Issue{ID: id, Class: fmt.Sprint("Class", id), Count: 1})
 	}
+	x.noteAll(issues)
+}
+
+func (x *test) noteAll(issues []Issue) {
+	x.Helper()
 	x.inTransaction(func(tx *sql.Tx) error { return x.Note(x.Context(), tx, issues) })
+	for _, i := range issues {
+		x.happened[i.ID]++
+	}
 }
 
 func (x *test) after(pause time.Duration) {

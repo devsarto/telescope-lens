@@ -343,6 +343,8 @@ func TestRulesThatAreRefused(t *testing.T) {
 		{quiet("22:00", "08:00", ""), "choose the time zone"},
 		{quiet("22:00", "08:00", "Local"), "not known"},
 		{quiet("22:00", "08:00", "../UTC"), "not known"},
+		{Rules{Summary: "9", Zone: "UTC"}, "daily summary must be"},
+		{Rules{Summary: "09:00"}, "choose the time zone"},
 		{in("a\u202eb"), "cannot be shown"},
 		{in(strings.Repeat("é", 51)), "too long"},
 		{in("https://chat.example"), "not an address"},
@@ -370,6 +372,11 @@ func TestTheSentence(t *testing.T) {
 			"It hears of new issues only, in the environment production or qa or an unknown one, at any time."},
 		{Rules{News: BackOnly, Quiet: QuietHours{"9:00", "17:30"}, Zone: "Africa/Cairo"},
 			"It hears of issues that came back only, but not from 09:00 to 17:30 (Africa/Cairo): what happens then comes as one message afterwards."},
+		{Rules{News: NewOnly, Summary: "9:00", Zone: "UTC"}, "It hears of new issues only, at any time. A summary comes each day at 09:00 (UTC)."},
+		{Rules{Quiet: QuietHours{"22:00", "8:00"}, Summary: "7:30", Zone: "UTC"}, "It hears of new issues and of those that came back, but not from 22:00 to 08:00 (UTC): " +
+			"what happens then comes as one message afterwards. A summary comes each day at 08:00, when the quiet hours end."},
+		{Rules{Quiet: QuietHours{"22:00", "8:00"}, Summary: "8:00", Zone: "UTC"}, "It hears of new issues and of those that came back, but not from 22:00 to 08:00 (UTC): " +
+			"what happens then comes as one message afterwards. A summary comes each day at 08:00 (UTC)."},
 		{Rules{Environments: []string{" "}, Zone: "UTC"}, "It hears of new issues and of those that came back, at any time."},
 	} {
 		x.rule(test.rules)

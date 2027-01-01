@@ -18,8 +18,20 @@ const (
 // text has one line for each issue.
 func text(n alert.Notice) string {
 	var lines []string
+	if n.Summary != nil {
+		lines = append(lines, connect.Numbers(*n.Summary), connect.Since(n))
+	}
 	for _, issue := range n.Issues {
-		lines = append(lines, line(issue))
+		what := "New issue: "
+		switch {
+		case n.Summary != nil:
+			what = connect.Times(issue) + ": "
+		case issue.Reached:
+			what = connect.Reached(issue, connect.Code(issue.Environment, maxShort)) + ": "
+		case issue.CameBack:
+			what = "Came back: "
+		}
+		lines = append(lines, what+line(issue))
 	}
 	if n.More > 0 {
 		lines = append(lines, fmt.Sprintf("and %d more", n.More))
@@ -28,13 +40,7 @@ func text(n alert.Notice) string {
 }
 
 func line(i alert.Issue) string {
-	what := "New issue"
-	if i.Reached {
-		what = connect.Reached(i, connect.Code(i.Environment, maxShort))
-	} else if i.CameBack {
-		what = "Came back"
-	}
-	line := what + ": " + connect.Code(connect.Title(i), maxTitle)
+	line := connect.Code(connect.Title(i), maxTitle)
 	if i.Place != "" {
 		line += " in " + connect.Code(i.Place, maxPlace)
 	}

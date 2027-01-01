@@ -17,6 +17,9 @@ const (
 )
 
 func text(n alert.Notice) string {
+	if n.Summary != nil {
+		return summary(n)
+	}
 	if len(n.Issues) == 1 && n.More == 0 {
 		return single(n.Issues[0])
 	}
@@ -34,6 +37,14 @@ func text(n alert.Notice) string {
 		lines = append(lines, fmt.Sprintf("and %d more", n.More)+link(": ", n.Link, "open all"))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func summary(n alert.Notice) string {
+	lines := []string{"*" + connect.Numbers(*n.Summary) + "*", connect.Since(n)}
+	for _, issue := range n.Issues {
+		lines = append(lines, "• "+connect.Code(connect.Title(issue), maxListed)+", "+facts(issue)+link(", ", issue.Link, "open"))
+	}
+	return strings.Join(lines, "\n") + link("\n", n.Link, "Open all issues")
 }
 
 func single(issue alert.Issue) string {
@@ -65,10 +76,7 @@ func facts(issue alert.Issue) string {
 	if issue.Reached {
 		all = append(all, connect.Known(issue))
 	}
-	if issue.Count == 1 {
-		return strings.Join(append(all, "once"), ", ")
-	}
-	return strings.Join(append(all, fmt.Sprintf("%d times", issue.Count)), ", ")
+	return strings.Join(append(all, connect.Times(issue)), ", ")
 }
 
 // link is nothing when it is not known where the dashboard is.

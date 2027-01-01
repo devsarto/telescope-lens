@@ -27,12 +27,13 @@ type webhook struct {
 }
 
 type body struct {
-	Text   string        `json:"text"`
-	Issues []alert.Issue `json:"issues"`
-	More   int           `json:"more"`
+	Text    string         `json:"text"`
+	Issues  []alert.Issue  `json:"issues"`
+	More    int            `json:"more"`
+	Summary *alert.Summary `json:"summary,omitzero"`
 }
 
 func (w webhook) Send(ctx context.Context, n alert.Notice) error {
-	_, err := connect.Post(ctx, "the webhook", w.address, w.near, body{Text: text(n), Issues: n.Issues, More: n.More})
+	_, err := connect.Post(ctx, "the webhook", w.address, w.near, body{Text: text(n), Issues: n.Issues, More: n.More, Summary: n.Summary})
 	return err
 }

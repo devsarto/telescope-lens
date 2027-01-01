@@ -65,6 +65,10 @@ func TestWhatIsSent(t *testing.T) {
 		{alert.Notice{Issues: []alert.Issue{reached, back2}}, "2 issues are new, came back or reached another environment",
 			"2 issues are new, came back or reached another environment\n\n- A known issue has reached production: PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, known since 1 Dec 2026, 10:00 UTC, once\n  https://lens.test/issues/7\n\n" +
 				"- Came back: TypeError\n  41 times\n  https://lens.test/issues/8\n"},
+		{alert.Notice{Issues: []alert.Issue{new1}, Link: "https://lens.test/issues", Summary: &alert.Summary{Since: time.Date(2027, 1, 30, 9, 0, 0, 0, time.UTC), New: 3, CameBack: 1, Open: 12}},
+			"Daily summary: 3 new, 1 came back, 12 open",
+			"Daily summary: 3 new, 1 came back, 12 open\n\nSince 30 January, 09:00 these came in most often:\n\n- PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, once\n" +
+				"  https://lens.test/issues/7\n\nAll issues: https://lens.test/issues\n"},
 	} {
 		server := (&standIn{encryption: none}).start(t)
 		before := time.Now().Truncate(time.Second)

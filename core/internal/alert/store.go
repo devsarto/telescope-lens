@@ -16,8 +16,10 @@ import (
 // id of the issue, so that each issue waits once at most for each connection; "alert.waiting." and the id of the
 // connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing;
 // "alert.result." and the id of the connection, for how sending went last; "alert.rules." and the id of the connection,
-// for what it hears of and when: one without this row hears of everything; "alert.task.", the id of the issue, "." and
-// the id of the connection, for the task that was made. Those stay when the connection is removed, as the task does.
+// for what it hears of and when: one without this row hears of everything; "alert.summary." and the id of the connection,
+// for its next daily summary; "alert.counts." and the id of the connection, for how often each issue had happened at the last;
+// "alert.task.", the id of the issue, "." and the id of the connection, for the task that was made. Those stay when the
+// connection is removed, as the task does.
 const (
 	keyConnection = "alert.connection."
 	inConnections = "key > 'alert.connection.' AND key < 'alert.connection/'" // / comes after .
@@ -34,6 +36,9 @@ const (
 	inTasks = "key > 'alert.task.' || ?1 || '.' AND key < 'alert.task.' || ?1 || '/'"
 
 	keyRules = "alert.rules."
+
+	keySummary = "alert.summary."
+	keyCounts  = "alert.counts."
 
 	// Each comes with its rules, so that deciding whom to tell takes one query.
 	selectConnections = "SELECT substr(key, 18), value, (SELECT value FROM state AS r WHERE r.key = 'alert.rules.' || substr(c.key, 18)) FROM state AS c WHERE "
@@ -152,6 +157,9 @@ func deleteConnection(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyRules+id); err != nil {
 		return fmt.Errorf("delete the rules of a connection: %w", err)
+	}
+	if err := deleteTally(ctx, tx, id); err != nil {
+		return err
 	}
 	return deleteResult(ctx, tx, id)
 }
