@@ -37,11 +37,14 @@ final class ForkingJob implements ShouldQueue
     }
 }
 
+/** Testbench's own throws what it should report. */
+final class ReportingKernel extends Orchestra\Testbench\Foundation\Console\Kernel {}
+
 final class Commands extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton(Kernel::class, Illuminate\Foundation\Console\Kernel::class);   // Testbench's throws what it should report
+        $this->app->singleton(Kernel::class, ReportingKernel::class);
     }
 
     public function boot(): void
