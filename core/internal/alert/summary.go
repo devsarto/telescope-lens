@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"lensd/internal/clock"
 	"lensd/internal/db"
 )
 
@@ -44,29 +45,13 @@ type tally struct {
 	Counts map[int64]int64 `json:"-"`     // in a row of its own, as it is long
 }
 
-// lastSummary is the newest hour for a summary that has come. In a night that has not that hour it is a little off, and in
-// one that has it twice it is one of the two.
-func (r Rules) lastSummary(now time.Time) (time.Time, error) {
-	at, wrong := time.Parse(clockLayout, r.Summary)
-	zone, err := time.LoadLocation(r.Zone)
-	if err := errors.Join(wrong, err); err != nil {
-		return time.Time{}, err
-	}
-	year, month, day := now.In(zone).Date()
-	last := time.Date(year, month, day, at.Hour(), at.Minute(), 0, 0, zone)
-	if last.After(now) {
-		last = time.Date(year, month, day-1, at.Hour(), at.Minute(), 0, 0, zone)
-	}
-	return last, nil
-}
-
 // sendSummary does nothing when none is due. One that could not be sent is tried until the next one is due, which has its
 // numbers too: no number is lost.
 func (a *Alerts) sendSummary(ctx context.Context, now time.Time, c stored, p *progress) error {
 	if c.rules.Summary == "" || a.settings.Numbers == nil {
 		return nil
 	}
-	last, err := c.rules.lastSummary(now)
+	last, err := clock.Last(c.rules.Summary, c.rules.Zone, now)
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"lensd/internal/alert"
+	"lensd/internal/backup"
 	"lensd/internal/client"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
@@ -45,6 +46,7 @@ type Settings struct {
 	Inbox   string // shown to a new user
 	AddUser string // the command that adds a user, for the log while there is none: it has paths of this server
 	Alerts  alert.Settings
+	Backups *backup.Backups // the one that runs: it knows what is being made
 }
 
 type Web struct {
@@ -104,6 +106,7 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
 	w.addSections(routes)
 	w.addConnections(routes)
+	w.addBackup(routes)
 	routes.HandleFunc("POST /issues/{id}/tasks/{connection}", w.forUser(w.makeTask))
 	routes.HandleFunc("GET "+searchPath, w.forUser(w.search))
 	routes.HandleFunc("GET "+searchPath+"/issues", w.page(w.searchIssues))

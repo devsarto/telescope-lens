@@ -1,5 +1,5 @@
 // Package backup makes a compressed and encrypted copy of the database in a storage, while lensd goes on storing, and
-// makes a database of such a copy on a new server.
+// makes a database of such a copy on a new server. It does so each night, and deletes old copies.
 //
 // # Making a copy
 //
@@ -22,6 +22,46 @@
 //
 // A copy is in the storage as a whole or not at all: see the package s3. The name of an upload is stored in the table
 // state before it begins, and the next backup deletes what a cut one left there. Until then these parts can cost money.
+//
+// # Each night
+//
+// Run looks every 5 seconds whether a copy is due, which is a question to the table state only. One is due when the last
+// good copy, whoever asked for it, is older than the last time of the hour that was chosen. So a night that was missed is
+// made up once, and an hour that a day has twice or not at all makes one copy. A time more than a day ahead was written
+// with a wrong clock, and is ignored.
+//
+// A try is noted before it begins. After one that failed, or that lensd did not survive, the next comes after 10 minutes,
+// then 30, 1 hour and 2 hours; then the next night. Stopping lensd takes the note back: it says nothing about the storage.
+// Two copies at once are impossible because of the lock on the key file, and who finds it taken has not failed.
+//
+// Everything that a page shows comes from Look: the table state, and the last list of the copies, which is kept in memory
+// and read in the background. So no page waits for the storage. Only Set does, which tries it.
+//
+// # Deleting old copies
+//
+// This can destroy what somebody needs, so it happens only after a new copy was sent and checked, and only when the
+// storage then lists that copy, in a list that was read to its end. Then the newest copies stay, as many as were chosen,
+// the new one included. What counts is how many there are, never how old one is. So a clock that is wrong by years makes
+// one copy go, as in any night. These are never deleted:
+//
+//   - What does not have a name exactly as lensd gives it, or is in another folder.
+//   - A copy whose time is later than that of the new one. It is not counted either. A person has to delete it.
+//   - Anything, while nobody has chosen a number. A storage that is set up with a folder that has copies already gets a
+//     number that keeps them all.
+//
+// A copy that was sent and not checked, because lensd was killed or the line broke, is remembered. It is not counted, and
+// goes after the next good one. What goes is noted before it goes, and written to the log.
+//
+// A restored server has the settings of the old one, which may still run. HoldBack marks it, and then it writes and
+// deletes nothing in the storage, whoever asks, until a person has said that the folder is its own now: with Set or GoOn.
+//
+// # The settings
+//
+// They are rows of the table state: backup.storage, backup.plan, backup.history with what the last copies did,
+// backup.restored, and backup.upload. with the name of each upload that is not known to be good.
+//
+// An address that was entered on the dashboard may not lead to this machine or a private network, or who can log in there
+// could look around in it. The command on the server may use one, and the page keeps it.
 //
 // # The recovery key
 //

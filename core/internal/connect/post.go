@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"lensd/internal/alert"
+	"lensd/internal/reach"
 )
 
 const (
@@ -97,10 +98,8 @@ func withoutAddress(who string, err error) error {
 	var certificate *tls.CertificateVerificationError
 	var network *net.OpError
 	switch {
-	case errors.Is(err, errNear):
-		return errNear
-	case errors.Is(err, errNever):
-		return errNever
+	case errors.As(err, &network) && (errors.Is(network.Err, reach.ErrNear) || errors.Is(network.Err, reach.ErrNever)):
+		return network.Err
 	case errors.As(err, &name):
 		return fmt.Errorf("the name of %s's server was not found", who)
 	case errors.As(err, &late) && late.Timeout():

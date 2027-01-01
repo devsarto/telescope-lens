@@ -27,12 +27,14 @@ func (f rulesForm) Kinds() []choice {
 		alert.Choice{Value: string(alert.BackOnly), Label: "Issues that came back only"})
 }
 
-func (f rulesForm) Zones() []choice {
+func (f rulesForm) Zones() []choice { return options(f.Zone, zoneChoices()...) }
+
+func zoneChoices() []alert.Choice {
 	all := []alert.Choice{{Label: "Choose one"}}
 	for _, name := range alert.Zones() {
 		all = append(all, alert.Choice{Value: name, Label: strings.ReplaceAll(name, "_", " ")})
 	}
-	return options(f.Zone, all...)
+	return all
 }
 
 func options(current string, all ...alert.Choice) []choice {

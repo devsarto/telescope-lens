@@ -19,6 +19,8 @@
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and
   `lensd restore` brings a lost server back with it.
+- The dashboard has a page to set that up. Then a copy is made each night, and old ones are deleted after a new one was
+  checked. A restored server waits until somebody has said where its copies go.
 - [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed

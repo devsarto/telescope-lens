@@ -388,35 +388,42 @@ Two files matter, both in `storage/lens`:
 - `lens.sqlite.key` is there when you have connections or a backup. Their addresses, passwords and tokens are encrypted
   with it.
 
-`lensd backup` puts a compressed and encrypted copy of both in a storage that speaks S3, while `lensd` runs. Many hosts
-rent one, and programs such as Garage are one on a server of your own. Make a bucket there, and a key that may list, read,
-write and delete files in this bucket only. *(Tried with Garage; no rented storage was.)*
+Each night Lens can put a compressed and encrypted copy of both in a storage that speaks S3, while it goes on storing. Many
+hosts rent one, and programs such as Garage are one on a server of your own. Make a bucket there, and a key that may list,
+read, write and delete files in this bucket only. *(Tried with Garage; no rented storage was.)*
 
-**Set it up.** It asks for the address, the region, the bucket, a folder in it, the key id and its secret, and tries them:
+**Set it up** on the page "Backup" of the dashboard. It asks for the address, the region, the bucket, a folder in it, the key
+id and its secret, and tries them. Each Lens needs a folder of its own.
+
+A storage on the same server or in a private network has to be set up with this command, which asks the same. The page
+refuses such an address, because everybody who can log in could look around in your network with it:
 
 ```bash
 sudo -u www-data /srv/shop/storage/lens/lensd backup set -db /srv/shop/storage/lens/lens.sqlite
 ```
 
-Each Lens needs a folder of its own. Answer one question at a time: a secret that is pasted before it is asked for can be
-seen on the screen.
+Answer one question at a time there: a secret that is pasted before it is asked for can be seen on the screen.
 
 **Then it shows the recovery key, only this once. Keep it somewhere else than on this server**: in your password manager or
 on paper. When the server is lost, that key and the storage are all you need. Without it nobody can open a copy, you
 neither. So keep what opens the storage in the same place: its address, region, bucket, folder, key id and secret.
 
-**Make a copy, and see which there are:**
+**From then on a copy is made each night** at 04:00 in the time zone of the server, and the newest 14 are kept, which gives you
+two weeks to notice that something went wrong. You can change all three on the page. It also shows the last good copy, what went
+wrong since then, when the next one comes and which there are, and has a button that makes one now.
+
+- **When `lensd` did not run at that hour**, it makes one copy soon after its next start.
+- **When a copy fails**, it is tried again after 10 minutes, 30 minutes, 1 hour and 2 hours, and then the next night. The page and
+  the log say why. *There is no alert about that yet, so look at the page now and then.*
+- **Old copies are deleted** only after a new one was sent and checked, and when the storage gave its complete list. Files
+  with other names stay, and so does a copy that a wrong clock has dated in the future: delete that yourself. Each copy
+  counts, also one that you asked for. Choose a smaller number, and the page says first how many go.
+
+The same by hand:
 
 ```bash
 sudo -u www-data /srv/shop/storage/lens/lensd backup now -db /srv/shop/storage/lens/lens.sqlite
 sudo -u www-data /srv/shop/storage/lens/lensd backup list -db /srv/shop/storage/lens/lens.sqlite
-```
-
-Lens does not do that by itself yet, and deletes no old copies. Until it does, this line in the crontab of `www-data`
-makes one each night *(not run)*, and you delete old ones in the storage:
-
-```
-17 4 * * * /srv/shop/storage/lens/lensd backup now -db /srv/shop/storage/lens/lens.sqlite
 ```
 
 Choose a quiet hour. `lensd` goes on storing meanwhile, but the disk has more to do, and some requests of your application
@@ -428,7 +435,7 @@ request. A storage that encrypts with a key of its own does not tell: then the c
 traffic as sending it.
 
 The copy needs room on the disk until it is sent, mostly a third of the database or less, and it stops before less than
-300 MB are free. When `lensd backup now` is killed or the connection breaks, parts of the copy can stay in the storage and
+300 MB are free. When `lensd` is killed or the connection breaks, parts of the copy can stay in the storage and
 cost money; the next one deletes them. For a server that is lost just then, set a rule in the bucket that deletes unfinished
 uploads after some days.
 
@@ -452,9 +459,12 @@ uploads after some days.
 4. Start `lensd`, as in [Keep lensd running](#keep-lensd-running).
 5. Log in again: everybody has to. The passwords are those from when the copy was made. If you restore because somebody
    knew one, change it at once with `php artisan lens:user`.
-6. If the old server still runs, stop `lensd` there, or both send alerts and write copies to the same folder.
+6. If the old server still runs, stop `lensd` there, or both send alerts.
+7. **Open the page "Backup".** The restored server makes no copies and deletes none until you have said where they go, because
+   the old one could still use that folder. If it is gone, press the button that goes on in the same folder. If not, enter
+   another folder. `lensd backup set` does both too.
 
-Connections and the backup work again without entering anything. An alert that was waiting when the copy was made is sent
+Connections work again without entering anything. An alert that was waiting when the copy was made is sent
 again, so it can come twice. What happened after the copy is lost.
 
 Requests, jobs and errors are kept for 48 hours, or as `LENS_KEEP_HOURS` says. Issues and the numbers of each hour stay.

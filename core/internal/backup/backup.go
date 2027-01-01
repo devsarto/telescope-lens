@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"lensd/internal/db"
+	"lensd/internal/reach"
 	"lensd/internal/s3"
 	"lensd/internal/secret"
 )
@@ -32,38 +35,75 @@ type Copy struct {
 
 // Backups are those of one database.
 type Backups struct {
+	Log *slog.Logger // for what Run does, and what is deleted
+	// Dialer makes the connections to the storage. near is false when somebody has set it up on the dashboard: who can log
+	// in there must not get into the network behind it.
+	Dialer func(near bool) *net.Dialer
+
 	db       *sql.DB
 	database string
 	key      secret.KeyFile
 	reserve  int64
 	storage  func(s3.Place) (*s3.Storage, error)
+	live     *live
+	clock    func() time.Time // what this machine takes for the time
 }
 
 // New: reserve is how many bytes of the disk stay free while a copy is made.
 func New(store *sql.DB, database string, reserve int64) *Backups {
-	return &Backups{db: store, database: database, key: secret.Beside(database), reserve: reserve, storage: s3.New}
+	return &Backups{db: store, database: database, key: secret.Beside(database), reserve: reserve, storage: s3.New, live: newLive(), clock: time.Now,
+		Log: slog.New(slog.DiscardHandler), Dialer: func(near bool) *net.Dialer { return reach.Dialer(near, "lensd backup set") }}
 }
+
+func (b *Backups) open(set settings) (*s3.Storage, error) {
+	storage, err := b.storage(set.Place)
+	if err == nil {
+		storage.Through(b.Dialer(!set.FromPage), !set.FromPage)
+	}
+	return storage, err
+}
+
+// WrongError is for what a person has filled in or can put right. It repeats no value.
+type WrongError struct{ Err error }
+
+func (e *WrongError) Error() string { return e.Err.Error() }
+func (e *WrongError) Unwrap() error { return e.Err }
 
 // WasSet is what Set has to tell.
 type WasSet struct {
 	Recovery string // the new recovery key; empty when the one from before stays
 	Left     error  // why parts of an upload that was cut may still be in the storage from before
+	Plan     Plan   // when copies are made from now on, and how many are kept
+	Copies   int    // how many are in the folder already
 }
 
-// Set tries the storage and keeps the settings.
-func (b *Backups) Set(ctx context.Context, place s3.Place) (done WasSet, err error) {
+// Set tries the storage and keeps the settings. It is for the command: who can run that may use near addresses.
+func (b *Backups) Set(ctx context.Context, place s3.Place) (WasSet, error) {
+	return b.set(ctx, place, false)
+}
+
+// SetFromPage is for somebody who is logged in to the dashboard. An address that was set with the command stays allowed.
+func (b *Backups) SetFromPage(ctx context.Context, place s3.Place) (WasSet, error) {
+	return b.set(ctx, place, true)
+}
+
+func (b *Backups) set(ctx context.Context, place s3.Place, fromPage bool) (done WasSet, err error) {
 	place, err = place.Complete()
 	if err != nil {
-		return done, err
+		return done, &WrongError{err}
 	}
-	storage, err := b.storage(place)
+	before, err := b.read(context.WithoutCancel(ctx), b.db)
+	next := settings{Place: place, FromPage: fromPage && (errors.Is(err, ErrNotSet) || before.FromPage || before.Place.Address != place.Address)}
+	storage, err := b.open(next)
 	if err != nil {
-		return done, err
+		return done, &WrongError{err}
 	}
 	if err := storage.Try(ctx); err != nil {
-		return done, err
+		return done, &WrongError{err}
 	}
-	if err := b.ensureKey(ctx); err != nil { // the lock is on its file
+	storing, cancel := afterwards(ctx)
+	defer cancel()
+	if err := b.ensureKey(storing); err != nil { // the lock is on its file
 		return done, err
 	}
 	unlock, err := b.lock()
@@ -71,27 +111,64 @@ func (b *Backups) Set(ctx context.Context, place s3.Place) (done WasSet, err err
 		return done, err
 	}
 	defer unlock()
-	_, recovery, err := b.read(ctx)
+	before, err = b.read(storing, b.db)
+	isNew := err != nil || before.Place.Address != place.Address || before.Place.Bucket != place.Bucket || before.Place.Folder != place.Folder
+	next.Recovery = before.Recovery
 	if err != nil { // there are none, or they cannot be read: then old copies need the old recovery key
-		recovery = make([]byte, recoverySize)
-		_, _ = rand.Read(recovery) // never fails
-		done.Recovery = writeRecovery(recovery)
+		next.Recovery = make([]byte, recoverySize)
+		_, _ = rand.Read(next.Recovery) // never fails
+		done.Recovery = writeRecovery(next.Recovery)
 	}
-	if err := checkFolder(ctx, storage, recovery); err != nil {
+	copies, err := checkFolder(ctx, storage, next.Recovery)
+	if err != nil {
+		return WasSet{}, &WrongError{err}
+	}
+	if ctx.Err() != nil { // who asked has left, and would not see the recovery key
+		return WasSet{}, &WrongError{ctx.Err()}
+	}
+	if done.Plan, err = b.planFor(storing, isNew, len(copies)); err != nil {
 		return WasSet{}, err
 	}
-	done.Left = b.cleanUp(ctx)
-	if err := b.save(ctx, place, recovery); err != nil {
+	if err := b.save(storing, next, done.Plan, isNew); err != nil {
 		return WasSet{}, err
 	}
+	done.Copies = len(copies)
+	b.forgetSeen()
+	from := storage
+	if isNew && before.Recovery != nil {
+		if from, err = b.open(before); err != nil {
+			return done, nil // that one could not be used either
+		}
+	}
+	done.Left = b.cleanUp(ctx, from)
 	return done, nil
 }
 
+// planFor is the plan from now on. Nobody has been told that copies go that are in the folder already, so they stay.
+func (b *Backups) planFor(ctx context.Context, isNew bool, copies int) (Plan, error) {
+	plan, ok, err := readPlan(ctx, b.db)
+	if !ok {
+		plan = Plan{At: defaultAt, Zone: zoneHere(), Keep: defaultKeep}
+	}
+	if !ok || isNew {
+		plan.Keep = max(plan.Keep, copies)
+	}
+	plan.Since = b.clock().UnixMilli()
+	return plan, err
+}
+
+// afterwards is for what has to be done also when ctx has ended: then in 5 seconds, because somebody waits for that.
+func afterwards(ctx context.Context) (context.Context, context.CancelFunc) {
+	after, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(5*time.Second, cancel) })
+	return after, func() { stop(); cancel() }
+}
+
 // checkFolder refuses one with copies that another key opens: the newest one there has to be ours when it is needed.
-func checkFolder(ctx context.Context, storage *s3.Storage, recovery []byte) error {
+func checkFolder(ctx context.Context, storage *s3.Storage, recovery []byte) ([]Copy, error) {
 	copies, err := list(ctx, storage)
 	if err != nil || len(copies) == 0 {
-		return err
+		return copies, err
 	}
 	file := storage.Get(ctx, copies[len(copies)-1].Name)
 	defer file.Close()
@@ -100,9 +177,9 @@ func checkFolder(ctx context.Context, storage *s3.Storage, recovery []byte) erro
 		_, err = opened.Read(make([]byte, 1))
 	}
 	if errors.Is(err, errOtherKey) {
-		return errors.New("the folder has copies that were made with another recovery key, by another lensd or before the settings were removed: choose another folder")
+		err = errors.New("the folder has copies that were made with another recovery key, by another lensd or before the settings were removed: choose another folder")
 	}
-	return err
+	return copies, err
 }
 
 // Remove forgets the settings and the recovery key. The copies stay. left is like that of WasSet.
@@ -112,20 +189,26 @@ func (b *Backups) Remove(ctx context.Context) (left, err error) {
 		return nil, err
 	}
 	defer unlock()
-	if _, _, err := b.read(ctx); errors.Is(err, ErrNotSet) {
+	set, err := b.read(ctx, b.db)
+	if errors.Is(err, ErrNotSet) {
 		return nil, err
 	}
-	left = b.cleanUp(ctx)
+	if left = err; err == nil {
+		var storage *s3.Storage
+		if storage, left = b.open(set); left == nil {
+			left = b.cleanUp(ctx, storage)
+		}
+	}
 	return left, b.deleteSettings(ctx)
 }
 
 // List has the oldest first.
 func (b *Backups) List(ctx context.Context) ([]Copy, error) {
-	place, _, err := b.read(ctx)
+	set, err := b.read(ctx, b.db)
 	if err != nil {
 		return nil, err
 	}
-	storage, err := b.storage(place)
+	storage, err := b.open(set)
 	if err != nil {
 		return nil, err
 	}
@@ -165,43 +248,89 @@ func list(ctx context.Context, storage *s3.Storage) ([]Copy, error) {
 		}
 	}
 	slices.SortFunc(copies, func(a, b Copy) int { return strings.Compare(a.Name, b.Name) })
-	return copies, nil
+	// A file that came while the pages were read can be on two of them, and must not count twice.
+	return slices.CompactFunc(copies, func(a, b Copy) bool { return a.Name == b.Name }), nil
 }
 
 // Made is a copy that is in the storage as a whole.
 type Made struct {
 	Copy
-	Database int64         // its size
-	Reading  time.Duration // how long the -wal file could only grow
-	Left     error         // like that of WasSet; the next backup tries again
+	Database   int64         // its size
+	Reading    time.Duration // how long the -wal file could only grow
+	Left       error         // like that of WasSet; the next backup tries again
+	Deleted    int           // old copies
+	NotDeleted error         // why old copies are still there
 }
 
-// Now makes a copy.
+// ErrBusy is when a lensd or a command is at work in the same storage.
+var ErrBusy = errors.New("another backup of this database is running or being set up: try again when it is done")
+
+// Now makes a copy, and then deletes old ones.
 func (b *Backups) Now(ctx context.Context) (made Made, err error) {
-	place, recovery, err := b.read(ctx)
-	if err != nil {
-		return made, err
-	}
-	storage, err := b.storage(place)
-	if err != nil {
-		return made, err
-	}
 	unlock, err := b.lock()
 	if err != nil {
 		return made, err
 	}
 	defer unlock()
+	return b.nowLocked(ctx)
+}
+
+// nowLocked also notes for the page how it went.
+func (b *Backups) nowLocked(ctx context.Context) (made Made, err error) {
+	set, err := b.read(ctx, b.db)
+	if errors.Is(err, ErrNotSet) {
+		return made, err
+	}
+	held, problem := isRestored(ctx, b.db)
+	if problem != nil {
+		return made, problem
+	}
+	if held {
+		return made, ErrRestored
+	}
+	var storage *s3.Storage
+	if err == nil {
+		storage, err = b.open(set)
+	}
+	if err == nil {
+		made, err = b.make(ctx, storage, set.Recovery)
+	}
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errors.New("it took too long: the line to the storage is too slow, or the storage is")
+	}
+	// Also after a signal to stop: it takes a moment, and parts of a cut upload would cost money until the next backup.
+	after, cancel := afterwards(ctx)
+	defer cancel()
+	isGood := err == nil
+	if isGood {
+		err = b.noteGood(after, made.Copy)
+	} else if !errors.Is(ctx.Err(), context.Canceled) { // that somebody has stopped it says nothing about the storage
+		err = errors.Join(err, b.changeHistory(after, func(h *history) { h.Failed, h.Reason = b.clock().UnixMilli(), err.Error() }))
+	}
+	if storage != nil {
+		made.Left = b.cleanUp(after, storage)
+	}
+	if err != nil || !isGood {
+		return made, err
+	}
+	made.Deleted, made.NotDeleted = b.deleteOld(ctx, storage, made.Copy)
+	if made.NotDeleted != nil && ctx.Err() == nil {
+		err = b.changeHistory(ctx, func(h *history) { h.NotDeleted = made.NotDeleted.Error() })
+	}
+	return made, err
+}
+
+func (b *Backups) make(ctx context.Context, storage *s3.Storage, recovery []byte) (made Made, err error) {
 	if _, err := list(ctx, storage); err != nil { // before all the work
 		return made, err
 	}
-
 	file, err := fileWithoutName(filepath.Dir(b.database))
 	if err != nil {
 		return made, fmt.Errorf("make a file for the copy: %w", err)
 	}
 	defer file.Close()
 	began := time.Now()
-	made.Time = began.UTC().Truncate(time.Second)
+	made.Time = b.clock().UTC().Truncate(time.Second)
 	made.Name = newName(made.Time)
 	if made.Database, err = b.write(ctx, file, recovery, made.Time); err != nil {
 		return made, err
@@ -216,12 +345,7 @@ func (b *Backups) Now(ctx context.Context) (made Made, err error) {
 	if err := b.noteUpload(ctx, made.Name); err != nil {
 		return made, err
 	}
-	err = send(ctx, storage, made.Copy, file)
-	// Also after a signal to stop: it takes a moment, and the parts would cost money until the next backup.
-	cleaning, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-	defer cancel()
-	made.Left = b.cleanUp(cleaning)
-	return made, err
+	return made, send(ctx, storage, made.Copy, file)
 }
 
 // send also checks what has arrived.
@@ -237,31 +361,33 @@ func send(ctx context.Context, storage *s3.Storage, c Copy, file io.ReaderAt) er
 		return nil
 	}
 	// It would be the newest one, and the one that is restored.
-	if err := storage.Delete(context.WithoutCancel(ctx), c.Name); err != nil {
+	deleting, cancel := afterwards(ctx)
+	defer cancel()
+	if err := storage.Delete(deleting, c.Name); err != nil {
 		return fmt.Errorf("the storage has something else than what was sent. Delete %s there, because lensd could not: %w", c.Name, err)
 	}
 	return errors.New("the storage has something else than what was sent, so this copy was deleted there: try again, and if it happens again use another storage")
 }
 
-// cleanUp deletes what uploads left in the storage that did not end.
-func (b *Backups) cleanUp(ctx context.Context) error {
-	names, err := b.uploads(ctx)
-	if err != nil || len(names) == 0 {
-		return err
-	}
-	place, _, err := b.read(ctx)
+// cleanUp deletes what uploads left in the storage that did not end. A file that was not checked stays, with its note:
+// nobody knows whether it is good. It goes after the next good copy.
+func (b *Backups) cleanUp(ctx context.Context, storage *s3.Storage) error {
+	uploads, err := readUploads(ctx, b.db)
 	if err != nil {
 		return err
 	}
-	storage, err := b.storage(place)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		if err := storage.GiveUp(ctx, name); err != nil {
+	for _, upload := range uploads {
+		if err := storage.GiveUp(ctx, upload.name); err != nil {
 			return err
 		}
-		if err := b.forgetUpload(ctx, name); err != nil {
+		if !upload.isGood {
+			if _, err := storage.Size(ctx, upload.name); err == nil {
+				continue
+			} else if !errors.Is(err, s3.ErrNoFile) {
+				return err
+			}
+		}
+		if err := b.forgetUpload(ctx, upload.name); err != nil {
 			return err
 		}
 	}
@@ -280,7 +406,7 @@ func (b *Backups) lock() (unlock func(), err error) {
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		file.Close()
-		return nil, errors.New("another backup of this database is running or being set up: try again when it is done")
+		return nil, ErrBusy
 	}
 	return func() { file.Close() }, nil
 }

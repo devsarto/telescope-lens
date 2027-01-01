@@ -21,7 +21,7 @@ import (
 )
 
 const backupUsage = `lensd backup set [-db path]      sets up a storage for copies of the database, and shows the recovery key once
-lensd backup now [-db path]      makes a copy, also while lensd runs
+lensd backup now [-db path]      makes a copy, also while lensd runs, and deletes old ones
 lensd backup list [-db path]
 lensd backup remove [-db path]   forgets the storage; the copies in it stay
 
@@ -66,30 +66,17 @@ func backupCommand(words []string, in *os.File, out io.Writer) error {
 	return action(context.Background(), backup.New(store, path, *reserve<<20), in, out)
 }
 
-// storageFields are what is asked for, in this order.
-var storageFields = []struct {
-	alert.Field
-	of func(*s3.Place) *string
-}{
-	{alert.Field{Label: "Address of the storage, such as https://s3.example.com"}, func(p *s3.Place) *string { return &p.Address }},
-	{alert.Field{Label: "Region, or nothing when it has none"}, func(p *s3.Place) *string { return &p.Region }},
-	{alert.Field{Label: "Bucket"}, func(p *s3.Place) *string { return &p.Bucket }},
-	{alert.Field{Label: "Folder in it, one for each lensd; nothing for lens"}, func(p *s3.Place) *string { return &p.Folder }},
-	{alert.Field{Label: "Key id"}, func(p *s3.Place) *string { return &p.KeyID }},
-	{alert.Field{Label: "Secret of the key", Secret: true}, func(p *s3.Place) *string { return &p.Secret }},
-}
-
 func questions() string {
 	var all []string
-	for _, field := range storageFields {
-		all = append(all, field.Label)
+	for _, q := range backup.Questions() {
+		all = append(all, q.Label)
 	}
 	return strings.Join(all, "\n  ")
 }
 
 func askPlace(lines *bufio.Reader, in *os.File, out io.Writer) (place s3.Place, err error) {
-	for _, field := range storageFields {
-		if *field.of(&place), err = ask(field.Field, lines, in, out); err != nil {
+	for _, q := range backup.Questions() {
+		if *q.Of(&place), err = ask(alert.Field{Label: q.Label, Secret: q.Secret}, lines, in, out); err != nil {
 			return place, err
 		}
 	}
@@ -117,6 +104,7 @@ func setBackup(ctx context.Context, backups *backup.Backups, in *os.File, out io
 	}
 	fmt.Fprintln(out, "The storage works: a small file was written, read and deleted.")
 	sayLeft(out, done.Left)
+	sayPlan(out, done)
 	if done.Recovery == "" {
 		fmt.Fprintln(out, "The recovery key stays the one from before.")
 		return nil
@@ -130,6 +118,17 @@ Keep it somewhere else than on this server, such as in a password manager or on 
 the storage are all that is needed, and without it nobody can open a copy. "lensd backup now" makes the first one.
 `, done.Recovery)
 	return nil
+}
+
+func sayPlan(out io.Writer, done backup.WasSet) {
+	when := "lensd makes no copy by itself: no hour is set"
+	if done.Plan.At != "" {
+		when = fmt.Sprintf("lensd makes a copy each day at %s (%s)", done.Plan.At, done.Plan.Zone)
+	}
+	fmt.Fprintf(out, "%s, and the newest %d are kept. The page Backup of the dashboard changes that.\n", when, done.Plan.Keep)
+	if done.Copies > 0 {
+		fmt.Fprintf(out, "%d copies are in this folder already.\n", done.Copies)
+	}
 }
 
 func warnOfWay(out io.Writer, place s3.Place) {
@@ -159,6 +158,12 @@ func backupNow(ctx context.Context, backups *backup.Backups, _ *os.File, out io.
 	}
 	fmt.Fprintf(out, "Made %s: %s, of a database of %s. It took %v, and %v of that to read the database.\n", made.Name, megabytes(made.Size), megabytes(made.Database),
 		time.Since(began).Round(100*time.Millisecond), made.Reading.Round(100*time.Millisecond))
+	if made.Deleted > 0 {
+		fmt.Fprintf(out, "Deleted %d old, so that there are not more than were chosen.\n", made.Deleted)
+	}
+	if made.NotDeleted != nil {
+		fmt.Fprintf(out, "Old copies are still there, and the next backup tries again: %v.\n", made.NotDeleted)
+	}
 	return nil
 }
 

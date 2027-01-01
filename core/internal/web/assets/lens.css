@@ -273,6 +273,15 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .form fieldset label { font-weight: 400; margin-top: var(--gap); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--gap); margin-block: calc(var(--gap) * 2); }
 
+/* Backup */
+.copies { max-width: 80ch; }
+.copies .name { display: block; color: var(--quiet); }
+.copies + p { margin-top: var(--gap); }
+.now { margin-bottom: calc(var(--gap) / 2); }
+.names-gone { list-style: none; }
+.steps-to { padding-left: 1.25rem; margin-block: calc(var(--gap) * 1.5); }
+.recovery { font-size: 1.0625rem; user-select: all; }
+
 /* No issues, an error, and the login: text with room around it */
 .empty { max-width: 36rem; padding-block: calc(var(--gap) * 4); }
 .empty > * + *, .login > * + * { margin-top: calc(var(--gap) * 1.5); }

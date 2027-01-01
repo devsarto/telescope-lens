@@ -166,7 +166,8 @@ func TestEveryRowComesBack(t *testing.T) {
 	if got := names(t, filepath.Dir(x.database)); fmt.Sprint(got) != "[lens.sqlite lens.sqlite-shm lens.sqlite-wal lens.sqlite.key]" {
 		t.Errorf("left %v", got)
 	}
-	want := rows(t, x.store, "")
+	const before = " WHERE key <> 'backup.history'" // how this copy went is not in it
+	want := rows(t, x.store, before)
 	x.exec("DELETE FROM events") // the copy is from before this
 
 	path, err := x.restore(recovery, made.Name)
@@ -186,7 +187,7 @@ func TestEveryRowComesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if got := rows(t, store, ""); got != want {
+	if got := rows(t, store, before); got != want {
 		t.Errorf("%d bytes of rows, want %d", len(got), len(want))
 	}
 

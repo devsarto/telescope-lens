@@ -9,8 +9,9 @@ import (
 	"slices"
 	"strings"
 	"time"
-	_ "time/tzdata" // for a server without time zones of its own
 	"unicode"
+
+	"lensd/internal/clock"
 )
 
 // Rules are what one connection hears of, and when. The zero value is all of it, at any time.
@@ -55,7 +56,7 @@ func Zones() []string { return strings.Fields(zoneNames) }
 const (
 	maxEnvironments = 20
 	maxEnvironment  = 100 // bytes, as in the message format
-	clockLayout     = "15:04"
+	clockLayout     = clock.Layout
 )
 
 // SetRules changes only what a connection hears of and when. What waits already is still sent, outside of the quiet

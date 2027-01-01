@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -46,6 +47,16 @@ func (s *Storage) Once() *Storage {
 	once := *s
 	once.Pauses = nil
 	return &once
+}
+
+// Through makes all connections with a dialer. Without near a proxy of this server is not used: it would connect for us,
+// to an address that the dialer does not see.
+func (s *Storage) Through(dialer *net.Dialer, near bool) {
+	transport := s.client.Transport.(*http.Transport)
+	transport.DialContext = dialer.DialContext
+	if !near {
+		transport.Proxy = nil
+	}
 }
 
 // call is one request.
