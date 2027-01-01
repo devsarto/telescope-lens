@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -204,11 +205,14 @@ func (p *progress) settled(ctx context.Context) error {
 }
 
 func (a *Alerts) notice(notes []note) Notice {
-	if m := notes[0].Message; m != nil {
+	if notes[0].Message != nil {
+		m := *notes[0].Message
 		if a.settings.WebURL != "" {
 			m.Link = a.settings.WebURL + "/" + m.About
+			_, host, _ := strings.Cut(a.settings.WebURL, "://")
+			m.Text += " This is from Lens at " + host + "." // Slack shows only the words of a link
 		}
-		return Notice{Message: m}
+		return Notice{Message: &m}
 	}
 	listed := min(len(notes), maxListed)
 	n := Notice{More: len(notes) - listed, Link: a.link("")}

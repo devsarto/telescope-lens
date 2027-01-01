@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -155,6 +156,35 @@ func TestWhatIsToldWithAWrongClock(t *testing.T) {
 	}
 }
 
+// The key file is there and cannot be read, so each step fails before a try begins. A link to itself does that for root too.
+func TestNoTryCanBegin(t *testing.T) {
+	t.Parallel()
+	x := nightly(t, at4)
+	var heard []News
+	x.Tell = func(_ context.Context, _ *sql.Tx, n News) error { heard = append(heard, n); return nil }
+	x.through("2027-01-05 00:00", "2027-01-06 00:00")
+	if err := errors.Join(os.Rename(x.key.Path, x.key.Path+".away"), os.Symlink(x.key.Path, x.key.Path)); err != nil {
+		t.Fatal(err)
+	}
+	for now := moment(t, "2027-01-06 04:00"); now.Before(moment(t, "2027-01-17 00:00")); now = now.Add(4 * time.Hour) {
+		x.at(now.Format("2006-01-02 15:04"))
+		if err := x.step(t.Context()); err == nil {
+			t.Fatal("the log says nothing")
+		}
+	}
+	if len(heard) != 2 || heard[0].Again || !heard[1].Again || !strings.Contains(heard[0].Reason, "no copy can be begun: the key for secrets cannot be read: ") ||
+		!strings.Contains(heard[0].Text, "everything since then is lost") {
+		t.Errorf("heard %+v", heard)
+	}
+	if err := os.Rename(x.key.Path+".away", x.key.Path); err != nil {
+		t.Fatal(err)
+	}
+	x.through("2027-01-17 00:00", "2027-01-18 00:00")
+	if len(heard) != 3 || !heard[2].Good {
+		t.Errorf("heard %+v", heard)
+	}
+}
+
 // What was told and that it was told are written together.
 func TestTellingThatDoesNotWork(t *testing.T) {
 	t.Parallel()
@@ -196,7 +226,7 @@ func TestTheReasonHasNothingOfTheStorage(t *testing.T) {
 	if news.Title != "No backup was made" || !strings.Contains(news.Reason, "right to list") || strings.Contains(fmt.Sprint(news), s3test.Secret) || strings.Contains(fmt.Sprint(news), "evil") {
 		t.Errorf("told %+v", news)
 	}
-	if !strings.Contains(news.Text, "no good copy of its database yet") {
+	if !strings.Contains(news.Text, "no good copy of its database yet. If this server is lost now") {
 		t.Errorf("told %+v", news)
 	}
 }

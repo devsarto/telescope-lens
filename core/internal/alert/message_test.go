@@ -45,7 +45,7 @@ func TestAMessageGoesToAll(t *testing.T) {
 	x.tell(broken)
 	x.counts(2, 0, 0)
 	x.after(0)
-	if got := x.service.got[0].Message; got.Link != "https://lens.test/backup" || got.Reason != broken.Reason || got.Good || len(x.service.got[0].Issues) != 0 {
+	if got := x.service.got[0].Message; got.Link != "https://lens.test/backup" || got.Reason != broken.Reason || got.Good || got.Text != "None. This is from Lens at lens.test." || len(x.service.got[0].Issues) != 0 {
 		t.Errorf("sent %+v", got)
 	}
 	x.heard("No backup was made")
@@ -87,6 +87,37 @@ func TestAMessageInQuietHours(t *testing.T) {
 		x.after(time.Minute)
 		x.heard("Backups work again")
 	})
+}
+
+// Somebody heard that it is broken, so that it works again comes too, whatever waits by then.
+func TestAReminderThatWaits(t *testing.T) {
+	x := setUp(t)
+	x.tell(broken)
+	x.after(time.Hour)
+	x.heard("No backup was made")
+	again := broken
+	again.Again = true
+	x.tell(again)
+	x.tell(again)
+	x.tell(works)
+	x.tell(broken) // and once more before anything was sent
+	x.tell(works)
+	x.counts(1, 1, 0)
+	x.after(time.Hour)
+	x.heard("Backups work again")
+
+	x.tell(broken)
+	x.after(time.Hour)
+	x.tell(works)
+	x.tell(broken)
+	x.tell(works)
+	x.after(time.Hour)
+	x.heard("No backup was made", "Backups work again")
+
+	x.tell(broken) // nobody heard this one, also not through the reminder
+	x.tell(again)
+	x.tell(works)
+	x.counts(0, 4, 0)
 }
 
 // A dead service gets it later, once, also when another lensd goes on. The issues beside it are not lost.

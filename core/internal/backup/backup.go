@@ -384,9 +384,11 @@ func (b *Backups) nowLocked(ctx context.Context) (made Made, err error) {
 	defer cancel()
 	isGood := err == nil
 	if isGood {
-		err = b.noteGood(after, made.Copy)
+		err = b.noteMaking(time.Time{}, func() error { return b.noteGood(after, made.Copy) })
 	} else if !errors.Is(ctx.Err(), context.Canceled) { // that somebody has stopped it says nothing about the storage
-		err = errors.Join(err, b.changeHistory(after, func(h *history) { h.Failed, h.Reason = b.clock().UnixMilli(), err.Error() }))
+		err = errors.Join(err, b.noteMaking(time.Time{}, func() error {
+			return b.changeHistory(after, func(h *history) { h.Failed, h.Reason = b.clock().UnixMilli(), err.Error() })
+		}))
 	}
 	if storage != nil {
 		made.Left = b.cleanUp(after, storage)
@@ -487,7 +489,7 @@ func (b *Backups) lock() (unlock func(), err error) {
 		return func() {}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the key for secrets: %w", err)
+		return nil, fmt.Errorf("the key for secrets cannot be read: %w", err)
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		file.Close()

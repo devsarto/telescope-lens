@@ -66,6 +66,7 @@ type Notice struct {
 type Message struct {
 	About  string `json:"about"`           // the page of the dashboard, such as backup; one about each waits at most
 	Good   bool   `json:"good"`            // what was wrong before is over
+	Again  bool   `json:"-"`               // it was told before, and goes on
 	Title  string `json:"title"`           // in our own words, as Text is
 	Reason string `json:"reason,omitzero"` // can have words from somewhere else
 	Text   string `json:"text"`
@@ -174,7 +175,7 @@ func (a *Alerts) Tell(ctx context.Context, tx *sql.Tx, m Message) error {
 	}
 	m.Reason = shorten(m.Reason, maxMessage)
 	for _, c := range connections {
-		if err := putMessage(ctx, tx, c.ID, note{Since: time.Now().UnixMilli(), Message: &m}); err != nil {
+		if err := putMessage(ctx, tx, c.ID, note{Since: time.Now().UnixMilli(), Message: &m, Heard: m.Again || m.Good}); err != nil {
 			return err
 		}
 	}

@@ -460,7 +460,8 @@ wrong since then, when the next one comes and which there are, and has a button 
 
 **You are told when it stops working**, through every connection for [alerts](#alerts): Slack, mail and webhooks. One message comes
 when all tries of a night have failed, or when there was no good copy for 3 days for any other reason, such as a restored
-server that waits for an answer. It comes again each week until a copy works, and then one says so. What a connection
+server that waits for an answer. It comes again each week until a copy works, and then one says so. With
+`LENS_WEB_URL` it also names the address of your dashboard, for a channel that more than one server writes to. What a connection
 chose about issues and environments does not matter for this, only its quiet hours do. When you chose no hour, nothing
 comes. Two things it cannot tell: that `lensd` itself does not run, so watch that with what watches your server; and old
 copies that the storage does not let it delete, which only the page shows.

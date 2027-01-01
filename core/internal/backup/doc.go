@@ -41,7 +41,7 @@
 //
 // Who does not look at the page hears of it through Tell, which main connects with the alerts. There are two reasons: all
 // tries of a night have failed, or there was no good copy for 3 days, whatever the cause is, such as a restored server or
-// settings that cannot be read. Nothing is told when somebody chose no hour. It is told once, again each week, and once when
+// settings that cannot be read, or a key file that keeps each try from beginning. Nothing is told when somebody chose no hour. It is told once, again each week, and once when
 // there is a good copy again. backup.told says that, and is written in the transaction that tells it, so a restart neither
 // loses nor repeats it. Whether a copy is another one than the last one then goes by its name: a clock can be wrong.
 //

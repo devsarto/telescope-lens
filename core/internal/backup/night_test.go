@@ -375,6 +375,55 @@ func TestThePageDoesNotWait(t *testing.T) {
 	<-ended
 }
 
+// What the page has at each request, also at those after a copy is ready, when old ones are deleted.
+func TestACopyIsNotReadyAndStillBeingMade(t *testing.T) {
+	t.Parallel()
+	x := nightly(t, Plan{At: "04:00", Zone: "UTC", Keep: 1})
+	before, requests := "", 0
+	look := func() (s State) {
+		if s = x.state(); !s.Making.IsZero() && (s.Good.Name != before || !s.Failed.IsZero()) || !s.Cut.IsZero() {
+			t.Errorf("the page has %+v", s)
+		}
+		return s
+	}
+	x.server.SetBefore(func(http.ResponseWriter, *http.Request) bool {
+		if look().Making.IsZero() {
+			requests++ // they come one after the other
+		}
+		return false
+	})
+	for _, day := range []string{"05", "06", "07"} {
+		x.at("2027-01-" + day + " 04:00")
+		stop, ended := make(chan bool), make(chan bool)
+		go func() { // and at all times between them
+			defer close(ended)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					look()
+				}
+			}
+		}()
+		err := x.step(t.Context())
+		close(stop)
+		<-ended
+		if err != nil {
+			t.Fatal(err)
+		}
+		before = look().Good.Name
+	}
+	if requests == 0 {
+		t.Error("nothing was asked of the storage after a copy was ready")
+	}
+	x.refuse(503, "SlowDown", func(*http.Request) bool { look(); return true })
+	x.night("2027-01-08 04:00")
+	if s := look(); s.Failed.IsZero() {
+		t.Errorf("the page has %+v", s)
+	}
+}
+
 func TestPlansThatAreWrong(t *testing.T) {
 	x := nightly(t, at4)
 	for _, plan := range []Plan{{At: "04:00", Zone: "UTC"}, {At: "04:00", Zone: "UTC", Keep: -1}, {At: "04:00", Zone: "UTC", Keep: mostKeep + 1}, {At: "24:00", Zone: "UTC", Keep: 1},

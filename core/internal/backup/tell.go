@@ -17,6 +17,7 @@ const (
 // News is what people have to hear who do not look at the page.
 type News struct {
 	Good                bool // it works again
+	Again               bool // it was told before, and goes on
 	Title, Text, Reason string
 }
 
@@ -26,8 +27,9 @@ type told struct {
 	Name string `json:"name"` // of the last good copy then. A time would not do, as clocks can be wrong
 }
 
-// tell says once that there is no backup, then once a week, and once that it works again.
-func (b *Backups) tell(ctx context.Context) error {
+// tell says once that there is no backup, then once a week, and once that it works again. failed is why no try could begin
+// now, or nil.
+func (b *Backups) tell(ctx context.Context, failed error) error {
 	if b.Tell == nil {
 		return nil
 	}
@@ -54,15 +56,15 @@ func (b *Backups) tell(ctx context.Context) error {
 	if wasTold && now.Sub(time.UnixMilli(before.At)).Abs() < tellAgain {
 		return nil
 	}
-	reason, err := b.trouble(ctx, h, now)
+	reason, err := b.trouble(ctx, h, now, failed)
 	if err != nil || reason == "" {
 		return err
 	}
-	text := "Lens has made no good copy of its database yet."
+	text := "Lens has made no good copy of its database yet. If this server is lost now, all that Lens has stored is lost with it."
 	if h.Good > 0 {
-		text = "The last good copy of the Lens database is from " + b.date(h.Good) + "."
+		text = "The last good copy of the Lens database is from " + b.date(h.Good) + ". If this server is lost now, everything since then is lost with it."
 	}
-	return b.tellAnd(ctx, News{Title: "No backup was made", Reason: reason, Text: text + " You hear of this again each week until it works."},
+	return b.tellAnd(ctx, News{Again: wasTold, Title: "No backup was made", Reason: reason, Text: text + " You hear of this again each week until it works."},
 		func(tx *sql.Tx) error { return write(ctx, tx, keyTold, told{At: now.UnixMilli(), Name: h.Name}) })
 }
 
@@ -81,7 +83,7 @@ func (b *Backups) tellAnd(ctx context.Context, news News, note func(tx *sql.Tx) 
 }
 
 // trouble is why there is no new good copy, or empty when that is not worth telling.
-func (b *Backups) trouble(ctx context.Context, h history, now time.Time) (string, error) {
+func (b *Backups) trouble(ctx context.Context, h history, now time.Time, failed error) (string, error) {
 	plan, ok, err := readPlan(ctx, b.db)
 	if err != nil || ok && plan.At == "" { // somebody has chosen that none is made
 		return "", err
@@ -106,6 +108,8 @@ func (b *Backups) trouble(ctx context.Context, h history, now time.Time) (string
 		return ErrRestored.Error(), nil
 	case !ok:
 		return "nobody has said when copies are made, or that cannot be read any more: choose the time on the page Backup", nil
+	case failed != nil: // what was noted is from a try before that
+		return "no copy can be begun: " + failed.Error(), nil
 	case h.Reason != "":
 		return h.Reason, nil
 	}

@@ -40,7 +40,7 @@ func tellOf(alerts *alert.Alerts) issue.Tell {
 // tellOfBackups gives what happens to the backups to everybody who hears of issues.
 func tellOfBackups(alerts *alert.Alerts) func(context.Context, *sql.Tx, backup.News) error {
 	return func(ctx context.Context, tx *sql.Tx, n backup.News) error {
-		return alerts.Tell(ctx, tx, alert.Message{About: "backup", Good: n.Good, Title: n.Title, Text: n.Text, Reason: n.Reason})
+		return alerts.Tell(ctx, tx, alert.Message{About: "backup", Good: n.Good, Again: n.Again, Title: n.Title, Text: n.Text, Reason: n.Reason})
 	}
 }
 

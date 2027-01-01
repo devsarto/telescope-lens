@@ -224,6 +224,7 @@ type note struct {
 	Since   int64    `json:"since"` // unix milliseconds
 	Issue   Issue    `json:"issue,omitzero"`
 	Message *Message `json:"message,omitzero"`
+	Heard   bool     `json:"heard,omitzero"` // one before this message was told that it is wrong
 	row     string   // as it was read
 }
 
@@ -289,13 +290,22 @@ func put(ctx context.Context, tx *sql.Tx, connection string, notes []note) (over
 }
 
 // putMessage has room always, as one about the same is replaced. That something is over is not told when nobody was told
-// that it was there.
+// that it was there. One that still waits to say that it is over was only written because somebody was.
 func putMessage(ctx context.Context, tx *sql.Tx, connection string, n note) error {
+	var heard bool
+	err := tx.QueryRowContext(ctx, "SELECT coalesce(value ->> '$.heard', 0) FROM state WHERE key = ?",
+		n.key(connection)).Scan(&heard)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("read a waiting message: %w", err)
+	}
 	gone, err := change(ctx, tx, "DELETE FROM state WHERE key = ?", n.key(connection))
 	if err != nil {
 		return err
 	}
-	if n.Message.Good && gone > 0 {
+	if gone > 0 {
+		n.Heard = heard
+	}
+	if n.Message.Good && gone > 0 && !heard {
 		return addWaiting(ctx, tx, connection, -gone)
 	}
 	row, err := json.Marshal(n)
