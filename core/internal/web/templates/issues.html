@@ -27,21 +27,6 @@
 {{end}}
 {{end}}{{end}}
 
-{{define "issue"}}<a class="issue" href="/issues/{{.ID}}">
-    <span class="what">
-      <span class="names">
-        <span class="class">{{template "long" class .Class}}</span>
-        {{if .Regressed}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
-        {{if .Mixed}}<span class="mark" title="One function had too many different errors. They are counted together here, and the text is the newest one's.">various errors</span>{{end}}
-      </span>
-      {{if .Message}}<bdi class="message">{{.Message}}</bdi>{{else}}<span class="message none">No message</span>{{end}}
-      {{with .Place}}<span class="place">{{template "long" place .}}</span>{{end}}
-    </span>
-    <span class="times">{{number .Count}}<span class="label"> {{if eq .Count 1}}time{{else}}times{{end}}</span></span>
-    <span class="last"><span class="label">last </span><time datetime="{{iso .LastSeen}}" title="{{exact .LastSeen}}">{{ago .LastSeen}}</time></span>
-    <span class="first"><span class="label">first </span><time datetime="{{iso .FirstSeen}}" title="{{exact .FirstSeen}}">{{ago .FirstSeen}}</time></span>
-</a>{{end}}
-
 {{define "no issues"}}<div class="empty">
   {{if .Later}}
   <h2>No older issues</h2>

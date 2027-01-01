@@ -15,6 +15,9 @@
   <nav class="menu" aria-label="Pages">
     {{range .Menu}}<a href="{{.Address}}"{{if eq .Address $.Section}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
   </nav>
+  <form class="search" role="search" action="/search">
+    <input type="search" name="q" value="{{.Search}}" placeholder="Search" aria-label="Search for an error, a path, a name, a user or an id" maxlength="500">
+  </form>
   <form class="account" method="post" action="/logout">
     <span class="who" title="{{.User}}">{{.User}}</span>
     <button class="quiet">Log out</button>

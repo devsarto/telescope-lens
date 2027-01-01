@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"lensd/internal/db"
 	"lensd/internal/event"
 	"lensd/internal/metric"
 	"lensd/internal/trace"
@@ -27,6 +28,8 @@ type latestPage struct {
 	Filters []option
 	Name    string // only of this one, or nothing
 	AnyName string // the address without the name
+	Text    string // only with these words, or nothing
+	AnyText string // the address without them
 	Days    []day
 	Found   trace.Found
 	From    time.Time // where this page begins; the zero time is the newest
@@ -69,22 +72,24 @@ func (s section) latest(name, only, after string) string {
 	return s.Path + "/latest?" + values.Encode()
 }
 
-// listLatest is such as /requests/latest?name=GET /orders/{id}&only=failed&after=<time>-<id>.
+// listLatest is such as /requests/latest?name=GET /orders/{id}&only=failed&after=<time>-<id>&q=<text>.
 func (w *Web) listLatest(r *http.Request, s section) (view, error) {
 	name, only := r.FormValue("name"), r.FormValue("only")
 	at, id, err := readPosition(r.FormValue("after"))
 	if err != nil || only != "" && only != onlyFailed && only != onlySlow {
 		return view{}, errNoPage
 	}
-	search := trace.Search{Kind: s.Kind, Name: name, Failed: only == onlyFailed, After: trace.Position{Time: at, ID: id}, Limit: latestOnPage}
+	text, _ := searchText(r)
+	address := func(name, only, after string) string { return withText(s.latest(name, only, after), text) }
+	search := trace.Search{Kind: s.Kind, Name: name, Failed: only == onlyFailed, Words: db.NewWords(text), After: trace.Position{Time: at, ID: id}, Limit: latestOnPage, Within: w.latestTime}
 	if only == onlySlow {
 		search.FromMs = s.FromMs
 	}
-	p := latestPage{Section: s, Views: s.views(""), Name: name, AnyName: s.latest("", only, ""), From: at, Newest: s.latest(name, only, ""), Inbox: w.settings.Inbox,
+	p := latestPage{Section: s, Views: s.views(""), Name: name, AnyName: address("", only, ""), Text: text, AnyText: s.latest(name, only, ""), From: at, Newest: address(name, only, ""), Inbox: w.settings.Inbox,
 		Filters: []option{
-			{"All", s.latest(name, "", ""), only == ""},
-			{"Failed", s.latest(name, onlyFailed, ""), only == onlyFailed},
-			{"Slow, " + took(s.FromMs) + " or more", s.latest(name, onlySlow, ""), only == onlySlow}}}
+			{"All", address(name, "", ""), only == ""},
+			{"Failed", address(name, onlyFailed, ""), only == onlyFailed},
+			{"Slow, " + took(s.FromMs) + " or more", address(name, onlySlow, ""), only == onlySlow}}}
 
 	if p.Found, err = w.traces.Newest(r.Context(), search); err != nil {
 		return view{}, err
@@ -93,10 +98,10 @@ func (w *Web) listLatest(r *http.Request, s section) (view, error) {
 		return view{}, err
 	}
 	if older := p.Found.Older; older != (trace.Position{}) {
-		p.Older = s.latest(name, only, writePosition(older.Time, older.ID))
+		p.Older = address(name, only, writePosition(older.Time, older.ID))
 	}
 	p.Days = byDay(p.Found.List, s)
-	if p.Found.Cut && len(p.Found.List) == 0 {
+	if p.Found.Cut && len(p.Found.List) == 0 && text == "" { // the numbers know nothing of a path or a user
 		ctx, cancel := context.WithTimeout(r.Context(), w.hintTimeout)
 		defer cancel()
 		began, ended, ok, err := w.metrics.LastLike(ctx, string(s.Kind), metric.Like{Name: name, Failed: search.Failed, FromMs: search.FromMs}, p.Found.Older.Time)
@@ -107,7 +112,7 @@ func (w *Web) listLatest(r *http.Request, s section) (view, error) {
 			p.Hint, p.HintAddress = began, s.latest(name, only, writePosition(ended, 0))
 		}
 	}
-	return view{Template: "latest.html", Title: "Latest " + s.One() + "s", Section: s.Path, Data: p}, nil
+	return view{Template: "latest.html", Title: "Latest " + s.One() + "s", Section: s.Path, Search: text, Data: p}, nil
 }
 
 // byDay needs the newest first.

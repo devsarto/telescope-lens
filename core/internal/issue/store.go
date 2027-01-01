@@ -118,9 +118,10 @@ const (
 	selectOccurrences = occurrenceFields + "WHERE issue_id = ? ORDER BY time DESC, id DESC"
 	selectOccurrence  = occurrenceFields + "WHERE id = ? AND issue_id = ?"
 	// The + keeps SQLite away from the index on kind and time, which has far more rows than one trace.
-	selectByTrace = occurrenceFields + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +kind = 'occurrence' ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
-	countByTrace  = "SELECT count(*) FROM (SELECT 1 FROM events WHERE trace = ? AND +kind = 'occurrence' LIMIT ?)"
-	selectKept    = "SELECT id FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC LIMIT ?"
+	selectByTrace   = occurrenceFields + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +kind = 'occurrence' ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
+	selectByMessage = occurrenceFields + "WHERE message_id = ? AND +issue_id IS NOT NULL ORDER BY id"
+	countByTrace    = "SELECT count(*) FROM (SELECT 1 FROM events WHERE trace = ? AND +kind = 'occurrence' LIMIT ?)"
+	selectKept      = "SELECT id FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC LIMIT ?"
 )
 
 // scanIssue takes a row's Scan, of one row or of several.
@@ -151,17 +152,49 @@ type Position struct {
 
 func (i Issue) Position() Position { return Position{i.LastSeen, i.ID} }
 
+func (p Position) values() (seen, id int64) {
+	if p == (Position{}) {
+		return math.MaxInt64, math.MaxInt64
+	}
+	return p.LastSeen.UnixMilli(), p.ID
+}
+
 // List returns the issues with a status that come after a place in the list, the one that happened last first.
 func (i *Issues) List(ctx context.Context, status Status, after Position, limit int) ([]Issue, error) {
-	seen, id := after.LastSeen.UnixMilli(), after.ID
-	if after == (Position{}) {
-		seen, id = math.MaxInt64, math.MaxInt64
-	}
+	seen, id := after.values()
 	list, err := db.ReadAll(ctx, i.db, func(rows *sql.Rows) (Issue, error) { return scanIssue(rows.Scan) }, selectIssues, status, seen, id, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read the %s issues: %w", status, err)
 	}
 	return list, nil
+}
+
+// selectBoth has the issues of each status in the order of the index, and puts them together without sorting.
+const (
+	selectBoth  = selectAfter + "'open' UNION ALL " + selectAfter + "'resolved' ORDER BY last_seen DESC, id DESC LIMIT ?"
+	selectAfter = issueFields + "WHERE (last_seen, id) < (?, ?) AND status = "
+)
+
+// Search says which issues Find looks for.
+type Search struct {
+	Words  db.Words // in its class, message or place
+	After  Position
+	Limit  int
+	Within time.Duration
+}
+
+// Find returns open and resolved issues, the one that happened last first. The text has no index, so it stops after
+// maxLooked issues or some time.
+func (i *Issues) Find(ctx context.Context, s Search) (db.Looked[Issue], error) {
+	seen, id := s.After.values()
+	found, err := db.Look(ctx, i.db, db.Stop{Found: s.Limit, Looked: maxLooked, Looking: s.Within}, func(rows *sql.Rows) (Issue, bool, error) {
+		one, err := scanIssue(rows.Scan)
+		return one, s.Words.In(one.Class, one.Message, one.Place), err
+	}, selectBoth, seen, id, seen, id)
+	if err != nil {
+		return found, fmt.Errorf("look for issues: %w", err)
+	}
+	return found, nil
 }
 
 // Occurrences returns those that are kept, the newest first.
@@ -202,6 +235,15 @@ func (i *Issues) ByTrace(ctx context.Context, trace string, near time.Time, limi
 	list, err := db.ReadAll(ctx, i.db, scanOccurrences, selectByTrace, trace, near.UnixMilli(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("read the occurrences of trace %s: %w", trace, err)
+	}
+	return list, nil
+}
+
+// ByMessage returns the occurrences that came in one message, in its order.
+func (i *Issues) ByMessage(ctx context.Context, message string) ([]Occurrence, error) {
+	list, err := db.ReadAll(ctx, i.db, scanOccurrences, selectByMessage, message)
+	if err != nil {
+		return nil, fmt.Errorf("read the occurrences of message %s: %w", message, err)
 	}
 	return list, nil
 }

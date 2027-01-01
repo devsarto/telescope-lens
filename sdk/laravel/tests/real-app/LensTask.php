@@ -15,9 +15,13 @@ class LensTask implements ShouldQueue
     use Queueable;
 
     public int $tries = 2;
-    public int $timeout = 1;
+    public int $timeout;
 
-    public function __construct(public string $what) {}
+    public function __construct(public string $what)
+    {
+        // Only the one that takes too long: on a slow machine any other can need a second too.
+        $this->timeout = $what === 'slow' ? 1 : 60;
+    }
 
     public function handle(): void
     {

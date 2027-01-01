@@ -25,7 +25,12 @@ type issuesPage struct {
 // issueGroup has the issues that happened last in one stretch of time.
 type issueGroup struct {
 	Title  string
-	Issues []issue.Issue
+	Issues []issueRow
+}
+
+type issueRow struct {
+	issue.Issue
+	SaysResolved bool // it is, and the list has open ones too
 }
 
 // listIssues is /issues?status=resolved&after=<last seen>-<id>.
@@ -78,7 +83,7 @@ func groupByTime(list []issue.Issue, now time.Time) []issueGroup {
 			groups = append(groups, issueGroup{Title: title})
 		}
 		last := &groups[len(groups)-1]
-		last.Issues = append(last.Issues, one)
+		last.Issues = append(last.Issues, issueRow{Issue: one})
 	}
 	return groups
 }

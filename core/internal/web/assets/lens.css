@@ -66,6 +66,9 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 .menu a:hover, .switch a:hover { color: var(--ink); }
 .menu a[aria-current], .switch a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
 .menu a:focus-visible { outline-offset: -2px; }
+.search { flex: 0 1 18rem; min-width: 7rem; }
+.search input { width: 100%; padding-block: calc(var(--gap) / 2); }
+.search input::placeholder { color: var(--quiet); opacity: 1; }
 .account { display: flex; align-items: center; gap: var(--gap); min-width: 0; }
 .who { color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem; }
 .skip { position: absolute; left: var(--gap); top: -4rem; background: var(--raised); padding: var(--gap); }
@@ -136,6 +139,13 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 .run .took, .run .count, .runs .columns :nth-child(5), .runs .columns :nth-child(6) { text-align: right; }
 .cut { margin-top: calc(var(--gap) * 3); max-width: 80ch; }
 .kept { margin-top: calc(var(--gap) * 4); max-width: 80ch; }
+
+/* What a search found */
+.group + .group, .empty + .group { margin-top: calc(var(--gap) * 5); }
+.group > h2 { font-size: 1.0625rem; margin-bottom: var(--gap); }
+.group > p { margin-top: calc(var(--gap) * 1.5); max-width: 80ch; }
+.group .columns { margin-bottom: 0; }
+.group .links { list-style: none; }
 
 /* The page of one issue: what happened on the left, where it happened on the right */
 .title { display: flex; align-items: start; justify-content: space-between; gap: calc(var(--gap) * 2); }
@@ -242,6 +252,7 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
   .menu { order: 1; flex: 1 0 100%; }
   .menu a { padding-block: calc(var(--gap) * 0.75); }
   .who { display: none; }
+  .search { flex: 1; }
   .columns { display: none; }
   .issue { grid-template-columns: auto auto 1fr; row-gap: calc(var(--gap) / 2); }
   .what { grid-column: 1 / -1; }

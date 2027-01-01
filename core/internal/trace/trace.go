@@ -3,25 +3,19 @@ package trace
 import (
 	"context"
 	"database/sql"
-	"time"
 
 	"lensd/internal/event"
 )
 
-// Where a search stops that finds little. The time is for messages of most of a megabyte: storing waits for its turn
-// on the processor meanwhile.
-const (
-	maxLooked  = 10_000
-	maxLooking = 500 * time.Millisecond
-)
+// maxLooked is where a search stops that finds little.
+const maxLooked = 10_000
 
 type Trace struct {
-	db         *sql.DB
-	maxLooked  int
-	maxLooking time.Duration
+	db        *sql.DB
+	maxLooked int
 }
 
-func New(db *sql.DB) *Trace { return &Trace{db: db, maxLooked: maxLooked, maxLooking: maxLooking} }
+func New(db *sql.DB) *Trace { return &Trace{db: db, maxLooked: maxLooked} }
 
 // Process stores each message that has a timeline page.
 func (t *Trace) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {

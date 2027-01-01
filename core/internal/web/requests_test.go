@@ -243,20 +243,28 @@ func TestASearchThatStopsSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	const path = "/requests/latest?name=GET+%2Frare"
-	s.wantWords(path, "Looked at 10,000 requests, from the newest back to", "and none is like this. There can be more before that", "By the numbers of each hour, look at the one from", "Look further back")
+	// How many is not checked here: a slow machine stops at the time limit.
+	s.wantWords(path, "Looked at", "requests, from the newest back to", "and none is like this. There can be more before that", "By the numbers of each hour, look at the one from", "Look further back")
 	s.wantNo("/requests/latest", "Looked at")
-	page := s.get(path).text
-	for name, link := range map[string]string{"the hint": `href="([^"]*)">Go there`, "going on": `href="([^"]*)" rel="next"`} {
-		found := regexp.MustCompile(link).FindStringSubmatch(page)
+	follow := func(page, link string) string {
+		found := regexp.MustCompile(link).FindStringSubmatch(s.get(page).text)
 		if found == nil {
-			t.Fatalf("%s: no link in\n%s", name, page)
+			t.Fatalf("no %s in %s", link, page)
 		}
-		if got := s.shown(html.UnescapeString(found[1])); got != "rare" {
-			t.Errorf("%s leads to %q", name, got)
-		}
+		return html.UnescapeString(found[1])
+	}
+	if got := s.shown(follow(path, `href="([^"]*)">Go there`)); got != "rare" {
+		t.Errorf("the hint leads to %q", got)
+	}
+	further, pages := path, 0
+	for s.shown(further) == "" && pages < 100 {
+		further, pages = follow(further, `href="([^"]*)" rel="next"`), pages+1
+	}
+	if got := s.shown(further); got != "rare" {
+		t.Errorf("going on %d times leads to %q", pages, got)
 	}
 	s.hintTimeout = time.Nanosecond
-	s.wantWords(path, "Looked at 10,000 requests", "Look further back")
+	s.wantWords(path, "Looked at", "Look further back")
 	s.wantNo(path, "By the numbers")
 	s.hintTimeout = hintTimeout
 	// The numbers stay when the request is deleted. They must not send anybody to nothing.
