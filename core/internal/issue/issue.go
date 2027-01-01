@@ -37,7 +37,7 @@ type Issue struct {
 	Message   string // of the newest occurrence, as Place
 	Place     string // file:line
 	Status    Status
-	Regressed bool // open because it happened again after it was resolved
+	Regressed bool // it happened again after it was resolved; stays when it is resolved once more
 	Count     int64
 	FirstSeen time.Time
 	LastSeen  time.Time
@@ -101,7 +101,7 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 		isNew := saved.Count == int64(len(g.happenings))
 		if isNew || saved.cameBack || len(saved.before) > 0 {
 			apps := appsOf(g.after(saved.resolved))
-			news = append(news, News{Issue: saved.Issue, CameBack: saved.resolved > 0, App: apps[0], AlsoIn: apps[1:], Before: saved.before})
+			news = append(news, News{Issue: saved.Issue, CameBack: saved.resolved > 0 || saved.Regressed, App: apps[0], AlsoIn: apps[1:], Before: saved.before})
 		}
 		for _, h := range g.newest() {
 			if err := insertOccurrence(ctx, tx, saved.ID, h); err != nil {

@@ -222,6 +222,14 @@ func TestTellsWhereAnIssueComesBack(t *testing.T) {
 			{what: "known", do: func(i *Issues) error { return errors.Join(resolve(i), reopen(i)) }, in: []string{"staging"}},
 			{what: "reached", in: []string{"production"}, want: `production after ["staging"] back=false`},
 		},
+		"opened by a person after it came back": {
+			{what: "new", in: []string{"staging"}, want: "staging after [] back=false"},
+			{what: "back", do: resolve, in: []string{"staging"}, want: "staging after [] back=true"},
+			{what: "known", do: func(i *Issues) error {
+				return errors.Join(i.Resolve(t.Context(), 1, time.UnixMilli(start+2500)), reopen(i))
+			}, in: []string{"staging"}},
+			{what: "reached", in: []string{"production"}, want: `production after ["staging"] back=true`},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			i, _ := setUp(t)

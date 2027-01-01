@@ -38,7 +38,7 @@ func (h header) check(known int) error {
 	case h.application != applicationID || h.version < 1:
 		return ErrNotOurs
 	case h.version > known:
-		return fmt.Errorf("%w (its version is %d, this program knows %d)", ErrNewer, h.version, known)
+		return fmt.Errorf("%w (its version is %d, this program knows %d): install the newer one again, or restore a copy from before the update", ErrNewer, h.version, known)
 	}
 	return nil
 }

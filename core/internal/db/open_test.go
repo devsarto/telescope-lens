@@ -129,7 +129,7 @@ func TestUpgradeFromVersion1(t *testing.T) {
 		t.Error("the issue has changed")
 	}
 	db.Close()
-	if _, err := open(path, steps[:1]); !errors.Is(err, ErrNewer) {
+	if _, err := open(path, steps[:1]); !errors.Is(err, ErrNewer) || !strings.Contains(err.Error(), "install the newer one again") {
 		t.Errorf("a program that knows version 1 only: %v", err)
 	}
 }

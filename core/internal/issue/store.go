@@ -386,10 +386,10 @@ func scanOccurrence(scan func(...any) error) (o Occurrence, err error) {
 
 // Resolve marks an issue as solved at a time. An occurrence that begins later opens it again.
 func (i *Issues) Resolve(ctx context.Context, id int64, at time.Time) error {
-	return i.change(ctx, id, "UPDATE issues SET status = 'resolved', resolved_at = ?, regressed = 0 WHERE id = ?", at.UnixMilli(), id)
+	return i.change(ctx, id, "UPDATE issues SET status = 'resolved', resolved_at = ? WHERE id = ?", at.UnixMilli(), id)
 }
 
-// Reopen takes that back, as if it was never resolved. It has not regressed: nothing happened again.
+// Reopen takes that back: nothing happened again, so an issue has regressed only when it had before.
 func (i *Issues) Reopen(ctx context.Context, id int64) error {
 	return i.change(ctx, id, "UPDATE issues SET status = 'open', resolved_at = NULL WHERE id = ?", id)
 }

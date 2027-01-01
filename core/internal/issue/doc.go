@@ -28,7 +28,8 @@
 // Each issue has the environments it happened in, 50 at most. One more is never news. They begin again when an issue that
 // was resolved comes back: it is news in production then, also when it came back on staging first. An error that began
 // before the issue was resolved and arrives late adds none. A mixed issue does the same, and is said to have come back,
-// though it has not regressed. When a person opens an issue again, its environments stay.
+// though it has not regressed. When a person opens an issue again, its environments stay, and so
+// does whether it came back. The last is not known for a mixed one: in the next environment it is told as a known issue.
 //
 // Issues from before this was noted, by version 2 of the database, have none until they were resolved and come back.
 // Nobody knows where they happened, and a guess would tell of all of them as new in production on the day of the upgrade.
