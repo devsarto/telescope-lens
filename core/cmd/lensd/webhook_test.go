@@ -241,7 +241,8 @@ func TestNoticesWaitWhileTheServerIsDown(t *testing.T) {
 	l.stop(t)
 }
 
-// Every second kill comes just after a notice arrived, when it is not deleted yet. The others come at any time.
+// Every second kill comes just after a notice arrived, when it is not deleted yet. The others come at any time, except
+// some that let it finish: a notice does not list more than 20 issues, and this has to see each.
 func TestKilledWhileSending(t *testing.T) {
 	t.Parallel()
 	const rounds = 40
@@ -252,13 +253,16 @@ func TestKilledWhileSending(t *testing.T) {
 	for round := range rounds {
 		p.putError(t, newID(0, round), fmt.Sprint("Error", round))
 		l := start(t, p)
-		if round%2 == 0 {
+		switch {
+		case round%10 == 9:
+			l.waitForPage(t, "alerts_waiting", 0.0)
+		case round%2 == 0:
 			select {
 			case <-arrived:
 			case <-time.After(5 * time.Second): // nothing was stored before it looked
 			}
 			time.Sleep(time.Duration(rand.IntN(2_000)) * time.Microsecond)
-		} else {
+		default:
 			time.Sleep(time.Duration(rand.IntN(100_000)) * time.Microsecond)
 		}
 		l.kill(t)
@@ -293,18 +297,18 @@ func TestKilledWhileSending(t *testing.T) {
 
 func TestWebhookCommand(t *testing.T) {
 	t.Parallel()
-	p, h := newPlace(t), &hook{}
-	address := h.serve(t)
-	check := func(out string, err error, works bool, want string) {
-		t.Helper()
-		if (err == nil) != works || !strings.Contains(out, want) || strings.Contains(out, "secret-path") {
-			t.Errorf("got %v %q, want %q", err, out, want)
+	p, h := newPlace(t), &hook{answer: func(w http.ResponseWriter, number int) {
+		if number > 1 {
+			w.WriteHeader(404)
 		}
-	}
+	}}
+	address := h.serve(t)
 	run := func(works bool, want, input string, words ...string) {
 		t.Helper()
 		out, err := lensdWebhook(p, input, words...)
-		check(out, err, works, want)
+		if (err == nil) != works || !strings.Contains(out, want) || strings.Contains(out, "secret-path") {
+			t.Errorf("got %v %q, want %q", err, out, want)
+		}
 	}
 	run(false, "start lensd once", address+"\n")
 	l := start(t, p)
@@ -318,7 +322,6 @@ func TestWebhookCommand(t *testing.T) {
 	if got := h.notices(); len(got) != 1 || !strings.Contains(got[0].Text, "This is a test") {
 		t.Errorf("got %+v", got)
 	}
-	h.answer = func(w http.ResponseWriter, _ int) { w.WriteHeader(404) }
 	run(false, "answered 404 Not Found", "", "-test")
 	run(true, "Alerts are off", "\n")
 	run(false, "no address is set", "", "-test")
