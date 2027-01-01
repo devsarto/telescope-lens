@@ -184,3 +184,35 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		}
 	}
 }
+
+// Each kind is read from the index in order of time, and only as far as needed.
+func TestDeletingUsesAnIndex(t *testing.T) {
+	_, store := setUp(t)
+	got, err := db.QueryPlan(t.Context(), store, deleteOldest)
+	if n := strings.Count(got, "SEARCH events USING COVERING INDEX events_age (kind=? AND time<?)"); err != nil || n != 4 || strings.Contains(got, "B-TREE") || strings.Contains(got, "SCAN events") {
+		t.Errorf("got %s %v", got, err)
+	}
+}
+
+// Whatever the kind and the order in which they came.
+func TestDeletesTheOldestFirst(t *testing.T) {
+	tr, store := setUp(t)
+	kinds := []event.Kind{event.Cron, event.Request, event.Command, event.Job}
+	const count = 3 * deleteAtOnce
+	var batch []event.Event
+	for i := range count {
+		at := int64((i*7)%count + 1) // every number once
+		batch = append(batch, event.Event{ID: fmt.Sprintf("%032x", i), Kind: kinds[i%4], Time: at})
+	}
+	process(t, tr, batch...)
+	for step := range 2 {
+		if some, err := tr.DeleteOld(t.Context(), time.UnixMilli(count+1)); !some || err != nil {
+			t.Fatal(some, err)
+		}
+		var oldest, left int
+		want := (step+1)*deleteAtOnce + 1
+		if err := store.QueryRow("SELECT min(time), count(*) FROM events").Scan(&oldest, &left); err != nil || oldest != want || left != count-want+1 {
+			t.Errorf("step %d: the oldest of %d is %d %v, want %d", step, left, oldest, err, want)
+		}
+	}
+}

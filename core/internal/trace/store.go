@@ -79,9 +79,19 @@ func (t *Trace) Last(ctx context.Context) (at time.Time, ok bool, err error) {
 	return time.UnixMilli(ms), ms > 0, nil
 }
 
-// DeleteOld deletes some of the messages that began before a time. It returns false when there are none left.
+// deleteOldest asks for each kind on its own: the index has them in order of time only within a kind.
+const (
+	olderOf      = "SELECT id, time FROM events WHERE time < ? AND kind = "
+	deleteOldest = "DELETE FROM events WHERE id IN (SELECT id FROM (" +
+		olderOf + "'request' UNION ALL " + olderOf + "'job' UNION ALL " + olderOf + "'command' UNION ALL " + olderOf + "'cron'" +
+		" ORDER BY time LIMIT ?))"
+)
+
+// DeleteOld deletes some of the messages that began before a time, the oldest first. It returns false when there
+// are none left.
 func (t *Trace) DeleteOld(ctx context.Context, before time.Time) (some bool, err error) {
-	result, err := t.db.ExecContext(ctx, "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE "+ours+" AND time < ? LIMIT ?)", before.UnixMilli(), deleteAtOnce)
+	limit := before.UnixMilli()
+	result, err := t.db.ExecContext(ctx, deleteOldest, limit, limit, limit, limit, deleteAtOnce)
 	if err != nil {
 		return false, fmt.Errorf("delete old messages: %w", err)
 	}

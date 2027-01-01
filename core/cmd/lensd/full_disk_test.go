@@ -80,6 +80,9 @@ func TestLensFillsTheDisk(t *testing.T) {
 		if got, err := l.status(); err != nil || got.Stored == 0 || got.Stored == count || got.Failed != 0 {
 			t.Errorf("status %+v %v", got, err)
 		}
+		if page := l.page(t); page["waiting"] != "disk almost full" || page["waiting_since"] == nil {
+			t.Errorf("status %v", page)
+		}
 		l.stop(t)
 
 		// Started again so that the messages are old at once.

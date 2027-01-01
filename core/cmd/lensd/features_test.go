@@ -57,7 +57,7 @@ func TestAMessageProcessedAgainCountsOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer store.Close()
-			file, err := db.Watch(p.database, 0)
+			file, err := db.Watch(p.database, 0, 1<<30)
 			if err != nil {
 				t.Fatal(err)
 			}
