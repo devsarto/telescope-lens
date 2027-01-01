@@ -36,8 +36,20 @@ $account = static function () use (&$last): array {
     return $new;
 };
 
+/** What other programs took of all processors since the last time, in percent: with much of it, the times say nothing. */
+$others = static function () use (&$measured): float {
+    $all  = array_map('intval', array_slice(preg_split('/ +/', file('/proc/stat')[0]), 1, 8));   // in hundredths of a second
+    $ours = (int) substr(file('/sys/fs/cgroup/cpu.stat')[0], strlen('usage_usec ')) / 10_000;
+    $now  = [array_sum($all) - $all[3] - $all[4] - $ours, array_sum($all)];   // 3 and 4: nothing to do
+    [$busy, $total] = [$now[0] - ($measured[0] ?? 0), $now[1] - ($measured[1] ?? 0)];
+    $measured = $now;
+
+    return 100 * $busy / $total;
+};
+
 // 1 to 3. On a machine of GitHub's the times say little, so they cannot fail there.
 Lensd::start();
+$others();
 $isFast = static fn (array $added): ?bool => $isQuick ? null : $added['median'] < 1 && $added['p95'] < 1;
 $normal = added('warm', false, $pairs);
 $result('1 normal page, under 1 ms', $isFast($normal), $normal['text']);
@@ -77,6 +89,8 @@ load('load-with', 1, static fn (float $since): bool => $dropped('e') < 50 && $si
 Lensd::signal(18);
 $all = $account();
 $result('4 inbox full: drops counted, errors last', $all['is_exact'] && $tooSoon === 0 && $all['dropped_pages'] > 0 && $all['dropped_errors'] > 0, $all['text']);
+
+$othersBefore = $others();
 
 // 5 and 6
 $for = static fn (float $seconds): Closure => static fn (float $since): bool => $since < $seconds;
@@ -120,6 +134,8 @@ for ($round = 0; $round < 6; $round++) {
 $lost = array_map(static fn (float $with, float $without): float => (1 - $with / $without) * 100, $rates['with'], $rates['without']);
 $result('7 pages per second, same processors', null, sprintf('%.0f without Lens, %.0f with: %.1f%% fewer (in turns: %.1f to %.1f%%)',
     at(0.5, $rates['without']), at(0.5, $rates['with']), at(0.5, $lost), min($lost), max($lost)));
+
+$result('Other programs on this machine', null, sprintf('%.0f%% of all processors during 1 to 4, %.0f%% during 5 to 7', $othersBefore, $others()));
 
 echo "\n", implode("\n", $table), "\n";
 exit($failed ? 1 : 0);
