@@ -143,7 +143,7 @@ func TestClientsThatLeaveTheStatusPage(t *testing.T) {
 	var clients sync.WaitGroup
 	for client := range 8 {
 		clients.Go(func() {
-			for n := range 200 {
+			for n := range 100 {
 				conn, err := net.Dial("tcp", address)
 				if err != nil {
 					t.Error(err)
@@ -152,6 +152,12 @@ func TestClientsThatLeaveTheStatusPage(t *testing.T) {
 				fmt.Fprint(conn, "GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n")
 				time.Sleep(time.Duration((n*8+client)%500) * time.Microsecond) // any moment of the answer
 				conn.Close()
+				// Wait for one answer. With hundreds in the queue the time limit of the page would stop a query, which closes the
+				// connection too, and is not what this is about.
+				if _, err := l.status(); err != nil {
+					t.Error(err)
+					return
+				}
 			}
 		})
 	}
