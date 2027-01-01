@@ -29,6 +29,11 @@ only_own_files() {   # past input, output and errors, which are for whoever star
 user() { printf '%s\n' "$1" | artisan lens:user jane@example.com --no-interaction; }
 login() { curl --silent --output "$work/page" --max-time 20 --location --cookie-jar "$work/cookies" --cookie "$work/cookies" --data-urlencode email=jane@example.com --data-urlencode "password=$1" "http://$dashboard/login"; }
 issues() { curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard/issues"; grep -q "$1" "$work/page"; }
+asks() {   # as an assistant does. Only the answer is on the output
+    meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'
+    printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s,%s}}\n' "$1" "$2" "$meta" | php artisan lens:mcp > "$work/out" 2> "$work/errors" || fail "lens:mcp: $(cat "$work/errors")"
+    grep -q '^{"jsonrpc":"2.0","id":1,"result":' "$work/out" && test "$(wc -l < "$work/out")" = 1 || fail 'the output is not one answer'
+}
 request() { curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/normal/$1"; within "request $1 is not in lensd" "stored /lens/normal/$1"; echo "ok    $2"; }
 
 # The package has the sums of the last release. This application gets those of what is built here.
@@ -89,10 +94,19 @@ curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http
 grep -qF "title=\"$(git rev-parse HEAD)\"" "$work/page" || fail 'the error does not show its commit'
 echo 'ok    a user was added before the first start, logs in and sees the error of the application'
 
+asks list_issues '{"text":"it broke"}'
+says 'it broke'
+asks get_issue "{\"id\":$(sed -n 's/.*#\([0-9]*\) «.*/\1/p' "$work/out")}"
+says "Commit that ran: $(git rev-parse HEAD)."
+says "«routes/web.php»:$(grep -n 'it broke' routes/web.php | head -n 1 | cut -d: -f1) in"
+echo 'ok    an assistant gets the error, the place in the code and the commit'
+
 ! artisan lens:start || fail 'a second one runs'
 artisan lens:start --background && test ! -s "$work/out" || fail 'not silent'
 test "$(lensd)" = "$started" || fail 'two run'
 kill "$started" && wait "$started" || fail 'it did not stop well'
+asks list_issues '{"text":"it broke"}'
+says 'it broke'
 
 # As a deploy script that reads the output: it ends although lensd runs on.
 php artisan lens:start --background 2>&1 | timeout 10 cat > "$work/out" || fail 'its output does not end'

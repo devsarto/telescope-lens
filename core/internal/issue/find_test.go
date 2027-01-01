@@ -42,6 +42,45 @@ func TestFind(t *testing.T) {
 	}
 }
 
+func TestFindLess(t *testing.T) {
+	i, store := setUp(t)
+	happen := func(class, environment string, at int64) {
+		e := failure(at, "")
+		e.Errors[0].Class, e.App.Environment = class, environment
+		process(t, i, e)
+	}
+	happen("Old", "staging", 1)
+	happen("Solved", "production", 2)
+	if _, err := store.Exec("UPDATE issues SET status = 'resolved', resolved_at = ?", start+2); err != nil {
+		t.Fatal(err)
+	}
+	happen("Old", "Production", 3) // it came back, so staging does not count any more
+	happen("New", "", 4)
+	happen("Unknown", "production", 5)
+	if _, err := store.Exec("UPDATE issues SET environments = NULL WHERE class = 'Unknown'"); err != nil {
+		t.Fatal(err)
+	}
+	for want, search := range map[string]Search{
+		"Unknown New Old":        {Status: Open},
+		"Solved":                 {Status: Resolved},
+		"Unknown New":            {Since: time.UnixMilli(start + 3), New: true},
+		"Unknown New Old Solved": {Since: time.UnixMilli(start + 2)},
+		"Old Solved":             {Environment: "production"},
+		"Old":                    {Environment: "production", Status: Open},
+		"":                       {Environment: "staging"},
+	} {
+		search.Limit, search.Within = 10, time.Hour
+		f, err := i.Find(t.Context(), search)
+		var got []string
+		for _, one := range f.List {
+			got = append(got, one.Class)
+		}
+		if err != nil || strings.Join(got, " ") != want {
+			t.Errorf("%+v: got %v %v, want %s", search, got, err, want)
+		}
+	}
+}
+
 // Going on from each place gives every issue once, open and resolved, whatever the limits are.
 func TestFindGoesOn(t *testing.T) {
 	i, store := setUp(t)

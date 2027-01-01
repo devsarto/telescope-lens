@@ -84,7 +84,7 @@ type Names struct {
 // Names returns the first names of a kind in an order, from the hour of from up to to. Of what is older than
 // keepHours it counts whole days.
 func (m *Metrics) Names(ctx context.Context, kind string, from, to time.Time, order Order, limit int) (n Names, err error) {
-	if n.From, n.Day, err = m.began(ctx, from); err != nil {
+	if n.From, n.Day, err = m.Began(ctx, from); err != nil {
 		return n, err
 	}
 	sums, err := m.addUp(ctx, kind, from, to)
@@ -147,8 +147,8 @@ func (o Order) of(n Named) float64 {
 	return n.TotalMs
 }
 
-// began is where a range begins: its first hour, or the whole day when the hours of that day were added together.
-func (m *Metrics) began(ctx context.Context, from time.Time) (at time.Time, day bool, err error) {
+// Began is where a range begins: its first hour, or the whole day when the hours of that day were added together.
+func (m *Metrics) Began(ctx context.Context, from time.Time) (at time.Time, day bool, err error) {
 	var until int64
 	if err := m.db.QueryRowContext(ctx, selectDaysUntil).Scan(&until); err != nil {
 		return at, false, fmt.Errorf("read which hours are in days: %w", err)

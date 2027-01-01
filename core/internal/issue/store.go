@@ -210,30 +210,51 @@ func (i *Issues) List(ctx context.Context, status Status, after Position, limit 
 
 // selectBoth has the issues of each status in the order of the index, and puts them together without sorting.
 const (
-	selectBoth  = selectAfter + "'open' UNION ALL " + selectAfter + "'resolved' ORDER BY last_seen DESC, id DESC LIMIT ?"
-	selectAfter = issueFields + "WHERE (last_seen, id) < (?, ?) AND status = "
+	selectBoth  = selectAfter + "'open' UNION ALL " + selectAfter + "'resolved'" + newestFirst
+	selectOne   = selectAfter + "?" + newestFirst
+	selectAfter = "SELECT " + issueColumns + ", environments FROM issues WHERE (last_seen, id) < (?, ?) AND last_seen >= ? AND status = "
+	newestFirst = " ORDER BY last_seen DESC, id DESC LIMIT ?"
 )
 
-// Search says which issues Find looks for.
+// Search says which issues Find looks for. What is empty limits nothing.
 type Search struct {
-	Words  db.Words // in its class, message or place
-	After  Position
-	Limit  int
-	Within time.Duration
+	Words       db.Words // in its class, message or place
+	Status      Status
+	Since       time.Time // it happened since then
+	New         bool      // and never before
+	Environment string    // it happened there since it was new or came back. Not found when Lens does not know where
+	After       Position
+	Limit       int
+	Within      time.Duration
 }
 
-// Find returns open and resolved issues, the one that happened last first. The text has no index, so it stops after
-// maxLooked issues or some time.
+// Find returns open and resolved issues, the one that happened last first. Only status and time have an index, so it stops
+// after maxLooked issues or some time.
 func (i *Issues) Find(ctx context.Context, s Search) (db.Looked[Issue], error) {
 	seen, id := s.After.values()
+	query, values := selectBoth, []any{seen, id, s.Since.UnixMilli(), seen, id, s.Since.UnixMilli()}
+	if s.Status != "" {
+		query, values = selectOne, append(values[:3], s.Status)
+	}
 	found, err := db.Look(ctx, i.db, db.Stop{Found: s.Limit, Looked: maxLooked, Looking: s.Within}, func(rows *sql.Rows) (Issue, bool, error) {
-		one, err := scanIssue(rows.Scan)
-		return one, s.Words.In(one.Class, one.Message, one.Place), err
-	}, selectBoth, seen, id, seen, id)
+		var noted sql.NullString
+		one, err := scanIssue(func(into ...any) error { return rows.Scan(append(into, &noted)...) })
+		matches := s.Words.In(one.Class, one.Message, one.Place) && !(s.New && one.FirstSeen.Before(s.Since)) && s.isIn(noted.String)
+		return one, matches, err
+	}, query, values...)
 	if err != nil {
 		return found, fmt.Errorf("look for issues: %w", err)
 	}
 	return found, nil
+}
+
+// isIn takes the noted environments of an issue.
+func (s Search) isIn(noted string) bool {
+	if s.Environment == "" {
+		return true
+	}
+	var names []string
+	return json.Unmarshal([]byte(noted), &names) == nil && hasName(names, s.Environment)
 }
 
 // Occurrences returns those that are kept, the newest first.

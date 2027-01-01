@@ -21,7 +21,7 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 - [Take it out](#take-it-out)
 - [When something is wrong](#when-something-is-wrong)
 
-A guide of its own: [errors from browsers](browser.md).
+Guides of their own: [errors from browsers](browser.md), and [asking Lens from your editor](mcp.md).
 
 ## On a laptop
 

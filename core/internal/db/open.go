@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"modernc.org/sqlite"
@@ -48,6 +50,39 @@ func OpenReader(path string) (*sql.DB, error) {
 	db.SetMaxIdleConns(readers)
 	return db, nil
 }
+
+// ErrOlder is for a program that only reads, and so cannot upgrade the database.
+var ErrOlder = errors.New("the database was made by an older version of this program, or is still empty")
+
+// OpenKnown is OpenReader for a program that did not open the database before, and that can run while the one that writes
+// does not, or is another version. It never makes, changes or upgrades a database.
+func OpenKnown(ctx context.Context, path string) (*sql.DB, error) {
+	// Asked first, for a better reason than SQLite gives. The file must not be opened for that: closing it again would end
+	// the locks that SQLite has on it for other queries of this process.
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	if err := syscall.Access(path, canRead); err != nil {
+		return nil, &fs.PathError{Op: "read", Path: path, Err: err}
+	}
+	db, err := OpenReader(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := scanHeader(db.QueryRowContext(ctx, readHeader))
+	if err == nil {
+		err = h.check(len(steps))
+	}
+	if err == nil && h.version < len(steps) {
+		err = ErrOlder
+	}
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
+}
+
+const canRead = 4 // R_OK, which the package syscall does not have
 
 func address(path string) string { return "file:" + (&url.URL{Path: path}).EscapedPath() }
 
