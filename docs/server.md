@@ -16,7 +16,7 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 - [On a laptop](#on-a-laptop)
 - [On a server](#on-a-server): [the user](#which-user), [keep it running](#keep-lensd-running),
   [the dashboard](#the-dashboard-from-elsewhere), [deploys](#deploys), [alerts](#alerts),
-  [tasks](#tasks-in-jira-and-clickup), [backup](#backup)
+  [tasks](#tasks-in-jira-and-clickup), [explanations by AI](#explanations-by-ai), [backup](#backup)
 - [A week beside Telescope](#a-week-beside-telescope)
 - [Take it out](#take-it-out)
 - [When something is wrong](#when-something-is-wrong)
@@ -413,6 +413,32 @@ nothing else: a status or a comment is not copied in either direction.
   minutes ago, in ClickUp one that somebody moved to another list, and every task in a place that the connection does
   not lead to any more. So wait a few minutes, and look there yourself before you press it again. When the connection is
   removed, the page still says that nobody knows, and the word to look for.
+
+### Explanations by AI
+
+A model can say what probably went wrong in an issue, where, and what to look at next. This is off until you enter a provider on
+the page "AI" of the dashboard: Anthropic, OpenAI, or another that speaks as OpenAI does, with its address. Enter the model as
+the provider writes it, and give it a key of its own with a limit for what it may cost, when the provider has that.
+
+Nothing is sent by itself. The page of an issue gets a button "Explain", and shows word for word what it sends, and to whom:
+
+- the class and message of the error and of its causes, the calls of your application, with their source lines when Lens has
+  them, the route or job, and its statements without values;
+- no user, header, input, path or address of a visitor. What looks like a secret is masked once more. A name that somebody wrote
+  into an error message stays in it, so look at the text first.
+
+The answer stays with the issue for everybody. A new one can be asked for when the issue happened again, or you changed the
+model. **It can be wrong**, and text in an error can lead a model astray. One person can ask 20 times in an hour, and all
+together 60 times. The page says how many tokens an answer used, when the provider says so.
+
+For a model on the server itself, such as with Ollama, nothing leaves it. The page refuses such an address, so enter it there:
+
+```bash
+sudo -u www-data /srv/shop/storage/lens/lensd ai set -db /srv/shop/storage/lens/lens.sqlite
+```
+
+Say `openai`, `http://127.0.0.1:11434/v1`, no key, and the name of the model. `lensd ai try` sends one short sentence to see
+whether it works, and `lensd ai remove` turns it off.
 
 ### Backup
 

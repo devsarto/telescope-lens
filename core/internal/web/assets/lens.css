@@ -286,6 +286,13 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .steps-to { padding-left: 1.25rem; margin-block: calc(var(--gap) * 1.5); }
 .recovery { font-size: 1.0625rem; user-select: all; }
 
+/* An explanation by AI, and what is sent for it */
+.explain { max-width: 80ch; overflow-wrap: anywhere; }
+.explain > * + :is(p, form, details) { margin-top: calc(var(--gap) * 1.5); }
+.explain .plain b { color: var(--ink); }
+.answer { white-space: pre-wrap; margin: calc(var(--gap) * 1.5) 0 0; padding: calc(var(--gap) * 1.5); background: var(--raised); border: 1px solid var(--line); border-radius: var(--round); }
+.explain pre { font-family: var(--code); font-size: var(--size-small); background: var(--raised); border: 1px solid var(--line); border-radius: var(--round); padding: var(--gap); white-space: pre-wrap; max-height: 30rem; overflow-y: auto; }
+
 /* No issues, an error, and the login: text with room around it */
 .empty { max-width: 36rem; padding-block: calc(var(--gap) * 4); }
 .empty > * + *, .login > * + * { margin-top: calc(var(--gap) * 1.5); }
