@@ -8,14 +8,18 @@
 {{else if .TestFailed}}<div class="notice bad" role="alert">
   <p><b>The test did not work.</b> {{sentence .TestFailed}}</p>
   {{if .TestCut}}<p>A test waits only 12 seconds. A real alert gets more time, so a slow service can still work.</p>{{end}}
-  <p>Put that right, then send another test. New alerts wait until it works. But they are given up after a day, and when the service refuses them already after 5 tries, in about 3 minutes. They stay in the list of issues.{{template "given up" .}}</p>
+  <p>Put that right, then send another test. New alerts wait until it works. But they are given up after a day, in which quiet hours do not count, and when the service refuses them already after 5 tries, in about 3 minutes. They stay in the list of issues.{{template "given up" .}}</p>
 </div>
+{{else if .TestMissed}}<div class="notice bad" role="alert"><p><b>The test arrived, but not for everybody.</b> {{sentence .TestMissed}} The others have it, and it is not sent again.</p></div>
 {{else if .Tested}}<div class="notice good" role="status"><p><b>The test worked.</b> {{.Service.Title}} took the message “This is a test, nothing is wrong”. Check there that it came to the right place.</p></div>{{end}}
+{{if and .Tested (not .QuietUntil.IsZero)}}<p>Quiet hours are on until {{.QuietUntil.Format "15:04"}}. A test is sent all the same, alerts wait.</p>{{end}}
 
 {{if not (or .Tested .Saved)}}{{template "connection state" .}}{{end}}
 {{if .Service.Fields}}
 <form method="post" action="{{.Address}}/test"><button class="main">Send a test</button></form>
-<p class="plain">It sends a made-up issue now, and waits a few seconds for the answer.</p>
+<p class="plain">It sends a made-up issue now, also in quiet hours, and waits a few seconds for the answer.</p>
+
+{{template "connection rules" .}}
 
 <section class="part">
   <h2>Name and settings</h2>
@@ -33,3 +37,30 @@
   <p class="actions"><a class="button" href="{{.Address}}/remove">Remove this connection</a></p>
 </section>
 {{end}}{{end}}
+
+{{define "connection rules"}}<section class="part" id="rules">
+  <h2>What it hears of, and when</h2>
+  {{if .RulesSaved}}<div class="notice good" role="status"><p><b>It is saved.</b> This counts from now on. What waits already is still sent.</p></div>{{end}}
+  <p>{{.Hears}}</p>
+  {{with .RulesForm}}<form class="form" method="post" action="{{$.Address}}/rules#rules">
+    {{with .Problem}}<div class="notice bad" id="problem" role="alert"><p><b>Nothing was saved.</b> {{sentence .}}</p></div>{{end}}
+    <label for="news">It hears of</label>
+    <select id="news" name="news">{{template "choices" .Kinds}}</select>
+    <label for="environments">Only in these environments</label>
+    <input id="environments" name="environments" value="{{.Environments}}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="about-environments">
+    <p class="note" id="about-environments">Such as production, with commas between several. Empty means all. An issue that does not say its environment is always told, so that none is missed. Each is told when it is new: one that began in another environment is not told when it comes to these.</p>
+    <fieldset aria-describedby="about-quiet">
+      <legend>Quiet hours</legend>
+      <label for="from">From</label>
+      <input id="from" name="from" type="time" value="{{.Quiet.From}}">
+      <label for="to">To</label>
+      <input id="to" name="to" type="time" value="{{.Quiet.To}}">
+      <label for="zone">Time zone</label>
+      <select id="zone" name="zone">{{template "choices" .Zones}}</select>
+    </fieldset>
+    <p class="note" id="about-quiet">Each day, also over midnight. What happens then waits, and comes as one message afterwards. At most 1,000 alerts wait. What comes after that is never sent, only counted here. Leave both times empty for no quiet hours.</p>
+    <p class="actions"><button>Save what it hears of</button></p>
+  </form>{{end}}
+</section>{{end}}
+
+{{define "choices"}}{{range .}}<option value="{{.Value}}"{{if .Current}} selected{{end}}>{{.Label}}</option>{{end}}{{end}}

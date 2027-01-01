@@ -10,9 +10,10 @@
 //
 // What the server answers decides what happens next. 4xx is tried again. 5xx is refused, so it is tried a few times
 // only. When it takes some receivers and not others, those it takes get the mail, and the mail says who did not and why:
-// trying again would send it twice to the others, and sending nothing would let one old address silence everybody. When
-// it takes none, that is refused only if every answer was 5xx. The words of a server are never shown, as they can repeat
-// what it was told: only its numbers are.
+// trying again would send it twice to the others, and sending nothing would let one old address silence everybody. Send
+// returns an alert.PartlyError then, which names them for the page and the log. When it takes none, that is refused only
+// if every answer was 5xx. The words of a server are never shown, as they can repeat what it was told: only its numbers
+// are.
 //
 // Each Send uses only the settings it was made with. The server, the port and the encryption decide where the password
 // goes, so each is a Target: after a change of one the password has to be entered again.

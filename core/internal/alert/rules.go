@@ -1,0 +1,217 @@
+package alert
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	_ "time/tzdata" // for a server without time zones of its own
+	"unicode"
+)
+
+// Rules are what one connection hears of, and when. The zero value is all of it, at any time.
+type Rules struct {
+	News         News       `json:"news,omitzero"`
+	Environments []string   `json:"environments,omitempty"` // such as production; empty: all
+	Quiet        QuietHours `json:"quiet,omitzero"`
+}
+
+// News is which issues are told.
+type News string
+
+const (
+	AllNews  News = ""
+	NewOnly  News = "new"
+	BackOnly News = "back"
+)
+
+// QuietHours are from one time of the day to another, by the clock on the wall there. They can go over midnight. What
+// happens in them waits.
+type QuietHours struct {
+	From string `json:"from,omitzero"` // such as 22:00; empty: there are none
+	To   string `json:"to,omitzero"`
+	Zone string `json:"zone,omitzero"` // one of Zones
+}
+
+// storedRules are beside the connection and not in it, so that new rules say nothing about how sending went, and are
+// stored without its secrets.
+type storedRules struct {
+	Rules
+	Changed int64 `json:"changed"` // unix milliseconds; what waits gets a whole day from then on
+	lost    bool  // the row cannot be read
+}
+
+//go:embed zones.txt
+var zoneNames string
+
+// Zones are the time zones that can be chosen: those of zone.tab in the IANA time zone database, and UTC.
+func Zones() []string { return strings.Fields(zoneNames) }
+
+const (
+	maxEnvironments = 20
+	maxEnvironment  = 100 // bytes, as in the message format
+	clockLayout     = "15:04"
+)
+
+// SetRules changes only what a connection hears of and when. What waits already is still sent, outside of the quiet
+// hours that are set now.
+func (a *Alerts) SetRules(ctx context.Context, id string, rules Rules) error {
+	return inTransaction(ctx, a.db, func(tx *sql.Tx) error {
+		c, err := readConnection(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if rules, err = rules.checked(); err != nil {
+			return &WrongError{Err: err}
+		}
+		if secrets, err := a.secrets(c); err == nil && rules.repeat(secrets) { // these would be shown
+			return &WrongError{Hide: rules.Environments, Err: errors.New("an environment has the text of a secret in it, and everybody who can log in would see it there")}
+		}
+		return storeRules(ctx, tx, id, storedRules{Rules: rules, Changed: time.Now().UnixMilli()})
+	})
+}
+
+// checked are the rules as they are stored, or what is wrong with them.
+func (r Rules) checked() (Rules, error) {
+	if !slices.Contains([]News{AllNews, NewOnly, BackOnly}, r.News) {
+		return r, errors.New("choose which issues it hears of")
+	}
+	var environments []string
+	for _, name := range r.Environments {
+		name = strings.TrimSpace(name)
+		same := func(other string) bool { return strings.EqualFold(name, other) }
+		switch {
+		case name == "" || slices.ContainsFunc(environments, same):
+			continue
+		case len(name) > maxEnvironment:
+			return r, errors.New("the name of an environment is too long")
+		case strings.Contains(name, "://"): // put in the wrong place, and everybody would see it
+			return r, errors.New("an environment is a name such as production, and not an address")
+		case strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }):
+			return r, errors.New("the name of an environment has a character that cannot be shown")
+		}
+		environments = append(environments, name)
+	}
+	if len(environments) > maxEnvironments {
+		return r, fmt.Errorf("these are more than %d environments", maxEnvironments)
+	}
+	r.Environments = environments
+	var err error
+	r.Quiet, err = r.Quiet.checked()
+	return r, err
+}
+
+func (q QuietHours) checked() (QuietHours, error) {
+	if q.From == "" && q.To == "" {
+		return QuietHours{}, nil
+	}
+	from, wrongFrom := time.Parse(clockLayout, q.From)
+	to, wrongTo := time.Parse(clockLayout, q.To)
+	switch {
+	case q.From == "" || q.To == "":
+		return q, errors.New("quiet hours need both times: when they begin and when they end. Leave both empty for none")
+	case wrongFrom != nil || wrongTo != nil:
+		return q, errors.New("the times of the quiet hours must be from 00:00 to 23:59")
+	case from.Equal(to):
+		return q, errors.New("the quiet hours begin and end at the same time")
+	case q.Zone == "":
+		return q, errors.New("choose the time zone of the quiet hours")
+	case !slices.Contains(Zones(), q.Zone):
+		return q, errors.New("this time zone is not known")
+	}
+	return QuietHours{From: from.Format(clockLayout), To: to.Format(clockLayout), Zone: q.Zone}, nil
+}
+
+// hears says whether an issue is told. One that does not say its environment is: nobody would know that it was left out.
+func (r Rules) hears(i Issue) bool {
+	if r.News == NewOnly && i.CameBack || r.News == BackOnly && !i.CameBack {
+		return false
+	}
+	chosen := func(name string) bool {
+		return name == "" || slices.ContainsFunc(r.Environments, func(one string) bool { return strings.EqualFold(one, name) })
+	}
+	return len(r.Environments) == 0 || chosen(i.Environment) || slices.ContainsFunc(i.AlsoIn, chosen)
+}
+
+func (r Rules) repeat(secrets map[string]string) bool {
+	return slices.ContainsFunc(r.Environments, func(name string) bool {
+		for _, secret := range secrets {
+			if Repeats(name, secret) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// Sentence says it for people.
+func (r Rules) Sentence() string {
+	text := "It hears of " + map[News]string{AllNews: "new issues and of those that came back", NewOnly: "new issues only",
+		BackOnly: "issues that came back only"}[r.News]
+	if len(r.Environments) > 0 {
+		text += ", in the environment " + strings.Join(r.Environments, " or ") + " or an unknown one"
+	}
+	if r.Quiet == (QuietHours{}) {
+		return text + ", at any time."
+	}
+	return text + fmt.Sprintf(", but not from %s to %s (%s): what happens then comes as one message afterwards.", r.Quiet.From, r.Quiet.To, r.Quiet.Zone)
+}
+
+// quietTime is QuietHours to count with.
+type quietTime struct {
+	from, to int            // minutes of the day
+	zone     *time.Location // nil: there are no quiet hours
+}
+
+func (q QuietHours) time() quietTime {
+	from, wrongFrom := time.Parse(clockLayout, q.From)
+	to, wrongTo := time.Parse(clockLayout, q.To)
+	zone, wrongZone := time.LoadLocation(q.Zone)
+	if errors.Join(wrongFrom, wrongTo, wrongZone) != nil {
+		return quietTime{}
+	}
+	return quietTime{from: minuteOf(from), to: minuteOf(to), zone: zone}
+}
+
+func minuteOf(t time.Time) int { return t.Hour()*60 + t.Minute() }
+
+// at looks at the clock on the wall only. So nothing is special in a night when that is changed.
+func (q quietTime) at(t time.Time) bool {
+	if q.zone == nil {
+		return false
+	}
+	now := minuteOf(t.In(q.zone))
+	if q.from < q.to {
+		return q.from <= now && now < q.to
+	}
+	return q.from <= now || now < q.to
+}
+
+// end is when the quiet hours are over that are on now; zero when they are not on.
+func (q quietTime) end(now time.Time) time.Time {
+	if !q.at(now) {
+		return time.Time{}
+	}
+	end := now.Truncate(time.Minute).In(q.zone)
+	for q.at(end) {
+		end = end.Add(time.Minute)
+	}
+	return end
+}
+
+// before goes back from now until so much time has passed outside of the quiet hours.
+func (q quietTime) before(now time.Time, passed time.Duration) time.Time {
+	if q.zone == nil {
+		return now.Add(-passed)
+	}
+	for passed > 0 {
+		if now = now.Add(-time.Minute); !q.at(now) {
+			passed -= time.Minute
+		}
+	}
+	return now
+}

@@ -14,6 +14,25 @@
 // for 24 hours, or after 5 tries when the service refuses it. At most 1,000 issues wait; what comes after that is given
 // up at once. While there is no connection nothing is written at all. Removing a connection removes what waits for it.
 //
+// Each connection has rules: whether it hears of new issues, of those that came back or of both, from which environments,
+// and its quiet hours. One without rules hears of everything at any time, and so does one whose rules cannot be read.
+// rules.go has them. They are no language: no conditions, no "or", no priorities.
+//   - Which issues it hears of is decided when they are stored. An issue without an environment is told whatever was
+//     chosen: nobody would know that it was left out. An issue is news once, so one that began in another environment is
+//     not told when it comes to a chosen one.
+//   - Quiet hours hold back sending only. What waits is in the outbox as always, so a restart changes nothing, and it
+//     comes as one notice afterwards. The 24 hours do not run in quiet hours, and begin again when the rules are changed.
+//     The limit of 1,000 stays, and what is over it is counted as given up.
+//   - Quiet hours go by the clock on the wall of their time zone, minute by minute. So a night in which the clock
+//     changes needs no rule: it is an hour longer or shorter. The time zones are in the program (time/tzdata).
+//   - A test is sent whatever the rules say.
+//
+// Rules have a row of their own. So a change of them leaves the connection, its secrets, where it may go and how
+// sending went as they are. They are read together with the connections, in one query, and only when there is news.
+//
+// A service can take a notice for some receivers only (PartlyError). Then it counts as sent, because sending it again
+// would bring it twice to the others, and who missed it is kept and logged.
+//
 // How sending went last is kept for each connection, for people: since when it fails and why, or when it worked. The same
 // failure again is not written again. How many issues were given up is counted beside it. A change of the connection
 // forgets all of this, because it says nothing about the new settings.

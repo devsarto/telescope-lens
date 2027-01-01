@@ -253,6 +253,11 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+func isPartly(err error) bool {
+	_, partly := errors.AsType[*alert.PartlyError](err)
+	return partly
+}
+
 func TestSomeReceiversAreRefused(t *testing.T) {
 	for _, test := range []struct {
 		a, b    string
@@ -275,14 +280,15 @@ func TestSomeReceiversAreRefused(t *testing.T) {
 		server := (&standIn{encryption: none, answers: answers}).start(t)
 		err := server.channel(t, nil).Send(t.Context(), one)
 		commands, mails := server.got()
-		if len(mails) != test.mails || (err == nil) != (test.mails == 1) || errors.Is(err, alert.ErrRefused) != test.refused {
+		if len(mails) != test.mails || isPartly(err) != (test.mails == 1) || errors.Is(err, alert.ErrRefused) != test.refused {
 			t.Errorf("%v: %d mails and %v after\n%s", test, len(mails), err, commands)
 			continue
 		}
-		got := ""
-		if err != nil {
-			got = err.Error()
-		} else {
+		got := err.Error()
+		if len(mails) == 1 {
+			if _, who, _ := strings.Cut(strings.TrimSpace(test.want), "for: "); got != "the mail server did not take it for "+who {
+				t.Errorf("%v: got %s", test, got)
+			}
 			_, _, got = opened(t, mails[0])
 		}
 		if !strings.HasSuffix(got, test.want) || strings.Contains(got, "secret") {
