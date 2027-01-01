@@ -143,7 +143,7 @@ func TestClientsThatLeaveTheStatusPage(t *testing.T) {
 	var clients sync.WaitGroup
 	for client := range 8 {
 		clients.Go(func() {
-			for n := range 50 {
+			for n := range 100 {
 				conn, err := net.Dial("tcp", address)
 				if err != nil {
 					t.Error(err)
