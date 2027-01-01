@@ -28,6 +28,11 @@
 // tasks.go is the button on the page of an issue that has a task made in such as Jira. It waits as a test does, and
 // has limits as a test has. What came of it is in the database, so everybody sees it.
 //
+// explain.go is the page AI, where a provider is entered, and the button on the page of an issue that asks it for an
+// explanation. The button only begins: the page comes back at once and says that an answer is waited for. What would be sent
+// is on the page word for word, with a sign of it in the form, and nothing else is sent. The answer is text for a person, and
+// nothing is done with it. An address on the page for what a provider says would be a link that it can choose: never make one.
+//
 // backup.go is the page of the backup. What it shows comes from backup.Look, which does not ask the storage. Only the form
 // that sets one up waits, as a test of a connection does. Its answer has the recovery key, the only time it is shown, and is
 // given to the browser that sent the form or to nobody. No secret that was typed goes back, in whatever field it was.

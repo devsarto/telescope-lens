@@ -34,6 +34,8 @@ type issuePage struct {
 	Server       *work // for an error in a browser: the request of the same trace that says most about it
 	Tasks        []issueTask
 	TaskLater    bool // there were too many tries just now
+	Queries      []event.Query
+	Explain      explainPart
 }
 
 // showIssue is /issues/<id>, and with ?error=<id> an older error of it.
@@ -69,6 +71,9 @@ func (w *Web) showIssue(r *http.Request) (view, error) {
 				return view{}, err
 			}
 		}
+	}
+	if p.Explain, err = w.explainPart(r.Context(), &p); err != nil {
+		return view{}, err
 	}
 	return view{Template: "issue.html", Title: splitClass(p.Issue.Class).End, Section: issuesPath, Data: p}, nil
 }
@@ -153,6 +158,7 @@ func (w *Web) addWork(ctx context.Context, p *issuePage) error {
 		p.Own.Facts = facts(event.Event{Kind: o.Kind, Path: o.Path, User: o.User, App: o.App})
 		p.Own.Activity = newActivity("query-", o.Errors, o.Queries, o.Timeline, o.DetailsDropped, firstError(o.Errors))
 		p.Own.Activity.NeedsNoQueries = true
+		p.Queries = o.Queries
 		return nil
 	}
 	e, err := w.message(ctx, o.MessageID)
@@ -164,7 +170,7 @@ func (w *Web) addWork(ctx context.Context, p *issuePage) error {
 	if err != nil {
 		return err
 	}
-	p.Own = newWork("query-", e, firstError(o.Errors))
+	p.Own, p.Queries = newWork("query-", e, firstError(o.Errors)), e.Queries
 	p.Own.Facts[0].Link = p.Own.Page
 	return nil
 }

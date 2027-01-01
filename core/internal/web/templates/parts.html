@@ -166,3 +166,32 @@
 {{end}}{{end}}
 
 {{define "given up"}}{{if eq .GivenUp 1}} 1 alert was given up since this was added or changed, and is not sent any more.{{else if .GivenUp}} {{.GivenUp}} alerts were given up since this was added or changed, and are not sent any more.{{end}}{{end}}
+
+{{define "tokens"}}{{if or .In .Out}} It used {{number .In}} tokens for the question and {{number .Out}} for the answer.{{end}}{{end}}
+
+{{/* The answer of a model is hostile text: it is shown as text, and never as a link. */}}
+{{define "explain"}}{{$issue := .Issue.ID}}{{with .Explain}}{{if or .Settings.IsSet .Text .Failed}}<section class="explain part" aria-labelledby="explain">
+  <h2 id="explain">Explanation by AI</h2>
+  {{with .NotSent}}<div class="notice bad" role="alert"><p><b>Nothing was sent.</b> {{sentence .}}</p></div>{{end}}
+  {{if not .Asking.IsZero}}<p role="status"><b>{{.AskingTo}} was asked at {{clock .Asking}}.</b> This page does not wait for the answer, which can take a minute or two. <a href="/issues/{{$issue}}">Look again</a></p>
+  {{else if .Failed}}<div class="notice bad"><p><b>There is no {{if .Text}}new {{end}}answer.</b> {{sentence .Failed}} That was {{template "when" .FailedAt}}.</p></div>{{end}}
+  {{if .Text}}
+  <p class="plain">A model wrote this, and <b>it can be wrong</b>. Text in an error can also lead it astray, so check what it says before you do it, above all a command or an address.</p>
+  <blockquote class="answer" dir="auto">{{.Text}}</blockquote>
+  {{if .Cut}}<p>The answer came to its limit, so the end is missing.</p>{{end}}
+  <p class="plain">By <bdi>{{.Model}}</bdi> at {{.To}}, asked {{template "when" .Asked}}{{if not .Error.IsZero}}, about the error of {{exact .Error}}{{end}}.{{template "tokens" .}}</p>
+  {{if .HasNewer}}<p>It happened again since then.</p>{{else if .IsOther}}<p>Another provider or model is set now.</p>{{end}}
+  {{end}}
+  {{if .Settings.Problem}}<p><b class="wrong">No explanation can be asked for.</b> {{sentence .Settings.Problem}} You can do that <a href="/ai">on the page AI</a>.</p>{{end}}
+  {{if .Question.Text}}
+  <form method="post" action="/issues/{{$issue}}/explain"><input type="hidden" name="sign" value="{{.Sign}}">{{if .ErrorID}}<input type="hidden" name="error" value="{{.ErrorID}}">{{end}}<button>{{if .Text}}Explain it again{{else}}Explain{{end}}</button></form>
+  <p class="plain">The button sends the text below to <b>{{.Settings.To}}</b>, for the model <bdi>{{.Settings.Model}}</bdi>. It can cost money there. Nothing is sent before you press it.</p>
+  <p><b>Look at the text before you press it.</b> Lens takes out the id of the user when it has 3 characters or more, the path, IP and e-mail addresses, and what looks like a password, a key or the number of a card. It cannot know everything: the name of a person, a telephone number, a bank account (IBAN), a part of a path or another value stays when an error message or a line of source has it.</p>
+  <details{{if or (not .Settings.Used) .NotSent}} open{{end}}><summary>What is sent, word for word</summary>
+    <h3>What the model is told to do</h3>
+    <pre tabindex="0">{{.Question.Instruction}}</pre>
+    <h3>About this error</h3>
+    <pre tabindex="0">{{.Question.Text}}</pre>
+  </details>
+  {{end}}
+</section>{{end}}{{end}}{{end}}

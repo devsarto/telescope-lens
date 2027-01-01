@@ -15,6 +15,9 @@
   such as production. When a mail server refuses one of several receivers, Lens says which one.
 - A button on the page of an issue creates a task in Jira Cloud or ClickUp, once for each issue, and a link to the task
   takes its place.
+- A button on the page of an issue asks a provider of AI for an explanation: Anthropic, OpenAI, or another that speaks as OpenAI
+  does, such as Ollama on your own server. It is off until you enter one on the page "AI" or with `lensd ai set`, nothing is
+  sent by itself, and the page shows what is sent.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and

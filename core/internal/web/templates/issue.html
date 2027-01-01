@@ -15,6 +15,7 @@
   <div><dt>First seen</dt><dd>{{template "when" .Issue.FirstSeen}}</dd></div>
 </dl>
 {{if .Tasks}}{{template "tasks" .}}{{end}}
+{{template "explain" .}}
 
 {{if .Error}}
 <nav class="which" aria-label="The errors of this issue">
