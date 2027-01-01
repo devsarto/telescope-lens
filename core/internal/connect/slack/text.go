@@ -14,11 +14,15 @@ const (
 	maxListed = 120 // the title, when there are several issues
 	maxPlace  = 100
 	maxShort  = 40
+	maxReason = 500
 )
 
 func text(n alert.Notice) string {
 	if n.Summary != nil {
 		return summary(n)
+	}
+	if n.Message != nil {
+		return message(*n.Message)
 	}
 	if len(n.Issues) == 1 && n.More == 0 {
 		return single(n.Issues[0])
@@ -37,6 +41,14 @@ func text(n alert.Notice) string {
 		lines = append(lines, fmt.Sprintf("and %d more", n.More)+link(": ", n.Link, "open all"))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func message(m alert.Message) string {
+	text := "*" + m.Title + "*\n" + m.Text
+	if m.Reason != "" {
+		text += "\nReason: " + connect.Code(m.Reason, maxReason)
+	}
+	return text + link("\n", m.Link, "Open it in Lens")
 }
 
 func summary(n alert.Notice) string {

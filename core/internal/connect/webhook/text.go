@@ -10,14 +10,24 @@ import (
 
 // How many characters of each are in the text.
 const (
-	maxTitle = 200
-	maxPlace = 100
-	maxShort = 40
+	maxTitle  = 200
+	maxPlace  = 100
+	maxShort  = 40
+	maxReason = 500
 )
 
 // text has one line for each issue.
 func text(n alert.Notice) string {
 	var lines []string
+	if m := n.Message; m != nil {
+		lines = append(lines, m.Title+". "+m.Text)
+		if m.Reason != "" {
+			lines = append(lines, "Reason: "+connect.Code(m.Reason, maxReason))
+		}
+		if m.Link != "" {
+			lines = append(lines, m.Link)
+		}
+	}
 	if n.Summary != nil {
 		lines = append(lines, connect.Numbers(*n.Summary), connect.Since(n))
 	}

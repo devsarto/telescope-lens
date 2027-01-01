@@ -59,6 +59,18 @@ type Notice struct {
 	More    int      // how many there are besides Issues
 	Link    string   // to all issues on the dashboard; empty when nobody has said where that is
 	Summary *Summary // the numbers of a day; nil for news
+	Message *Message // it comes alone, without issues; nil for everything else
+}
+
+// Message is about Lens itself and not about an issue, such as that no backup was made.
+type Message struct {
+	About  string `json:"about"`           // the page of the dashboard, such as backup; one about each waits at most
+	Good   bool   `json:"good"`            // what was wrong before is over
+	Again  bool   `json:"-"`               // it was told before, and goes on
+	Title  string `json:"title"`           // in our own words, as Text is
+	Reason string `json:"reason,omitzero"` // can have words from somewhere else
+	Text   string `json:"text"`
+	Link   string `json:"link,omitzero"` // set when it is sent
 }
 
 // Issue is how an issue was when it appeared, came back or reached another environment. Fields without a value are not
@@ -152,6 +164,22 @@ func (a *Alerts) noteFor(ctx context.Context, tx *sql.Tx, c stored, issues []Iss
 		return err
 	}
 	return countGivenUp(tx, over)
+}
+
+// Tell writes a message to the outbox of each connection that hears of issues, whatever its rules choose. Only its quiet
+// hours hold it back.
+func (a *Alerts) Tell(ctx context.Context, tx *sql.Tx, m Message) error {
+	connections, _, err := a.told(ctx, tx)
+	if err != nil {
+		return err
+	}
+	m.Reason = shorten(m.Reason, maxMessage)
+	for _, c := range connections {
+		if err := putMessage(ctx, tx, c.ID, note{Since: time.Now().UnixMilli(), Message: &m, Heard: m.Again || m.Good}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // link is a page below the list of issues, or the list itself.

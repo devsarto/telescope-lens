@@ -76,6 +76,7 @@ type notice struct {
 	} `json:"issues"`
 	More    int           `json:"more"`
 	Summary alert.Summary `json:"summary"`
+	Message alert.Message `json:"message"`
 }
 
 // hook is a server that takes notices. answer comes after one was read, and can be nil.
