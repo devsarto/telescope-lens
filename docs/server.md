@@ -304,8 +304,9 @@ page:
 - New issues, those that came back, or both.
 - The environments, such as `production`. Empty means all. An issue that does not say its environment is always told.
   One that began on `staging` is told when it happens on `production` for the first time, and the alert says since when it
-  is known. Lens notes the environments of an issue since version 2 of its database. It does not know them for older
-  issues, so it never says of these that they reached `production`.
+  is known. The same is so for one that was resolved and came back on `staging` first: it is told as one that came back
+  when it reaches `production`. Lens notes the environments of an issue since version 2 of its database. It does not know
+  them for older issues, so it says of these that they reached `production` only after they were resolved and came back.
 - Quiet hours, such as from 22:00 to 08:00, in a time zone that you choose. What happens then waits, and comes as one
   message afterwards. At most 1,000 alerts wait for each connection; what comes after that is not sent, and the page says
   how many those were. A test is sent in quiet hours too.

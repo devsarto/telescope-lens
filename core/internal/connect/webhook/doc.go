@@ -5,7 +5,8 @@
 //	  "count": 1, "link": "https://lens.example.com/issues/7"}], "more": 37}
 //
 // An issue that is known and happened for the first time in an environment that the connection chose also has
-// "reached": true. first_seen says since when it is known.
+// "reached": true. first_seen says since when it is known. With "came_back": true too, it was resolved, came back in another
+// environment, and has now reached this one.
 //
 // What is not known is left out. text says the same for people, in the way that Slack and many chats like it take it
 // from an incoming webhook. Text from an application is shown as code in it: a name or link in there must not ping

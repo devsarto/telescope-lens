@@ -136,7 +136,9 @@ func (q QuietHours) checked() (QuietHours, error) {
 
 // heard is an issue as it is told, with an environment that was chosen, or false when it is not told.
 func (r Rules) heard(i Issue) (Issue, bool) {
-	isNew := !i.CameBack && len(i.Before) == 0
+	if r.News == NewOnly && i.CameBack || r.News == BackOnly && !i.CameBack {
+		return i, false
+	}
 	if len(r.Environments) > 0 {
 		at, ok := r.chosenOf(append([]Seen{{i.Environment, i.Release}}, i.AlsoIn...))
 		if !ok {
@@ -145,7 +147,7 @@ func (r Rules) heard(i Issue) (Issue, bool) {
 		i.Environment, i.Release = at.Environment, at.Release
 		i.Reached = len(i.Before) > 0 && !slices.ContainsFunc(i.Before, r.chose)
 	}
-	return i, r.News != BackOnly && (isNew || i.Reached) || r.News != NewOnly && i.CameBack
+	return i, i.Reached || len(i.Before) == 0
 }
 
 // chose is true for an error that does not say its environment: nobody would know that it was left out.

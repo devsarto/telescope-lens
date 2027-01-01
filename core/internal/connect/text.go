@@ -55,14 +55,13 @@ func Reached(i alert.Issue, environment string) string {
 	if i.Environment == "" {
 		environment = "an unknown environment"
 	}
+	if i.CameBack {
+		return "An issue that was resolved came back, and has now reached " + environment
+	}
 	return "A known issue has reached " + environment
 }
 
 // Known says since when it is known.
 func Known(i alert.Issue) string {
-	text := "known since " + moment(i.FirstSeen)
-	if i.CameBack {
-		text += " and was resolved"
-	}
-	return text
+	return "known since " + moment(i.FirstSeen)
 }

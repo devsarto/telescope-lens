@@ -151,7 +151,7 @@ func TestTellsOfAnotherEnvironmentOnce(t *testing.T) {
 	if err := i.Resolve(t.Context(), 1, time.UnixMilli(start+at)); err != nil {
 		t.Fatal(err)
 	}
-	happens(`qa after ["staging" "production" ""] back=true`, "qa")
+	happens(`qa after [] back=true`, "qa")
 
 	// Nobody has noted it for an issue from before, and a damaged row must not stop storing.
 	for _, row := range []any{nil, "{"} {
@@ -159,6 +159,111 @@ func TestTellsOfAnotherEnvironmentOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		happens("", "elsewhere", "production")
+	}
+}
+
+// What was resolved and comes back is news once in each environment, as a new one is.
+func TestTellsWhereAnIssueComesBack(t *testing.T) {
+	type step struct {
+		what string
+		do   func(i *Issues) error
+		in   []string // where it happens then, or "late " and where: it began before the issue was resolved
+		want string
+	}
+	resolve := func(i *Issues) error { return i.Resolve(t.Context(), 1, time.UnixMilli(start+1000)) }
+	reopen := func(i *Issues) error { return i.Reopen(t.Context(), 1) }
+	old := func(i *Issues) error { // from before the environments were noted
+		_, err := i.db.Exec("UPDATE issues SET environments = NULL")
+		return err
+	}
+	mixed := func(i *Issues) error { _, err := i.db.Exec("UPDATE issues SET mixed = 1"); return err }
+	for name, steps := range map[string][]step{
+		"on staging first": {
+			{what: "new", in: []string{"production"}, want: "production after [] back=false"},
+			{what: "back", do: resolve, in: []string{"staging"}, want: "staging after [] back=true"},
+			{what: "again", in: []string{"staging"}},
+			{what: "reached", in: []string{"production"}, want: `production after ["staging"] back=true`},
+			{what: "once", in: []string{"production", "staging"}},
+		},
+		"on production itself": {
+			{what: "new", in: []string{"staging"}, want: "staging after [] back=false"},
+			{what: "back", do: resolve, in: []string{"production"}, want: "production after [] back=true"},
+			{what: "once", in: []string{"production"}},
+			{what: "on staging too", in: []string{"staging"}, want: `staging after ["production"] back=true`},
+			{what: "and no more", in: []string{"production", "staging"}},
+		},
+		"late ones": {
+			{what: "new", in: []string{"staging"}, want: "staging after [] back=false"},
+			{what: "late while it is resolved", do: resolve, in: []string{"late production"}},
+			{what: "late beside one that opens it", in: []string{"late production", "staging"}, want: "staging after [] back=true"},
+			{what: "late when it is open again", in: []string{"late production"}},
+			{what: "late beside one that is known", in: []string{"late production", "staging"}},
+			{what: "late beside one that reaches another", in: []string{"late production", "qa"}, want: `qa after ["staging"] back=true`},
+			{what: "not late", in: []string{"production"}, want: `production after ["staging" "qa"] back=true`},
+		},
+		"from before the upgrade": {
+			{what: "new", in: []string{"staging"}, want: "staging after [] back=false"},
+			{what: "nobody knows where it was", do: old, in: []string{"production"}},
+			{what: "back", do: resolve, in: []string{"staging"}, want: "staging after [] back=true"},
+			{what: "reached", in: []string{"production"}, want: `production after ["staging"] back=true`},
+		},
+		"already back before the upgrade": {
+			{what: "new", in: []string{"staging"}, want: "staging after [] back=false"},
+			{what: "back", do: resolve, in: []string{"staging"}, want: "staging after [] back=true"},
+			{what: "nobody knows where it was", do: old, in: []string{"production"}},
+		},
+		"mixed": {
+			{what: "new", in: []string{"production"}, want: "production after [] back=false"},
+			{what: "back", do: func(i *Issues) error { return errors.Join(mixed(i), resolve(i)) }, in: []string{"staging"}, want: "staging after [] back=true"},
+			{what: "reached", in: []string{"production"}, want: `production after ["staging"] back=true`},
+		},
+		"opened by a person": {
+			{what: "new", in: []string{"staging"}, want: "staging after [] back=false"},
+			{what: "known", do: func(i *Issues) error { return errors.Join(resolve(i), reopen(i)) }, in: []string{"staging"}},
+			{what: "reached", in: []string{"production"}, want: `production after ["staging"] back=false`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			i, _ := setUp(t)
+			var told []string
+			i.tell = func(_ context.Context, _ *sql.Tx, news []News) error {
+				for _, n := range news {
+					told = append(told, fmt.Sprintf("%s after %q back=%v", n.App.Environment, n.Before, n.CameBack))
+					if len(n.AlsoIn) > 0 {
+						told = append(told, fmt.Sprint("also in ", n.AlsoIn))
+					}
+				}
+				return nil
+			}
+			at := int64(2000)
+			for _, s := range steps {
+				if s.do != nil {
+					if err := s.do(i); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var batch []event.Event
+				for _, where := range s.in {
+					at++
+					began := at
+					if s.what == "new" {
+						began -= 1900
+					}
+					where, late := strings.CutPrefix(where, "late ")
+					if late {
+						began -= 1500
+					}
+					e := failure(began, "one")
+					e.App.Environment = where
+					batch = append(batch, e)
+				}
+				told = nil
+				process(t, i, batch...)
+				if got := strings.Join(told, ", "); got != s.want {
+					t.Errorf("%s: got %s, want %s", s.what, got, s.want)
+				}
+			}
+		})
 	}
 }
 

@@ -70,14 +70,14 @@ type Issue struct {
 	Environment string    `json:"environment,omitzero"`
 	Release     string    `json:"release,omitzero"`
 	CameBack    bool      `json:"came_back"`        // it was resolved
-	Reached     bool      `json:"reached,omitzero"` // it is known, and new in the environments that the connection chose
+	Reached     bool      `json:"reached,omitzero"` // it was new or came back elsewhere, and now reached an environment that the connection chose
 	FirstSeen   time.Time `json:"first_seen"`
 	Count       int64     `json:"count"`
 	Link        string    `json:"link,omitzero"` // set when it is sent, so that what waits gets the address of today
 
 	// These are only for the rules.
 	AlsoIn []Seen   `json:"-"` // where else it happened at the same moment, the newest first
-	Before []string `json:"-"` // the environments it was known from, when this one or one of AlsoIn is another
+	Before []string `json:"-"` // where it happened since it was new or came back, when this one or one of AlsoIn is another
 }
 
 // Seen is an environment in which an issue happened, and the release there.

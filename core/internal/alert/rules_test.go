@@ -90,8 +90,11 @@ func TestAKnownIssueReachesAnEnvironment(t *testing.T) {
 		{"nobody knows where it is now", Rules{Environments: []string{"production"}}, unknown, "reached "},
 		{"new ones only", Rules{News: NewOnly, Environments: []string{"production"}}, from("staging"), "reached production"},
 		{"those that came back only", Rules{News: BackOnly, Environments: []string{"production"}}, from("staging"), "nothing"},
-		{"it came back too", Rules{News: NewOnly, Environments: []string{"production"}}, back, "reached production"},
-		{"it came back, for all environments", Rules{}, back, "told of production"},
+		{"it came back elsewhere", Rules{Environments: []string{"production"}}, back, "reached production"},
+		{"it came back elsewhere, new ones only", Rules{News: NewOnly, Environments: []string{"production"}}, back, "nothing"},
+		{"it came back elsewhere, those only", Rules{News: BackOnly, Environments: []string{"production"}}, back, "reached production"},
+		{"it came back elsewhere, all environments", Rules{}, back, "nothing"},
+		{"it came back in another chosen one", Rules{Environments: []string{"production", "staging"}}, back, "nothing"},
 	} {
 		got := "nothing"
 		if heard, ok := test.rules.heard(test.issue); ok {

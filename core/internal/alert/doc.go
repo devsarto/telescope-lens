@@ -23,7 +23,10 @@
 //   - One that is known is told as Reached when it happens for the first time in a chosen environment, and never happened
 //     in another chosen one or in an unknown one: then it was told as new. So each connection hears of it once. It counts
 //     as new for a connection that hears of new issues only. What is chosen later does not bring up issues of before.
-//   - An issue from before its environments were noted (see issue) is never told as Reached.
+//   - When it was resolved and comes back, this begins again: it is told as one that came back, in the first chosen
+//     environment it reaches. So a connection that hears of new issues only is not told, also when it never happened there.
+//   - An issue from before its environments were noted (see issue) is told as Reached only after it was resolved and came
+//     back.
 //   - Quiet hours hold back sending only. What waits is in the outbox as always, so a restart changes nothing, and it
 //     comes as one notice afterwards. The 24 hours do not run in quiet hours, and begin again when the rules are changed.
 //     The limit of 1,000 stays, and what is over it is counted as given up.

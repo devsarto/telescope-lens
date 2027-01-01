@@ -64,15 +64,15 @@ type Occurrence struct {
 	DetailsDropped bool `json:"details_dropped"`
 }
 
-// News is an issue that is new, was resolved and came back, or is known and happened in an environment for the first
-// time. A mixed one comes back too, though not as a regression: nobody is looking at it any more.
+// News is an issue that is new, was resolved and came back, or happened in an environment for the first time since one of
+// these. A mixed one comes back too, though not as a regression: nobody is looking at it any more.
 type News struct {
 	Issue    Issue
-	CameBack bool
+	CameBack bool        // now, or before it happened in this environment
 	App      event.App   // where its newest error happened
 	AlsoIn   []event.App // the newest in each other environment of this batch
-	// Before is the environments it was known from, when this batch has another one. An empty name is one that an error
-	// did not say. For an issue from before this was noted it is always nil.
+	// Before is where it happened since it was new or came back, when this batch has another environment. Empty when it is
+	// new or comes back now. An empty name is one that an error did not say.
 	Before []string
 }
 
@@ -99,9 +99,9 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 			return err
 		}
 		isNew := saved.Count == int64(len(g.happenings))
-		if isNew || saved.cameBack || saved.before != nil {
-			apps := g.apps()
-			news = append(news, News{Issue: saved.Issue, CameBack: saved.cameBack, App: apps[0], AlsoIn: apps[1:], Before: saved.before})
+		if isNew || saved.cameBack || len(saved.before) > 0 {
+			apps := appsOf(g.after(saved.resolved))
+			news = append(news, News{Issue: saved.Issue, CameBack: saved.resolved > 0, App: apps[0], AlsoIn: apps[1:], Before: saved.before})
 		}
 		for _, h := range g.newest() {
 			if err := insertOccurrence(ctx, tx, saved.ID, h); err != nil {
@@ -209,10 +209,20 @@ func (g *issueGroup) stayWithinLimit(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// apps is the newest in each environment, the newest of all first.
-func (g *issueGroup) apps() (apps []event.App) {
+// after leaves out what began before the issue was last resolved and arrives late: that opens nothing, and says nothing
+// about where it happens now. 0 is for one that was not resolved.
+func (g *issueGroup) after(resolved int64) []happening {
+	n := slices.IndexFunc(g.happenings, func(h happening) bool { return resolved == 0 || h.in.Time > resolved })
+	if n < 0 {
+		return nil
+	}
+	return g.happenings[n:]
+}
+
+// appsOf is the newest in each environment, the newest of all first.
+func appsOf(list []happening) (apps []event.App) {
 	var names []string
-	for _, h := range slices.Backward(g.happenings) {
+	for _, h := range slices.Backward(list) {
 		if name := h.in.App.Environment; !hasName(names, name) {
 			names, apps = append(names, name), append(apps, h.in.App)
 		}
@@ -220,9 +230,9 @@ func (g *issueGroup) apps() (apps []event.App) {
 	return apps
 }
 
-// withEnvironments adds those of this batch to the names, as long as there is room.
-func (g *issueGroup) withEnvironments(names []string) []string {
-	for _, h := range g.happenings {
+// withEnvironments adds those of the list to the names, as long as there is room.
+func withEnvironments(names []string, list []happening) []string {
+	for _, h := range list {
 		if name := h.in.App.Environment; len(names) < maxEnvironments && !hasName(names, name) {
 			names = append(names, name)
 		}

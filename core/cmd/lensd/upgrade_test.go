@@ -21,6 +21,7 @@ func errorIn(n int, class, environment string) string {
 }
 
 // On the day of the upgrade everybody would be told of all issues as new on production, if Lens guessed where they happened.
+// One that was resolved and comes back is like any other from then on.
 func TestAnUpgradeTellsNothingOfOldIssues(t *testing.T) {
 	t.Parallel()
 	p, h := newPlace(t), &hook{}
@@ -40,7 +41,7 @@ func TestAnUpgradeTellsNothingOfOldIssues(t *testing.T) {
 
 	stored := l.page(t)["stored"].(float64)
 	for n, e := range []struct{ class, environment string }{
-		{"WasOnBoth", "production"}, {"WasOnStaging", "production"}, {"WasUnknown", "production"}, {"WasResolved", "production"},
+		{"WasOnBoth", "production"}, {"WasOnStaging", "production"}, {"WasUnknown", "production"}, {"WasResolved", "staging"}, {"WasResolved", "production"},
 		{"Fresh", "staging"}, {"Fresh", "production"}, {"Fresh", "production"},
 	} {
 		if err := p.put(inboxFile, "\n"+errorIn(n, e.class, e.environment)+"\n"); err != nil {
@@ -55,7 +56,7 @@ func TestAnUpgradeTellsNothingOfOldIssues(t *testing.T) {
 	if len(got) != 1 || len(got[0].Issues) != 2 {
 		t.Fatalf("got %+v", got)
 	}
-	if old := got[0].Issues[0]; old.Class != "WasResolved" || !old.CameBack || old.Reached {
+	if old := got[0].Issues[0]; old.Class != "WasResolved" || old.Environment != "production" || !old.CameBack || !old.Reached {
 		t.Errorf("got %+v", old)
 	}
 	if fresh := got[0].Issues[1]; fresh.Class != "Fresh" || fresh.Environment != "production" || fresh.CameBack || !fresh.Reached {

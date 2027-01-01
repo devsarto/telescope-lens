@@ -58,7 +58,7 @@ func TestWhatIsSent(t *testing.T) {
 		"*A known issue has reached `production`*\n`Declined: no card`\nin `app/Pay.php:12`, on `production`, release `1.4.2`, known since 1 Dec 2026, 10:00 UTC, once\n<https://lens.test/issues/7|Open it in Lens>": {Issues: []alert.Issue{reached}},
 		"*2 issues are new, came back or reached another environment*\n" +
 			"• New: `Declined: no card`, in `app/Pay.php:12`, on `production`, release `1.4.2`, once\n" +
-			"• A known issue has reached an unknown environment: `TypeError`, known since 1 Dec 2026, 10:00 UTC and was resolved, 41 times, <https://lens.test/issues/8|open>": {Issues: []alert.Issue{bare, nowhere}},
+			"• An issue that was resolved came back, and has now reached an unknown environment: `TypeError`, known since 1 Dec 2026, 10:00 UTC, 41 times, <https://lens.test/issues/8|open>": {Issues: []alert.Issue{bare, nowhere}},
 	} {
 		var got map[string]any
 		if err := standIn(t, 200, "ok", &got).Send(t.Context(), n); err != nil {

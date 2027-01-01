@@ -52,7 +52,7 @@
     <select id="news" name="news">{{template "choices" .Kinds}}</select>
     <label for="environments">Only in these environments</label>
     <input id="environments" name="environments" value="{{.Environments}}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="about-environments">
-    <p class="note" id="about-environments">Such as production, with commas between several. Empty means all. An issue that does not say its environment is always told, so that none is missed. One that began in another environment is told when it comes to one of these for the first time.</p>
+    <p class="note" id="about-environments">Such as production, with commas between several. Empty means all. An issue that does not say its environment is always told, so that none is missed. One that began or came back in another environment is told when it comes to one of these.</p>
     <fieldset aria-describedby="about-quiet">
       <legend>Quiet hours</legend>
       <label for="from">From</label>

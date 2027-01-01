@@ -20,8 +20,8 @@ var ErrNotFound = errors.New("no such issue")
 const issueColumns = "id, mixed, class, message, place, status, regressed, count, first_seen, last_seen"
 
 // openAgain is for an error that began after the issue was resolved: messages can arrive late. A mixed issue has not
-// regressed then: it can be another error.
-const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed
+// regressed then: it can be another error. Its environments begin again, so that it is news in each of them once more.
+const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, environments = '[]'
 	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ?`
 
 // In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer. The
@@ -34,7 +34,7 @@ const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, messag
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
 		first_seen = min(first_seen, excluded.first_seen),
 		last_seen  = max(last_seen, excluded.last_seen)
-	RETURNING ` + issueColumns + ", environments"
+	RETURNING ` + issueColumns + ", environments, coalesce(resolved_at, 0)"
 
 // selectRoom is true when the issue is there already, or can be added.
 const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
@@ -51,6 +51,7 @@ func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error
 type saved struct {
 	Issue
 	cameBack bool     // it was resolved until now
+	resolved int64    // when that was the last time, in unix milliseconds; 0: never, or a person took it back
 	before   []string // see News
 }
 
@@ -66,29 +67,29 @@ func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 		return s, err
 	}
 	s.cameBack = opened > 0
-	these, err := json.Marshal(g.withEnvironments(nil))
+	these, err := json.Marshal(withEnvironments(nil, g.happenings))
 	if err != nil {
 		return s, fmt.Errorf("write the environments of message %s as JSON: %w", last.in.ID, err)
 	}
 	row := tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
 		len(g.happenings), g.first().in.Time, last.in.Time, string(these))
 	var noted sql.NullString
-	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted)...) })
+	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted, &s.resolved)...) })
 	if err != nil {
 		return s, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
 	}
 	if noted.Valid && noted.String != string(these) {
-		s.before, err = noteEnvironments(ctx, tx, s.ID, noted.String, g)
+		s.before, err = noteEnvironments(ctx, tx, s.ID, noted.String, g.after(s.resolved))
 	}
 	return s, err
 }
 
-// noteEnvironments adds those of the batch to the noted ones of an issue, and returns what was noted when one is added.
-func noteEnvironments(ctx context.Context, tx *sql.Tx, issue int64, noted string, g *issueGroup) (before []string, err error) {
+// noteEnvironments adds those of the list to the noted ones of an issue, and returns what was noted when one is added.
+func noteEnvironments(ctx context.Context, tx *sql.Tx, issue int64, noted string, list []happening) (before []string, err error) {
 	if json.Unmarshal([]byte(noted), &before) != nil {
 		return nil, nil // damaged, so as for one that has none: it must not stop an error from being stored
 	}
-	all := g.withEnvironments(slices.Clone(before))
+	all := withEnvironments(slices.Clone(before), list)
 	if len(all) == len(before) {
 		return nil, nil
 	}
@@ -339,9 +340,9 @@ func (i *Issues) Resolve(ctx context.Context, id int64, at time.Time) error {
 	return i.change(ctx, id, "UPDATE issues SET status = 'resolved', resolved_at = ?, regressed = 0 WHERE id = ?", at.UnixMilli(), id)
 }
 
-// Reopen takes that back. It has not regressed: nothing happened again.
+// Reopen takes that back, as if it was never resolved. It has not regressed: nothing happened again.
 func (i *Issues) Reopen(ctx context.Context, id int64) error {
-	return i.change(ctx, id, "UPDATE issues SET status = 'open' WHERE id = ?", id)
+	return i.change(ctx, id, "UPDATE issues SET status = 'open', resolved_at = NULL WHERE id = ?", id)
 }
 
 func (i *Issues) change(ctx context.Context, id int64, update string, values ...any) error {

@@ -53,7 +53,8 @@ var steps = []string{
 		value ANY  NOT NULL -- a number, or JSON as text
 	) STRICT, WITHOUT ROWID;`,
 
-	// The environments an issue has happened in, as a JSON list. NULL for the issues that are there already: nobody has
-	// noted it for them, and to read it from their errors would take long, and most of those are deleted.
+	// The environments an issue has happened in since it was new or came back, as a JSON list. NULL for the issues that are
+	// there already, until they come back: nobody has noted it for them, and to read it from their errors would take long,
+	// and most of those are deleted.
 	`ALTER TABLE issues ADD COLUMN environments TEXT`,
 }
