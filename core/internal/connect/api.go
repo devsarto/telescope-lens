@@ -3,10 +3,12 @@ package connect
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptrace"
 	"strconv"
@@ -17,8 +19,10 @@ import (
 )
 
 const (
-	maxAnswer = 4 << 20 // bytes: a hundred tasks with their texts
-	maxWords  = 300     // characters of what a service says
+	maxAnswer  = 3 << 20  // bytes: a hundred tasks of 30 KB. Many come at once, and one can take five times its size
+	maxRefusal = 64 << 10 // bytes of an answer that is no success
+	maxWords   = 300      // characters of what a service says
+	maxPause   = 3600     // seconds that are said as they are
 )
 
 // API is a service that is asked with a login. Its answers are read, and can be shown in part: see Words.
@@ -85,14 +89,20 @@ func (a API) Ask(ctx context.Context, method, path string, what, into any) error
 		return err
 	}
 	defer answer.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(answer.Body, maxAnswer+1))
 	if answer.StatusCode/100 != 2 {
+		data, _ := io.ReadAll(io.LimitReader(answer.Body, maxRefusal)) // one that is cut off has no words
 		return a.refusal(answer, data)
 	}
-	if err != nil || len(data) > maxAnswer || json.Unmarshal(data, into) != nil { // the cause could repeat anything
+	if ReadJSON(io.LimitReader(answer.Body, maxAnswer), into) != nil { // the cause could repeat anything
 		return fmt.Errorf("the answer of %s was cut off, or is not one that Lens can read", a.Who)
 	}
 	return nil
+}
+
+// ReadJSON keeps only what is asked for, and not the whole answer. It takes half an emoji too, which is what a service
+// can make of a long text: one such text must not make a hundred tasks unreadable.
+func ReadJSON(from io.Reader, into any) error {
+	return json.UnmarshalRead(from, into, jsontext.AllowInvalidUTF8(true))
 }
 
 func (a API) refusal(answer *http.Response, data []byte) error {
@@ -115,18 +125,23 @@ func (a API) refusal(answer *http.Response, data []byte) error {
 }
 
 func pauseOf(answer *http.Response) string {
-	if seconds, err := strconv.Atoi(answer.Header.Get("Retry-After")); err == nil && seconds > 0 {
-		return fmt.Sprintf("%d seconds", seconds)
+	seconds, err := strconv.Atoi(answer.Header.Get("Retry-After"))
+	switch {
+	case seconds > maxPause: // also when it is too large for a number
+		return "more than an hour"
+	case err != nil || seconds <= 0:
+		return "a minute"
 	}
-	return "a minute"
+	return fmt.Sprintf("%d seconds", seconds)
 }
 
+// words looks for a secret in all of it before it is cut: a part of one is too much too.
 func (a API) words(data []byte) string {
-	words := Line(a.Words(data), maxWords)
+	words := Line(a.Words(data), math.MaxInt)
 	for _, secret := range append(a.Secrets, a.Login) {
 		if secret != "" && strings.Contains(strings.ToLower(words), strings.ToLower(secret)) {
 			return ""
 		}
 	}
-	return words
+	return Line(words, maxWords)
 }

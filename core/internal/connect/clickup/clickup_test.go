@@ -106,10 +106,10 @@ func TestMake(t *testing.T) {
 
 func TestCheck(t *testing.T) {
 	for want, change := range map[string]func(*standIn, *clickUp){
-		"":                            func(*standIn, *clickUp) {},
-		"does not accept the API tok": func(_ *standIn, c *clickUp) { c.Login = "pk_other" },
-		"no list 7 that the owner of": func(_ *standIn, c *clickUp) { c.list = "7" },
-		"the list is archived":        func(s *standIn, _ *clickUp) { s.list = `{"archived":true}` },
+		"": func(*standIn, *clickUp) {},
+		"Make a new one in ClickUp, and enter it": func(_ *standIn, c *clickUp) { c.Login = "pk_other" },
+		"no list 7 that the owner of":             func(_ *standIn, c *clickUp) { c.list = "7" },
+		"the list is archived":                    func(s *standIn, _ *clickUp) { s.list = `{"archived":true}` },
 	} {
 		s, c := serve(t)
 		change(s, &c)
@@ -130,6 +130,7 @@ func TestWhatClickUpSaysToANewTask(t *testing.T) {
 	}{
 		"refused":        {say(400, `{"err":"Task name invalid","ECODE":"INPUT_005"}`), "ClickUp answered 400 Bad Request: Task name invalid INPUT_005", true},
 		"with the token": {say(400, `{"err":"what is `+token+`"}`), "ClickUp answered 400 Bad Request", true},
+		"a 401":          {say(401, `{"err":"Team not authorized"}`), "ClickUp does not accept the API token, or not for this list (401). Press “Check it” on the page of this connection to see which it is", true},
 		"no permission":  {say(403, `{"err":"You may not"}`), "ClickUp answered 403 Forbidden: You may not", true},
 		"asked too much": {say(429, `{"err":"Rate limit reached"}`), "ClickUp answered 429 Too Many Requests: it was asked too much. Try again in a minute", true},
 		"broken":         {say(502, ""), "ClickUp answered 502 Bad Gateway", false},

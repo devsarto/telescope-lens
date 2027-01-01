@@ -1,10 +1,10 @@
 package jira
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -27,6 +27,7 @@ func Kind() alert.Kind {
 		Title: "Jira",
 		Help: "The address is what you see when Jira Cloud is open, such as https://example.atlassian.net. Make the API token on " +
 			"id.atlassian.com under Security, API tokens, with “Create API token” and not the one with scopes. " +
+			"From 1 March 2027 Atlassian ends a token that was not used for 90 days. " +
 			"The project key is the part before the number of each task, such as SHOP in SHOP-12, and the type is one that the project has, such as Task or Bug.",
 		Link: "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
 		Fields: []alert.Field{
@@ -81,7 +82,7 @@ func words(answer []byte) string {
 		General []string          `json:"errorMessages"`
 		Fields  map[string]string `json:"errors"`
 	}
-	if json.Unmarshal(answer, &why) != nil {
+	if connect.ReadJSON(bytes.NewReader(answer), &why) != nil {
 		return ""
 	}
 	for _, field := range slices.Sorted(maps.Keys(why.Fields)) {
@@ -93,14 +94,14 @@ func words(answer []byte) string {
 func (j jira) ask(ctx context.Context, method, path string, what, into any) error {
 	err := j.Ask(ctx, method, path, what, into)
 	if connect.Status(err) == http.StatusUnauthorized {
-		return &alert.NotDoneError{Err: errors.New("the e-mail and the token are not accepted by Jira (401). A token ends after a year at most, and one with scopes does not work here")}
+		return &alert.NotDoneError{Err: errors.New("the e-mail and the token are not accepted by Jira (401). A token with scopes does not work here. Others end after a year at most and, from 1 March 2027, after 90 days without use. Look at the e-mail, or make a new token and enter it on the page of this connection")}
 	}
 	return err
 }
 
 // Check asks for the account first: a login that is wrong can look like a project that is not there.
 func (j jira) Check(ctx context.Context) error {
-	if err := j.ask(ctx, http.MethodGet, "/rest/api/3/myself", nil, new(jsontext.Value)); err != nil {
+	if err := j.ask(ctx, http.MethodGet, "/rest/api/3/myself", nil, new(struct{})); err != nil {
 		return err
 	}
 	_, err := j.typeID(ctx)

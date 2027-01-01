@@ -122,6 +122,7 @@ func TestWithoutTheAddressOfTheDashboard(t *testing.T) {
 // What is wrong is said the same way by a check and by the button, and nothing was made.
 func TestWhatCanBeWrong(t *testing.T) {
 	for want, change := range map[string]func(*standIn, *jira){
+		"after 90 days without use. Look at the e-mail, or make":         func(_ *standIn, j *jira) { j.Login = "Basic eA==" },
 		"not accepted by Jira (401)":                                     func(_ *standIn, j *jira) { j.Login = "Basic eA==" },
 		"no project NONE in Jira in which this account may create tasks": func(_ *standIn, j *jira) { j.project = "NONE" },
 		"no project SHOP in Jira":                                        func(s *standIn, _ *jira) { s.projects = 403 },

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -26,7 +27,7 @@ func (w *Web) tasksOf(ctx context.Context, issue int64) ([]issueTask, error) {
 	}
 	var shown []issueTask
 	for _, t := range all {
-		one := issueTask{IssueTask: t, Where: t.Service}
+		one := issueTask{IssueTask: t, Where: cmp.Or(t.Service, "a service that is not known any more")}
 		if t.Name != t.Service {
 			one.Where += " (" + t.Name + ")"
 		}
@@ -52,7 +53,7 @@ func (w *Web) makeTask(rw http.ResponseWriter, r *http.Request, who visitor) err
 	if err != nil {
 		return err
 	}
-	if wait := w.tasks.Take(sessionOf(r), time.Now()); wait > 0 {
+	if wait := take(w.tasks, w.allTasks, sessionOf(r)); wait > 0 {
 		v, err := w.showIssue(r)
 		if err != nil {
 			return err

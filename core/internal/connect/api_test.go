@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"lensd/internal/alert"
 )
@@ -64,12 +65,14 @@ func TestALostAnswerIsNotSurelyNotDone(t *testing.T) {
 		case "/half":
 			w.Header().Set("Content-Length", "100")
 			io.WriteString(w, `{"key":`)
+		case "/long":
+			io.WriteString(w, `{"key":"`+strings.Repeat("x", maxAnswer)+`"}`)
 		case "/page":
 			io.WriteString(w, "<html>")
 		}
 	}))
 	defer lost.Close()
-	for path, want := range map[string]string{"/slow": "proper answer", "/broken": "proper answer", "/half": "cut off", "/page": "can read"} {
+	for path, want := range map[string]string{"/slow": "proper answer", "/broken": "proper answer", "/half": "cut off", "/long": "cut off", "/page": "can read"} {
 		ctx, cancel := context.WithCancel(t.Context())
 		leave.Store(&cancel)
 		requests.Store(0)
@@ -111,7 +114,8 @@ func TestTheLoginGoesNowhereElse(t *testing.T) {
 func TestWordsGiveNoSecretAway(t *testing.T) {
 	for answer, want := range map[string]string{
 		"Team is\n <b>required</b>\x1b[1m\u202e": ": Team is <b>required</b>[1m", "no T0KEN-secret here": "", "got " + login: "", "": "",
-		strings.Repeat("é", 2*maxWords): ": " + strings.Repeat("é", maxWords) + "…",
+		strings.Repeat("x", maxWords-8) + " t0ken-secret": "", // the cut is in the middle of it
+		strings.Repeat("é", 2*maxWords):                   ": " + strings.Repeat("é", maxWords) + "…",
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(400)
@@ -125,13 +129,29 @@ func TestWordsGiveNoSecretAway(t *testing.T) {
 }
 
 func TestHowLongToWait(t *testing.T) {
-	for header, want := range map[string]string{"30": "30 seconds", "": "a minute", "-1": "a minute", "soon": "a minute"} {
+	for header, want := range map[string]string{"30": "30 seconds", "": "a minute", "-1": "a minute", "soon": "a minute",
+		"3600": "3600 seconds", "3601": "more than an hour", "99999999999999999999": "more than an hour", "-99999999999999999999": "a minute"} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Retry-After", header)
 			w.WriteHeader(429)
 		}))
 		if err := apiAt(server.URL).Ask(t.Context(), "GET", "/", nil, nil); err == nil || !strings.HasSuffix(err.Error(), "Try again in "+want) {
 			t.Errorf("%q: got %v", header, err)
+		}
+		server.Close()
+	}
+}
+
+func TestAnAnswerWithHalfAnEmoji(t *testing.T) {
+	for _, half := range []string{`\ud83d`, `\ude00 and more`, "\xf0\x9f\x98"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `[{"text":"cut off `+half+`"},{"text":"lensabc"}]`)
+		}))
+		var got []struct {
+			Text string `json:"text"`
+		}
+		if err := apiAt(server.URL).Ask(t.Context(), "GET", "/", nil, &got); err != nil || len(got) != 2 || got[1].Text != "lensabc" || !strings.HasPrefix(got[0].Text, "cut off ") {
+			t.Errorf("%q: got %v %v", half, got, err)
 		}
 		server.Close()
 	}
@@ -146,6 +166,10 @@ func TestTaskText(t *testing.T) {
 	task.Issue.Message = strings.Repeat("é", 300)
 	if got := []rune(TaskTitle(task)); len(got) != maxTaskTitle+1 {
 		t.Errorf("a title of %d characters", len(got))
+	}
+	task.Issue.Message = strings.Repeat("😀", 300) // each is two of the units in which Jira may count
+	if got := len(utf16.Encode([]rune(TaskTitle(task)))); got < maxTaskTitle || got > 255 {
+		t.Errorf("a title of %d units", got)
 	}
 	task.Issue.Class, task.Issue.Message = "\u200b", ""
 	if got := TaskTitle(task); got != "An error without a name" {

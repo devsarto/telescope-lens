@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 
 	"lensd/internal/alert"
 )
@@ -17,14 +18,16 @@ const (
 )
 
 // Line makes one line of a text, without what cannot be seen, such as a sign that turns the direction of the text. It
-// is for where text stays text: nothing in it is escaped. limit is in characters.
+// is for where text stays text: nothing in it is escaped. limit is in characters, and one outside of the 65,536 first of
+// Unicode, such as an emoji, counts as two: Jira does not say how it counts, and this is right in both ways.
 func Line(text string, limit int) string {
 	var line []rune
+	size := 0
 	for _, r := range strings.Join(strings.Fields(text), " ") {
 		if !unicode.IsPrint(r) {
 			continue
 		}
-		if len(line) == limit {
+		if size += utf16.RuneLen(r); size > limit {
 			return string(line) + "…"
 		}
 		line = append(line, r)

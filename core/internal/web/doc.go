@@ -26,7 +26,7 @@
 // changing it asks for no secret.
 //
 // tasks.go is the button on the page of an issue that has a task made in such as Jira. It waits as a test does, and
-// has a limit for each session. What came of it is in the database, so everybody sees it.
+// has limits as a test has. What came of it is in the database, so everybody sees it.
 //
 // It reads through connections of its own, so that a slow page does not hold up storing, and each session has a number of
 // pages in a minute: storing and pages share one processor core. Only a login, a logout,

@@ -32,7 +32,8 @@ const (
 
 	maxTests    = 5  // of connections in a minute for each session
 	maxAllTests = 15 // and for all together: each waits for a service somewhere
-	maxTasks    = 20 // in a minute for each session: somebody goes through a list of issues
+	maxTasks    = 10 // in a minute for each session: somebody goes through a list of issues
+	maxAllTasks = 20 // and for all together: this also bounds the memory for their answers
 	// testTimeout is for the service. The queries around a test can take three times queryTimeout, and all of it has to
 	// end before writeTimeout, which cuts the answer off.
 	testTimeout  = 12 * time.Second
@@ -63,7 +64,8 @@ type Web struct {
 	tests       *client.PerMinute // of connections, by session
 	allTests    *client.PerMinute // with one name for all
 	tasks       *client.PerMinute // that somebody wants to have made, by session
-	checking    chan struct{}     // holds one: a password is being checked
+	allTasks    *client.PerMinute
+	checking    chan struct{} // holds one: a password is being checked
 	connections atomic.Int64
 
 	namesTimeout, hintTimeout, latestTime, searchTime, idTime, testTimeout time.Duration
@@ -80,6 +82,7 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 		tests:    client.NewPerMinute(maxTests),
 		allTests: client.NewPerMinute(maxAllTests),
 		tasks:    client.NewPerMinute(maxTasks),
+		allTasks: client.NewPerMinute(maxAllTasks),
 		checking: make(chan struct{}, 1),
 
 		namesTimeout: namesTimeout, hintTimeout: hintTimeout, latestTime: latestTime, searchTime: searchTime, idTime: idTime, testTimeout: testTimeout,

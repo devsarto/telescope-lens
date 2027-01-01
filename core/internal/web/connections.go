@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"lensd/internal/alert"
+	"lensd/internal/client"
 )
 
 const connectionsPath = "/connections"
@@ -169,6 +171,9 @@ func givenTo(kind alert.Kind, r *http.Request) given {
 	return g
 }
 
+// onlyServer has nothing in it that can be a secret: no path, no user and nothing after a ? or #.
+var onlyServer = regexp.MustCompile(`^(https?://)?[^/@?#\\]+/?$`)
+
 // again is the form for somebody who has to put something right. No secret goes back to the browser.
 func (g given) again(form connectionForm, wrong *alert.WrongError) connectionForm {
 	var secrets []string
@@ -177,9 +182,9 @@ func (g given) again(form connectionForm, wrong *alert.WrongError) connectionFor
 			secrets = append(secrets, g.settings[f.Name])
 		}
 	}
-	// An address can be a secret that was put in the wrong place.
-	safe := func(name, text string, isPlace bool) bool {
-		return !slices.Contains(wrong.Hide, name) && (isPlace || !strings.Contains(text, "://")) &&
+	// An address can be a secret that was put in the wrong place. In a field for an address, that of a server is none.
+	safe := func(name, text string, isTarget bool) bool {
+		return !slices.Contains(wrong.Hide, name) && (isTarget && onlyServer.MatchString(text) || !isTarget && !strings.Contains(text, "://")) &&
 			!slices.ContainsFunc(secrets, func(secret string) bool { return alert.Repeats(text, secret) })
 	}
 	form.Problem, form.Name = wrong.Error(), ""
@@ -318,7 +323,7 @@ func (w *Web) testConnection(rw http.ResponseWriter, r *http.Request, who visito
 	if err != nil {
 		return err
 	}
-	if wait := w.takeTest(sessionOf(r), time.Now()); wait > 0 {
+	if wait := take(w.tests, w.allTests, sessionOf(r)); wait > 0 {
 		rw.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
 		p.TestLater = true
 		w.show(rw, http.StatusTooManyRequests, who, p.view())
@@ -342,12 +347,13 @@ func (w *Web) testConnection(rw http.ResponseWriter, r *http.Request, who visito
 	return nil
 }
 
-// takeTest counts a test, or returns how long to wait.
-func (w *Web) takeTest(session string, now time.Time) time.Duration {
-	if wait := w.tests.Take(session, now); wait > 0 {
+// take counts what asks a service somewhere, or returns how long to wait.
+func take(own, all *client.PerMinute, session string) time.Duration {
+	now := time.Now()
+	if wait := own.Take(session, now); wait > 0 {
 		return wait
 	}
-	return w.allTests.Take("", now)
+	return all.Take("", now)
 }
 
 func (w *Web) askRemoval(r *http.Request) (view, error) {

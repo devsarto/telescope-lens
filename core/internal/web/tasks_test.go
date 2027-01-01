@@ -104,7 +104,7 @@ func TestATaskThatWasRefused(t *testing.T) {
 	b.err = &alert.NotDoneError{Err: errors.New(`board answered 400: <b>Team</b> is required`)}
 	s.want(s.press(connection, issue, url.Values{}), 303)
 	page := s.get(issue)
-	s.want(page, 200, "No task was created.</b> Board answered 400: &lt;b&gt;Team&lt;/b&gt; is required.", "Create a task in")
+	s.want(page, 200, "No task was created in <bdi>Board (Team)</bdi>.</b> Board answered 400: &lt;b&gt;Team&lt;/b&gt; is required.", "Create a task in")
 	s.has(page, "!name=\"again\"")
 	b.err = nil
 	s.want(s.press(connection, issue, url.Values{}), 303)
@@ -117,7 +117,7 @@ func TestTheAnswerGotLost(t *testing.T) {
 	s.want(s.press(connection, issue, url.Values{}), 303)
 	page := s.get(issue)
 	s.want(page, 200, "It is not known whether a task was created in <bdi>Board (Team)</bdi>.</b> Board did not answer in time.", b.made[0].Mark,
-		"there can be two then", `<input type="hidden" name="again" value="yes"><button>Look for it, or create it`)
+		"wait a few minutes before you press it", "only where the connection leads now", `<input type="hidden" name="again" value="yes"><button>Look for it, or create it`)
 	s.has(page, "!Create a task in")
 	b.err = nil
 	s.want(s.press(connection, issue, url.Values{}), 303) // from a page that was loaded before
@@ -127,6 +127,16 @@ func TestTheAnswerGotLost(t *testing.T) {
 	if len(b.made) != 2 {
 		t.Errorf("made %d", len(b.made))
 	}
+}
+
+func TestTheAnswerGotLostAndTheConnectionIsRemoved(t *testing.T) {
+	s, b, connection, issue := withBoard(t)
+	b.err = errors.New("board did not answer in time")
+	s.want(s.press(connection, issue, url.Values{}), 303)
+	s.want(s.send("POST", connection+"/remove", url.Values{}), 303)
+	page := s.get(issue)
+	s.want(page, 200, "It is not known whether a task was created in <bdi>Board (Team)</bdi>.</b>", "the connection was removed", b.made[0].Mark)
+	s.has(page, "!Look for it, or create it", "!The button")
 }
 
 func TestALinkThatCannotBeTrusted(t *testing.T) {
@@ -160,6 +170,20 @@ func TestTasksAreLimited(t *testing.T) {
 	s.want(a, 429, "Nothing was sent.", "Create a task in")
 	if len(b.made) != 1 || a.Header.Get("Retry-After") == "" {
 		t.Errorf("made %d, %v", len(b.made), a.Header)
+	}
+}
+
+// A new login is no way around the limit.
+func TestTasksAreLimitedForAllTogether(t *testing.T) {
+	s, b, connection, issue := withBoard(t)
+	s.Web.allTasks.Limit = 2
+	b.err = &alert.NotDoneError{Err: errors.New("no")}
+	for _, status := range []int{303, 303, 429} {
+		s.login()
+		s.want(s.press(connection, issue, url.Values{}), status)
+	}
+	if len(b.made) != 2 {
+		t.Errorf("made %d", len(b.made))
 	}
 }
 
@@ -208,8 +232,19 @@ func TestThePagesOfAConnectionForTasks(t *testing.T) {
 
 func TestTheAddressOfAServiceComesBackAfterAMistake(t *testing.T) {
 	s := forUser(t)
-	s.has(s.send("POST", "/connections/add?kind=mail", with("field.server", "https://jira.example.com", "field.to", "")), `value="https://jira.example.com"`)
-	s.has(s.send("POST", "/connections/add?kind=mail", with("field.from", "https://jira.example.com", "field.to", "")), `!value="https://jira.example.com"`)
+	send := func(field, text string) answer {
+		return s.send("POST", "/connections/add?kind=mail", with("field."+field, text, "field.to", ""))
+	}
+	for _, server := range []string{"https://jira.example.com", "https://jira.example.com/", "smtp.example.com", "smtp.example.com:587"} {
+		s.has(send("server", server), `value="`+server+`"`)
+	}
+	for _, secret := range []string{"https://hooks.slack.com/services/T0/B0/SECRET", "hooks.slack.com/services/SECRET", "https://jane:SECRET@jira.example.com", "https://SECRET@jira.example.com/",
+		"https://jira.example.com?token=SECRET", "https://jira.example.com/?token=SECRET", "https://jira.example.com#SECRET", `https://jira.example.com\SECRET`} {
+		page := send("server", secret)
+		s.want(page, 422, `<input id="field-server" name="field.server" value=""`)
+		s.has(page, "!SECRET")
+	}
+	s.has(send("from", "https://jira.example.com"), `!value="https://jira.example.com"`)
 }
 
 func TestAHostileErrorInATask(t *testing.T) {

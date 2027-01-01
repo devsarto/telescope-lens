@@ -349,18 +349,22 @@ nothing else: a status or a comment is not copied in either direction.
 | | What it asks for |
 |---|---|
 | Jira Cloud | The address, such as `https://example.atlassian.net`. The e-mail of an account and [an API token](https://id.atlassian.com/manage-profile/security/api-tokens) of it, made with "Create API token" and not "with scopes". The project key, such as `SHOP`, and the type of task, such as `Task` |
-| ClickUp | An API token, in ClickUp under your picture, Settings, Apps. The number of the list: the last one in the link that "Copy link" gives for the list |
+| ClickUp | An API token, in ClickUp under your picture, Settings, and there under Apps, or under ClickUp API, API tokens. The number of the list: the last one in the link that "Copy link" gives for the list |
 
 - **Use an account that can do little.** Lens can do in Jira or ClickUp what the account of the token can. In Jira it
   needs to see the project and create tasks in it.
-- **A token of Jira ends**, after a year at most. Then the button says that Jira does not accept it: enter a new one.
+- **A token of Jira ends**, after a year at most. From 1 March 2027 Atlassian
+  [also ends one that was not used for 90 days](https://support.atlassian.com/atlassian-account/docs/what-happens-to-inactive-api-tokens/);
+  "Check it" is a use too. Then the button says that Jira does not accept it: enter a new one.
 - **"Check it"** tries the login, and looks for the project and the type, or the list. It creates no task.
 - **Fields that your project requires:** Lens fills in the title and the description. When Jira wants more, the page
   shows what Jira says, and the field must be optional for that type of task. ClickUp does not insist on its required
   fields here.
 - **When the answer got lost**, the page says that nobody knows whether there is a task. Each task has a word of its own
-  in its text, such as `lens4kq7…`. The button then looks for that word first. It can miss a task that was made a moment
-  ago, or in ClickUp one that somebody moved to another list, so look there yourself before you press it again.
+  in its text, such as `lens4kq7…`. The button then looks for that word first. It can miss a task that was made a few
+  minutes ago, in ClickUp one that somebody moved to another list, and every task in a place that the connection does
+  not lead to any more. So wait a few minutes, and look there yourself before you press it again. When the connection is
+  removed, the page still says that nobody knows, and the word to look for.
 
 ### Backup
 

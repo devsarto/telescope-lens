@@ -266,6 +266,28 @@ func TestTheTaskOfARemovedConnectionStays(t *testing.T) {
 	}
 }
 
+// Nobody knows whether there is a task, and that stays so without the connection.
+func TestTheConnectionOfALostAnswerIsRemoved(t *testing.T) {
+	x, b, id := withBoard(t)
+	b.answer = func(Task) (string, error) { return "", errors.New("no answer") }
+	x.makeTask(id, false)
+	if x.task(TaskUnsure, "no answer").Gone {
+		t.Error("it is not removed yet")
+	}
+	x.remove(id)
+	if task := x.task(TaskUnsure, "no answer"); !task.Gone || task.Mark != b.made[0].Mark || task.Service != "Board" {
+		t.Errorf("got %+v", task)
+	}
+
+	x, b, id = withBoard(t)
+	b.answer = func(Task) (string, error) { return "", &NotDoneError{errors.New("no")} }
+	x.makeTask(id, false)
+	x.remove(id)
+	if all, err := x.Tasks(t.Context(), 7); err != nil || len(all) != 0 {
+		t.Errorf("there is surely no task, got %+v %v", all, err)
+	}
+}
+
 // A damaged row must not stop the page of an issue, and not lead to a second task without a word.
 func TestTasksThatCannotBeRead(t *testing.T) {
 	x, b, id := withBoard(t)

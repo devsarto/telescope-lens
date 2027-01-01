@@ -60,6 +60,7 @@ type IssueTask struct {
 	Connection string // its id
 	Name       string // of the connection
 	Service    string // as people know it
+	Gone       bool   // the connection was removed or cannot be used
 	State      TaskState
 	Link       string    // empty when the service gave none that can be trusted
 	Mark       string    // the word that is in the text of the task
@@ -93,7 +94,7 @@ func (s storedTask) shown(connection string) IssueTask {
 }
 
 // Tasks lists what each connection that makes tasks has for an issue. Tasks of a connection that was removed are still
-// there, so they are in the list too.
+// there, or can be, so they are in the list too.
 func (a *Alerts) Tasks(ctx context.Context, issue int64) ([]IssueTask, error) {
 	connections, err := readConnections(ctx, a.db)
 	if err != nil {
@@ -113,8 +114,9 @@ func (a *Alerts) Tasks(ctx context.Context, issue int64) ([]IssueTask, error) {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(rows)) {
-		if rows[id].State == TaskMade {
-			list = append(list, rows[id].shown(id))
+		if task := rows[id].shown(id); task.State != TaskNone {
+			task.Gone = true
+			list = append(list, task)
 		}
 	}
 	return list, nil

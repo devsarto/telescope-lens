@@ -1,9 +1,8 @@
 package clickup
 
 import (
+	"bytes"
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -29,7 +28,7 @@ func Kind() alert.Kind {
 	return alert.Kind{
 		Name:  "clickup",
 		Title: "ClickUp",
-		Help: "The API token is in ClickUp under your picture, Settings, Apps, and begins with pk_. " +
+		Help: "The API token begins with pk_. It is in ClickUp under your picture, Settings, and there under Apps, or under ClickUp API, API tokens. " +
 			"For the list, click it with the right mouse button in the sidebar and choose Copy link: its number is the last one in that link, after /li/.",
 		Link: "https://developer.clickup.com/docs/authentication#personal-token",
 		Fields: []alert.Field{
@@ -70,17 +69,26 @@ func words(answer []byte) string {
 		Text string `json:"err"`
 		Code string `json:"ECODE"`
 	}
-	if json.Unmarshal(answer, &why) != nil {
+	if connect.ReadJSON(bytes.NewReader(answer), &why) != nil {
 		return ""
 	}
 	return strings.TrimSpace(why.Text + " " + why.Code)
 }
 
+// ask explains a 401, which ClickUp also gives for a list that is not for the owner of the token.
+func (c clickUp) ask(ctx context.Context, method, path string, what, into any) error {
+	err := c.Ask(ctx, method, path, what, into)
+	if connect.Status(err) == http.StatusUnauthorized {
+		return &alert.NotDoneError{Err: errors.New("ClickUp does not accept the API token, or not for this list (401). Press “Check it” on the page of this connection to see which it is")}
+	}
+	return err
+}
+
 // Check asks for the account first: ClickUp can answer 401 for a list too.
 func (c clickUp) Check(ctx context.Context) error {
-	err := c.Ask(ctx, http.MethodGet, "/user", nil, new(jsontext.Value))
+	err := c.Ask(ctx, http.MethodGet, "/user", nil, new(struct{}))
 	if connect.Status(err) == http.StatusUnauthorized {
-		return errors.New("ClickUp does not accept the API token (401)")
+		return errors.New("ClickUp does not accept the API token (401). Make a new one in ClickUp, and enter it on the page of this connection")
 	}
 	if err != nil {
 		return err
@@ -114,7 +122,7 @@ func (c clickUp) Make(ctx context.Context, t alert.Task) (string, error) {
 	}
 	var made task
 	what := map[string]string{"name": connect.TaskTitle(t), "description": strings.Join(append(lines, connect.TaskMark(t)), "\n\n")}
-	if err := c.Ask(ctx, http.MethodPost, "/list/"+c.list+"/task", what, &made); err != nil {
+	if err := c.ask(ctx, http.MethodPost, "/list/"+c.list+"/task", what, &made); err != nil {
 		return "", err
 	}
 	if made.ID == "" {
@@ -130,7 +138,7 @@ func (c clickUp) Find(ctx context.Context, mark string, since time.Time) (addres
 			LastPage bool   `json:"last_page"`
 		}
 		query := url.Values{"include_closed": {"true"}, "page": {fmt.Sprint(page)}, "date_created_gt": {fmt.Sprint(since.Add(-clocks).UnixMilli())}}
-		if err := c.Ask(ctx, http.MethodGet, "/list/"+c.list+"/task?"+query.Encode(), nil, &answer); err != nil {
+		if err := c.ask(ctx, http.MethodGet, "/list/"+c.list+"/task?"+query.Encode(), nil, &answer); err != nil {
 			return "", false, err
 		}
 		for _, t := range answer.Tasks {
