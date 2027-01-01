@@ -40,7 +40,9 @@ type Issue struct {
 // Occurrence is one time an issue happened: what its page shows. The message it came from has more, but is
 // deleted sooner. An error that came on its own has no other page, so its timeline is here.
 type Occurrence struct {
-	MessageID string     `json:"-"` // these three have a column of their own
+	ID        int64      `json:"-"` // these five have a column of their own
+	IssueID   int64      `json:"-"`
+	MessageID string     `json:"-"`
 	Trace     string     `json:"-"`
 	Time      time.Time  `json:"-"`
 	Kind      event.Kind `json:"kind"`
@@ -52,32 +54,57 @@ type Occurrence struct {
 	Errors   []event.Error `json:"errors"`
 	Queries  []event.Query `json:"queries"` // what the timeline points to
 	Timeline []event.Step  `json:"timeline"`
+	// DetailsDropped is the message's: see event.Event.
+	DetailsDropped bool `json:"details_dropped"`
 }
 
-type Issues struct{ db *sql.DB }
+// News is an issue that is new, or was resolved and came back. A mixed one comes back too, though not as a
+// regression: nobody is looking at it any more.
+type News struct {
+	Issue    Issue
+	CameBack bool
+	App      event.App // where its newest error happened
+}
 
-func New(db *sql.DB) *Issues { return &Issues{db: db} }
+// Tell is called inside the transaction that stores the issues. An error it returns undoes that.
+type Tell func(ctx context.Context, tx *sql.Tx, news []News) error
+
+type Issues struct {
+	db   *sql.DB
+	tell Tell
+}
+
+// New takes who wants to hear about news: nil when nobody does.
+func New(db *sql.DB, tell Tell) *Issues { return &Issues{db: db, tell: tell} }
 
 // Process counts each error in the batch. An issue is written once, however many of its errors are there.
 func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {
+	var news []News
 	for _, g := range group(batch) {
 		if err := g.stayWithinLimit(ctx, tx); err != nil {
 			return err
 		}
-		id, err := save(ctx, tx, g)
+		saved, cameBack, err := save(ctx, tx, g)
 		if err != nil {
 			return err
 		}
+		isNew := saved.Count == int64(len(g.happenings))
+		if isNew || cameBack {
+			news = append(news, News{Issue: saved, CameBack: cameBack, App: g.last().in.App})
+		}
 		for _, h := range g.newest() {
-			if err := insertOccurrence(ctx, tx, id, h); err != nil {
+			if err := insertOccurrence(ctx, tx, saved.ID, h); err != nil {
 				return err
 			}
 		}
-		if err := deleteOccurrencesOverLimit(ctx, tx, id); err != nil {
+		if err := deleteOccurrencesOverLimit(ctx, tx, saved.ID); err != nil {
 			return err
 		}
 	}
-	return nil
+	if len(news) == 0 || i.tell == nil {
+		return nil
+	}
+	return i.tell(ctx, tx, news)
 }
 
 // happening is one error, with those that led to it, and the message it came in.
@@ -102,7 +129,7 @@ func happenings(e *event.Event) []happening {
 
 func (h happening) occurrence() Occurrence {
 	e := h.in
-	o := Occurrence{Kind: e.Kind, Name: e.Name, Path: e.Path, User: e.User, App: e.App, Errors: h.errors}
+	o := Occurrence{Kind: e.Kind, Name: e.Name, Path: e.Path, User: e.User, App: e.App, Errors: h.errors, DetailsDropped: e.DetailsDropped}
 	if e.Kind == event.Failure {
 		o.Queries, o.Timeline = e.Queries, h.timeline()
 	}

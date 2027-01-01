@@ -14,9 +14,15 @@ import (
 
 var ErrNotFound = errors.New("no such issue")
 
-// In DO UPDATE a name alone is the value from before this statement. Messages can arrive late, so the text
-// changes only when this one is newer, and only one that began after the issue was resolved opens it again.
-// A mixed issue has not regressed then: it can be another error.
+// issueColumns are what scanIssue reads.
+const issueColumns = "id, mixed, class, message, place, status, regressed, count, first_seen, last_seen"
+
+// openAgain is for an error that began after the issue was resolved: messages can arrive late. A mixed issue has not
+// regressed then: it can be another error.
+const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed
+	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ?`
+
+// In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer.
 const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
@@ -24,10 +30,8 @@ const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, messag
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
 		first_seen = min(first_seen, excluded.first_seen),
-		last_seen  = max(last_seen, excluded.last_seen),
-		regressed  = iif(NOT mixed AND status = 'resolved' AND excluded.last_seen > resolved_at, 1, regressed),
-		status     = iif(status = 'resolved' AND excluded.last_seen > resolved_at, 'open', status)
-	RETURNING id`
+		last_seen  = max(last_seen, excluded.last_seen)
+	RETURNING ` + issueColumns
 
 // selectRoom is true when the issue is there already, or can be added.
 const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
@@ -40,15 +44,24 @@ func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error
 	return ok, nil
 }
 
-func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (id int64, err error) {
+// save also says whether the issue was resolved until now.
+func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (saved Issue, cameBack bool, err error) {
 	last := g.last()
 	e := last.errors[0]
-	err = tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
-		len(g.happenings), g.first().in.Time, last.in.Time).Scan(&id)
+	result, err := tx.ExecContext(ctx, openAgain, g.fingerprint, last.in.Time)
 	if err != nil {
-		return 0, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+		return Issue{}, false, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
 	}
-	return id, nil
+	opened, err := result.RowsAffected()
+	if err != nil {
+		return Issue{}, false, err
+	}
+	saved, err = scanIssue(tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
+		len(g.happenings), g.first().in.Time, last.in.Time).Scan)
+	if err != nil {
+		return Issue{}, false, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+	}
+	return saved, opened > 0, nil
 }
 
 func insertOccurrence(ctx context.Context, tx *sql.Tx, issue int64, h happening) error {
@@ -96,10 +109,17 @@ func (i *Issues) DeleteOld(ctx context.Context, before time.Time) (some bool, er
 }
 
 const (
-	issueFields       = "SELECT id, mixed, class, message, place, status, regressed, count, first_seen, last_seen FROM issues "
-	selectIssue       = issueFields + "WHERE id = ?"
-	selectIssues      = issueFields + "WHERE status = ? AND (last_seen, id) < (?, ?) ORDER BY last_seen DESC, id DESC LIMIT ?"
-	selectOccurrences = "SELECT message_id, coalesce(trace, ''), time, data FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC"
+	issueFields  = "SELECT " + issueColumns + " FROM issues "
+	selectIssue  = issueFields + "WHERE id = ?"
+	selectIssues = issueFields + "WHERE status = ? AND (last_seen, id) < (?, ?) ORDER BY last_seen DESC, id DESC LIMIT ?"
+
+	occurrenceFields  = "SELECT id, issue_id, message_id, coalesce(trace, ''), time, data FROM events "
+	selectOccurrences = occurrenceFields + "WHERE issue_id = ? ORDER BY time DESC, id DESC"
+	selectOccurrence  = occurrenceFields + "WHERE id = ? AND issue_id = ?"
+	// The + keeps SQLite away from the index on kind and time, which has far more rows than one trace.
+	selectByTrace = occurrenceFields + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +kind = 'occurrence' ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
+	countByTrace  = "SELECT count(*) FROM (SELECT 1 FROM events WHERE trace = ? AND +kind = 'occurrence' LIMIT ?)"
+	selectKept    = "SELECT id FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC LIMIT ?"
 )
 
 // scanIssue takes a row's Scan, of one row or of several.
@@ -145,17 +165,61 @@ func (i *Issues) List(ctx context.Context, status Status, after Position, limit 
 
 // Occurrences returns those that are kept, the newest first.
 func (i *Issues) Occurrences(ctx context.Context, issue int64) ([]Occurrence, error) {
-	list, err := db.ReadAll(ctx, i.db, scanOccurrence, selectOccurrences, issue)
+	list, err := db.ReadAll(ctx, i.db, scanOccurrences, selectOccurrences, issue)
 	if err != nil {
 		return nil, fmt.Errorf("read the occurrences of issue %d: %w", issue, err)
 	}
 	return list, nil
 }
 
-func scanOccurrence(rows *sql.Rows) (o Occurrence, err error) {
+// Kept returns the ids of the occurrences that are kept, the newest first.
+func (i *Issues) Kept(ctx context.Context, issue int64) ([]int64, error) {
+	ids, err := db.ReadAll(ctx, i.db, func(rows *sql.Rows) (id int64, err error) {
+		err = rows.Scan(&id)
+		return id, err
+	}, selectKept, issue, keepOccurrences)
+	if err != nil {
+		return nil, fmt.Errorf("read which occurrences of issue %d are kept: %w", issue, err)
+	}
+	return ids, nil
+}
+
+func (i *Issues) Occurrence(ctx context.Context, issue, id int64) (Occurrence, error) {
+	o, err := scanOccurrence(i.db.QueryRowContext(ctx, selectOccurrence, id, issue).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Occurrence{}, ErrNotFound
+	}
+	if err != nil {
+		return Occurrence{}, fmt.Errorf("read occurrence %d: %w", id, err)
+	}
+	return o, nil
+}
+
+// ByTrace returns the occurrences of one trace, of any issue, in the order they happened. When there are more than
+// limit, those nearest to a time: a page that stays open has one trace for all it does.
+func (i *Issues) ByTrace(ctx context.Context, trace string, near time.Time, limit int) ([]Occurrence, error) {
+	list, err := db.ReadAll(ctx, i.db, scanOccurrences, selectByTrace, trace, near.UnixMilli(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("read the occurrences of trace %s: %w", trace, err)
+	}
+	return list, nil
+}
+
+// CountByTrace says how many occurrences a trace has. It does not count further than atMost.
+func (i *Issues) CountByTrace(ctx context.Context, trace string, atMost int) (n int, err error) {
+	if err := i.db.QueryRowContext(ctx, countByTrace, trace, atMost).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count the occurrences of trace %s: %w", trace, err)
+	}
+	return n, nil
+}
+
+func scanOccurrences(rows *sql.Rows) (Occurrence, error) { return scanOccurrence(rows.Scan) }
+
+// scanOccurrence takes a row's Scan, of one row or of several.
+func scanOccurrence(scan func(...any) error) (o Occurrence, err error) {
 	var at int64
 	var data []byte
-	if err := rows.Scan(&o.MessageID, &o.Trace, &at, &data); err != nil {
+	if err := scan(&o.ID, &o.IssueID, &o.MessageID, &o.Trace, &at, &data); err != nil {
 		return o, err
 	}
 	o.Time = time.UnixMilli(at)
@@ -165,9 +229,18 @@ func scanOccurrence(rows *sql.Rows) (o Occurrence, err error) {
 
 // Resolve marks an issue as solved at a time. An occurrence that begins later opens it again.
 func (i *Issues) Resolve(ctx context.Context, id int64, at time.Time) error {
-	result, err := i.db.ExecContext(ctx, "UPDATE issues SET status = 'resolved', resolved_at = ?, regressed = 0 WHERE id = ?", at.UnixMilli(), id)
+	return i.change(ctx, id, "UPDATE issues SET status = 'resolved', resolved_at = ?, regressed = 0 WHERE id = ?", at.UnixMilli(), id)
+}
+
+// Reopen takes that back. It has not regressed: nothing happened again.
+func (i *Issues) Reopen(ctx context.Context, id int64) error {
+	return i.change(ctx, id, "UPDATE issues SET status = 'open' WHERE id = ?", id)
+}
+
+func (i *Issues) change(ctx context.Context, id int64, update string, values ...any) error {
+	result, err := i.db.ExecContext(ctx, update, values...)
 	if err != nil {
-		return fmt.Errorf("resolve issue %d: %w", id, err)
+		return fmt.Errorf("change the status of issue %d: %w", id, err)
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return errors.Join(err, ErrNotFound)

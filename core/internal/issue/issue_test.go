@@ -1,6 +1,7 @@
 package issue
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ func setUp(t *testing.T) (*Issues, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return New(store), store
+	return New(store, nil), store
 }
 
 func process(t *testing.T, i *Issues, batch ...event.Event) {
@@ -92,8 +93,8 @@ func TestAnOccurrenceHasWhatItsPageShows(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	want := []Occurrence{
-		{MessageID: "a2", Time: time.UnixMilli(start + 1), Kind: event.Failure, App: app, Errors: []event.Error{card}},
-		{MessageID: "a1", Trace: "f1", Time: time.UnixMilli(start), Kind: event.Request, Name: "GET /orders/{id}", Path: "/orders/7", User: "42", App: app, Errors: []event.Error{card}},
+		{ID: 2, IssueID: 1, MessageID: "a2", Time: time.UnixMilli(start + 1), Kind: event.Failure, App: app, Errors: []event.Error{card}},
+		{ID: 1, IssueID: 1, MessageID: "a1", Trace: "f1", Time: time.UnixMilli(start), Kind: event.Request, Name: "GET /orders/{id}", Path: "/orders/7", User: "42", App: app, Errors: []event.Error{card}},
 	}
 	if got := occurrences(t, i, list[0].ID); !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%+v\nwant\n%+v", got, want)
@@ -310,7 +311,7 @@ func TestAnErrorAndWhatLedToIt(t *testing.T) {
 		if one.Class != "B" {
 			continue
 		}
-		want := []Occurrence{{MessageID: "a", Time: time.UnixMilli(start), Kind: event.Failure, Errors: e.Errors[1:4], Queries: e.Queries,
+		want := []Occurrence{{ID: one.ID, IssueID: one.ID, MessageID: "a", Time: time.UnixMilli(start), Kind: event.Failure, Errors: e.Errors[1:4], Queries: e.Queries,
 			Timeline: []event.Step{{Type: "click", Text: "Pay"}, {Type: event.StepQuery, Ref: place(0)}, {Type: event.StepError, Ref: place(2)}}}}
 		if got := occurrences(t, i, one.ID); !reflect.DeepEqual(got, want) {
 			t.Errorf("got\n%+v\nwant\n%+v", got, want)
@@ -464,6 +465,77 @@ func TestListGoesOnWhereItWas(t *testing.T) {
 	}
 }
 
+func TestReadOneOccurrence(t *testing.T) {
+	i, _ := setUp(t)
+	traced := func(at int64, class, trace string) event.Event {
+		e := failure(at, "")
+		e.Errors[0].Class, e.Trace, e.DetailsDropped = class, trace, true
+		return e
+	}
+	process(t, i, traced(1, "A", "f1"), traced(3, "A", "f2"), traced(2, "B", "f1"))
+	list, err := i.List(t.Context(), Open, Position{}, 10)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("got %+v %v", list, err)
+	}
+	a, b := list[0].ID, list[1].ID
+	kept, err := i.Kept(t.Context(), a)
+	if err != nil || len(kept) != 2 {
+		t.Fatalf("kept %v %v", kept, err)
+	}
+	if o, err := i.Occurrence(t.Context(), a, kept[0]); err != nil || o.ID != kept[0] || o.IssueID != a || o.Trace != "f2" || !o.DetailsDropped {
+		t.Errorf("got %+v %v", o, err)
+	}
+	if _, err := i.Occurrence(t.Context(), b, kept[0]); !errors.Is(err, ErrNotFound) {
+		t.Errorf("of another issue: %v", err)
+	}
+	both, err := i.ByTrace(t.Context(), "f1", time.UnixMilli(start), 10)
+	if err != nil || len(both) != 2 || both[0].IssueID != a || both[1].IssueID != b {
+		t.Errorf("got %+v %v", both, err)
+	}
+	if one, err := i.ByTrace(t.Context(), "f1", time.UnixMilli(start+3), 1); err != nil || len(one) != 1 || one[0].IssueID != b {
+		t.Errorf("got %+v %v", one, err)
+	}
+}
+
+func TestCountByTrace(t *testing.T) {
+	i, _ := setUp(t)
+	for n := range 4 {
+		e := failure(int64(n), "")
+		e.Trace = "f1"
+		process(t, i, e)
+	}
+	for atMost, want := range map[int]int{10: 4, 3: 3} {
+		if n, err := i.CountByTrace(t.Context(), "f1", atMost); err != nil || n != want {
+			t.Errorf("at most %d: %d %v", atMost, n, err)
+		}
+	}
+}
+
+// Somebody who opens an issue again knows about it: that is no news, and neither is the next error.
+func TestReopen(t *testing.T) {
+	_, store := setUp(t)
+	told := 0
+	i := New(store, func(_ context.Context, _ *sql.Tx, news []News) error {
+		told += len(news)
+		return nil
+	})
+	process(t, i, failure(1, ""))
+	id := only(t, i, Open).ID
+	if err := i.Resolve(t.Context(), id, time.UnixMilli(start+5)); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Reopen(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	process(t, i, failure(10, ""))
+	if got := only(t, i, Open); got.Regressed || got.Count != 2 || told != 1 {
+		t.Errorf("told %d times, got %+v", told, got)
+	}
+	if err := i.Reopen(t.Context(), id+1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another: %v", err)
+	}
+}
+
 // The order must not come from an index by chance. Without the index, neither the order in which the rows were stored
 // nor that of their issues is the order of time.
 func TestDeletesTheOldestFirst(t *testing.T) {
@@ -491,6 +563,11 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectRoom: "SCAN CONSTANT ROW\nSCALAR SUBQUERY 1\nSEARCH issues USING COVERING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
 			"SCALAR SUBQUERY 2\nSEARCH issues USING COVERING INDEX issues_spot (spot=?)",
 		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",
+		selectKept:        "SEARCH events USING COVERING INDEX events_issue (issue_id=?)",
+		selectOccurrence:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)",
+		selectByTrace:     "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
+		countByTrace:      "CO-ROUTINE (subquery-1)\nSEARCH events USING INDEX events_trace (trace=?)\nSCAN (subquery-1)",
+		openAgain:         "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
 		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +
 			"SEARCH newer EXISTS USING COVERING INDEX events_issue (issue_id=? AND time>?)",

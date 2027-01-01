@@ -37,7 +37,10 @@ func insert(ctx context.Context, tx *sql.Tx, e event.Event) error {
 const (
 	selectByID = "SELECT data FROM events WHERE message_id = ? AND " + ours
 	// The + keeps SQLite away from the index on kind and time: it would read every message there is.
-	selectByTrace = "SELECT data FROM events WHERE trace = ? AND +" + ours + " ORDER BY time, id LIMIT ?"
+	selectByTrace = withoutLists + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +" + ours + " ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
+	selectBefore  = withoutLists + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +" + ours + " AND time <= ? ORDER BY time DESC, id DESC LIMIT ?) ORDER BY time DESC, id DESC"
+	// Several messages at once are for a list, and these three can be most of a megabyte in each.
+	withoutLists = "SELECT json_remove(data, '$.queries', '$.timeline', '$.input') FROM events "
 )
 
 // Get returns one message as JSON. A field that is not there is 0, false or empty.
@@ -54,12 +57,23 @@ func (t *Trace) Get(ctx context.Context, id string) ([]byte, error) {
 }
 
 // ByTrace returns the messages of one trace as JSON, the first to begin first: the request behind an error
-// in a browser, and the jobs that request started. There is none when they were deleted because of their age.
-func (t *Trace) ByTrace(ctx context.Context, trace string, limit int) ([][]byte, error) {
+// in a browser, and the jobs that request started. There is none when they were deleted because of their age. When there
+// are more than limit, those nearest to a time: a page that stays open has one trace for all it does. They come
+// without queries, timeline and input; Get has them.
+func (t *Trace) ByTrace(ctx context.Context, trace string, near time.Time, limit int) ([][]byte, error) {
+	return t.readTrace(ctx, selectByTrace, trace, near, limit)
+}
+
+// Before is ByTrace for the messages that began up to a time, the last to begin first.
+func (t *Trace) Before(ctx context.Context, trace string, at time.Time, limit int) ([][]byte, error) {
+	return t.readTrace(ctx, selectBefore, trace, at, limit)
+}
+
+func (t *Trace) readTrace(ctx context.Context, query, trace string, at time.Time, limit int) ([][]byte, error) {
 	messages, err := db.ReadAll(ctx, t.db, func(rows *sql.Rows) (data []byte, err error) {
 		err = rows.Scan(&data)
 		return data, err
-	}, selectByTrace, trace, limit)
+	}, query, trace, at.UnixMilli(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("read trace %s: %w", trace, err)
 	}

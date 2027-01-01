@@ -33,7 +33,7 @@ func parseTemplates() map[string]*template.Template {
 	for _, name := range names {
 		pages[path.Base(name)] = template.Must(template.New("layout.html").Funcs(template.FuncMap{
 			"ago":   func(t time.Time) string { return ago(time.Now(), t) },
-			"exact": exact, "iso": iso, "number": number, "class": splitClass, "place": splitPlace,
+			"exact": exact, "iso": iso, "number": number, "took": took, "class": splitClass, "place": splitPlace,
 		}).ParseFS(files, "templates/layout.html", name))
 	}
 	return pages
@@ -82,8 +82,31 @@ type frame struct {
 
 var errNoPage = errors.New("no such page")
 
-// page makes a handler for somebody who is logged in. Everybody else is sent to the login, which leads back.
+// page makes a handler that shows something.
 func (w *Web) page(show func(*http.Request) (view, error)) http.HandlerFunc {
+	return w.forUser(func(rw http.ResponseWriter, r *http.Request, user string) error {
+		v, err := show(r)
+		if err == nil {
+			w.show(rw, http.StatusOK, user, v)
+		}
+		return err
+	})
+}
+
+// change makes a handler that changes something, and then sends the browser to a page of ours.
+func (w *Web) change(do func(*http.Request) (to string, err error)) http.HandlerFunc {
+	return w.forUser(func(rw http.ResponseWriter, r *http.Request, _ string) error {
+		to, err := do(r)
+		if err == nil {
+			http.Redirect(rw, r, to, http.StatusSeeOther)
+		}
+		return err
+	})
+}
+
+// forUser lets only somebody who is logged in pass, and gives the time limit for the queries. Everybody else is sent
+// to the login, which leads back.
+func (w *Web) forUser(answer func(rw http.ResponseWriter, r *http.Request, user string) error) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		session := sessionOf(r)
 		if wait := w.loaded.Look(session, time.Now()); wait > 0 {
@@ -106,12 +129,9 @@ func (w *Web) page(show func(*http.Request) (view, error)) http.HandlerFunc {
 			return
 		}
 		w.loaded.Take(session, time.Now()) // only here, so that made-up sessions fill no memory
-		v, err := show(r.WithContext(ctx))
-		if err != nil {
+		if err := answer(rw, r.WithContext(ctx), user); err != nil {
 			w.fail(rw, user, err)
-			return
 		}
-		w.show(rw, http.StatusOK, user, v)
 	}
 }
 

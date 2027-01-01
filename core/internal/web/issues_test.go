@@ -27,7 +27,7 @@ func (s *site) put(e event.Event) {
 		s.t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := issue.New(s.store).Process(s.t.Context(), tx, []event.Event{e}); err != nil {
+	if err := issue.New(s.store, nil).Process(s.t.Context(), tx, []event.Event{e}); err != nil {
 		s.t.Fatal(err)
 	}
 	if err := s.traces.Process(s.t.Context(), tx, []event.Event{e}); err != nil {
@@ -45,7 +45,7 @@ func (s *site) resolveAll(at time.Time) {
 		s.t.Fatal(err)
 	}
 	for _, one := range list {
-		if err := issue.New(s.store).Resolve(s.t.Context(), one.ID, at); err != nil {
+		if err := issue.New(s.store, nil).Resolve(s.t.Context(), one.ID, at); err != nil {
 			s.t.Fatal(err)
 		}
 	}
@@ -112,7 +112,7 @@ func TestHostileText(t *testing.T) {
 		Errors: []event.Error{{Class: hostile, Message: hostile, Frames: []event.Frame{{File: hostile, Line: 1}}}}}
 	s.put(e)
 	page := s.get("/issues").text
-	if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Count(page, "</details>") != 1 {
+	if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Contains(page, "</details>") {
 		t.Errorf("not escaped:\n%s", page)
 	}
 	// One sign that turns the direction round must not put the end of a name before its beginning.
