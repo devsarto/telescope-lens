@@ -31,6 +31,8 @@ func ago(now, t time.Time) string {
 // exact is in the time zone of the server, and says which one that is.
 func exact(t time.Time) string { return t.Format("2 Jan 2006, 15:04:05 MST") }
 
+func clock(t time.Time) string { return t.Format("15:04:05") }
+
 func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // took is a length of time in milliseconds, with no more digits than somebody reads.
@@ -70,4 +72,21 @@ func split(name, separators string) parts {
 		return parts{End: name}
 	}
 	return parts{name[:at], name[at:]}
+}
+
+// writePosition is a place in a list that is sorted by time, for an address.
+func writePosition(at time.Time, id int64) string { return fmt.Sprintf("%d-%d", at.UnixMilli(), id) }
+
+// readPosition returns the zero time for nothing, the place before the first.
+func readPosition(text string) (at time.Time, id int64, err error) {
+	if text == "" {
+		return at, 0, nil
+	}
+	ms, number, _ := strings.Cut(text, "-")
+	milliseconds, err := strconv.ParseInt(ms, 10, 64)
+	if err != nil {
+		return at, 0, err
+	}
+	id, err = strconv.ParseInt(number, 10, 64)
+	return time.UnixMilli(milliseconds), id, err
 }

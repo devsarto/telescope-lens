@@ -157,7 +157,7 @@ func (s *site) wantIn() {
 func TestOnlyTheLoginAndItsAssetsAreOpen(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /nothing", "GET /login/x", "DELETE /login", "GET /assets/", "GET /status"} {
+	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /requests", "GET /requests/latest", "GET /requests/a1", "GET /jobs", "GET /nothing", "GET /login/x", "DELETE /login", "GET /assets/", "GET /status"} {
 		method, path, _ := strings.Cut(request, " ")
 		if a := s.send(method, path, nil); a.StatusCode != http.StatusSeeOther || !strings.HasPrefix(a.Header.Get("Location"), "/login") {
 			t.Errorf("%s: %d to %q", request, a.StatusCode, a.Header.Get("Location"))
@@ -444,7 +444,7 @@ func TestErrorsHaveAPage(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
 	s.login()
-	for _, path := range []string{"/nothing", "/issues?status=closed", "/issues?after=x", "/issues?after=1-", "/issues/1"} {
+	for _, path := range []string{"/nothing", "/issues?status=closed", "/issues?after=x", "/issues?after=1-", "/issues/1", "/requests?last=year", "/requests?by=name", "/requests/latest?only=good", "/requests/latest?after=x"} {
 		if a := s.get(path); a.StatusCode != 404 || !strings.Contains(a.text, "Page not found") {
 			t.Errorf("%s: %d", path, a.StatusCode)
 		}
@@ -459,7 +459,7 @@ func TestErrorsHaveAPage(t *testing.T) {
 func TestAPageThatCannotBeMadeIsLogged(t *testing.T) {
 	s := newSite(t)
 	a := httptest.NewRecorder()
-	s.show(a, http.StatusOK, "", view{Template: "issues.html", Data: "not what it needs"})
+	s.show(a, http.StatusOK, visitor{}, view{Template: "issues.html", Data: "not what it needs"})
 	if a.Code != 500 || strings.Contains(a.Body.String(), "<") {
 		t.Errorf("got %d %s", a.Code, a.Body)
 	}
