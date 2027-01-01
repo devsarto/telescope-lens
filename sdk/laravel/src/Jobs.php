@@ -49,11 +49,12 @@ final class Jobs
         if (Str::is($this->ignore, $name)) {
             return;
         }
-        $this->running[$job] = $work = $this->recorder->begin(['kind' => 'job', 'name' => $name, 'trace' => $job->payload()[self::TRACE] ?? null]);
-        if (! $job instanceof SyncJob) {
-            // Of Amazon's queues the name is an address.
-            $work->step('job', "attempt {$job->attempts()}, queue " . basename((string) $job->getQueue()) . " on {$event->connectionName}");
-        }
+        $this->running[$job] = $this->recorder->begin(['kind' => 'job', 'name' => $name, 'trace' => $job->payload()[self::TRACE] ?? null, 'facts' => [
+            'queue'      => basename((string) $job->getQueue()),   // of Amazon's queues the name is an address
+            'connection' => $event->connectionName,
+            'attempt'    => $job->attempts(),
+            'max_tries'  => $job->maxTries(),   // null when only the worker knows: queue:work --tries=3
+        ]]);
     }
 
     /** The queue gives it up. The attempt can still go on, when the job said so itself. */

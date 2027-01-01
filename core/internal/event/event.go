@@ -42,15 +42,17 @@ type Event struct {
 
 	Path  string         `json:"path"`
 	Input jsontext.Value `json:"input"` // a JSON object as it was sent, or nil
+	Facts jsontext.Value `json:"facts"` // the same; ReadFacts has them one by one
 
 	// DetailsDropped says that there was more than is kept here. The SDK sets it when it leaves out
 	// Timeline, Queries, Input or the errors after the first to fit the line, Check when it drops
-	// Queries, Timeline, Input or a Cause because they break a rule.
+	// Queries, Timeline, Input, Facts or a Cause because they break a rule.
 	DetailsDropped bool `json:"details_dropped"`
 }
 
 type App struct {
 	Release     string `json:"release"`
+	Commit      string `json:"commit"` // in Git; empty when Release is the commit, or nobody knows it
 	Environment string `json:"environment"`
 	SDK         SDK    `json:"sdk"`
 }

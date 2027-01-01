@@ -385,6 +385,19 @@ func TestEveryTextIsMasked(t *testing.T) {
 	}
 }
 
+// Build tools give the commit as the release. An error without it can never be led to its code.
+func TestACommitAsReleaseIsKept(t *testing.T) {
+	for release, want := range map[string]string{
+		"3f2a91c0b7de4856a1c09e7f5b3d2468ace01357":          "3f2a91c0b7de4856a1c09e7f5b3d2468ace01357",
+		"password=3f2a91c0b7de4856a1c09e7f5b3d2468ace01357": "password=[redacted]",
+	} {
+		e := event.Event{App: event.App{Release: release}}
+		if maskEvent(&e); e.App.Release != want {
+			t.Errorf("%s: got %s", release, e.App.Release)
+		}
+	}
+}
+
 // A user's id that looks like a token stays, or different users would become one.
 func TestUserIDs(t *testing.T) {
 	hex := strings.Repeat("3f9a", 16)

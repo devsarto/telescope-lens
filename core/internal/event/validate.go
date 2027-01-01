@@ -28,7 +28,10 @@ const (
 	maxStepText    = 1000
 	maxPath        = 1000
 	maxInput       = 16 << 10 // as JSON
-	maxInputDepth  = 20       // SQLite cannot read JSON deeper than 1,000 levels
+	maxFacts       = 20
+	maxFactName    = 50
+	maxFactValue   = 200
+	maxInputDepth  = 20 // SQLite cannot read JSON deeper than 1,000 levels
 
 	// High enough for anything real, low enough that adding them up never overflows.
 	maxTimes    = 1_000_000_000
@@ -40,8 +43,8 @@ const (
 	maxTime = 9_999_999_999_999
 )
 
-// Check says what is wrong with an event, starting with the field's name. Queries, timeline, input
-// and cause are only details: when they break a rule they are dropped, so that the error they came with is kept.
+// Check says what is wrong with an event, starting with the field's name. Queries, timeline, input,
+// facts and cause are only details: when they break a rule they are dropped, so that the error they came with is kept.
 // Parse calls Check; an event that was made another way needs it too.
 func (e *Event) Check() error {
 	if err := e.validate(); err != nil {
@@ -68,6 +71,12 @@ func (e *Event) Check() error {
 	}
 	if e.validateInput() != nil {
 		e.Input, e.DetailsDropped = nil, true
+	}
+	if e.Facts.Kind() == 'n' {
+		e.Facts = nil
+	}
+	if _, err := ReadFacts(e.Facts); err != nil {
+		e.Facts, e.DetailsDropped = nil, true
 	}
 	return nil
 }
@@ -179,6 +188,9 @@ func validateMs(ms float64) error {
 }
 
 func (a App) validate() error {
+	if a.Commit != "" && !IsCommit(a.Commit) {
+		return fmt.Errorf("app.commit: must be 40 or 64 characters of 0-9a-f")
+	}
 	return firstError(
 		tooLong("app.release", a.Release, maxRelease),
 		tooLong("app.environment", a.Environment, maxEnvironment),
@@ -239,9 +251,12 @@ func isPlace(ref *int, length int) bool {
 	return ref != nil && *ref >= 0 && *ref < length
 }
 
-func isHexID(s string) bool {
-	return len(s) == 32 && strings.Trim(s, "0123456789abcdef") == ""
-}
+func isHexID(s string) bool { return len(s) == 32 && isHex(s) }
+
+// IsCommit tells the whole hash of a Git commit from the name of a version.
+func IsCommit(s string) bool { return (len(s) == 40 || len(s) == 64) && isHex(s) }
+
+func isHex(s string) bool { return strings.Trim(s, "0123456789abcdef") == "" }
 
 func missingOrTooLong(field, value string, limit int) error {
 	if value == "" {

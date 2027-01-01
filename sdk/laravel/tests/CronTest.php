@@ -2,6 +2,7 @@
 
 namespace Lens\Laravel\Tests;
 
+use DateTimeZone;
 use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
@@ -27,7 +28,7 @@ final class CronTest extends TestCase
     {
         $this->schedule->call(static fn () => DB::table('users')->count())->name('close the orders');
         $this->schedule->call(static fn () => throw new RuntimeException('disk is full'))->everyMinute();
-        $this->schedule->call(static fn () => null)->name('at night')->when(false);
+        $this->schedule->call(static fn () => null)->name('at night')->timezone(new DateTimeZone('Europe/Berlin'))->when(static fn () => false);
         $this->schedule->exec('exit 3');
         $this->schedule->exec('true')->description('nothing');
         Artisan::call('schedule:run');
@@ -35,11 +36,13 @@ final class CronTest extends TestCase
 
         [$ok, $failed, $skipped, $exit, $true] = $this->messages();
         self::assertSame(['cron', 'close the orders', 'ok'], [$ok['kind'], $ok['name'], $ok['outcome']]);
-        self::assertSame(['* * * * *'], array_column($ok['timeline'], 'text'));
+        self::assertSame(['expression' => '* * * * *', 'time_zone' => 'UTC'], $ok['facts']);
+        self::assertSame(['query'], array_column($ok['timeline'], 'type'));
         self::assertCount(1, $ok['queries']);
         self::assertStringStartsWith('Closure (CronTest.php:', $failed['name']);
         self::assertSame(['failed', ['disk is full']], [$failed['outcome'], array_column($failed['errors'], 'message')]);
         self::assertSame(['at night', 'skipped', 0], [$skipped['name'], $skipped['outcome'], $skipped['ms']]);
+        self::assertSame(['expression' => '* * * * *', 'time_zone' => 'Europe/Berlin'], $skipped['facts']);
         self::assertSame(['exit 3', 'failed'], [$exit['name'], $exit['outcome']]);
         self::assertSame(['nothing', 'ok'], [$true['name'], $true['outcome']]);
         self::assertNotSame($ok['trace'], $failed['trace']);
