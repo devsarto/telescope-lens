@@ -81,13 +81,18 @@ func (t *Trace) readTrace(ctx context.Context, query, trace string, at time.Time
 	return messages, nil
 }
 
-// selectNewest is read only as far as its reader wants. A message that is not looked for comes without its values.
-const selectNewest = `SELECT id, time, message_id,
-		CASE WHEN (? = '' OR data->>'name' = ?) AND (NOT ? OR data->>'outcome' = 'failed') AND coalesce(data->>'ms', 0) >= ?
-		THEN json_object('name', data->>'name', 'path', data->>'path', 'outcome', data->>'outcome', 'status', data->>'status', 'ms', data->>'ms',
-			'user', data->>'user', 'queries', (SELECT sum(value->>'n') FROM json_each(data, '$.queries')), 'errors', json_array_length(data, '$.errors'),
-			'details_dropped', json(iif(data->>'details_dropped', 'true', 'false'))) END
-	FROM events WHERE kind = ? AND (time, id) < (?, ?) ORDER BY time DESC, id DESC LIMIT ?`
+// selectNewest is read only as far as its reader wants, and has only what a search looks at: the rest of a summary takes
+// five times as long, so selectSummaries has that for what was found.
+const (
+	selectNewest = `SELECT id, time, (? = '' OR data->>'name' = ?) AND (NOT ? OR data->>'outcome' = 'failed') AND coalesce(data->>'ms', 0) >= ?,
+			coalesce(data->>'name', ''), coalesce(data->>'path', ''), coalesce(data->>'user', '')
+		FROM events WHERE kind = ? AND (time, id) < (?, ?) ORDER BY time DESC, id DESC LIMIT ?`
+	selectSummaries = `SELECT id, time, message_id,
+			json_object('name', data->>'name', 'path', data->>'path', 'outcome', data->>'outcome', 'status', data->>'status', 'ms', data->>'ms',
+				'user', data->>'user', 'queries', (SELECT sum(value->>'n') FROM json_each(data, '$.queries')), 'errors', json_array_length(data, '$.errors'),
+				'details_dropped', json(iif(data->>'details_dropped', 'true', 'false')))
+		FROM events WHERE id IN (SELECT value FROM json_each(?)) ORDER BY time DESC, id DESC`
+)
 
 // Summary is one line about a message.
 type Summary struct {
@@ -142,27 +147,48 @@ func (t *Trace) Newest(ctx context.Context, s Search) (f Found, err error) {
 	if s.Within > 0 {
 		stop.Looking = s.Within
 	}
-	found, err := db.Look(ctx, t.db, stop, func(rows *sql.Rows) (Summary, bool, error) {
-		one, matches, err := scanSummary(rows)
-		return one, matches && s.Words.In(one.Name, one.Path, one.User), err
+	found, err := db.Look(ctx, t.db, stop, func(rows *sql.Rows) (p Position, matches bool, err error) {
+		var at int64
+		var name, path, user string
+		err = rows.Scan(&p.ID, &at, &matches, &name, &path, &user)
+		p.Time = time.UnixMilli(at)
+		return p, matches && s.Words.In(name, path, user), err
 	}, selectNewest, s.Name, s.Name, s.Failed, s.FromMs, string(s.Kind), before, id)
 	if err != nil {
 		return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
 	}
-	return Found{List: found.List, Older: found.Older.Position, Looked: found.Looked, Cut: found.Cut}, nil
+	f = Found{Older: found.Older, Looked: found.Looked, Cut: found.Cut}
+	if len(found.List) > 0 {
+		f.List, err = t.summaries(ctx, found.List)
+	}
+	return f, err
 }
 
-func scanSummary(rows *sql.Rows) (s Summary, matches bool, err error) {
+// summaries leaves out a message that was deleted in this moment.
+func (t *Trace) summaries(ctx context.Context, of []Position) ([]Summary, error) {
+	ids := make([]int64, len(of))
+	for i, one := range of {
+		ids[i] = one.ID
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	summaries, err := db.ReadAll(ctx, t.db, scanSummary, selectSummaries, string(list))
+	if err != nil {
+		return nil, fmt.Errorf("read what was found: %w", err)
+	}
+	return summaries, nil
+}
+
+func scanSummary(rows *sql.Rows) (s Summary, err error) {
 	var at int64
-	var data []byte // nothing for a message that is not looked for
+	var data []byte
 	if err := rows.Scan(&s.ID, &at, &s.MessageID, &data); err != nil {
-		return s, false, err
+		return s, err
 	}
 	s.Time = time.UnixMilli(at)
-	if data == nil {
-		return s, false, nil
-	}
-	return s, true, json.Unmarshal(data, &s)
+	return s, json.Unmarshal(data, &s)
 }
 
 const selectOldest = "SELECT time FROM events WHERE kind = ? ORDER BY time LIMIT 1"

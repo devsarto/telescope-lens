@@ -203,8 +203,9 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectBefore:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		selectOldest:  "SEARCH events USING COVERING INDEX events_age (kind=?)",
 		// In the order of the index, so it can stop at any row.
-		selectNewest: "SEARCH events USING INDEX events_age (kind=? AND time<?)\nCORRELATED SCALAR SUBQUERY 1\nSCAN json_each VIRTUAL TABLE INDEX 3:",
-		selectLast:   "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
+		selectNewest:    "SEARCH events USING INDEX events_age (kind=? AND time<?)",
+		selectSummaries: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSCAN json_each VIRTUAL TABLE INDEX 1:\nCORRELATED SCALAR SUBQUERY 1\nSCAN json_each VIRTUAL TABLE INDEX 3:\nUSE TEMP B-TREE FOR ORDER BY",
+		selectLast:      "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
 	} {
 		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
 			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)
