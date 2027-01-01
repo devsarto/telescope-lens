@@ -108,6 +108,8 @@ func TestBadImportsAreFound(t *testing.T) {
 	add("internal/issue/issue.go", "lensd/internal/event", "lensd/internal/db", "database/sql")
 	add("internal/db/open.go", "modernc.org/sqlite", "modernc.org/sqlite/lib")
 	add("internal/connect/slack/slack.go", "lensd/internal/alert", "lensd/internal/event")
+	add("internal/connect/webhook/webhook.go", "lensd/internal/alert", "net/http")
+	add("internal/alert/send.go", "lensd/internal/db")
 	add("internal/web/web.go", "lensd/internal/web/login")
 	add("internal/issue/issue_test.go", "lensd/internal/issue")
 	add("internal/intake/inbox/inbox.go", "lensd/internal/intake", "lensd/internal/event")
@@ -117,12 +119,14 @@ func TestBadImportsAreFound(t *testing.T) {
 
 	add("internal/alert/alert.go", "lensd/internal/event", "lensd/internal/issue")
 	add("internal/alert/alert_test.go", "lensd/internal/trace")
-	add("internal/alert/channels.go", "lensd/internal/connect/slack")
+	add("internal/alert/channels.go", "lensd/internal/connect/slack", "lensd/internal/connect/webhook")
+	add("internal/connect/webhook/text.go", "lensd/internal/issue")
 	add("internal/connect/mail/mail.go", "lensd/internal/connect/slack")
 	add("internal/connect/mail/send.go", "github.com/someone/mail")
 	add("internal/all.go", "lensd/internal/issue")
 	add("internal/db/open.go", "lensd/internal/issue", "github.com/someone/orm", "modernc.org/sqlitelike")
 	add("internal/issue/store.go", "modernc.org/sqlite")
+	add("internal/issue/tell.go", "lensd/internal/alert", "lensd/internal/connect/webhook")
 	add("internal/event/parse.go", "lensd/internal/db")
 	add("internal/intake/sentry/sentry.go", "lensd/internal/intake/inbox")
 	add("internal/pipeline/pipeline.go", "lensd/internal/intake")
@@ -132,15 +136,19 @@ func TestBadImportsAreFound(t *testing.T) {
 		"internal/alert/alert.go must not import lensd/internal/issue",
 		"internal/alert/alert_test.go must not import lensd/internal/trace",
 		"internal/alert/channels.go must not import lensd/internal/connect/slack",
+		"internal/alert/channels.go must not import lensd/internal/connect/webhook",
 		"internal/all.go must not import lensd/internal/issue",
 		"internal/connect/mail/mail.go must not import lensd/internal/connect/slack",
 		"internal/connect/mail/send.go must not import github.com/someone/mail",
+		"internal/connect/webhook/text.go must not import lensd/internal/issue",
 		"internal/db/open.go must not import lensd/internal/issue",
 		"internal/db/open.go must not import github.com/someone/orm",
 		"internal/db/open.go must not import modernc.org/sqlitelike",
 		"internal/event/parse.go must not import lensd/internal/db",
 		"internal/intake/sentry/sentry.go must not import lensd/internal/intake/inbox",
 		"internal/issue/store.go must not import modernc.org/sqlite",
+		"internal/issue/tell.go must not import lensd/internal/alert",
+		"internal/issue/tell.go must not import lensd/internal/connect/webhook",
 		"internal/pipeline/pipeline.go must not import lensd/internal/intake",
 		"internal/web/page.go must not import lensd",
 		"other/other.go must not import lensd/internal/issue",

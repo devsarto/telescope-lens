@@ -27,6 +27,8 @@ type settings struct {
 // nothing left even deleting fails.
 const minReserveMB = 16
 
+const defaultDatabase = "storage/lens/lens.sqlite"
+
 // minMaxDBMB: up to 32 MB of it are kept free, for the next batch and so that old data is not deleted all the time.
 // With less than this almost nothing would be left for requests and errors.
 const minMaxDBMB = 64
@@ -34,7 +36,7 @@ const minMaxDBMB = 64
 func readSettings() settings {
 	var s settings
 	flag.StringVar(&s.inbox, "inbox", "storage/lens/inbox", "folder the application writes to; run lensd as the same user")
-	flag.StringVar(&s.database, "db", "storage/lens/lens.sqlite", "SQLite file, made when it is not there")
+	flag.StringVar(&s.database, "db", defaultDatabase, "SQLite file, made when it is not there")
 	flag.IntVar(&s.port, "port", 4870, "port of the status page on 127.0.0.1; 0 picks a free one")
 	flag.Int64Var(&s.memoryMB, "memory-mb", 64, "memory to stay under, in MB; a soft limit")
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is

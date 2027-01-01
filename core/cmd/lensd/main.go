@@ -1,8 +1,9 @@
 // Command lensd is the core of Lens: it reads the messages an application leaves in a local folder,
-// and those browsers send when that is turned on, and stores them in its own SQLite file.
+// and those browsers send when that is turned on, and stores them in its own SQLite file. It can tell a webhook about
+// new issues.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself:
-// its settings, its limits, its locks, its log and its status page.
+// its settings, its limits, its locks, its log, its status page and the command that sets the webhook.
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"syscall"
 
+	"lensd/internal/alert"
 	"lensd/internal/clean"
 	"lensd/internal/db"
 	"lensd/internal/intake"
@@ -32,6 +34,13 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "webhook" {
+		if err := webhookCommand(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "lensd webhook:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	s := readSettings()
 	if s.showVersion {
 		fmt.Println("lensd", version)
@@ -74,7 +83,8 @@ func run(s settings, log *slog.Logger) error {
 		return err
 	}
 
-	traces, issues, metrics := trace.New(store), issue.New(store), metric.New(store)
+	alerts := alert.New(store, log, connectWebhook)
+	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts)), metric.New(store)
 	pipe := pipeline.New(store, file, log, traces, issues, metrics)
 	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
 	box := inbox.New(s.inbox, store, log)
@@ -87,9 +97,10 @@ func run(s settings, log *slog.Logger) error {
 	var running sync.WaitGroup
 	running.Go(func() { watch(ctx, stop, file.CheckSame, locks.check) })
 	running.Go(func() { cleaner.Run(ctx) })
+	running.Go(func() { alerts.Run(ctx) })
 	running.Go(func() {
 		serveStatus(ctx, s.port, log, statusPage{file: file, pipe: pipe,
-			waiting: []waiting{pipe.Waiting, box.Waiting}, parts: []counts{pipe.Counts, box.Counts, remote.Counts}})
+			waiting: []waiting{pipe.Waiting, box.Waiting}, parts: []counts{pipe.Counts, box.Counts, remote.Counts, alerts.Counts}})
 	})
 	for _, source := range sources {
 		running.Go(func() {
