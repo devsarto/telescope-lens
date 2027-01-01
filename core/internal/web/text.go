@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,19 @@ func ago(now, t time.Time) string {
 func exact(t time.Time) string { return t.Format("2 Jan 2006, 15:04:05 MST") }
 
 func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// took is a length of time in milliseconds, with no more digits than somebody reads.
+func took(ms float64) string {
+	switch {
+	case ms < 10:
+		return strconv.FormatFloat(math.Round(ms*100)/100, 'f', -1, 64) + " ms"
+	case ms < 1000:
+		return strconv.FormatFloat(math.Round(ms), 'f', -1, 64) + " ms"
+	case ms < 60_000:
+		return strconv.FormatFloat(math.Round(ms/10)/100, 'f', -1, 64) + " s"
+	}
+	return (time.Duration(ms/1000) * time.Second).String() // 1h2m3s
+}
 
 // number writes 1234567 as 1,234,567.
 func number(n int64) string {

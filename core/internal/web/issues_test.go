@@ -112,7 +112,7 @@ func TestHostileText(t *testing.T) {
 		Errors: []event.Error{{Class: hostile, Message: hostile, Frames: []event.Frame{{File: hostile, Line: 1}}}}}
 	s.put(e)
 	page := s.get("/issues").text
-	if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Count(page, "</details>") != 1 {
+	if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Contains(page, "</details>") {
 		t.Errorf("not escaped:\n%s", page)
 	}
 	// One sign that turns the direction round must not put the end of a name before its beginning.
