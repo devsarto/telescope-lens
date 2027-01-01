@@ -36,6 +36,29 @@ $read  = static function () use ($db): array {
     return $all;
 };
 $of = static fn (array $messages, string $kind): array => array_values(array_filter($messages, static fn (array $m): bool => $m['kind'] === $kind));
+// What each message says of itself.
+$facts = static function (array $traces) use ($of): array {
+    $found = [];
+    foreach ($traces as $messages) {
+        $path = $of($messages, 'request')[0]['path'] ?? '';
+        foreach ([...$of($messages, 'job'), ...$of($messages, 'command'), ...$of($messages, 'cron')] as $m) {
+            $found[] = ($m['kind'] === 'job' ? basename($path) : $m['name']) . ' ' . json_encode($m['facts'] ?? null);
+        }
+    }
+
+    return $found;
+};
+$expectedFacts = [
+    'done {"queue":"default","connection":"database","attempt":1,"max_tries":2}',
+    'flaky {"queue":"default","connection":"database","attempt":1,"max_tries":2}',
+    'flaky {"queue":"default","connection":"database","attempt":2,"max_tries":2}',
+    'sync {"queue":"sync","connection":"sync","attempt":1,"max_tries":2}',
+    'lens-good {"exit_code":0}',
+    'lens-returns {"exit_code":1}',
+    'lens-exits null',   // it ended before its code was known
+    'lens-good {"expression":"* * * * *","time_zone":"UTC"}',
+    'never {"expression":"* * * * *","time_zone":"UTC"}',
+];
 $tell = static function (array $traces) use ($of): array {
     $jobs = $crons = $commands = [];
     foreach ($traces as $messages) {
@@ -76,4 +99,5 @@ foreach ($expected as $what => $attempts) {
 $same('scheduled tasks', $tasks, $crons);
 $same('what they ran, under their traces', $inside, $commands);
 $same('one issue for each failure', $issues, $counted());
+$same('facts', [], array_values(array_diff($expectedFacts, $facts($read()))));
 exit($failed > 0 ? 1 : 0);

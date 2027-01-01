@@ -1,0 +1,1 @@
+{"v":1,"id":"000000000000000000000000000000a2","kind":"job","time":1798740001000,"app":{"sdk":{"name":"example-sdk","version":"2.0.0"}},"name":"SendInvoice","outcome":"ok","ms":1,"facts":"queue"}

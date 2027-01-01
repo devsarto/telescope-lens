@@ -3,6 +3,7 @@
 namespace Lens\Laravel;
 
 use Closure;
+use DateTimeZone;
 use Illuminate\Console\Application;
 use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskFailed;
@@ -121,10 +122,12 @@ final class Crons
 
     private function begin(Event $task, ?float $startedAt = null): Work
     {
-        $work = $this->recorder->begin(['kind' => 'cron', 'name' => self::nameOf($task)], $startedAt);
-        $work->step('cron', $task->expression);
+        $zone = $task->timezone;
 
-        return $work;
+        return $this->recorder->begin(['kind' => 'cron', 'name' => self::nameOf($task), 'facts' => [
+            'expression' => $task->expression,
+            'time_zone'  => $zone instanceof DateTimeZone ? $zone->getName() : $zone,
+        ]], $startedAt);
     }
 
     private static function commandOf(Event $task): string

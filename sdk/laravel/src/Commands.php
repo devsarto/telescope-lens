@@ -43,9 +43,7 @@ final class Commands
             return;
         }
         unset($this->running[$event->input]);
-        if ($event->exitCode !== 0) {
-            $work->step('command', "exit code {$event->exitCode}");
-        }
+        $work->about['facts'] = ['exit_code' => $event->exitCode];
         $this->recorder->finish($work, $event->exitCode === 0 ? 'ok' : 'failed');
     }
 

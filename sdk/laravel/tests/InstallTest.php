@@ -118,6 +118,20 @@ final class InstallTest extends TestCase
         $this->artisan('lens:install', ['--path' => 'here'])->expectsOutputToContain('--path must be')->assertFailed()->run();
     }
 
+    public function test_it_says_which_commit_it_found(): void
+    {
+        $commit = '3f2a91c0b7de4856a1c09e7f5b3d2468ace01357';
+        $this->app->setBasePath($this->folder);
+        $this->installs("{$this->folder}/right")->expectsOutputToContain("{$this->folder}/REVISION")->assertSuccessful()->run();
+        file_put_contents("{$this->folder}/REVISION", $commit);
+        $this->installs('')->expectsOutputToContain("the Git commit of the application: {$commit}")->doesntExpectOutputToContain('must be able to read')->assertSuccessful()->run();
+        config(['lens.release' => '1.4.0']);
+        $this->installs('')->expectsOutputToContain("and release 1.4.0: {$commit}")->assertSuccessful()->run();
+        mkdir("{$this->folder}/.git");
+        file_put_contents("{$this->folder}/.git/HEAD", $commit);
+        $this->installs('')->expectsOutputToContain("user must be able to read {$this->folder}/.git")->assertSuccessful()->run();
+    }
+
     public function test_it_ends_with_the_dashboard(): void
     {
         $this->installs("{$this->folder}/right")

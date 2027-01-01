@@ -41,7 +41,8 @@ final class Recorder
 
     private int $process;
 
-    public function __construct(private readonly Inbox $inbox, private readonly Errors $errors)
+    /** @param array{release?: ?string, commit?: ?string} $version of the application, as it was when this process started */
+    public function __construct(private readonly Inbox $inbox, private readonly Errors $errors, private readonly array $version = [])
     {
         $this->process = getmypid();
     }
@@ -168,7 +169,7 @@ final class Recorder
     /** @param array $message as Message::line() wants it, without `app` */
     public function put(array $message): void
     {
-        $message['app'] = ['environment' => app()->environment(), 'sdk' => self::SDK];
+        $message['app'] = $this->version + ['environment' => app()->environment(), 'sdk' => self::SDK];
         $this->inbox->put(Message::line($message), ($message['errors'] ?? []) !== []);
     }
 

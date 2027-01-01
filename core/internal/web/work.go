@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"lensd/internal/event"
 )
@@ -31,6 +33,7 @@ const (
 type fact struct {
 	Name, Value string
 	IsCode      bool
+	Whole       string // what Value is the beginning of, or nothing
 	Link        string // where the value leads, or nothing
 }
 
@@ -40,8 +43,7 @@ func nameOf(kind event.Kind) string { return kindNames[kind] }
 
 // facts leaves out what the message does not have.
 func facts(e event.Event) []fact {
-	name := nameOf(e.Kind)
-	list := []fact{{Name: strings.ToUpper(name[:1]) + name[1:], Value: e.Name, IsCode: true}, {Name: "Path", Value: e.Path, IsCode: true}}
+	list := []fact{{Name: title(nameOf(e.Kind)), Value: e.Name, IsCode: true}, {Name: "Path", Value: e.Path, IsCode: true}}
 	if e.Status != 0 {
 		list = append(list, fact{Name: "Status", Value: strconv.Itoa(e.Status)})
 	}
@@ -51,9 +53,27 @@ func facts(e event.Event) []fact {
 	if e.Time != 0 {
 		list = append(list, fact{Name: "Began", Value: exact(time.UnixMilli(e.Time))})
 	}
-	list = append(list, fact{Name: "User", Value: e.User}, fact{Name: "Release", Value: e.App.Release}, fact{Name: "Environment", Value: e.App.Environment},
+	sent, _ := event.ReadFacts(e.Facts) // checked before it was stored
+	for _, f := range sent {
+		list = append(list, fact{Name: title(f.Name), Value: f.Value})
+	}
+	list = append(list, fact{Name: "User", Value: e.User}, version("Release", e.App.Release), version("Commit", e.App.Commit), fact{Name: "Environment", Value: e.App.Environment},
 		fact{Name: "Recorded by", Value: strings.TrimSpace(e.App.SDK.Name + " " + e.App.SDK.Version)})
 	return slices.DeleteFunc(list, func(f fact) bool { return f.Value == "" })
+}
+
+// version shortens the hash of a commit, as Git does. Twelve characters are enough to find it.
+func version(name, value string) fact {
+	if !event.IsCommit(value) {
+		return fact{Name: name, Value: value}
+	}
+	return fact{Name: name, Value: value[:12], IsCode: true, Whole: value}
+}
+
+// title makes "max_tries" to "Max tries".
+func title(name string) string {
+	first, size := utf8.DecodeRuneInString(name)
+	return string(unicode.ToUpper(first)) + strings.ReplaceAll(name[size:], "_", " ")
 }
 
 type input struct {
