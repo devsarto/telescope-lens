@@ -13,7 +13,6 @@ final class Lensd
 
     public static function start(): void
     {
-        // Not read from a pipe: lensd keeps it open, and reading it would never end.
         exec(self::command() . ' > /tmp/start.log 2>&1', $output, $code);
         if ($code !== 0) {
             throw new RuntimeException("lensd did not start:\n" . file_get_contents('/tmp/start.log'));

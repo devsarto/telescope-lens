@@ -555,6 +555,62 @@ func TestDeletesTheOldestFirst(t *testing.T) {
 	}
 }
 
+func TestOfMessage(t *testing.T) {
+	i, _ := setUp(t)
+	e := failure(0, "no stock")
+	e.Errors = append(e.Errors, event.Error{Class: "Cause", Cause: true}, event.Error{Class: "Other"})
+	process(t, i, e)
+	find := func(e event.Event) []Member {
+		t.Helper()
+		members, err := i.OfMessage(t.Context(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return members
+	}
+	got := find(e)
+	if len(got) != 2 || len(got[0].Errors) != 2 || got[1].Errors[0].Class != "Other" || got[0].IssueID == got[1].IssueID {
+		t.Fatalf("got %+v", got)
+	}
+	for _, m := range got {
+		if o, err := i.Occurrence(t.Context(), m.IssueID, m.Occurrence); err != nil || o.MessageID != e.ID || o.Errors[0].Class != m.Errors[0].Class {
+			t.Errorf("%+v leads to %+v %v", m, o, err)
+		}
+	}
+	// So many came after it that its issue does not keep it.
+	for n := range int64(keepOccurrences) {
+		process(t, i, failure(n+1, "no stock"))
+	}
+	if again := find(e); again[0].IssueID != got[0].IssueID || again[0].Occurrence != 0 || again[1].Occurrence != got[1].Occurrence {
+		t.Errorf("got %+v, before %+v", again, got)
+	}
+	if none := find(failure(0, "another text")); len(none) != 1 || none[0].IssueID != 0 {
+		t.Errorf("an error that was never stored: %+v", none)
+	}
+	if none := find(event.Event{}); none != nil {
+		t.Errorf("no error: %+v", none)
+	}
+}
+
+// One that had no room is in the mixed issue, and one that came before that in its own.
+func TestOfMessageWithAMixedIssue(t *testing.T) {
+	i, _ := setUp(t)
+	var list []event.Event
+	for n := range maxAtSpot + 2 {
+		list = append(list, failure(int64(n), "no page p"+strings.Repeat("a", n)+"x"))
+		process(t, i, list[n])
+	}
+	for n, e := range list {
+		members, err := i.OfMessage(t.Context(), e)
+		if err != nil || len(members) != 1 || members[0].Occurrence == 0 {
+			t.Fatalf("%d: %+v %v", n, members, err)
+		}
+		if one, err := i.Get(t.Context(), members[0].IssueID); err != nil || one.Mixed != (n >= maxAtSpot) {
+			t.Errorf("%d: %+v %v", n, one, err)
+		}
+	}
+}
+
 func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	for query, want := range map[string]string{
@@ -567,6 +623,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectOccurrence:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)",
 		selectByTrace:     "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		countByTrace:      "CO-ROUTINE (subquery-1)\nSEARCH events USING INDEX events_trace (trace=?)\nSCAN (subquery-1)",
+		selectOfError:     "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING INDEX events_message (message_id=?)\nUSE TEMP B-TREE FOR ORDER BY",
 		openAgain:         "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
 		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +

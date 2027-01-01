@@ -3,10 +3,17 @@
 // A new page is one file with its handler, such as issues.go, one template in templates, and one line in routes.
 // The handler returns a view; page checks the login before it and puts the layout around it. What a page shows comes
 // from the feature it belongs to: no SQL for issues or traces here. store.go has only users and sessions.
+// templates/parts.html has what several pages show.
+//
+// Requests, jobs, commands and cron runs have the same three pages: names.go, latest.go and showwork.go. Another kind is one
+// line in sections.go.
 //
 // Everything that came from an application or a browser is hostile text. html/template escapes it, so never turn it
 // into template.HTML or its relatives. The headers tell the browser to run only scripts from
 // assets, where there are none yet.
+//
+// A page says what its numbers and its list cover, and what it left out: lists that were cut, details that did not fit in
+// a message, and a search that stopped.
 //
 // It reads through connections of its own, so that a slow page does not hold up storing, and each session has a number of
 // pages in a minute: storing and pages share one processor core. Only a login, a logout and

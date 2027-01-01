@@ -31,6 +31,7 @@ const (
 type fact struct {
 	Name, Value string
 	IsCode      bool
+	Link        string // where the value leads, or nothing
 }
 
 var kindNames = map[event.Kind]string{event.Request: "request", event.Job: "job", event.Command: "command", event.Cron: "cron run", event.Failure: "error"}
@@ -74,6 +75,7 @@ func newInput(e event.Event) *input {
 // work is one request, job, command or cron run.
 type work struct {
 	Kind, Name string
+	Page       string // its address
 	Result     string
 	When       string // it began, from the error that is shown
 	Issue      string // the address of its error, or nothing
@@ -82,10 +84,10 @@ type work struct {
 	Activity   activity
 }
 
-// newWork marks the first error in the timeline, when there is one.
-func newWork(e event.Event) work {
-	return work{Kind: nameOf(e.Kind), Name: e.Name, Result: result(e), Facts: facts(e), Input: newInput(e),
-		Activity: newActivity("server-query-", e.Errors, e.Queries, e.Timeline, e.DetailsDropped, firstError(e.Errors))}
+// newWork marks an error in the timeline, when it is there. id is for newActivity.
+func newWork(id string, e event.Event, this event.Error) work {
+	return work{Kind: nameOf(e.Kind), Name: e.Name, Page: pageOf(e), Result: result(e), Facts: facts(e), Input: newInput(e),
+		Activity: newActivity(id, e.Errors, e.Queries, e.Timeline, e.DetailsDropped, this)}
 }
 
 // stack is one error of a chain with its calls.
@@ -203,7 +205,11 @@ func newActivity(id string, errors []event.Error, queries []event.Query, timelin
 		}
 		steps = append(steps, one)
 	}
-	if middle < 0 {
+	switch {
+	case middle >= 0:
+	case this.Class == "": // no error: from the start
+		middle = min(len(steps), stepsAtFirst)
+	default:
 		middle = len(steps)
 	}
 	// Most of what is shown comes before the error.

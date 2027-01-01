@@ -245,8 +245,9 @@ func TestKilledWhileMakingRoom(t *testing.T) {
 	for round := 0; round < 200 && (until < allAdded || p.size(t) > 40<<20); round++ { // deleting begins over 40 MB
 		l := start(t, p, "-max-db-mb", smallest)
 		l.waitForLog(t, "lensd started")
-		// Any moment. On a slow machine nothing is done so soon, so it gets longer each time.
-		time.Sleep(time.Duration(rand.IntN(20_000+3_000*round)) * time.Microsecond)
+		// Any moment. On a slow machine nothing is done so soon, so it gets longer each time: fast enough to come to the
+		// deleting before the last round.
+		time.Sleep(time.Duration(rand.IntN(20_000+10_000*round)) * time.Microsecond)
 		l.kill(t)
 		if n := p.read(t, daysUntil); n > until {
 			until, adding = n, adding+1

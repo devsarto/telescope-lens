@@ -18,6 +18,9 @@ const Rest = "(other)"
 // maxNames is for each kind and hour. An application has fewer routes, jobs or statements in use in an hour.
 const maxNames = 500
 
+// maxSums is how many names of a range are kept in memory, a few megabytes.
+const maxSums = 10_000
+
 // Numbers are of all runs together.
 type Numbers struct {
 	Count   int64
@@ -36,9 +39,10 @@ func (n *Numbers) add(more Numbers) {
 type Metrics struct {
 	db       *sql.DB
 	maxNames int
+	maxSums  int
 }
 
-func New(db *sql.DB) *Metrics { return &Metrics{db: db, maxNames: maxNames} }
+func New(db *sql.DB) *Metrics { return &Metrics{db: db, maxNames: maxNames, maxSums: maxSums} }
 
 // page is what is limited together: one kind in one hour, or in one day when its hours were added together.
 type page struct {

@@ -1,9 +1,12 @@
 package metric
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"lensd/internal/db"
@@ -40,9 +43,14 @@ func countNames(ctx context.Context, tx *sql.Tx, p page) (n int, err error) {
 // A row of a whole day belongs to every range that touches the day. inRange takes the kind, the day and the
 // hour in which the range begins, and its end.
 const (
-	inRange     = "WHERE kind = ? AND hour >= ? AND (hour >= ? OR hour < (" + selectDaysUntil + ")) AND hour < ?"
-	selectNames = `SELECT key, sum(count), sum(failed), sum(total_ms) AS total, max(max_ms) FROM metrics
-		` + inRange + ` GROUP BY key ORDER BY total DESC, key LIMIT ?`
+	inRange = "WHERE kind = ? AND hour >= ? AND (hour >= ? OR hour < (" + selectDaysUntil + ")) AND hour < ?"
+	// In the order of the table, so SQLite has nothing to sort: it would write a month of hours to a file for that.
+	selectRuns = `SELECT key, count, failed, total_ms, max_ms FROM metrics
+		` + inRange + ` ORDER BY hour DESC`
+	selectFirst = "SELECT hour FROM metrics WHERE kind = ? ORDER BY hour LIMIT 1"
+	// selectLastLike reads back from a time until there is one.
+	selectLastLike = `SELECT hour, hour < (` + selectDaysUntil + `) FROM metrics
+		WHERE kind = ? AND hour < ? AND (? = '' OR key = ?) AND failed >= ? AND max_ms >= ? ORDER BY hour DESC LIMIT 1`
 	selectHours = `SELECT hour, hour < (` + selectDaysUntil + `), count, failed, total_ms, max_ms FROM metrics
 		` + inRange + ` AND key = ? ORDER BY hour`
 )
@@ -52,17 +60,144 @@ type Named struct {
 	Numbers
 }
 
-// Names returns the names of a kind that took the most time together, from the hour of from up to to. Of what
-// is older than keepHours it counts whole days.
-func (m *Metrics) Names(ctx context.Context, kind string, from, to time.Time, limit int) ([]Named, error) {
-	names, err := db.ReadAll(ctx, m.db, func(rows *sql.Rows) (n Named, err error) {
-		err = rows.Scan(&n.Name, &n.Count, &n.Failed, &n.TotalMs, &n.MaxMs)
+// Order is what Names puts first: the highest of these numbers.
+type Order string
+
+const (
+	ByTotal   Order = "total"
+	ByCount   Order = "runs"
+	ByFailed  Order = "failures"
+	BySlowest Order = "slowest"
+)
+
+// Names is a part of the names of a kind, and what it is a part of.
+type Names struct {
+	List   []Named
+	All    int   // how many names there are
+	Count  int64 // of all names together, as Failed
+	Failed int64
+	From   time.Time // where the numbers really begin: see Began
+	Day    bool
+	Rest   bool // some names were counted together as Rest, so others can have had more than they say
+}
+
+// Names returns the first names of a kind in an order, from the hour of from up to to. Of what is older than
+// keepHours it counts whole days.
+func (m *Metrics) Names(ctx context.Context, kind string, from, to time.Time, order Order, limit int) (n Names, err error) {
+	if n.From, n.Day, err = m.began(ctx, from); err != nil {
 		return n, err
-	}, selectNames, kind, dayOf(from.UnixMilli()), hourOf(from.UnixMilli()), to.UnixMilli(), limit)
-	if err != nil {
-		return nil, fmt.Errorf("read the names of %s: %w", kind, err)
 	}
-	return names, nil
+	sums, err := m.addUp(ctx, kind, from, to)
+	if err != nil {
+		return n, fmt.Errorf("read the names of %s: %w", kind, err)
+	}
+	for name, sum := range sums {
+		n.List = append(n.List, Named{name, *sum})
+		n.Count += sum.Count
+		n.Failed += sum.Failed
+	}
+	slices.SortFunc(n.List, func(a, b Named) int {
+		return cmp.Or(cmp.Compare(order.of(b), order.of(a)), cmp.Compare(b.TotalMs, a.TotalMs), cmp.Compare(a.Name, b.Name))
+	})
+	n.All, n.Rest = len(n.List), sums[Rest] != nil
+	n.List = n.List[:min(limit, n.All)]
+	return n, nil
+}
+
+// addUp reads each row of the range once. After maxSums different names, the newest hours first, it counts the others as
+// Rest: a client that puts an id in each name must not fill the memory.
+func (m *Metrics) addUp(ctx context.Context, kind string, from, to time.Time) (map[string]*Numbers, error) {
+	rows, err := m.db.QueryContext(ctx, selectRuns, kind, dayOf(from.UnixMilli()), hourOf(from.UnixMilli()), to.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sums := map[string]*Numbers{}
+	for rows.Next() {
+		var name sql.RawBytes // becomes a string only when it is new
+		var one Numbers
+		if err := rows.Scan(&name, &one.Count, &one.Failed, &one.TotalMs, &one.MaxMs); err != nil {
+			return nil, err
+		}
+		sum := sums[string(name)]
+		if sum == nil {
+			key := string(name)
+			if len(sums) >= m.maxSums {
+				key = Rest
+			}
+			if sum = sums[key]; sum == nil {
+				sum = &Numbers{}
+				sums[key] = sum
+			}
+		}
+		sum.add(one)
+	}
+	return sums, rows.Err()
+}
+
+func (o Order) of(n Named) float64 {
+	switch o {
+	case ByCount:
+		return float64(n.Count)
+	case ByFailed:
+		return float64(n.Failed)
+	case BySlowest:
+		return n.MaxMs
+	}
+	return n.TotalMs
+}
+
+// began is where a range begins: its first hour, or the whole day when the hours of that day were added together.
+func (m *Metrics) began(ctx context.Context, from time.Time) (at time.Time, day bool, err error) {
+	var until int64
+	if err := m.db.QueryRowContext(ctx, selectDaysUntil).Scan(&until); err != nil {
+		return at, false, fmt.Errorf("read which hours are in days: %w", err)
+	}
+	hour := hourOf(from.UnixMilli())
+	if hour < until {
+		return time.UnixMilli(dayOf(hour)), true, nil
+	}
+	return time.UnixMilli(hour), false, nil
+}
+
+// First returns the first hour that has numbers of a kind. ok is false when there is none.
+func (m *Metrics) First(ctx context.Context, kind string) (hour time.Time, ok bool, err error) {
+	var ms int64
+	err = m.db.QueryRowContext(ctx, selectFirst, kind).Scan(&ms)
+	if errors.Is(err, sql.ErrNoRows) {
+		return hour, false, nil
+	}
+	if err != nil {
+		return hour, false, fmt.Errorf("read the first hour of %s: %w", kind, err)
+	}
+	return time.UnixMilli(ms), true, nil
+}
+
+// Like says which runs LastLike looks for. An empty name is any.
+type Like struct {
+	Name   string
+	Failed bool
+	FromMs float64 // took this long or longer
+}
+
+// LastLike returns the last hour, or whole day, that began before a time and had such a run. With both Failed and
+// FromMs it can have been two runs. A name that was counted as Rest is not found.
+func (m *Metrics) LastLike(ctx context.Context, kind string, like Like, before time.Time) (began, ended time.Time, ok bool, err error) {
+	var hour int64
+	var day bool
+	err = m.db.QueryRowContext(ctx, selectLastLike, kind, before.UnixMilli(), like.Name, like.Name, like.Failed, like.FromMs).Scan(&hour, &day)
+	if errors.Is(err, sql.ErrNoRows) {
+		return began, ended, false, nil
+	}
+	if err != nil {
+		return began, ended, false, fmt.Errorf("look for the last hour of %s %.100q: %w", kind, like.Name, err)
+	}
+	length := time.Hour
+	if day {
+		length = 24 * time.Hour
+	}
+	began = time.UnixMilli(hour)
+	return began, began.Add(length), true, nil
 }
 
 type Hour struct {
