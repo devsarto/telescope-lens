@@ -320,6 +320,9 @@ func TestPrepare(t *testing.T) {
 			if _, err := os.Stat(path); err == nil {
 				t.Error("the database is in place already")
 			}
+			if _, err := os.Stat(ready + "-wal"); err == nil {
+				t.Error("an old -wal file is beside the new database")
+			}
 			store, err := db.Open(ready)
 			if err != nil {
 				return err
