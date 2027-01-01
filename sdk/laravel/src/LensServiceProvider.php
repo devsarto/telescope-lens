@@ -12,6 +12,7 @@ use Illuminate\Support\ServiceProvider;
 use Lens\Inbox;
 use Lens\Laravel\Console\InstallCommand;
 use Lens\Laravel\Console\StartCommand;
+use Lens\Laravel\Console\UserCommand;
 use Throwable;
 
 final class LensServiceProvider extends ServiceProvider
@@ -35,7 +36,7 @@ final class LensServiceProvider extends ServiceProvider
     public function boot(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->commands([InstallCommand::class, StartCommand::class]);
+            $this->commands([InstallCommand::class, StartCommand::class, UserCommand::class]);
             $this->publishes([self::CONFIG => $this->app->configPath('lens.php')], 'lens-config');
         }
     }

@@ -111,9 +111,21 @@ final class InstallTest extends TestCase
             ->expectsChoice($question, 'scheduler', ['systemd', 'supervisor', 'scheduler', 'none'])
             ->expectsOutputToContain("Schedule::command('lens:start --background')")
             ->assertSuccessful()->run();
+        $this->artisan('lens:install')->expectsChoice($question, 'none', ['systemd', 'supervisor', 'scheduler', 'none'])
+            ->expectsOutputToContain('php artisan lens:start')->assertSuccessful()->run();
         $this->installs('')->expectsOutputToContain('--start-with=systemd')->assertSuccessful()->run();
         $this->artisan('lens:install', ['--start-with' => 'cron'])->expectsOutputToContain('must be one of')->assertFailed()->run();
         $this->artisan('lens:install', ['--path' => 'here'])->expectsOutputToContain('--path must be')->assertFailed()->run();
+    }
+
+    public function test_it_ends_with_the_dashboard(): void
+    {
+        $this->installs("{$this->folder}/right")
+            ->expectsOutputToContain('http://127.0.0.1:4880')
+            ->expectsOutputToContain('php artisan lens:user you@example.com')
+            ->assertSuccessful()->run();
+        config(['lens.web_address' => 'off']);
+        $this->installs('')->doesntExpectOutputToContain('dashboard')->assertSuccessful()->run();
     }
 
     public function test_settings_that_cannot_work_are_told(): void
