@@ -80,6 +80,11 @@ jobs:
             run: |
               go test -run '^$' -fuzz FuzzMap -fuzztime 20s ./internal/sourcemap
               go test -run '^$' -fuzz FuzzForm -fuzztime 20s ./internal/sourcemap
+          - name: Fuzz what is sent to a provider of AI
+            run: |
+              go test -run '^$' -fuzz FuzzNothingHiddenIsSent -fuzztime 20s ./internal/explain
+              go test -run '^$' -fuzz FuzzNoPathIsSent -fuzztime 20s ./internal/explain
+              go test -run '^$' -fuzz FuzzNoValueIsSent -fuzztime 20s ./internal/explain
           - name: Build for linux/amd64
             run: |
               CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=ci" -o "$RUNNER_TEMP/lensd" ./cmd/lensd

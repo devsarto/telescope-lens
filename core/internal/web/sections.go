@@ -55,7 +55,7 @@ type option struct {
 	Current        bool
 }
 
-// menu has the issues, the requests, the connections and the backup always, and the other kinds when there is or was something of them.
+// menu has the issues, the requests, the connections, the backup and AI always, and the other kinds when there is or was something of them.
 func (w *Web) menu(ctx context.Context) ([]option, error) {
 	entries := []option{{Title: "Issues", Address: issuesPath}}
 	for _, s := range sections {
@@ -76,5 +76,5 @@ func (w *Web) menu(ctx context.Context) ([]option, error) {
 			entries = append(entries, option{Title: s.Title, Address: s.Path})
 		}
 	}
-	return append(entries, option{Title: "Connections", Address: connectionsPath}, option{Title: "Backup", Address: backupPath}), nil
+	return append(entries, option{Title: "Connections", Address: connectionsPath}, option{Title: "Backup", Address: backupPath}, option{Title: "AI", Address: aiPath}), nil
 }
