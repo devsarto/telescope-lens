@@ -26,6 +26,10 @@ return [
     // Its status page is on http://127.0.0.1:4870/status. A second application on this server needs another port.
     'port' => env('LENS_PORT'),
 
+    // Its dashboard is on http://127.0.0.1:4880, and "off" turns it off. Another application on this server needs another
+    // port: 127.0.0.1:4881. To open it from elsewhere, leave it on 127.0.0.1 and let nginx or Caddy pass it on, with HTTPS.
+    'web_address' => env('LENS_WEB_ADDRESS'),
+
     // The memory it tries to stay under: 64 MB.
     'memory_mb' => env('LENS_MEMORY_MB'),
 

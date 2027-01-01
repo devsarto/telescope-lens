@@ -2,7 +2,7 @@
 # Makes a new Laravel application, installs this package as a user would, sends it real requests and reads
 # the messages with the core's own parser. Then it sends errors of many sorts, and lensd itself has to make the right
 # issues of them, and to find a page's request and its error in the browser by their trace. Last, install.sh installs and
-# starts Lens as a user would: run.sh 12 [port]. Needs Composer and Go, and the port after that one too.
+# starts Lens as a user would: run.sh 12 [port]. Needs Composer and Go, and the two ports after that one too.
 set -eu
 laravel=$1
 port=${2:-58100}

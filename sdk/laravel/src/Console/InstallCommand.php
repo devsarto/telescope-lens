@@ -14,6 +14,8 @@ use Throwable;
 /** Safe to run again, and after each deploy: it changes only what is not right yet. */
 final class InstallCommand extends Command
 {
+    use NamesUsers;
+
     protected $signature = 'lens:install
         {--from= : A file or an http address to take the program from, for a server that cannot reach GitHub}
         {--start-with= : Show how to keep it running with systemd, supervisor or scheduler; none asks nothing}
@@ -62,7 +64,7 @@ final class InstallCommand extends Command
         if (($problem = $lensd->problem()) !== null) {
             $this->error($problem);
             $this->sayHowToGetFolder();
-            $this->sayWithoutSudo();
+            $this->sayWithoutSudo('lens:install');
 
             return self::FAILURE;
         }
@@ -80,6 +82,7 @@ final class InstallCommand extends Command
         if (in_array($way, Starter::WAYS, true)) {
             $this->showHow($way, $path);
         }
+        $this->sayWhereDashboardIs($lensd);
 
         return self::SUCCESS;
     }
@@ -213,7 +216,7 @@ final class InstallCommand extends Command
     private function checkFunctions(): void
     {
         foreach ([
-            'proc_open'  => 'Without it this command could not run lensd once to try it, and "lens:start --background" does not work.',
+            'proc_open'  => 'Without it this command could not run lensd once to try it, and "lens:start --background" and lens:user do not work.',
             'pcntl_exec' => 'Without it "lens:start" works, but a PHP stays in memory beside lensd.',
             'posix_kill' => 'Without it this command cannot restart lensd after an update.',
         ] as $function => $why) {
@@ -268,7 +271,12 @@ final class InstallCommand extends Command
         $this->newLine();
         if ($this->input->isInteractive()) {
             try {
-                return $this->choice('lensd does not run yet. What should keep it running? Nothing is changed: you get the text to use', [...Starter::WAYS, 'none']);
+                $way = $this->choice('lensd does not run yet. What should keep it running? Nothing is changed: you get the text to use', [...Starter::WAYS, 'none']);
+                if ($way === 'none') {
+                    $this->line('To try it now: php artisan lens:start');
+                }
+
+                return $way;
             } catch (MissingInputException) {
                 // no terminal, though nobody said --no-interaction
             }
@@ -292,25 +300,18 @@ final class InstallCommand extends Command
         $this->line('After each deploy run: php artisan lens:install --no-interaction');
     }
 
-    private function me(): int
+    /** Whether somebody can log in already is in lensd's database: the second line is right in both cases. */
+    private function sayWhereDashboardIs(Lensd $lensd): void
     {
-        return function_exists('posix_geteuid') ? posix_geteuid() : (int) fileowner('/proc/self');
-    }
-
-    private function user(int $id): string
-    {
-        return (function_exists('posix_getpwuid') ? posix_getpwuid($id)['name'] ?? null : null) ?? (string) $id;
+        if (($address = $lensd->dashboard()) !== null) {
+            $this->newLine();
+            $this->info("The dashboard, while lensd runs: {$address}");
+            $this->line('To add a person who can log in, or to change a password: php artisan lens:user you@example.com');
+        }
     }
 
     private function group(int $id): string
     {
         return (function_exists('posix_getgrgid') ? posix_getgrgid($id)['name'] ?? null : null) ?? (string) $id;
-    }
-
-    private function sayWithoutSudo(): void
-    {
-        if ($this->me() === 0 && ! is_executable('/usr/bin/sudo')) {
-            $this->line('This system has no sudo. As root, this does the same: su -s /bin/sh <user> -c "php artisan lens:install"');
-        }
     }
 }
