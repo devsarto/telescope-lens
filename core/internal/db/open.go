@@ -30,17 +30,38 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// readers is how many queries OpenReader can run at the same time.
+const readers = 2
+
+// readSettings has less cache than settings: a page reads little. SQLite keeps a short wait even with WAL, for the
+// moment in which the file is opened or closed.
+const readSettings = "?mode=ro&_busy_timeout=2000&_pragma=cache_size(-2000)"
+
+// OpenReader opens a database that Open has made, for reading only. Its queries do not wait for what is being written
+// and do not hold it up, but give each a time limit: for as long as one runs, the -wal file can only grow.
+func OpenReader(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", address(path)+readSettings)
+	if err != nil {
+		return nil, fmt.Errorf("open database %s for reading: %w", path, err)
+	}
+	db.SetMaxOpenConns(readers)
+	db.SetMaxIdleConns(readers)
+	return db, nil
+}
+
+func address(path string) string { return "file:" + (&url.URL{Path: path}).EscapedPath() }
+
 func open(path string, steps []string) (*sql.DB, error) {
 	if err := createPrivate(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+settings)
+	db, err := sql.Open("sqlite", address(path)+settings)
 	if err != nil {
 		return nil, err
 	}
-	// One connection keeps memory low and is simple. WAL would let others read during a write: raise
-	// this if a slow page ever holds up storing. Until then, a query on the database inside an open
-	// transaction or a rows.Next loop waits forever: use the transaction, or read all rows first.
+	// One connection keeps memory low and is simple: nothing else of ours writes at the same time. So a query on the
+	// database inside an open transaction or a rows.Next loop waits forever: use the transaction, or read all rows
+	// first. Pages read through OpenReader.
 	db.SetMaxOpenConns(1)
 
 	if err := prepare(db, path, steps); err != nil {

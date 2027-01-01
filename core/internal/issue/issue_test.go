@@ -51,7 +51,7 @@ func failure(at int64, message string) event.Event {
 
 func only(t *testing.T, i *Issues, status Status) Issue {
 	t.Helper()
-	list, err := i.List(t.Context(), status, 10)
+	list, err := i.List(t.Context(), status, Position{}, 10)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("%d %s issues %v, want 1", len(list), status, err)
 	}
@@ -81,7 +81,7 @@ func TestAnOccurrenceHasWhatItsPageShows(t *testing.T) {
 	browser := event.Event{ID: "a2", Kind: event.Failure, Time: start + 1, App: app, Errors: []event.Error{card}}
 	process(t, i, request, event.Event{ID: "a3", Kind: event.Request, Time: start}, browser)
 
-	list, err := i.List(t.Context(), Open, 10)
+	list, err := i.List(t.Context(), Open, Position{}, 10)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("got %+v %v", list, err)
 	}
@@ -227,7 +227,7 @@ func TestKeepsTheNewestOccurrences(t *testing.T) {
 		process(t, i, e)
 	}
 
-	list, err := i.List(t.Context(), Open, 10)
+	list, err := i.List(t.Context(), Open, Position{}, 10)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("got %+v %v", list, err)
 	}
@@ -261,7 +261,7 @@ func TestKeepsEnoughOfOneBatch(t *testing.T) {
 			batch = append(batch, e)
 		}
 		process(t, i, batch...)
-		list, err := i.List(t.Context(), Open, 10)
+		list, err := i.List(t.Context(), Open, Position{}, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,7 +302,7 @@ func TestAnErrorAndWhatLedToIt(t *testing.T) {
 			{Type: event.StepError, Ref: place(3)}, {Type: event.StepError, Ref: place(4)}},
 	}
 	process(t, i, e)
-	list, err := i.List(t.Context(), Open, 10)
+	list, err := i.List(t.Context(), Open, Position{}, 10)
 	if err != nil || len(list) != 3 {
 		t.Fatalf("got %+v %v", list, err)
 	}
@@ -323,7 +323,7 @@ func TestAnErrorAndWhatLedToIt(t *testing.T) {
 	// The whole message of a request is kept by trace, so its timeline is not stored twice.
 	e.Kind, e.Errors = event.Request, []event.Error{named("D", false)}
 	process(t, i, e)
-	list, err = i.List(t.Context(), Open, 10)
+	list, err = i.List(t.Context(), Open, Position{}, 10)
 	if err != nil || len(list) != 4 {
 		t.Fatalf("got %+v %v", list, err)
 	}
@@ -358,7 +358,7 @@ func TestOneFunctionHasALimitedNumberOfIssues(t *testing.T) {
 		if issues != maxAtSpot+2 || count != slugs+2 {
 			t.Errorf("batches of %d: %d issues that count %d, want %d and %d", size, issues, count, maxAtSpot+2, slugs+2)
 		}
-		list, err := i.List(t.Context(), Open, 2)
+		list, err := i.List(t.Context(), Open, Position{}, 2)
 		if err != nil || list[0].Message != "no page paaa" || list[0].Count != 2 || list[1].Count != slugs-maxAtSpot || list[1].Message != "no page pjjj" || !list[1].Mixed || list[0].Mixed {
 			t.Errorf("batches of %d: got %+v %v", size, list, err)
 		}
@@ -375,7 +375,7 @@ func TestResolvedMixedIssue(t *testing.T) {
 	for n := range maxAtSpot + 1 {
 		process(t, i, page(1, n))
 	}
-	list, err := i.List(t.Context(), Open, 100)
+	list, err := i.List(t.Context(), Open, Position{}, 100)
 	if err != nil || len(list) != maxAtSpot+1 {
 		t.Fatalf("%d issues %v", len(list), err)
 	}
@@ -408,7 +408,7 @@ func TestDeleteOld(t *testing.T) {
 			t.Errorf("step %d: got %v %v", step, some, err)
 		}
 	}
-	list, err := i.List(t.Context(), Open, 10)
+	list, err := i.List(t.Context(), Open, Position{}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,6 +424,43 @@ func TestDeleteOld(t *testing.T) {
 	var requests int
 	if err := store.QueryRow("SELECT count(*) FROM events WHERE kind = 'request'").Scan(&requests); err != nil || requests != 1 {
 		t.Errorf("%d requests %v", requests, err)
+	}
+}
+
+// Many issues of the same millisecond, and one that happens again between two pages.
+func TestListGoesOnWhereItWas(t *testing.T) {
+	i, _ := setUp(t)
+	for n := range 23 {
+		e := failure(int64(n/5), "")
+		e.Errors[0].Class = fmt.Sprint(n)
+		process(t, i, e)
+	}
+	var got []string
+	after := Position{}
+	for {
+		list, err := i.List(t.Context(), Open, after, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) == 0 {
+			break
+		}
+		for _, one := range list {
+			got = append(got, one.Class)
+		}
+		after = list[len(list)-1].Position()
+		if len(got) == 4 {
+			again := failure(100, "")
+			again.Errors[0].Class = "22"
+			process(t, i, again)
+		}
+	}
+	var want []string
+	for n := 22; n >= 0; n-- {
+		want = append(want, fmt.Sprint(n))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v", got)
 	}
 }
 
@@ -450,7 +487,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	for query, want := range map[string]string{
 		selectIssue:  "SEARCH issues USING INTEGER PRIMARY KEY (rowid=?)",
-		selectIssues: "SEARCH issues USING INDEX issues_status (status=?)",
+		selectIssues: "SEARCH issues USING INDEX issues_status (status=? AND last_seen<?)",
 		selectRoom: "SCAN CONSTANT ROW\nSCALAR SUBQUERY 1\nSEARCH issues USING COVERING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
 			"SCALAR SUBQUERY 2\nSEARCH issues USING COVERING INDEX issues_spot (spot=?)",
 		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",

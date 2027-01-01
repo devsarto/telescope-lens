@@ -116,7 +116,7 @@ func TestBrowserErrorBecomesAnIssue(t *testing.T) {
 	}
 	defer store.Close()
 	issues := issue.New(store)
-	list, err := issues.List(t.Context(), issue.Open, 10)
+	list, err := issues.List(t.Context(), issue.Open, issue.Position{}, 10)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("got %+v, %v", list, err)
 	}

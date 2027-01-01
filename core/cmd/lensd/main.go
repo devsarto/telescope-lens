@@ -1,8 +1,8 @@
 // Command lensd is the core of Lens: it reads the messages an application leaves in a local folder,
-// and those browsers send when that is turned on, and stores them in its own SQLite file.
+// and those browsers send when that is turned on, stores them in its own SQLite file, and shows them on its dashboard.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself:
-// its settings, its limits, its locks, its log and its status page.
+// its settings, its limits, its locks, its log, its status page and the command that adds a user.
 package main
 
 import (
@@ -26,12 +26,20 @@ import (
 	"lensd/internal/metric"
 	"lensd/internal/pipeline"
 	"lensd/internal/trace"
+	"lensd/internal/web"
 )
 
 // version is set when a release is built: -ldflags "-X main.version=2.0.0".
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		if err := userCommand(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "lensd user:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	s := readSettings()
 	if s.showVersion {
 		fmt.Println("lensd", version)
@@ -69,6 +77,11 @@ func run(s settings, log *slog.Logger) error {
 		return err
 	}
 	defer store.Close()
+	reader, err := db.OpenReader(s.database)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
 	file, err := db.Watch(s.database, s.reserveMB<<20, s.maxDBMB<<20)
 	if err != nil {
 		return err
@@ -79,6 +92,8 @@ func run(s settings, log *slog.Logger) error {
 	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
 	box := inbox.New(s.inbox, store, log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
+	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser()},
+		reader, store, log, issue.New(reader), trace.New(reader))
 	sources := []intake.Source{box, remote}
 
 	// The limits are asked back from Go, to show what is really in use.
@@ -91,6 +106,7 @@ func run(s settings, log *slog.Logger) error {
 		serveStatus(ctx, s.port, log, statusPage{file: file, pipe: pipe,
 			waiting: []waiting{pipe.Waiting, box.Waiting}, parts: []counts{pipe.Counts, box.Counts, remote.Counts}})
 	})
+	running.Go(func() { dashboard.Run(ctx) })
 	for _, source := range sources {
 		running.Go(func() {
 			if err := source.Run(ctx, pipe); err != nil {

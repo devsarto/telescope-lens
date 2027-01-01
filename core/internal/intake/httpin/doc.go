@@ -28,11 +28,8 @@
 // A 429 has Retry-After, in seconds: the SDK sends nothing until then. A 503 has not, because then only the
 // one message is lost.
 //
-// The client's address is only used for the limits, and is never stored. It is the address the connection
-// comes from. When that is on this server or a private network it is the user's own proxy, and then the last
-// address in X-Forwarded-For counts: the proxy wrote that one, and only what stands before it can be made
-// up by the client. With a proxy that does not add to X-Forwarded-For, or a second one in front of it, all
-// clients can count as one address or a client can make one up; the limit for a key always works.
+// The client's address is only used for the limits, and is never stored. The package client says which one it is,
+// and when it can be wrong; the limit for a key always works.
 //
 // A message that comes again is not stored again: its id is remembered for a day, saved in the same
 // transaction as the message. An SDK sends again when the answer got lost.

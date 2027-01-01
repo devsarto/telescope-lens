@@ -1,0 +1,148 @@
+/* The one style sheet of the dashboard. Change colours and sizes here: nothing below this block has its own.
+   Each colour is light-dark(by day, by night); the browser takes the one that fits the system's setting. */
+:root {
+  color-scheme: light dark;
+
+  --page:        light-dark(#f8fafa, #15191c);
+  --raised:      light-dark(#ffffff, #1d2327); /* fields, buttons, an open row */
+  --hover:       light-dark(#eef3f3, #1a2023);
+  --line:        light-dark(#dde4e5, #2a3236);
+  --edge:        light-dark(#85959a, #64747a); /* around what can be typed in or pressed */
+  --ink:         light-dark(#182226, #dfe6e7);
+  --quiet:       light-dark(#566469, #95a3a7); /* text that matters less */
+  --accent:      light-dark(#0b6570, #72c5cd); /* links, and where you are */
+  --on-accent:   light-dark(#ffffff, #0d2225);
+  --back:        light-dark(#7c4700, #f0c075); /* it came back after it was resolved */
+  --back-ground: light-dark(#fdebcd, #3b2c12);
+  --bad:         light-dark(#a3242b, #f29a98);
+
+  --text:  system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --code:  ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+
+  --size:       0.875rem;  /* 14px: messages, menus */
+  --size-small: 0.8125rem; /* 13px: times, places */
+  --size-title: 1.25rem;
+
+  --gap:       0.5rem;  /* everything is a part or a multiple of it */
+  --row-space: 0.5rem;  /* above and below the text of a row: less shows more rows */
+  --side:      1.5rem;  /* left and right of the page */
+  --width:     84rem;   /* of the page, at most */
+  --round:     0.375rem;
+
+  --column-times: 5rem;
+  --column-time:  7.5rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: var(--size)/1.5 var(--text); font-variant-numeric: tabular-nums; }
+h1, h2, p, ul, ol, pre { margin: 0; padding: 0; }
+h1 { font-size: var(--size-title); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
+h2 { font-size: var(--size); font-weight: 650; }
+a { color: var(--accent); text-underline-offset: 0.2em; }
+::selection { background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--round); }
+
+/* Fields and buttons */
+button, .button, input {
+  font: inherit; color: var(--ink); background: var(--raised);
+  border: 1px solid var(--edge); border-radius: var(--round); padding: calc(var(--gap) * 0.75) calc(var(--gap) * 1.5);
+}
+button, .button { cursor: pointer; font-weight: 550; text-decoration: none; }
+button:hover, .button:hover { border-color: var(--accent); color: var(--accent); }
+button.quiet { background: none; border-color: transparent; color: var(--quiet); font-weight: 400; padding-inline: var(--gap); }
+button.quiet:hover { color: var(--accent); border-color: var(--edge); }
+
+/* The bar at the top. The menu can be scrolled sideways when there are more pages than fit. */
+.bar {
+  display: flex; align-items: center; gap: calc(var(--gap) * 3);
+  padding: 0 max(var(--side), (100% - var(--width)) / 2 + var(--side)); min-height: 3.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.logo { display: flex; align-items: center; gap: var(--gap); color: var(--ink); font-size: 1rem; font-weight: 700; text-decoration: none; }
+.menu { display: flex; align-self: stretch; gap: calc(var(--gap) * 2.5); flex: 1; min-width: 0; overflow-x: auto; }
+.menu a, .switch a { display: flex; align-items: center; color: var(--quiet); text-decoration: none; border-block: 2px solid transparent; }
+.menu a:hover, .switch a:hover { color: var(--ink); }
+.menu a[aria-current], .switch a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.menu a:focus-visible { outline-offset: -2px; }
+.account { display: flex; align-items: center; gap: var(--gap); min-width: 0; }
+.who { color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem; }
+.skip { position: absolute; left: var(--gap); top: -4rem; background: var(--raised); padding: var(--gap); }
+.skip:focus { top: var(--gap); }
+
+.page { max-width: var(--width); margin: 0 auto; padding: calc(var(--gap) * 3) var(--side) calc(var(--gap) * 8); }
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--gap) calc(var(--gap) * 3); margin-bottom: calc(var(--gap) * 2); }
+.switch { display: flex; gap: calc(var(--gap) * 2); }
+.switch a { padding-block: calc(var(--gap) / 4); }
+
+/* The list of issues. Its rows, its column names and its groups share one grid. */
+.issues { --columns: minmax(0, 1fr) var(--column-times) var(--column-time) var(--column-time); --inset: calc(var(--gap) * 1.5); margin-inline: calc(var(--inset) * -1); }
+.issues ul { list-style: none; }
+.columns, .issue summary { display: grid; grid-template-columns: var(--columns); column-gap: calc(var(--gap) * 2); padding-inline: var(--inset); }
+.columns { color: var(--quiet); font-size: var(--size-small); text-align: right; margin-bottom: -1.5rem; }
+.issues h2 { padding: 0 var(--inset) var(--gap); border-bottom: 1px solid var(--line); }
+.issues section + section h2 { margin-top: calc(var(--gap) * 4); }
+.issues li { border-bottom: 1px solid var(--line); }
+
+.issue summary { cursor: pointer; list-style: none; padding-block: var(--row-space); }
+.issue summary::-webkit-details-marker { display: none; }
+.issue summary:hover { background: var(--hover); }
+.issue summary:focus-visible { outline-offset: -2px; }
+.issue[open] summary { background: var(--raised); }
+.what { display: grid; min-width: 0; line-height: 1.42; }
+.names { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--gap); min-width: 0; }
+.class, .place { font-family: var(--code); font-size: var(--size-small); font-variant-ligatures: none; min-width: 0; }
+.class .end { font-weight: 700; }
+.class .start, .place { color: var(--quiet); }
+.message { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; } /* also when it reads from right to left */
+.message.none { color: var(--quiet); }
+.times, .last, .first { text-align: right; white-space: nowrap; }
+.times { font-weight: 650; }
+.last, .first { font-size: var(--size-small); line-height: calc(var(--size) * 1.5); }
+.first { color: var(--quiet); }
+.label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; } /* for screen readers; phones show it */
+
+.mark { flex: none; font-size: 0.75rem; font-weight: 600; line-height: 1.5; padding: 0 calc(var(--gap) * 0.75); border-radius: var(--round); color: var(--quiet); border: 1px solid var(--line); }
+.mark.back { color: var(--back); background: var(--back-ground); border-color: transparent; }
+
+/* A long name loses its beginning first: App\Http\Cont… OrderController. */
+.long { display: flex; min-width: 0; white-space: pre; }
+.long bdi { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.long .end { flex: none; max-width: 100%; }
+
+/* An open row cuts nothing. */
+.issue[open] .long { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
+.issue[open] .message { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
+
+.paging { display: flex; gap: calc(var(--gap) * 1.5); margin-top: calc(var(--gap) * 3); }
+
+/* No issues, an error, and the login: text with room around it */
+.empty { max-width: 36rem; padding-block: calc(var(--gap) * 4); }
+.empty > * + *, .login > * + * { margin-top: calc(var(--gap) * 1.5); }
+.empty h2 { font-size: 1.0625rem; }
+.empty ol { padding-left: 1.25rem; }
+.empty li + li { margin-top: var(--gap); }
+.command { font-family: var(--code); font-size: var(--size-small); background: var(--raised); border: 1px solid var(--line); border-radius: var(--round); padding: calc(var(--gap) * 1.25); margin-block: var(--gap); white-space: pre-wrap; word-break: break-all; }
+
+.alone { min-height: 100dvh; display: grid; justify-content: center; align-content: start; grid-template-columns: minmax(0, 22rem); padding: 16vh var(--side) var(--side); }
+.login h1 { display: flex; align-items: center; gap: var(--gap); margin-bottom: calc(var(--gap) * 3); }
+.login label { display: block; font-weight: 600; margin-top: calc(var(--gap) * 2); }
+.login input { width: 100%; font-size: 1rem; margin-top: calc(var(--gap) / 2); }
+.login button { width: 100%; margin-top: calc(var(--gap) * 3); padding-block: var(--gap); background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.login button:hover { background: var(--ink); border-color: var(--ink); color: var(--page); }
+.problem { color: var(--bad); margin-top: calc(var(--gap) * 1.5); }
+
+@media (max-width: 44rem) {
+  :root { --side: 1rem; }
+  .bar { gap: calc(var(--gap) * 2); }
+  .who { display: none; }
+  .columns { display: none; }
+  .issue summary { grid-template-columns: auto auto 1fr; row-gap: calc(var(--gap) / 2); }
+  .what { grid-column: 1 / -1; }
+  .message { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .issue[open] .message { display: block; }
+  .place .end { white-space: normal; overflow-wrap: anywhere; } /* the line number is at its end */
+  .times, .last, .first { text-align: left; font-size: var(--size-small); }
+  .label { position: static; clip-path: none; width: auto; height: auto; font-weight: 400; }
+  .login input, .issue summary { font-size: 1rem; }
+  .message { font-size: var(--size); }
+}

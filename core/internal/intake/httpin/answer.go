@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"lensd/internal/client"
 	"lensd/internal/event"
 	"lensd/internal/intake"
 )
@@ -44,20 +45,20 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 		return
 	}
 
-	address := clientAddress(r)
-	if !hidesClients(r) {
+	address := client.Address(r)
+	if !client.IsHidden(r) {
 		h.sawClients.Store(true)
 	}
-	if wait := h.requests.take(address, time.Now()); wait > 0 {
+	if wait := h.requests.Take(address, time.Now()); wait > 0 {
 		h.limitAddress(w, wait)
 		return
 	}
 	// Before reading, which is what costs. Requests without an error are not counted here, only refused.
-	if wait := h.addressErrors.look(address, time.Now()); wait > 0 {
+	if wait := h.addressErrors.Look(address, time.Now()); wait > 0 {
 		h.limitAddress(w, wait)
 		return
 	}
-	if wait := h.errors.look(key, time.Now()); wait > 0 {
+	if wait := h.errors.Look(key, time.Now()); wait > 0 {
 		h.limit(w, wait)
 		return
 	}
@@ -75,11 +76,11 @@ func (h *HTTP) answer(w http.ResponseWriter, r *http.Request, out intake.Sink) {
 	}
 	if e != nil {
 		// The address first: one that is over its limit takes nothing from the key.
-		if wait := h.addressErrors.take(address, time.Now()); wait > 0 {
+		if wait := h.addressErrors.Take(address, time.Now()); wait > 0 {
 			h.limitAddress(w, wait)
 			return
 		}
-		if wait := h.errors.take(key, time.Now()); wait > 0 {
+		if wait := h.errors.Take(key, time.Now()); wait > 0 {
 			h.limit(w, wait)
 			return
 		}
