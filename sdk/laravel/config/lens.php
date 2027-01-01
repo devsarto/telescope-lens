@@ -31,6 +31,20 @@ return [
     'ignore_jobs' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_JOBS')))),
     'ignore_commands' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_COMMANDS')))),
 
+    // Errors from browsers. On, lensd takes them from the pages of APP_URL, and @lensBrowser in a page sends them: see
+    // docs/browser.md. After a change here run "php artisan lens:install", and "php artisan lens:browser" says what is missing.
+    'browser' => env('LENS_BROWSER', false),
+
+    // Pages of other domains that may send too, with a comma between them: "https://app.example.com".
+    'browser_origins' => env('LENS_BROWSER_ORIGINS'),
+
+    // Other domains that the pages call, and whose requests are linked to the errors: "https://api.example.com". Each must
+    // allow the headers sentry-trace and baggage in its CORS, as Laravel does by itself, or those calls fail.
+    'browser_apis' => env('LENS_BROWSER_APIS'),
+
+    // Where lensd takes them: 127.0.0.1:4890. Another application on this server needs another port: 127.0.0.1:4891.
+    'browser_address' => env('LENS_BROWSER_ADDRESS'),
+
     // The rest is for the Lens program, lensd. After a change, run "php artisan lens:install" again: it restarts lensd.
     // Empty means what is said here.
 

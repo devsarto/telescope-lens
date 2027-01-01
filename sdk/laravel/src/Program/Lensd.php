@@ -3,6 +3,7 @@
 namespace Lens\Laravel\Program;
 
 use Lens\Inbox;
+use Lens\Laravel\Browser\Settings;
 use Symfony\Component\Process\Process;
 
 /** The Lens program on this server: with which settings it runs, whether it runs, starting and stopping it. */
@@ -17,7 +18,13 @@ final class Lensd
     private const SIGTERM = 15;   // PHP knows the name only with pcntl
 
     /** @param array<string, mixed> $config config/lens.php */
-    public function __construct(private readonly array $config) {}
+    public function __construct(private readonly array $config, private readonly ?Settings $browser = null) {}
+
+    /** As this application is set up. */
+    public static function current(): self
+    {
+        return new self(config('lens'), Settings::current());
+    }
 
     /** In words, why this process cannot run it with these settings, or null. Makes the folder of the inbox. */
     public function problem(): ?string
@@ -115,7 +122,7 @@ final class Lensd
             $command[] = '-web-address=' . ($web === 'off' ? '' : $web);   // in one word: see Processes::words()
         }
 
-        return $command;
+        return [...$command, ...$this->browser?->flags() ?? []];
     }
 
     /** Also when it runs as another user: lensd keeps a lock on the folder for as long as it runs. */

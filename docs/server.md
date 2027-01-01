@@ -21,6 +21,8 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 - [Take it out](#take-it-out)
 - [When something is wrong](#when-something-is-wrong)
 
+A guide of its own: [errors from browsers](browser.md).
+
 ## On a laptop
 
 You need Linux on x86-64 or ARM64, PHP 8.2 or later, Laravel 11, 12 or 13, and, until there is a release, Git and Go.

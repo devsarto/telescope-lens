@@ -9,4 +9,10 @@
 /protocol   export-ignore
 /docs       export-ignore
 /release    export-ignore
+/sdk/laravel/browser/build.sh           export-ignore
+/sdk/laravel/browser/package.json       export-ignore
+/sdk/laravel/browser/package-lock.json  export-ignore
 tests       export-ignore
+
+# Made by build.sh
+/sdk/laravel/browser/page.js  linguist-generated

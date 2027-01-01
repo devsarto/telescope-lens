@@ -21,7 +21,7 @@ final class UserCommand extends Command
     public function handle(): int
     {
         try {
-            return $this->setPassword(new Lensd(config('lens')), $this->argument('email'));
+            return $this->setPassword(Lensd::current(), $this->argument('email'));
         } catch (Throwable $e) {
             $this->error($e->getMessage());
 
