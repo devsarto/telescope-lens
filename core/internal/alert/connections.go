@@ -327,7 +327,7 @@ func (a *Alerts) encrypted(secrets map[string]string, owner string) ([]byte, err
 	if err != nil {
 		return nil, errors.New("the secrets cannot be written as JSON") // the cause could repeat them
 	}
-	return a.key.encrypt(text, owner)
+	return a.key.Encrypt(text, owner)
 }
 
 func checkName(name string) (string, error) {
@@ -382,7 +382,7 @@ func (a *Alerts) secrets(c stored) (secrets map[string]string, err error) {
 	if c.Secrets == nil { // it is new, or its kind needs none
 		return nil, nil
 	}
-	text, err := a.key.decrypt(c.Secrets, c.owner())
+	text, err := a.key.Decrypt(c.Secrets, c.owner())
 	if err != nil {
 		return nil, fmt.Errorf("its secrets have to be entered again: %w", err)
 	}

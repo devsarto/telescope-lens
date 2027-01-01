@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"lensd/internal/secret"
 )
 
 const (
@@ -79,7 +81,7 @@ type Alerts struct {
 	db       *sql.DB
 	log      *slog.Logger
 	settings Settings
-	key      keyFile
+	key      secret.KeyFile
 	workers  map[string]*worker // by the id of their connection; only step uses it
 	leftOut  map[string]string  // the rows of connections that the log has named, by id; only step uses it
 	running  sync.WaitGroup     // the workers that are busy
@@ -88,7 +90,7 @@ type Alerts struct {
 
 func New(store *sql.DB, log *slog.Logger, settings Settings) *Alerts {
 	return &Alerts{db: store, log: log, settings: settings, workers: map[string]*worker{}, leftOut: map[string]string{},
-		key: keyFile{path: settings.Database + ".key", database: settings.Database}}
+		key: secret.Beside(settings.Database)}
 }
 
 // Note writes the issues to the outbox of each connection.
