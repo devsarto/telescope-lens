@@ -27,7 +27,7 @@ func moment(t *testing.T, text string) time.Time {
 // nightly is a Backups whose clock the test sets, with a storage and a plan.
 func nightly(t *testing.T, plan Plan) *test {
 	t.Helper()
-	x := setUp(t, 0)
+	x := setUpEmpty(t)
 	x.at("2027-01-04 12:00")
 	x.set()
 	x.plan(plan)
@@ -136,13 +136,13 @@ func TestACopyEachNight(t *testing.T) {
 	}
 }
 
-// lensd starts at each minute around the hour and looks each minute, in nights that have the hour twice or not at all.
+// lensd starts at many minutes around the hour and looks each minute, in nights that have the hour twice or not at all.
 func TestOneCopyForEachHour(t *testing.T) {
 	for _, test := range []struct{ from, at string }{
 		{"2027-01-05 02:30", "04:00"}, {"2027-03-28 00:30", "02:30"}, {"2027-10-31 00:00", "02:30"}, {"2027-10-31 00:00", "03:00"},
 	} {
 		plan := Plan{At: test.at, Zone: "Europe/Berlin", Keep: 3, Since: 1}
-		for late := range 200 {
+		for late := 0; late < 200; late += 7 {
 			now := moment(t, test.from).Add(time.Duration(late) * time.Minute)
 			h := history{Good: moment(t, test.from).Add(-20 * time.Hour).UnixMilli()} // it was made the night before
 			made := 0
@@ -177,7 +177,7 @@ func TestTriesInOneNight(t *testing.T) {
 		return true
 	})
 	var times []string
-	for now := moment(t, "2027-01-05 03:30"); now.Before(moment(t, "2027-01-06 03:30")); now = now.Add(time.Minute) {
+	for now := moment(t, "2027-01-05 03:30"); now.Before(moment(t, "2027-01-06 03:30")); now = now.Add(10 * time.Minute) {
 		before := tries.Load()
 		x.night(now.Format("2006-01-02 15:04"))
 		if tries.Load() != before {

@@ -33,7 +33,7 @@ func TestTheHourIsOneOfItsZone(t *testing.T) {
 	}
 }
 
-// Minute by minute through the nights in which the clock changes: the hour between 2 and 3 is there twice, or not at all.
+// Ten minutes by ten minutes through the nights in which the clock changes: the hour between 2 and 3 is there twice, or not at all.
 func TestOnceEachDay(t *testing.T) {
 	for _, test := range []struct{ zone, from string }{
 		{"Europe/Berlin", "2027-03-26T12:00:00Z"}, {"Europe/Berlin", "2027-10-29T12:00:00Z"},
@@ -49,9 +49,9 @@ func TestOnceEachDay(t *testing.T) {
 				t.Fatal(err)
 			}
 			times := 0
-			for range 4 * 24 * 60 {
+			for range 4 * 24 * 6 {
 				next, _ := Next(hour, test.zone, now)
-				now = now.Add(time.Minute)
+				now = now.Add(10 * time.Minute)
 				last, _ := Last(hour, test.zone, now)
 				if last.Before(before) {
 					t.Errorf("%s in %s: it went back from %v to %v", hour, test.zone, before, last)

@@ -295,7 +295,7 @@ func TestCutAtAnyRequest(t *testing.T) {
 // Nobody was told that copies go which are in a folder already.
 func TestSetKeepsWhatIsThere(t *testing.T) {
 	t.Parallel()
-	x := setUp(t, 0)
+	x := setUpEmpty(t)
 	x.set()
 	x.now()
 	good := x.server.File("lens/" + x.state().Good.Name)
@@ -363,7 +363,7 @@ func TestARestoredServerWaits(t *testing.T) {
 		}
 	}
 	// One without a storage has nothing to wait for.
-	x := setUp(t, 0)
+	x := setUpEmpty(t)
 	if err := HoldBack(t.Context(), x.store); err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestARestoredServerWaits(t *testing.T) {
 // Who can log in to the dashboard must not get into the network behind it, by an address that is entered there.
 func TestThePageReachesNothingNear(t *testing.T) {
 	t.Parallel()
-	x := setUp(t, 0)
+	x := setUpEmpty(t)
 	var asked atomic.Int64
 	x.server.SetBefore(func(http.ResponseWriter, *http.Request) bool { asked.Add(1); return false })
 	_, err := x.SetFromPage(t.Context(), placeOf(x.server))

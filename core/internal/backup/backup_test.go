@@ -46,14 +46,7 @@ type test struct {
 // is that hardly gets smaller.
 func setUp(t *testing.T, megabytes int) *test {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "lens.sqlite")
-	store, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	x := &test{T: t, Backups: New(store, path, 0), store: store, server: s3test.Start(t)}
-	x.Backups.storage = quickly
+	x := setUpEmpty(t)
 	x.exec(`WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 300)
 		INSERT INTO issues (fingerprint, spot, class, message, place, count, first_seen, last_seen)
 		SELECT hex(randomblob(16)), 's', 'Class' || n, 'não ' || n, 'a.php:1', n, n, n FROM n`)
@@ -65,6 +58,20 @@ func setUp(t *testing.T, megabytes int) *test {
 		x.exec("INSERT INTO events (kind, message_id, time, data) VALUES ('load', ?, 0, ?)", n, fmt.Sprintf("%x", random(512<<10)))
 	}
 	x.exec(`INSERT INTO state VALUES ('count.a', 7), ('b', '{"c":1}')`)
+	return x
+}
+
+// setUpEmpty is for tests that make many copies and do not look into them.
+func setUpEmpty(t *testing.T) *test {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "lens.sqlite")
+	store, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	x := &test{T: t, Backups: New(store, path, 0), store: store, server: s3test.Start(t)}
+	x.Backups.storage = quickly
 	return x
 }
 
