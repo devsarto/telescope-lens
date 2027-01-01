@@ -70,6 +70,17 @@ final class Mask
         . '|(?!(?:yes|no|null|true|false|none)(?![\w-])|[a-z]\w*+\.\w{0,40}?(?:token|password|secret|key|hash)(?![\w.-]))\K[^\s"\'`,;&<>()\[\]{}]{3,}+'
         . ')';
 
+    /**
+     * Options of one letter: `mysqldump -pS3cret`, `curl -u name:password`. Of -p only what cannot be a word, a number or
+     * a path: not -path, -pix_fmt, -p8080:80 or -p./here. But behind the name of a MySQL program it can be nothing else.
+     * name() has put its mark in the place of a colon.
+     */
+    private const OPTIONS = [
+        '/\b(?:mysql|mariadb)[\w-]*+["\']?(?:\s++(?!["\']?-p)[^\s|;&]++){0,20}+\s++["\']?-p' . self::VALUE . '/' => self::MASKED,
+        '/(?<![\w-])-p=?+(?![a-z]++(?:[_-][a-z]++)*+(?:[^\w-]|$)|[\d.:-]++(?![^\s"\',;)\]])|[.\/~])' . self::VALUE . '/' => self::MASKED,
+        '/(?<![\w-])((?:-[uU]|--user)["\'\s=]{0,4}+(?!\d++:\d++(?!\S))[^\s:"\'\/\x02]++[:\x02])(?!\/\/)[^\s"\']++/' => '$1' . self::MASKED,
+    ];
+
     /** 13 to 19 digits, together or in the groups printed on a card. */
     private const CARD = '/(?<![\w.])(?:[2-6]\d{12,18}|[2-6]\d{3}([ -])\d{4}\1\d{4}\1\d{1,7}|3\d{3}([ -])\d{6}\2\d{5})(?!\w)/';
 
@@ -118,6 +129,7 @@ final class Mask
             '/(hooks\.slack\.com\/|discord(?:app)?\.com\/api\/(?:v\d{1,3}\/)?webhooks\/)[\w\/-]++/' => '$1' . self::MASKED,
             // scheme://user:password@host
             '/(:\/\/[^\s\/:@]*+:)[^\s\/@]++@/' => '$1' . self::MASKED . '@',
+            ...self::OPTIONS,
             '/' . self::nameInText() . self::IS . self::VALUE . '/is' => self::MASKED,
             '/(?<![\w.+\x80-\xFF-])[\w.+\x80-\xFF-]++(?:@|%40)(?:[A-Za-z0-9\x80-\xFF-]++\.){1,8}[A-Za-z\x80-\xFF]{2,}+/' => '[email]',
             '/(?<![A-Za-z0-9])[A-Fa-f0-9]{40,}+(?![A-Za-z0-9])/' => '[hex]',

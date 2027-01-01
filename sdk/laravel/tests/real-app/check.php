@@ -55,6 +55,6 @@ $same('nothing of the values', 0, preg_match('/Jane|jane@|a-secret|not-for/', fi
 $same('user', '2', $get('/lens/user')['user'] ?? null);
 $same('memory: error', 'Symfony\\Component\\ErrorHandler\\Error\\FatalError', $get('/lens/memory')['errors'][0]['class'] ?? null);
 $same('boot: error', 'a provider broke', $get('/lens/boot')['errors'][0]['message'] ?? null);
-$same('command: error', 'a command broke', $get('error')['errors'][0]['message'] ?? null);
+$same('command', ['lens-broken', 'failed', 'a command broke'], [$get('command')['name'] ?? null, $get('command')['outcome'] ?? null, $get('command')['errors'][0]['message'] ?? null]);
 
 exit($failed > 0 ? 1 : 0);
