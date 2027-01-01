@@ -37,7 +37,7 @@ What works today, on Laravel 11, 12 and 13:
 - Errors, grouped into issues, with the commit they came from. Requests, queued jobs, commands and scheduled tasks, with
   their queries, log messages, HTTP calls, mails, notifications and use of the cache.
 - A dashboard with a login: issues, what ran and how long it took, and search.
-- Alerts about new issues, and those that come back, by Slack, mail or a webhook.
+- Alerts about new issues, and those that come back, by Slack, mail or a webhook. They are set up on the dashboard.
 - A button that creates a task in Jira or ClickUp for an issue.
 
 What does not yet:
