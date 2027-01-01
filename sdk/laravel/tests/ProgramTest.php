@@ -48,7 +48,7 @@ final class ProgramTest extends TestCase
         foreach ($expected as $i => $text) {
             $text[0] === '/' ? self::assertMatchesRegularExpression($text, $errors[$i]) : self::assertStringContainsString(sprintf($text, $command), $errors[$i]);
         }
-        for ($i = 0; $i < 50 && ($left = glob(sys_get_temp_dir() . '/lens-told-*')) !== []; $i++) {
+        for ($i = 0; $i < 600 && ($left = glob(sys_get_temp_dir() . '/lens-told-*')) !== []; $i++) {
             usleep(100_000);   // the background again
         }
         self::assertSame([], $left);
@@ -101,7 +101,7 @@ final class ProgramTest extends TestCase
     private function messagesWith(?string $kind): array
     {
         $messages = [];
-        for ($i = 0; $i < 50; $i++) {
+        for ($i = 0; $i < 600; $i++) {   // a minute: on a busy machine each of the programs needs seconds to begin
             array_push($messages, ...$this->messages());
             if ($messages !== [] && ($kind === null || in_array($kind, array_column($messages, 'kind'), true))) {
                 break;

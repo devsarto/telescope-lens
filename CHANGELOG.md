@@ -10,6 +10,8 @@
 - Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
 - `lensd` stores them in a file of its own, and shows them on a dashboard with a login and search.
 - The dashboard has a page to set up alerts about new issues by Slack, mail or a webhook; `lensd connection` does too. With `LENS_WEB_URL` they have links.
+- Each connection can hear of new issues, of those that came back or of both, from chosen environments, and have quiet
+  hours. When a mail server refuses one of several receivers, Lens says which one.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and

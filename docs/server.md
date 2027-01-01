@@ -296,6 +296,19 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
 `slack`, `mail` and `webhook`. Add one on the page "Connections" of the dashboard, which says what it needs and can send a
 test.
 
+**What each one hears of, and when.** A connection hears of everything at any time, until you choose something else on its
+page:
+
+- New issues, those that came back, or both.
+- The environments, such as `production`. Empty means all. An issue that does not say its environment is always told. Each
+  issue is told when it is new, so one that began on `staging` is not told again when it comes to `production`.
+- Quiet hours, such as from 22:00 to 08:00, in a time zone that you choose. What happens then waits, and comes as one
+  message afterwards. At most 1,000 alerts wait for each connection; what comes after that is not sent, and the page says
+  how many those were. A test is sent in quiet hours too.
+
+When a mail server takes an alert for some of the addresses only, the page, the log and `connection try` say for which not.
+The others have it, so it is not sent again.
+
 What is added there cannot go to this server itself or to a private network, and uses no proxy. For those, such as a mail
 server on the same machine, there is a command of `lensd`:
 
@@ -310,7 +323,8 @@ The paths are written out because only `www-data` may look into that folder. Wit
 `/srv/shop/current/storage/lens` here and below.
 
 `team` is a name you choose. `add` asks for the rest, such as the address of Slack's incoming webhook, and prints the id
-that `try` and `remove` take, here `sugskpau`. `try` sends a made-up issue. `connection -h` has what each kind
+that `try` and `remove` take, here `sugskpau`. `try` sends a made-up issue. `list` also says
+what each one hears of. `connection -h` has what each kind
 asks for. *(A webhook was tried for this guide; Slack and a mail server were not.)*
 
 For links in alerts, Lens must know where people open the dashboard. It cannot find that out behind nginx, so set it in

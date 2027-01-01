@@ -25,7 +25,7 @@ func tellOf(alerts *alert.Alerts) issue.Tell {
 		var issues []alert.Issue
 		for _, n := range news {
 			issues = append(issues, alert.Issue{ID: n.Issue.ID, Class: n.Issue.Class, Message: n.Issue.Message, Place: n.Issue.Place,
-				Environment: n.App.Environment, Release: n.App.Release,
+				Environment: n.App.Environment, AlsoIn: n.AlsoIn, Release: n.App.Release,
 				CameBack: n.CameBack, FirstSeen: n.Issue.FirstSeen.UTC(), Count: n.Issue.Count})
 		}
 		return alerts.Note(ctx, tx, issues)
@@ -154,9 +154,9 @@ func listConnections(ctx context.Context, alerts *alert.Alerts, _ []string, _ *o
 		return err
 	}
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "ID\tKIND\tNAME\tPROBLEM")
+	fmt.Fprintln(table, "ID\tKIND\tNAME\tPROBLEM\tHEARS OF")
 	for _, c := range all {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", c.ID, c.Kind, c.Name, c.Problem)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", c.ID, c.Kind, c.Name, c.Problem, c.Hears())
 	}
 	return table.Flush()
 }
@@ -164,11 +164,17 @@ func listConnections(ctx context.Context, alerts *alert.Alerts, _ []string, _ *o
 func tryConnection(ctx context.Context, alerts *alert.Alerts, words []string, _ *os.File, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if err := alerts.Try(ctx, words[0]); err != nil {
-		return err
+	failure := alerts.Try(ctx, words[0])
+	if _, partly := errors.AsType[*alert.PartlyError](failure); partly {
+		failure = fmt.Errorf("it took the made-up issue, but not for everybody: %w", failure)
 	}
-	fmt.Fprintln(out, "It took the made-up issue.")
-	return nil
+	if c, err := alerts.Connection(ctx, words[0]); err == nil && !c.QuietUntil.IsZero() {
+		fmt.Fprintf(out, "Quiet hours are on until %s. A test is sent all the same, alerts wait.\n", c.QuietUntil.Format("15:04 (MST)"))
+	}
+	if failure == nil {
+		fmt.Fprintln(out, "It took the made-up issue.")
+	}
+	return failure
 }
 
 func removeConnection(ctx context.Context, alerts *alert.Alerts, words []string, _ *os.File, out io.Writer) error {
