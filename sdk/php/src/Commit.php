@@ -30,14 +30,15 @@ final class Commit
 
     private static function fromGit(string $folder): ?string
     {
-        $own = $shared = $folder . '/.git';
+        $own  = $shared = $folder . '/.git';
+        $head = self::read($own . '/HEAD');
         // In a worktree and a submodule .git is a file, which says where the folder is. Worktrees share their branches.
-        if (preg_match('/^gitdir: (.+)/', self::read($own), $match) === 1) {
+        if ($head === '' && preg_match('/^gitdir: (.+)/', self::read($own), $match) === 1) {
             $own    = self::path($folder, $match[1]);
             $common = trim(self::read($own . '/commondir'));
             $shared = $common === '' ? $own : self::path($own, $common);
+            $head   = self::read($own . '/HEAD');
         }
-        $head = self::read($own . '/HEAD');
         if (preg_match('/^ref: (refs\/.+)/', $head, $match) !== 1) {
             return self::hash($head);
         }
