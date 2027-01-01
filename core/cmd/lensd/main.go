@@ -3,7 +3,7 @@
 // It can tell a webhook about new issues.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
-// its limits, its locks, its log, its status page and the commands that add a user and set the webhook.
+// what it inherits, its limits, its locks, its log, its status page and the commands that add a user and set the webhook.
 package main
 
 import (
@@ -58,6 +58,9 @@ func main() {
 }
 
 func run(s settings, log *slog.Logger) error {
+	if err := closeInherited(); err != nil {
+		log.Warn("cannot close what was open before the start", "error", err)
+	}
 	if err := s.complete(); err != nil {
 		return err
 	}
