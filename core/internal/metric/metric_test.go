@@ -166,17 +166,20 @@ func TestABrokenClientDoesNotFillTheTable(t *testing.T) {
 func TestNamesAndHours(t *testing.T) {
 	m, _ := setUp(t)
 	process(t, m,
+		run(event.Request, "fast", -hour, 1, event.OK), // the same day, but before the range
 		run(event.Request, "fast", 0, 1, event.OK), run(event.Request, "fast", 2*hour, 2, event.Failed),
 		run(event.Request, "slow", hour, 50, event.OK), run(event.Request, "slow", 5*hour, 50, event.OK),
 		run(event.Job, "job", 0, 99, event.OK),
 	)
 	from, to := noon.Add(20*time.Minute), noon.Add(3*time.Hour)
-	names, err := m.Names(t.Context(), "request", from, to, 10)
-	if want := []Named{{"slow", Numbers{1, 0, 50, 50}}, {"fast", Numbers{2, 1, 3, 2}}}; err != nil || !slices.Equal(names, want) {
+	names, err := m.Names(t.Context(), "request", from, to, ByTotal, 10)
+	if want := []Named{{"slow", Numbers{1, 0, 50, 50}}, {"fast", Numbers{2, 1, 3, 2}}}; err != nil || !slices.Equal(names.List, want) || names.All != 2 || names.Count != 3 || names.Failed != 1 || !names.From.Equal(noon) || names.Day {
 		t.Errorf("got %+v %v, want %+v", names, err, want)
 	}
-	if names, err = m.Names(t.Context(), "request", from, to, 1); err != nil || len(names) != 1 {
-		t.Errorf("got %+v %v", names, err)
+	for order, want := range map[Order]string{ByTotal: "slow", BySlowest: "slow", ByCount: "fast", ByFailed: "fast"} {
+		if names, err = m.Names(t.Context(), "request", from, to, order, 1); err != nil || len(names.List) != 1 || names.List[0].Name != want || names.All != 2 || names.Count != 3 {
+			t.Errorf("the first by %s: got %+v %v, want %s", order, names, err, want)
+		}
 	}
 	hours, err := m.Hours(t.Context(), "request", "fast", from, to)
 	if err != nil || len(hours) != 2 || !hours[0].Began.Equal(noon) || !hours[1].Began.Equal(noon.Add(2*time.Hour)) ||
@@ -188,12 +191,38 @@ func TestNamesAndHours(t *testing.T) {
 	}
 }
 
+func TestFirstAndLastLike(t *testing.T) {
+	m, _ := setUp(t)
+	if at, ok, err := m.First(t.Context(), "request"); ok || err != nil {
+		t.Errorf("without numbers: %v %v", at, err)
+	}
+	process(t, m, run(event.Request, "a", 0, 1, event.OK), run(event.Request, "a", 2*hour, 900, event.Failed), run(event.Request, "b", 5*hour, 1, event.OK), run(event.Job, "a", 8*hour, 1, event.OK))
+	if at, ok, err := m.First(t.Context(), "request"); !ok || err != nil || !at.Equal(noon) {
+		t.Errorf("the first: %v %v %v", at, ok, err)
+	}
+	for _, test := range []struct {
+		like   Like
+		before time.Duration
+		want   time.Duration // from noon; below 0 for none
+	}{
+		{Like{}, 9 * time.Hour, 5 * time.Hour}, {Like{Name: "a"}, 9 * time.Hour, 2 * time.Hour}, {Like{Name: "a"}, 2 * time.Hour, 0}, {Like{Name: "a", Failed: true}, 2 * time.Hour, -1},
+		{Like{Failed: true}, 9 * time.Hour, 2 * time.Hour}, {Like{FromMs: 900}, 9 * time.Hour, 2 * time.Hour}, {Like{FromMs: 901}, 9 * time.Hour, -1}, {Like{Name: "c"}, 9 * time.Hour, -1},
+	} {
+		began, ended, ok, err := m.LastLike(t.Context(), "request", test.like, noon.Add(test.before))
+		if err != nil || ok != (test.want >= 0) || ok && (!began.Equal(noon.Add(test.want)) || ended.Sub(began) != time.Hour) {
+			t.Errorf("%+v: got %v to %v %v %v", test, began, ended, ok, err)
+		}
+	}
+}
+
 func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	const search = "SEARCH metrics USING PRIMARY KEY (kind=? AND hour>? AND hour<?)"
 	for query, want := range map[string]string{
-		selectNames:    search,
+		selectRuns:     search,
 		selectHours:    search,
+		selectFirst:    "SEARCH metrics USING PRIMARY KEY (kind=?)",
+		selectLastLike: "SEARCH metrics USING PRIMARY KEY (kind=? AND hour<?)",
 		selectNextHour: "SEARCH metrics USING PRIMARY KEY (kind=? AND hour>?)",
 	} {
 		// The rest is the lookup of one value in state, and sorting what was found.
@@ -201,5 +230,20 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		if first, rest, _ := strings.Cut(got, "\n"); err != nil || first != want || strings.Contains(rest, "metrics") || strings.Contains(rest, "SCAN state") {
 			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)
 		}
+	}
+	// Sorting would write all rows of a month to a file.
+	if got, err := db.QueryPlan(t.Context(), store, selectRuns); err != nil || strings.Contains(got, "B-TREE") {
+		t.Errorf("got %s %v", got, err)
+	}
+}
+
+func TestTooManyNamesInARange(t *testing.T) {
+	m, _ := setUp(t)
+	m.maxSums = 2
+	process(t, m, run(event.Request, "old", 0, 1, event.Failed), run(event.Request, "older", 0, 2, event.OK), run(event.Request, "a", hour, 9, event.OK), run(event.Request, "b", hour, 8, event.OK), run(event.Request, "a", 0, 1, event.OK))
+	names, err := m.Names(t.Context(), "request", noon, noon.Add(2*time.Hour), ByTotal, 10)
+	want := []Named{{"a", Numbers{2, 0, 10, 9}}, {"b", Numbers{1, 0, 8, 8}}, {Rest, Numbers{2, 1, 3, 2}}}
+	if err != nil || !slices.Equal(names.List, want) || names.All != 3 || names.Count != 5 || names.Failed != 1 || !names.Rest {
+		t.Errorf("got %+v %v, want %+v", names, err, want)
 	}
 }

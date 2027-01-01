@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"lensd/internal/db"
+	"lensd/internal/event"
 )
 
 var ErrNotFound = errors.New("no such issue")
@@ -211,6 +212,33 @@ func (i *Issues) CountByTrace(ctx context.Context, trace string, atMost int) (n 
 		return 0, fmt.Errorf("count the occurrences of trace %s: %w", trace, err)
 	}
 	return n, nil
+}
+
+// selectOfError prefers the error's own issue: the mixed one of its spot takes only what had no room. The id of the
+// occurrence is 0 when that is not kept any more.
+const selectOfError = `SELECT id, coalesce((SELECT events.id FROM events WHERE message_id = ? AND +issue_id = issues.id LIMIT 1), 0)
+	FROM issues WHERE fingerprint IN (?, ?) ORDER BY mixed LIMIT 1`
+
+// Member is an error of a message, with those that led to it, and where it was counted.
+type Member struct {
+	Errors     []event.Error
+	IssueID    int64 // 0 when it has no issue
+	Occurrence int64 // 0 when it is not kept: of an issue that happens often only the newest are
+}
+
+// OfMessage returns the errors of a message with their issues, in the order of the message.
+func (i *Issues) OfMessage(ctx context.Context, e event.Event) ([]Member, error) {
+	var members []Member
+	for _, h := range happenings(&e) {
+		m := Member{Errors: h.errors}
+		print, spot := fingerprint(h.errors[0], withoutValues(h.errors[0].Message))
+		err := i.db.QueryRowContext(ctx, selectOfError, e.ID, print, restOf(spot)).Scan(&m.IssueID, &m.Occurrence)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("look for the issues of message %s: %w", e.ID, err)
+		}
+		members = append(members, m)
+	}
+	return members, nil
 }
 
 func scanOccurrences(rows *sql.Rows) (Occurrence, error) { return scanOccurrence(rows.Scan) }

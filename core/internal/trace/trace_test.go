@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -200,7 +201,10 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectByID:    "SEARCH events USING INDEX events_message (message_id=?)",
 		selectByTrace: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		selectBefore:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
-		selectLast:    "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
+		selectOldest:  "SEARCH events USING COVERING INDEX events_age (kind=?)",
+		// In the order of the index, so it can stop at any row.
+		selectNewest: "SEARCH events USING INDEX events_age (kind=? AND time<?)\nCORRELATED SCALAR SUBQUERY 1\nSCAN json_each VIRTUAL TABLE INDEX 3:",
+		selectLast:   "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
 	} {
 		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
 			t.Errorf("%s\ngot  %s %v\nwant %s", query, got, err, want)
@@ -237,5 +241,115 @@ func TestDeletesTheOldestFirst(t *testing.T) {
 		if err := store.QueryRow("SELECT min(time), count(*) FROM events").Scan(&oldest, &left); err != nil || oldest != want || left != count-want+1 {
 			t.Errorf("step %d: the oldest of %d is %d %v, want %d", step, left, oldest, err, want)
 		}
+	}
+}
+
+// ids are those of the messages that were found, the newest first.
+func (f Found) ids() string {
+	var ids []string
+	for _, one := range f.List {
+		ids = append(ids, one.MessageID)
+	}
+	return strings.Join(ids, " ")
+}
+
+func TestNewest(t *testing.T) {
+	tr, _ := setUp(t)
+	full := event.Event{ID: "full", Kind: event.Request, Time: 50, Name: "GET /a", Path: "/a", Outcome: event.Failed, Status: 500, Ms: 84.5, User: "42", DetailsDropped: true,
+		Errors: []event.Error{{Class: "E"}, {Class: "F"}}, Queries: []event.Query{{SQL: "select 1", N: 15}, {SQL: "select 2", N: 2}}}
+	process(t, tr, full,
+		event.Event{ID: "late", Kind: event.Request, Time: 10, Name: "GET /a", Outcome: event.OK, Status: 200, Ms: 1000},
+		event.Event{ID: "first", Kind: event.Request, Time: 20, Name: "GET /b", Outcome: event.OK, Status: 200},
+		event.Event{ID: "second", Kind: event.Request, Time: 20, Name: "GET /a", Outcome: event.Failed, Status: 503, Ms: 2000},
+		event.Event{ID: "job", Kind: event.Job, Time: 60, Name: "GET /a", Outcome: event.OK})
+
+	for name, test := range map[string]struct {
+		search Search
+		want   string
+	}{
+		"all":                {Search{}, "full second first late"},
+		"one name":           {Search{Name: "GET /a"}, "full second late"},
+		"failed":             {Search{Failed: true}, "full second"},
+		"slow":               {Search{FromMs: 1000}, "second late"},
+		"all three":          {Search{Name: "GET /a", Failed: true, FromMs: 1000}, "second"},
+		"after one":          {Search{After: Position{time.UnixMilli(20), 4}}, "first late"}, // the same millisecond
+		"another name":       {Search{Name: "GET /"}, ""},
+		"as many as it asks": {Search{Limit: 4}, "full second first late"},
+	} {
+		test.search.Kind = event.Request
+		if test.search.Limit == 0 {
+			test.search.Limit = 10
+		}
+		f, err := tr.Newest(t.Context(), test.search)
+		if err != nil || f.ids() != test.want || f.Cut || f.Older != (Position{}) {
+			t.Errorf("%s: got %s, %+v %v, want %s", name, f.ids(), f, err, test.want)
+		}
+	}
+
+	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 1})
+	want := Summary{Position: Position{time.UnixMilli(50), 1}, MessageID: "full", Name: "GET /a", Path: "/a", Outcome: event.Failed, Status: 500, Ms: 84.5, User: "42", Queries: 17, Errors: 2, DetailsDropped: true}
+	if err != nil || len(f.List) != 1 || f.List[0] != want || f.Older != want.Position || f.Cut {
+		t.Errorf("got %+v %v, want %+v", f, err, want)
+	}
+}
+
+// Going on from each place gives every message once, whatever the limits are.
+func TestNewestStopsAndGoesOn(t *testing.T) {
+	tr, _ := setUp(t)
+	tr.maxLooked = 7
+	var batch []event.Event
+	var want []string
+	for i := range 40 {
+		e := event.Event{ID: fmt.Sprint(i), Kind: event.Request, Time: int64(1000 - i/3), Name: "often", Outcome: event.OK}
+		if i%10 == 9 {
+			e.Name = "rare"
+			want = append(want, e.ID)
+		}
+		batch = append(batch, e)
+	}
+	slices.Reverse(batch) // the one with the highest id is then the newest of its millisecond
+	process(t, tr, batch...)
+	var got []string
+	parts, after := 0, Position{}
+	for {
+		f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Name: "rare", After: after, Limit: 2})
+		if err != nil || f.Looked > 7 || f.Cut != (f.Older != (Position{})) {
+			t.Fatalf("got %+v %v", f, err)
+		}
+		if f.ids() != "" {
+			got = append(got, strings.Fields(f.ids())...)
+		}
+		parts++
+		if after = f.Older; after == (Position{}) {
+			break
+		}
+	}
+	if !slices.Equal(got, want) || parts != 6 {
+		t.Errorf("%d parts: got %v, want %v", parts, got, want)
+	}
+}
+
+// With very large messages the time ends a search. It still gets one message further each time.
+func TestNewestStopsAfterSomeTime(t *testing.T) {
+	tr, _ := setUp(t)
+	tr.maxLooking = 0
+	process(t, tr, event.Event{ID: "old", Kind: event.Request, Time: 1}, event.Event{ID: "new", Kind: event.Request, Time: 2})
+	f, err := tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10})
+	if err != nil || f.ids() != "new" || !f.Cut || f.Looked != 1 {
+		t.Errorf("got %+v %v", f, err)
+	}
+	if f, err = tr.Newest(t.Context(), Search{Kind: event.Request, Limit: 10, After: f.Older}); err != nil || f.ids() != "old" || f.Cut {
+		t.Errorf("going on: got %+v %v", f, err)
+	}
+}
+
+func TestOldest(t *testing.T) {
+	tr, _ := setUp(t)
+	if at, ok, err := tr.Oldest(t.Context(), event.Request); ok || err != nil {
+		t.Errorf("without messages: %v %v", at, err)
+	}
+	process(t, tr, event.Event{ID: "a", Kind: event.Request, Time: 3000}, event.Event{ID: "b", Kind: event.Request, Time: 2000}, event.Event{ID: "c", Kind: event.Job, Time: 1000})
+	if at, ok, err := tr.Oldest(t.Context(), event.Request); !ok || err != nil || at.UnixMilli() != 2000 {
+		t.Errorf("got %v %v %v", at, ok, err)
 	}
 }

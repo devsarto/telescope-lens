@@ -58,11 +58,6 @@
   {{else}}
   <h2>No errors, and no recent messages</h2>
   <p>Lens runs, but it has nothing from your application. Requests and jobs are deleted after a while, so this is also what you see when the application was quiet for some time.</p>
-  <p>If you have not connected it yet:</p>
-  <ol>
-    <li>Install the Lens package in the application.</li>
-    <li>Let it write to the folder that Lens reads:<pre class="command" tabindex="0">{{.Inbox}}</pre></li>
-    <li>Open any page of the application, then reload this one.</li>
-  </ol>
+  {{template "connect" .Inbox}}
   {{end}}
 </div>{{end}}

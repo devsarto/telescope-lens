@@ -1,0 +1,35 @@
+{{define "content"}}{{with .Data}}
+<div class="title">
+  <h1><bdi class="code" dir="ltr">{{.Work.Name}}</bdi></h1>
+  <a class="button" href="{{.SameName}}" title="The latest {{.Section.One}}s with this name">Latest like this</a>
+</div>
+{{with .Path}}<p class="said"><bdi class="code" dir="ltr">{{.}}</bdi></p>{{end}}
+<dl class="numbers">
+  <div><dt>Result</dt><dd{{if .Failed}} class="wrong"{{end}}>{{.Result}}</dd></div>
+  <div><dt>Took</dt><dd>{{.Took}}</dd></div>
+  <div><dt>Queries</dt><dd>{{with .Work.Activity}}{{if .Queries}}{{.Runs}}{{if .Dropped}} or more{{end}} in {{.QueryTime}}{{else if .Dropped}}Not stored{{else}}None{{end}}{{end}}</dd></div>
+  <div><dt>Began</dt><dd>{{template "when" .Began}}</dd></div>
+</dl>
+<div class="parts">
+  {{if or .Errors .Failed}}<section class="part">
+    <h2>{{if gt (len .Errors) 1}}Errors{{else}}Error{{end}}</h2>
+    {{range .Errors}}<article class="error">
+      <h3>{{if .Issue}}<a href="{{.Issue}}"><bdi class="code" dir="ltr">{{or .Class "(no name)"}}</bdi></a>{{else}}<bdi class="code" dir="ltr">{{or .Class "(no name)"}}</bdi>{{end}}</h3>
+      {{template "said" .Message}}
+      {{if not .Issue}}<p class="plain">It has no issue.</p>{{else if not .IsKept}}<p class="plain">Its issue keeps only its newest errors, and this one is not among them any more.</p>{{end}}
+      {{range .Chain}}{{template "stack" .}}{{end}}
+    </article>{{else}}<p class="plain">It failed, and no error was recorded.</p>{{end}}
+    {{if .Work.Activity.Dropped}}<p class="plain">Not all details fitted in the message, so more errors can be missing here.</p>{{end}}
+  </section>{{end}}
+
+  <aside class="part">
+    <h2>About this {{.Section.One}}</h2>
+    {{template "facts" .Work.Facts}}
+    {{template "sent" .Work}}
+  </aside>
+
+  {{template "activity" .Work.Activity}}
+
+  {{template "same trace" .Trace}}
+</div>
+{{end}}{{end}}
