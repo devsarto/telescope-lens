@@ -149,8 +149,8 @@ type given struct {
 	forget   []string // the fields whose stored secret is not wanted any more
 }
 
-func readForm(rw http.ResponseWriter, r *http.Request) error {
-	r.Body = http.MaxBytesReader(rw, r.Body, maxForm)
+// readForm fails when there is more than withHeaders lets through.
+func readForm(r *http.Request) error {
 	if err := r.ParseForm(); err != nil {
 		return &alert.WrongError{Err: errors.New("this is too much text, or it did not arrive whole. Nothing was saved")}
 	}
@@ -221,7 +221,7 @@ func addView(p addPage) view {
 }
 
 func (w *Web) addConnection(rw http.ResponseWriter, r *http.Request, who visitor) error {
-	tooMuch := readForm(rw, r)
+	tooMuch := readForm(r)
 	kind, err := w.service(r.FormValue("kind")) // it is in the address, so it is there without a form too
 	if err != nil {
 		return err
@@ -290,7 +290,7 @@ func (w *Web) changeConnection(rw http.ResponseWriter, r *http.Request, who visi
 	if err != nil {
 		return err
 	}
-	err = readForm(rw, r)
+	err = readForm(r)
 	g := givenTo(p.Service, r)
 	if err == nil {
 		err = w.setUp.Change(r.Context(), p.ID, g.name, g.settings, g.forget...)

@@ -191,7 +191,7 @@ func TestABodyWithoutEndIsNotRead(t *testing.T) {
 	try("GET", "/login")
 	try("POST", "/login")
 	s.login()
-	for _, path := range []string{"/issues", "/requests", "/requests/latest", "/search?q=card", "/login"} {
+	for _, path := range []string{"/issues", "/requests", "/requests/latest", "/search?q=card", "/login", "/connections/add"} {
 		try("GET", path)
 	}
 }
