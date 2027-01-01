@@ -4,6 +4,7 @@ namespace Lens\Laravel;
 
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\CallQueuedClosure;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
@@ -63,14 +64,15 @@ final class Jobs
         }
     }
 
-    public function finish(JobProcessed|JobExceptionOccurred $event): void
+    /** JobAttempted always comes, and last. When the job's own failed() threw, it is the only one. */
+    public function finish(JobProcessed|JobExceptionOccurred|JobAttempted $event): void
     {
         $job  = $event->job;
         $work = $this->running[$job] ?? null;
         if ($work === null) {
             return;
         }
-        $isThrown = $event instanceof JobExceptionOccurred;
+        $isThrown = ! $event instanceof JobProcessed;
         if (! $isThrown && isset($this->reasons[$job])) {
             $this->recorder->error($this->reasons[$job]);   // $this->fail(...) in a job: Laravel reports it nowhere
         }

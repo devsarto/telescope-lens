@@ -4,8 +4,10 @@ namespace Lens\Laravel\Tests;
 
 use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskFinished;
+use Illuminate\Console\Events\ScheduledTaskSkipped;
 use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Console\Scheduling\ScheduledTaskSkipReason;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -51,6 +53,18 @@ final class CronTest extends TestCase
         self::assertSame(['slow', 'skipped'], [($m = $this->message())['name'], $m['outcome']]);
     }
 
+    public function test_a_task_that_another_server_ran(): void
+    {
+        if (! enum_exists(ScheduledTaskSkipReason::class)) {
+            self::markTestSkipped('This Laravel does not say why it skips.');
+        }
+        $task = $this->schedule->call(static fn () => null)->name('once');
+        event(new ScheduledTaskSkipped($task, ScheduledTaskSkipReason::RanOnAnotherServer));
+        self::assertSame([], $this->messages());
+        event(new ScheduledTaskSkipped($task, ScheduledTaskSkipReason::ConditionNotMet));
+        self::assertSame('skipped', $this->message()['outcome']);
+    }
+
     public function test_the_program_it_starts_gets_the_trace(): void
     {
         $file = $this->inbox . '-trace';
@@ -82,6 +96,19 @@ final class CronTest extends TestCase
         $m = $this->message();
         self::assertSame(['orders:close --force', 'ok', $trace], [$m['name'], $m['outcome'], $m['trace']]);
         self::assertGreaterThanOrEqual(5000, $m['ms']);
+    }
+
+    public function test_passwords_in_a_command_line(): void
+    {
+        $this->schedule->exec('mysqldump -u root -pS3cret shop')->when(false);
+        $this->schedule->exec('curl', ['-u' => 'admin:hunter2', 'https://a.example/'])->when(false);
+        $this->schedule->exec('curl -u admin:hunter https://a.example/')->when(false);
+        $this->schedule->exec('PGPASSWORD=S3cret pg_dump -p 5432 shop')->when(false);
+        Artisan::call('schedule:run');
+        self::assertSame([
+            'mysqldump -u root -p[redacted] shop', "curl -u='admin:[redacted]' 'https://a.example/'",
+            'curl -u admin:[redacted] https://a.example/', 'PGPASSWORD=[redacted] pg_dump -p 5432 shop',
+        ], array_column($this->messages(), 'name'));
     }
 
     public function test_names(): void

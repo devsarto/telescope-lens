@@ -16,6 +16,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
@@ -110,7 +111,7 @@ final class LensServiceProvider extends ServiceProvider
 
         $on(JobProcessing::class, static fn (JobProcessing $event) => app(Jobs::class)->start($event));
         $on(JobFailed::class, static fn (JobFailed $event) => app(Jobs::class)->failed($event));
-        $on([JobProcessed::class, JobExceptionOccurred::class], static fn (object $event) => app(Jobs::class)->finish($event));
+        $on([JobProcessed::class, JobExceptionOccurred::class, JobAttempted::class], static fn (object $event) => app(Jobs::class)->finish($event));
         $on(JobTimedOut::class, static fn (JobTimedOut $event) => app(Jobs::class)->timeout($event));
         $on(Looping::class, $recorder->settle(...));   // a worker, before it asks for the next job
         $this->callAfterResolving('queue', static fn () => Queue::createPayloadUsing(static function (): array {

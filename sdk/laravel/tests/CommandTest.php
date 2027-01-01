@@ -55,6 +55,21 @@ final class CommandTest extends TestCase
         self::assertSame(['command', 'failed', ['disk is full']], [$m['kind'], $m['outcome'], array_column($m['errors'], 'message')]);
     }
 
+    public function test_what_it_reports_while_it_runs_is_written_at_once(): void
+    {
+        $messages = [];
+        $read     = $this->messages(...);   // $this is the command in there
+        Artisan::command('orders:watch', function () use (&$messages, $read): void {
+            report(new RuntimeException('no paper'));
+            $messages = $read();
+        });
+        Artisan::call('orders:watch');
+        self::assertSame(['error', ['no paper']], [$messages[0]['kind'] ?? null, array_column($messages[0]['errors'] ?? [], 'message')]);
+        $m = $this->message();
+        self::assertSame(['command', 'ok', $messages[0]['trace']], [$m['kind'], $m['outcome'], $m['trace']]);
+        self::assertArrayNotHasKey('errors', $m);
+    }
+
     public function test_a_command_in_a_request_and_one_that_calls_another(): void
     {
         Artisan::command('inner', fn () => DB::table('users')->find(1));

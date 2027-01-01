@@ -133,6 +133,21 @@ final class JobTest extends TestCase
         self::assertSame(['failed', ['no such customer']], [$failed['outcome'], array_column($failed['errors'], 'message')]);
     }
 
+    public function test_a_job_whose_own_failed_method_throws(): void
+    {
+        $messages = [];
+        BrokenTask::dispatch(static fn () => throw new RuntimeException('no paper'));
+        Task::dispatch(function () use (&$messages): void {
+            $messages = $this->messages();   // the worker goes on, and the message of the first is there
+            DB::table('users')->count();
+        });
+        $this->work();
+        self::assertCount(1, $messages);
+        self::assertSame(['failed', ['failed() has failed']], [$messages[0]['outcome'], array_column($messages[0]['errors'], 'message')]);
+        self::assertSame(['attempt 1, queue default on database'], self::texts($messages[0], 'job'));
+        self::assertSame('ok', $this->message()['outcome']);
+    }
+
     public function test_a_job_that_has_no_tries_left_did_not_run(): void
     {
         Task::dispatch(static fn () => Log::info('never'));
@@ -350,6 +365,14 @@ class Task implements ShouldQueue
 final class SecretTask extends Task implements ShouldBeEncrypted {}
 
 final class IgnoredTask extends Task {}
+
+final class BrokenTask extends Task
+{
+    public function failed(): void
+    {
+        throw new RuntimeException('failed() has failed');
+    }
+}
 
 final class NamedTask extends Task
 {

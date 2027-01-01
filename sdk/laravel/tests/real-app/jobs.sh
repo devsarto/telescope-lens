@@ -17,6 +17,11 @@ Artisan::command('lens-good {--slow}', function () { Illuminate\Support\Facades\
 Schedule::command('lens-good');
 Schedule::command('lens-good --slow')->runInBackground();
 Schedule::command('lens-broken');
+Artisan::command('lens-exits', fn () => exit(1));
+Artisan::command('lens-returns', fn (): int => 1);
+Artisan::command('lens-killed', fn () => posix_kill(getmypid(), 9));
+Artisan::command('lens-unseen', fn () => throw new RuntimeException('an ignored command broke'));
+foreach (['lens-exits', 'lens-returns', 'lens-killed', 'lens-unseen'] as $command) { Schedule::command($command); }
 Schedule::call(function () { App\LensTask::dispatch('from-cron'); })->name('a closure');
 Schedule::call(fn () => null)->name('never')->when(false);
 PHP
@@ -37,7 +42,7 @@ php artisan queue:restart > /dev/null
 wait "$worker"
 worker=
 
-php artisan schedule:run > /dev/null
+LENS_IGNORE_COMMANDS=lens-unseen php artisan schedule:run > /dev/null
 # These end their worker, so each time another one goes on.
 for what in slow memory killed exit; do
     get "$what"

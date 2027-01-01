@@ -20,7 +20,11 @@ $expected = [
     'killed'   => [['failed', $tries]],   // nothing can be written by a process that gets SIGKILL
     'exit'     => [['failed', null], ['failed', null], ['failed', $tries]],
 ];
-$tasks = ['a closure' => 'ok', 'lens-broken' => 'failed', 'lens-good' => 'ok', 'lens-good --slow' => 'ok', 'never' => 'skipped'];
+$tasks = ['a closure' => 'ok', 'lens-broken' => 'failed', 'lens-exits' => 'failed', 'lens-good' => 'ok', 'lens-good --slow' => 'ok',
+    'lens-killed' => 'failed', 'lens-returns' => 'failed', 'never' => 'skipped'];
+// Each failure once, whatever this Laravel says about it itself.
+$issues = ['a command broke' => 1, 'an ignored command broke' => 1, 'Scheduled task [lens-exits] failed with exit code 1.' => 1,
+    'Scheduled task [lens-killed] failed with exit code 137.' => 1, 'Scheduled task [lens-returns] failed with exit code 1.' => 1];
 
 $db    = new PDO('sqlite:' . $argv[1]);
 $read  = static function () use ($db): array {
@@ -50,13 +54,16 @@ $tell = static function (array $traces) use ($of): array {
     return [$jobs, $crons, $commands];
 };
 $inside = ['a closure' => ['job App\LensTask ok'], 'lens-broken' => ['command lens-broken failed'],
-    'lens-good' => ['command lens-good ok'], 'lens-good --slow' => ['command lens-good ok'], 'never' => []];
+    'lens-exits' => ['command lens-exits ok'],   // PHP does not say with what it called exit()
+    'lens-good' => ['command lens-good ok'], 'lens-good --slow' => ['command lens-good ok'],
+    'lens-killed' => [], 'lens-returns' => ['command lens-returns failed'], 'never' => []];
+$counted = static fn (): array => $db->query("SELECT message, count FROM issues WHERE message LIKE '%command%' OR message LIKE 'Scheduled%' OR message LIKE '%signal%' ORDER BY lower(message)")->fetchAll(PDO::FETCH_KEY_PAIR);
 
 $until = microtime(true) + 20;
 do {
     usleep(200_000);
     [$jobs, $crons, $commands] = $tell($read());
-} while (([$jobs, $crons, $commands] != [$expected, $tasks, $inside]) && microtime(true) < $until);
+} while (([$jobs, $crons, $commands, $counted()] != [$expected, $tasks, $inside, $issues]) && microtime(true) < $until);
 
 $failed = 0;
 $same   = static function (string $what, mixed $expected, mixed $actual) use (&$failed): void {
@@ -68,4 +75,5 @@ foreach ($expected as $what => $attempts) {
 }
 $same('scheduled tasks', $tasks, $crons);
 $same('what they ran, under their traces', $inside, $commands);
+$same('one issue for each failure', $issues, $counted());
 exit($failed > 0 ? 1 : 0);
