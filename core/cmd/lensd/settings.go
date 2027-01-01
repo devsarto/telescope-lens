@@ -17,6 +17,7 @@ type settings struct {
 	port        int
 	memoryMB    int64
 	reserveMB   int64
+	maxDBMB     int64
 	keep        time.Duration
 	http        httpin.Settings
 	showVersion bool
@@ -25,6 +26,10 @@ type settings struct {
 // minReserveMB: with the largest messages, one batch can take 10 MB before the next check of the free space. With
 // nothing left even deleting fails.
 const minReserveMB = 16
+
+// minMaxDBMB: up to 32 MB of it are kept free, for the next batch and so that old data is not deleted all the time.
+// With less than this almost nothing would be left for requests and errors.
+const minMaxDBMB = 64
 
 func readSettings() settings {
 	var s settings
@@ -35,6 +40,7 @@ func readSettings() settings {
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is
 	// for deleting old data, which needs some room itself.
 	flag.Int64Var(&s.reserveMB, "reserve-mb", 200, "disk space to leave free, in MB: with less, storing waits; at least 16, or 0 to turn this off")
+	flag.Int64Var(&s.maxDBMB, "max-db-mb", 1024, "the most the database may take on the disk, in MB, at least 64: near it the oldest requests are deleted before their time, then the oldest errors; issues and numbers stay")
 	flag.DurationVar(&s.keep, "keep", 48*time.Hour, "how long requests, jobs, commands, cron runs and errors are kept; issues and their newest error stay")
 	flag.StringVar(&s.http.Address, "http-address", "", "where to listen for errors from browsers, such as 127.0.0.1:4871 behind your proxy, which must read whole requests; empty turns this off")
 	flag.Func("http-keys", "public keys that may send, separated by commas; the key in the SDK's DSN", list(&s.http.Keys))
@@ -68,6 +74,9 @@ func (s *settings) complete() error {
 	}
 	if s.reserveMB != 0 && s.reserveMB < minReserveMB {
 		return fmt.Errorf("-reserve-mb must be %d or more, or 0 to turn it off: with less there can be no room left to delete old data", minReserveMB)
+	}
+	if s.maxDBMB < minMaxDBMB {
+		return fmt.Errorf("-max-db-mb must be %d or more: with less there is no room for the largest messages", minMaxDBMB)
 	}
 	if err := s.http.Check(); err != nil {
 		return fmt.Errorf("-http settings: %w", err)

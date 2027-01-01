@@ -1,15 +1,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"lensd/internal/db"
+	"lensd/internal/pipeline"
 )
 
 func TestVersion(t *testing.T) {
@@ -75,6 +82,62 @@ func TestStatusPageIsOnlyForThisServer(t *testing.T) {
 	}
 }
 
+func TestStatusIsReadToTheEndForAClientThatLeft(t *testing.T) {
+	p := newPlace(t)
+	store, err := db.Open(p.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	file, err := db.Watch(p.database, 0, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe := pipeline.New(store, file, slog.New(slog.DiscardHandler))
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	answer := httptest.NewRecorder()
+	statusPage{file: file, pipe: pipe, parts: []counts{pipe.Counts}}.write(answer, httptest.NewRequestWithContext(left, "GET", "/status", nil))
+	if answer.Code != 200 {
+		t.Errorf("got %d %s", answer.Code, answer.Body)
+	}
+}
+
+// A query that is stopped half-way makes the driver close the connection, and with it goes the -wal file.
+func TestClientsThatLeaveTheStatusPage(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	l := start(t, p)
+	l.waitFor(t, status{})
+	before, err := os.Stat(p.database + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := strings.TrimSuffix(strings.TrimPrefix(statusURL.FindString(l.log.String()), "http://"), "/status")
+	var clients sync.WaitGroup
+	for client := range 8 {
+		clients.Go(func() {
+			for n := range 200 {
+				conn, err := net.Dial("tcp", address)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				fmt.Fprint(conn, "GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n")
+				time.Sleep(time.Duration((n*8+client)%500) * time.Microsecond) // any moment of the answer
+				conn.Close()
+			}
+		})
+	}
+	clients.Wait()
+	p.putMessage(t, newID(0, 0))
+	l.waitFor(t, status{Stored: 1})
+	if after, err := os.Stat(p.database + "-wal"); err != nil || !os.SameFile(before, after) {
+		t.Errorf("the connection was closed: the -wal file is another one %v", err)
+	}
+	l.stop(t)
+}
+
 func TestStatusPageRefusesOtherNames(t *testing.T) {
 	t.Parallel()
 	l := start(t, newPlace(t))
@@ -134,10 +197,10 @@ func TestFilesDeletedWhileRunning(t *testing.T) {
 
 			l = start(t, p)
 			l.waitForLog(t, "lensd started") // the inbox can be empty already, and a stop before this kills it
-			eventually(t, func() bool {
+			l.eventually(t, func() bool {
 				entries, err := os.ReadDir(p.inbox)
 				return err == nil && len(entries) == 0
-			}, l.log.String)
+			}, func() string { return "messages are still in the inbox" })
 			l.stop(t)
 			times := storedTimes(t, p)
 			for _, id := range ids {
@@ -161,10 +224,10 @@ func TestStoresWithoutAStatusPage(t *testing.T) {
 	l.waitForLog(t, "no status page")
 	id := newID(0, 0)
 	p.putMessage(t, id)
-	eventually(t, func() bool {
+	l.eventually(t, func() bool {
 		entries, err := os.ReadDir(p.inbox)
 		return err == nil && len(entries) == 0
-	}, l.log.String)
+	}, func() string { return "messages are still in the inbox" })
 	l.stop(t)
 	checkEachOnce(t, p, []string{id})
 }
@@ -184,6 +247,7 @@ func TestUnwritableInbox(t *testing.T) {
 
 	l := start(t, p)
 	l.waitForLog(t, "permission denied")
+	l.waitForPage(t, "waiting", "no permission for the inbox")
 	l.waitFor(t, status{})
 	if err := os.Chmod(p.inbox, 0o700); err != nil {
 		t.Fatal(err)
@@ -203,9 +267,6 @@ func TestOldMessagesAreDeleted(t *testing.T) {
 
 	l = start(t, p, "-keep", "1ms")
 	l.waitFor(t, status{Stored: 1}) // the count is of all time
-	time.Sleep(200 * time.Millisecond)
+	l.eventually(t, func() bool { return p.read(t, "SELECT count(*) FROM events WHERE kind <> 'occurrence'") == 0 }, func() string { return "it is still there" })
 	l.stop(t)
-	if left := storedTimes(t, p); len(left) != 0 {
-		t.Errorf("still there: %v", left)
-	}
 }

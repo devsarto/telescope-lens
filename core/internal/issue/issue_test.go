@@ -427,6 +427,25 @@ func TestDeleteOld(t *testing.T) {
 	}
 }
 
+// The order must not come from an index by chance. Without the index, neither the order in which the rows were stored
+// nor that of their issues is the order of time.
+func TestDeletesTheOldestFirst(t *testing.T) {
+	i, store := setUp(t)
+	const count = 2*deleteAtOnce + 1
+	if _, err := store.Exec(`DROP INDEX events_age;
+		WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < ?)
+		INSERT INTO events (kind, message_id, issue_id, time, data) SELECT 'occurrence', n, n / 101, ? - n, '{}' FROM n`, count, count+1); err != nil {
+		t.Fatal(err)
+	}
+	if some, err := i.DeleteOld(t.Context(), time.UnixMilli(count+1)); !some || err != nil {
+		t.Fatal(some, err)
+	}
+	var oldest, left int
+	if err := store.QueryRow("SELECT min(time), count(*) FROM events").Scan(&oldest, &left); err != nil || oldest != deleteAtOnce+1 || left != count-deleteAtOnce {
+		t.Errorf("the oldest of %d is %d %v", left, oldest, err)
+	}
+}
+
 func TestQueriesUseAnIndex(t *testing.T) {
 	_, store := setUp(t)
 	for query, want := range map[string]string{

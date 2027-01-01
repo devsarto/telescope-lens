@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"lensd/internal/db"
@@ -30,12 +32,15 @@ type Inbox struct {
 	db     *sql.DB
 	log    *slog.Logger
 	every  time.Duration
+
+	folders map[string]bool // those that were logged already
+	denied  atomic.Int64    // since when there is no permission, in unix milliseconds; 0: there is
 }
 
 // New makes a reader of the folder. store is for reading where it had got to; everything is written
 // through the Sink.
 func New(folder string, store *sql.DB, log *slog.Logger) *Inbox {
-	return &Inbox{folder: folder, db: store, log: log, every: time.Second}
+	return &Inbox{folder: folder, db: store, log: log, every: time.Second, folders: map[string]bool{}}
 }
 
 // Run looks in the folder once a second. Looking more often would cost more for each message, because
@@ -57,23 +62,41 @@ func (i *Inbox) Run(ctx context.Context, out intake.Sink) error {
 }
 
 func (i *Inbox) pass(ctx context.Context, out intake.Sink) error {
-	return errors.Join(
+	err := errors.Join(
 		i.finish(ctx, messagesFile, out, i.readMessages),
 		i.finish(ctx, droppedFile, out, i.countDropped),
 	)
+	if !errors.Is(err, fs.ErrPermission) {
+		i.denied.Store(0)
+	} else {
+		i.denied.CompareAndSwap(0, time.Now().UnixMilli())
+	}
+	return err
+}
+
+// Waiting says why messages wait in the folder, and since when. The reason is empty when they do not. Why they
+// cannot be stored is known where that is done.
+func (i *Inbox) Waiting() (reason string, since time.Time) {
+	if denied := i.denied.Load(); denied != 0 {
+		return "no permission for the inbox", time.UnixMilli(denied)
+	}
+	return "", time.Time{}
 }
 
 // finish takes one file, has it read from the saved position to its end, and deletes it.
 func (i *Inbox) finish(ctx context.Context, name string, out intake.Sink, read func(context.Context, *os.File, int64, intake.Sink) error) error {
-	file, err := take(i.folder, name)
+	file, err := i.take(ctx, name)
 	if err != nil {
-		return fmt.Errorf("take %s: %w", name, err)
+		err = fmt.Errorf("take %s: %w", name, err)
 	}
 	if file == nil {
-		return nil
+		return err
 	}
 	defer file.Close()
+	return errors.Join(err, i.finishTaken(ctx, name, file, out, read))
+}
 
+func (i *Inbox) finishTaken(ctx context.Context, name string, file *os.File, out intake.Sink, read func(context.Context, *os.File, int64, intake.Sink) error) error {
 	offset, err := readOffset(ctx, i.db, name, filepath.Base(file.Name()))
 	if err != nil {
 		return err

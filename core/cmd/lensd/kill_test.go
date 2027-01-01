@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"lensd/internal/db"
 )
 
 // Several writers never stop writing while lensd is killed at random moments and started again.
@@ -60,7 +58,8 @@ func TestKilledAtAnyMoment(t *testing.T) {
 	l.waitFor(t, want)
 	l.stop(t)
 	checkEachOnce(t, p, ids)
-	checkNumbers(t, p, written[:])
+	checkNumbers(t, p, written[:], 0)
+	checkOccurrences(t, p)
 	t.Logf("%d kills, %d of them half-way through a file; %+v", rounds, halfWay, want)
 	if halfWay == 0 {
 		t.Error("no kill came while a file was being read, so this proves nothing")
@@ -74,7 +73,7 @@ type written struct {
 }
 
 func (p place) keepWriting(t *testing.T, writer int, end *atomic.Bool) (w written) {
-	for n := 0; !end.Load(); n++ {
+	for n := 0; !end.Load() || n < causes*texts; n++ { // checkNumbers wants each text once
 		id := newID(writer, n)
 		text := "\n" + messageOfCause(id, n%causes, n/causes%texts) + "\n"
 		if n%50 == 7 {
@@ -120,18 +119,12 @@ func messageOfCause(id string, cause, text int) string {
 
 // checkNumbers compares what issue and metric counted with what was written. The durations in a message
 // are 41.7 for the request, and 1.25 for each of its 15 statements, of which the n-th ran n times.
-func checkNumbers(t *testing.T, p place, all []written) {
+func checkNumbers(t *testing.T, p place, all []written, otherIssues int64) {
 	t.Helper()
-	store, err := db.Open(p.database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
 	check := func(what string, want int64, query string, values ...any) {
 		t.Helper()
-		var got int64
-		if err := store.QueryRow(query, values...).Scan(&got); err != nil || got != want {
-			t.Errorf("%s: got %d %v, want %d", what, got, err, want)
+		if got := p.read(t, query, values...); got != want {
+			t.Errorf("%s: got %d, want %d", what, got, want)
 		}
 	}
 	var total int64
@@ -143,17 +136,23 @@ func checkNumbers(t *testing.T, p place, all []written) {
 		total += want
 		class, name := fmt.Sprintf("RuntimeException%d", cause), fmt.Sprintf("GET /orders/%d/{id}", cause)
 		check(class, want, "SELECT sum(count) FROM issues WHERE class = ?", class)
-		check(class+", occurrences", 0, `SELECT count(*) FROM issues WHERE class = ?
-			AND min(count, 50) <> (SELECT count(*) FROM events WHERE issue_id = issues.id)`, class)
 		check(name, want, "SELECT sum(count) FROM metrics WHERE kind = 'request' AND key = ?", name)
 		check(name+", failed", want, "SELECT sum(failed) FROM metrics WHERE kind = 'request' AND key = ?", name)
 		check(name+", total of 0.1 ms", 417*want, "SELECT CAST(round(sum(total_ms) * 10) AS INTEGER) FROM metrics WHERE kind = 'request' AND key = ?", name)
 	}
-	check("issues", causes-1+21, "SELECT count(*) FROM issues")
+	check("issues", causes-1+21+otherIssues, "SELECT count(*) FROM issues")
 	check("mixed issues", 1, "SELECT count(*) FROM issues WHERE mixed")
 	check("routes", causes, "SELECT count(DISTINCT key) FROM metrics WHERE kind = 'request'")
 	for i := range 15 {
 		check(fmt.Sprintf("statement %d", i), int64(i+1)*total, "SELECT sum(count) FROM metrics WHERE kind = 'query' AND instr(key, ?) > 0", fmt.Sprintf("orders_%d where", i))
+	}
+}
+
+// checkOccurrences is for a database from which none were deleted because of their age or its size.
+func checkOccurrences(t *testing.T, p place) {
+	t.Helper()
+	if n := p.read(t, "SELECT count(*) FROM issues WHERE min(count, 50) <> (SELECT count(*) FROM events WHERE issue_id = issues.id)"); n != 0 {
+		t.Errorf("%d issues have not the occurrences they should have", n)
 	}
 }
 

@@ -79,12 +79,12 @@ func deleteOccurrencesOverLimit(ctx context.Context, tx *sql.Tx, issue int64) er
 const deleteOldOnes = `DELETE FROM events WHERE id IN
 	(SELECT id FROM events AS old WHERE kind = 'occurrence' AND time < ?
 		AND EXISTS (SELECT 1 FROM events AS newer WHERE newer.issue_id = old.issue_id AND (newer.time, newer.id) > (old.time, old.id))
-	LIMIT ?)`
+	ORDER BY time LIMIT ?)`
 
 // deleteAtOnce keeps each transaction short, so that storing goes on between them.
 const deleteAtOnce = 100
 
-// DeleteOld deletes some of the occurrences that began before a time. It returns false when there are none left.
+// DeleteOld deletes some of the occurrences that began before a time, the oldest first. It returns false when there are none left.
 func (i *Issues) DeleteOld(ctx context.Context, before time.Time) (some bool, err error) {
 	result, err := i.db.ExecContext(ctx, deleteOldOnes, before.UnixMilli(), deleteAtOnce)
 	if err != nil {
