@@ -1,0 +1,125 @@
+package mail
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"lensd/internal/alert"
+	"lensd/internal/connect"
+)
+
+// How many characters of each are shown.
+const (
+	maxTitle   = 300
+	maxPlace   = 100
+	maxShort   = 40
+	maxSubject = 100 // the class in the subject
+)
+
+// subject has no message: that is often long, and can contain what should not be read on a locked telephone.
+func subject(n alert.Notice) string {
+	if len(n.Issues) != 1 || n.More > 0 {
+		return many(n)
+	}
+	issue := n.Issues[0]
+	line := what(issue) + ": " + clean(issue.Class, maxSubject)
+	if issue.Place != "" {
+		line += " in " + clean(issue.Place, maxPlace)
+	}
+	return line
+}
+
+func text(n alert.Notice, missing []string) string {
+	var parts []string
+	if len(n.Issues) == 1 && n.More == 0 {
+		parts = single(n.Issues[0])
+	} else {
+		parts = list(n)
+	}
+	if len(missing) > 0 {
+		parts = append(parts, "The mail server did not take this mail for: "+strings.Join(missing, ", "))
+	}
+	return strings.Join(parts, "\n\n") + "\n"
+}
+
+// What an application wrote is never at the beginning of a line, where the words of Lens are.
+
+func single(issue alert.Issue) []string {
+	title := "New issue"
+	if issue.CameBack {
+		title = "Came back after it was resolved"
+	}
+	parts := []string{title, "  " + clean(connect.Title(issue), maxTitle) + "\n  " + facts(issue)}
+	if issue.Link != "" {
+		parts = append(parts, "Open it in Lens: "+issue.Link)
+	}
+	return parts
+}
+
+func list(n alert.Notice) []string {
+	parts := []string{many(n)}
+	for _, issue := range n.Issues {
+		part := "- " + what(issue) + ": " + clean(connect.Title(issue), maxTitle) + "\n  " + facts(issue)
+		if issue.Link != "" {
+			part += "\n  " + issue.Link
+		}
+		parts = append(parts, part)
+	}
+	if n.More > 0 {
+		more := fmt.Sprintf("and %d more", n.More)
+		if n.Link != "" {
+			more += ": " + n.Link
+		}
+		parts = append(parts, more)
+	}
+	return parts
+}
+
+func many(n alert.Notice) string {
+	return fmt.Sprintf("%d issues are new or came back", len(n.Issues)+n.More)
+}
+
+func what(issue alert.Issue) string {
+	if issue.CameBack {
+		return "Came back"
+	}
+	return "New"
+}
+
+// facts is where it happened and how often.
+func facts(issue alert.Issue) string {
+	var all []string
+	if issue.Place != "" {
+		all = append(all, "in "+clean(issue.Place, maxPlace))
+	}
+	if issue.Environment != "" {
+		all = append(all, "on "+clean(issue.Environment, maxShort))
+	}
+	if issue.Release != "" {
+		all = append(all, "release "+clean(issue.Release, maxShort))
+	}
+	if issue.Count == 1 {
+		return strings.Join(append(all, "once"), ", ")
+	}
+	return strings.Join(append(all, fmt.Sprintf("%d times", issue.Count)), ", ")
+}
+
+// clean makes one line of text from an application, without signs that cannot be seen, such as one that turns the
+// direction of the text. limit is in characters.
+func clean(text string, limit int) string {
+	var plain []rune
+	for _, r := range strings.Join(strings.Fields(text), " ") {
+		if !unicode.IsPrint(r) {
+			continue
+		}
+		if len(plain) == limit {
+			return string(plain) + "…"
+		}
+		plain = append(plain, r)
+	}
+	if len(plain) == 0 {
+		return "?"
+	}
+	return string(plain)
+}
