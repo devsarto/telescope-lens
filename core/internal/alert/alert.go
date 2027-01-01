@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -22,6 +23,11 @@ const (
 
 // ErrRefused is for an answer that will hardly change when the same is sent again.
 var ErrRefused = errors.New("refused")
+
+// Reason is what went wrong, for people. That it was refused is said by the rest of the text.
+func Reason(err error) string {
+	return strings.TrimPrefix(err.Error(), ErrRefused.Error()+": ")
+}
 
 // BusyError is for a service that says itself how long to wait before the next try.
 type BusyError struct {
@@ -63,6 +69,9 @@ type Settings struct {
 	Database string // its file: the key for the secrets is beside it
 	WebURL   string // where people open the dashboard, such as https://lens.example.com; empty: notices have no links
 	Kinds    []Kind
+	// OnServer is only for the command that somebody runs on the server: what is added or moved may then reach this machine
+	// and private networks. Never set it for the dashboard.
+	OnServer bool
 }
 
 // Alerts is the connections, an outbox for each, and what empties these.

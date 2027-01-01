@@ -99,13 +99,14 @@ func run(s settings, log *slog.Logger) error {
 		return err
 	}
 
-	alerts := alert.New(store, log, alert.Settings{Database: s.database, WebURL: s.webURL, Kinds: kinds()})
+	telling := alert.Settings{Database: s.database, WebURL: s.webURL, Kinds: kinds()}
+	alerts := alert.New(store, log, telling)
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts)), metric.New(store)
 	pipe := pipeline.New(store, file, log, traces, issues, metrics)
 	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
 	box := inbox.New(s.inbox, store, log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: sentry.Read, WhenSkipped: sentry.StopSending}, store, log)
-	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser()},
+	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser(), Alerts: telling},
 		reader, store, log)
 	sources := []intake.Source{box, remote}
 

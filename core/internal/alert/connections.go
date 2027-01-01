@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -19,10 +20,15 @@ import (
 // Kind is a kind of service. Each has a folder in connect.
 type Kind struct {
 	Name   string // as it is stored, such as slack
+	Title  string // as people know it, such as Slack
+	Help   string // one sentence: where a person finds what Fields ask for
+	Link   string // a page that says more about that; empty when there is none
 	Fields []Field
 	// Check says what is wrong with the settings. It must not repeat a secret.
-	Check   func(settings map[string]string) error
-	Connect func(settings map[string]string) Channel
+	Check func(settings map[string]string) error
+	// Connect gets near when the channel may reach this machine and private networks. Without it, what a person types on
+	// the dashboard would be a way into the network behind lensd: connect.Dialer checks each address.
+	Connect func(settings map[string]string, near bool) Channel
 }
 
 // Field is one setting that a person fills in.
@@ -30,7 +36,14 @@ type Field struct {
 	Name   string // as it is stored, such as address
 	Label  string // what a person is asked for
 	Secret bool   // stored encrypted, and never shown again
+	Target bool   // decides where the secrets are sent: after a change of it they have to be entered again
 }
+
+// WrongError is for what a person has filled in and can put right. It repeats no value.
+type WrongError struct{ Err error }
+
+func (e *WrongError) Error() string { return e.Err.Error() }
+func (e *WrongError) Unwrap() error { return e.Err }
 
 // Connection is a service that a person has set up.
 type Connection struct {
@@ -39,6 +52,11 @@ type Connection struct {
 	Name     string            // given by a person
 	Settings map[string]string // without the secrets
 	Problem  string            // why it does not work until its secrets are entered again; empty when they can be read
+	Near     bool              // it may reach this machine and private networks
+	Waiting  int               // issues
+	Worked   time.Time         // the last success since it was added or changed; zero: none
+	Failed   time.Time         // the first failure since then; zero: none
+	Reason   string            // of the last failure
 }
 
 // stored is a connection as it is in the database.
@@ -48,6 +66,7 @@ type stored struct {
 	Name     string            `json:"name"`
 	Settings map[string]string `json:"settings,omitempty"`
 	Secrets  []byte            `json:"secrets,omitempty"` // JSON like Settings, encrypted
+	Near     bool              `json:"near,omitempty"`    // where it goes was chosen with the command, on the server
 	row      string            // as it was read
 	damaged  bool              // only the id is known
 }
@@ -71,13 +90,43 @@ func (a *Alerts) Connections(ctx context.Context) ([]Connection, error) {
 	}
 	var list []Connection
 	for _, c := range all {
-		shown := Connection{ID: c.ID, Kind: c.Kind, Name: c.Name, Settings: c.Settings}
-		if _, err := a.channel(c); err != nil {
-			shown.Problem = err.Error()
+		shown, err := a.show(ctx, c)
+		if err != nil {
+			return nil, err
 		}
 		list = append(list, shown)
 	}
 	return list, nil
+}
+
+// Connection is one of them.
+func (a *Alerts) Connection(ctx context.Context, id string) (Connection, error) {
+	c, err := readConnection(ctx, a.db, id)
+	if err != nil {
+		return Connection{}, err
+	}
+	return a.show(ctx, c)
+}
+
+func (a *Alerts) show(ctx context.Context, c stored) (Connection, error) {
+	shown := Connection{ID: c.ID, Kind: c.Kind, Name: c.Name, Settings: c.Settings, Near: c.Near}
+	if _, err := a.channel(c); err != nil {
+		shown.Problem = err.Error()
+	}
+	last, err := readResult(ctx, a.db, c.ID)
+	if err != nil {
+		return shown, err
+	}
+	shown.Worked, shown.Failed, shown.Reason = timeOf(last.Worked), timeOf(last.Failed), last.Reason
+	shown.Waiting, err = readWaiting(ctx, a.db, c.ID)
+	return shown, err
+}
+
+func timeOf(ms int64) time.Time {
+	if ms == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms)
 }
 
 // Add stores a new connection and returns its id. Like Change and Remove it works while lensd runs, from another
@@ -85,11 +134,12 @@ func (a *Alerts) Connections(ctx context.Context) ([]Connection, error) {
 func (a *Alerts) Add(ctx context.Context, kind, name string, settings map[string]string) (id string, err error) {
 	id = strings.ToLower(rand.Text()[:8]) // never used again, as a number would be
 	return id, inTransaction(ctx, a.db, func(tx *sql.Tx) error {
-		return a.save(ctx, tx, stored{ID: id, Kind: kind}, name, settings)
+		return a.save(ctx, tx, stored{ID: id, Kind: kind, Near: a.settings.OnServer}, name, settings)
 	})
 }
 
-// Change gives a connection another name and other settings. A secret that is left empty stays as it is.
+// Change gives a connection another name and other settings. A secret that is left empty stays as it is, unless it would
+// go to another place now.
 func (a *Alerts) Change(ctx context.Context, id, name string, settings map[string]string) error {
 	return inTransaction(ctx, a.db, func(tx *sql.Tx) error {
 		c, err := readConnection(ctx, tx, id)
@@ -97,7 +147,7 @@ func (a *Alerts) Change(ctx context.Context, id, name string, settings map[strin
 			return err
 		}
 		if c.damaged {
-			return errDamaged
+			return &WrongError{errDamaged}
 		}
 		return a.save(ctx, tx, c, name, settings)
 	})
@@ -108,7 +158,7 @@ func (a *Alerts) Remove(ctx context.Context, id string) error {
 	return inTransaction(ctx, a.db, func(tx *sql.Tx) error { return deleteConnection(ctx, tx, id) })
 }
 
-// Try sends a made-up notice at once. The error says what a person can do about it.
+// Try sends a made-up notice at once, and keeps how that went. The error says what a person can do about it.
 func (a *Alerts) Try(ctx context.Context, id string) error {
 	c, err := readConnection(ctx, a.db, id)
 	if err != nil {
@@ -118,22 +168,46 @@ func (a *Alerts) Try(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return channel.Send(ctx, Notice{Link: a.link(""), Issues: []Issue{{
+	err = channel.Send(ctx, Notice{Link: a.link(""), Issues: []Issue{{
 		Class: "LensTest", Message: "This is a test, nothing is wrong", Place: "app/Example.php:1",
 		FirstSeen: time.Now().UTC().Truncate(time.Second), Count: 1, Link: a.link(""),
 	}}})
+	if err != nil && ctx.Err() != nil {
+		return err // a notice gets more time than this, so it says nothing about the service
+	}
+	if problem := a.keepResult(ctx, c, err); problem != nil {
+		a.log.Error("cannot keep how a test went", "connection", c.Name, "error", problem)
+	}
+	return err
 }
 
 func (a *Alerts) save(ctx context.Context, tx *sql.Tx, c stored, name string, settings map[string]string) error {
+	c, err := a.filledIn(c, name, settings)
+	if err != nil {
+		return &WrongError{err}
+	}
+	if err := deleteResult(ctx, tx, c.ID); err != nil { // it says nothing about the new settings
+		return err
+	}
+	return storeConnection(ctx, tx, c)
+}
+
+// filledIn is c with what a person wants it to be.
+func (a *Alerts) filledIn(c stored, name string, settings map[string]string) (stored, error) {
 	kind, err := a.kind(c.Kind)
 	if err != nil {
-		return err
+		return c, err
 	}
 	if c.Name, err = checkName(name); err != nil {
-		return err
+		return c, err
 	}
 	old, lost := a.secrets(c)
+	moved := isMoved(kind, together(c.Settings, old), settings)
+	if moved { // what the command allowed was for the old place
+		c.Near = a.settings.OnServer
+	}
 	plain, secret := map[string]string{}, map[string]string{}
+	var again []string
 	for _, field := range kind.Fields {
 		value := strings.TrimSpace(settings[field.Name])
 		switch {
@@ -142,19 +216,32 @@ func (a *Alerts) save(ctx context.Context, tx *sql.Tx, c stored, name string, se
 		case value != "":
 			secret[field.Name] = value
 		case lost != nil:
-			return lost
-		case old[field.Name] != "":
+			return c, lost
+		case old[field.Name] == "":
+		case moved:
+			again = append(again, field.Label)
+		default:
 			secret[field.Name] = old[field.Name]
 		}
 	}
-	if err := kind.Check(together(plain, secret)); err != nil {
-		return err
+	err = kind.Check(together(plain, secret))
+	if err != nil && len(again) > 0 {
+		return c, fmt.Errorf("it would go to another place now, so this has to be entered again: %s (%w)", strings.Join(again, "; "), err)
+	}
+	if err != nil {
+		return c, err
 	}
 	c.Settings = plain
-	if c.Secrets, err = a.encrypted(secret, c.owner()); err != nil {
-		return err
-	}
-	return storeConnection(ctx, tx, c)
+	c.Secrets, err = a.encrypted(secret, c.owner())
+	return c, err
+}
+
+// isMoved is true when the secrets would go to another place than before. A secret that is left empty is no change.
+func isMoved(kind Kind, before, settings map[string]string) bool {
+	return slices.ContainsFunc(kind.Fields, func(field Field) bool {
+		value := strings.TrimSpace(settings[field.Name])
+		return field.Target && value != before[field.Name] && (value != "" || !field.Secret)
+	})
 }
 
 func (a *Alerts) encrypted(secrets map[string]string, owner string) ([]byte, error) {
@@ -213,7 +300,7 @@ func (a *Alerts) channel(c stored) (Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return kind.Connect(together(c.Settings, secrets)), nil
+	return kind.Connect(together(c.Settings, secrets), c.Near), nil
 }
 
 func (a *Alerts) secrets(c stored) (secrets map[string]string, err error) {

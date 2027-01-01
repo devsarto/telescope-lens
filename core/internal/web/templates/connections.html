@@ -1,0 +1,27 @@
+{{define "content"}}
+<div class="head">
+  <h1>Connections</h1>
+  {{if .Data}}<a class="button" href="/connections/add">Add a connection</a>{{end}}
+</div>
+{{if .Data}}
+<p class="plain">Each of these is told when a new issue appears, and when a resolved one comes back.</p>
+<ul class="connections">
+  {{range .Data}}<li>
+    <h2><a href="{{.Address}}"><bdi>{{.Name}}</bdi></a> <span class="mark">{{.Service.Title}}</span></h2>
+    {{template "connection state" .}}
+    {{template "facts" .Facts}}
+  </li>{{end}}
+</ul>
+{{else}}
+<div class="empty">
+  <h2>Nobody is told about new issues yet</h2>
+  <p>Lens can write to a channel of Slack, or to another service, when a new issue appears or a resolved one comes back.</p>
+  <ol>
+    <li>Add a connection, and choose the service.</li>
+    <li>Fill in what it asks for. The page says where you find that.</li>
+    <li>Send a test, to see that it works.</li>
+  </ol>
+  <p><a class="button main" href="/connections/add">Add a connection</a></p>
+</div>
+{{end}}
+{{end}}

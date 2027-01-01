@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"lensd/internal/alert"
 	"lensd/internal/client"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
@@ -21,19 +22,27 @@ const (
 	maxPages       = 600 // in a minute for each session: pages loaded without a pause take the time that storing needs
 	// queryTimeout is for all that one page reads, or a login writes.
 	queryTimeout = 5 * time.Second
-	// namesTimeout is for the numbers of a month: 30 MB, which a slow disk needs longer for. WriteTimeout must be later.
+	// namesTimeout is for the numbers of a month: 30 MB, which a slow disk needs longer for. writeTimeout must be later.
 	namesTimeout = 15 * time.Second
 	// hintTimeout is for a help that a page can do without.
 	hintTimeout = 500 * time.Millisecond
 	// latestTime is for a filter that finds little, when messages are large or the disk is slow: storing waits for its
 	// turn on the processor meanwhile.
 	latestTime = 500 * time.Millisecond
+
+	maxTests    = 5  // of connections in a minute for each session
+	maxAllTests = 15 // and for all together: each waits for a service somewhere
+	// testTimeout is for the service. The queries around a test can take three times queryTimeout, and all of it has to
+	// end before writeTimeout, which cuts the answer off.
+	testTimeout  = 12 * time.Second
+	writeTimeout = 30 * time.Second
 )
 
 type Settings struct {
 	Address string // where to listen, such as 127.0.0.1:4880; empty turns this package off
 	Inbox   string // shown to a new user
 	AddUser string // the command that adds a user, for the log while there is none: it has paths of this server
+	Alerts  alert.Settings
 }
 
 type Web struct {
@@ -44,14 +53,18 @@ type Web struct {
 	issues   *issue.Issues
 	traces   *trace.Trace
 	metrics  *metric.Metrics
-	changes  *issue.Issues // writes; the three above only read
+	alerts   *alert.Alerts
+	changes  *issue.Issues // writes; the four above only read
+	setUp    *alert.Alerts // writes: connections
 
 	failed      *client.PerMinute
 	loaded      *client.PerMinute // pages, by session
+	tests       *client.PerMinute // of connections, by session
+	allTests    *client.PerMinute // with one name for all
 	checking    chan struct{}     // holds one: a password is being checked
 	connections atomic.Int64
 
-	namesTimeout, hintTimeout, latestTime, searchTime, idTime time.Duration
+	namesTimeout, hintTimeout, latestTime, searchTime, idTime, testTimeout time.Duration
 }
 
 // New makes the dashboard. Pages are read through reader. writer is for users, sessions and what somebody changes.
@@ -59,11 +72,14 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 	return &Web{
 		settings: settings, reader: reader, writer: writer, log: log,
 		issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: issue.New(writer, nil),
+		alerts: alert.New(reader, log, settings.Alerts), setUp: alert.New(writer, log, settings.Alerts),
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),
+		tests:    client.NewPerMinute(maxTests),
+		allTests: client.NewPerMinute(maxAllTests),
 		checking: make(chan struct{}, 1),
 
-		namesTimeout: namesTimeout, hintTimeout: hintTimeout, latestTime: latestTime, searchTime: searchTime, idTime: idTime,
+		namesTimeout: namesTimeout, hintTimeout: hintTimeout, latestTime: latestTime, searchTime: searchTime, idTime: idTime, testTimeout: testTimeout,
 	}
 }
 
@@ -81,6 +97,7 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))
 	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
 	w.addSections(routes)
+	w.addConnections(routes)
 	routes.HandleFunc("GET "+searchPath, w.forUser(w.search))
 	routes.HandleFunc("GET "+searchPath+"/issues", w.page(w.searchIssues))
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
@@ -120,7 +137,7 @@ func (w *Web) Run(ctx context.Context) {
 		Handler:           w.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,
 		ConnState:         w.limitConnections,

@@ -116,11 +116,40 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	switch {
 	case err == nil:
 		*p = progress{to: c.row, next: now.Add(sendEvery), sent: notes}
-		return a.removeSent(ctx, c, p)
+		return errors.Join(a.removeSent(ctx, c, p), a.keepResult(ctx, c, nil))
 	case ctx.Err() != nil:
 		return nil // lensd stops: this says nothing about the service
 	}
-	return a.failed(ctx, now, c, p, notes, err)
+	return errors.Join(a.failed(ctx, now, c, p, notes, err), a.keepResult(ctx, c, err))
+}
+
+// keepResult keeps for people how sending ended. It goes on when lensd stops, as removeSent does.
+func (a *Alerts) keepResult(ctx context.Context, c stored, failure error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	a.turn.Lock()
+	defer a.turn.Unlock()
+	before, err := readResult(ctx, a.db, c.ID)
+	if err != nil {
+		return err
+	}
+	after := before.then(time.Now(), failure)
+	if after == before {
+		return nil
+	}
+	return storeResult(ctx, a.db, c, after)
+}
+
+// then is the result after one more try. The same failure again changes nothing, so a dead service costs no writes.
+func (r result) then(now time.Time, failure error) result {
+	if failure == nil {
+		return result{Worked: now.UnixMilli()}
+	}
+	if r.Failed == 0 {
+		r.Failed = now.UnixMilli()
+	}
+	r.Reason = shorten(Reason(failure), maxMessage)
+	return r
 }
 
 // waiting and remove take turns. There is one connection to the database, and with 20 workers in the queue for it

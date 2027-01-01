@@ -80,7 +80,7 @@ func connectionCommand(words []string, in *os.File, out io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	alerts := alert.New(store, slog.New(slog.DiscardHandler), alert.Settings{Database: path, Kinds: kinds()})
+	alerts := alert.New(store, slog.New(slog.DiscardHandler), alert.Settings{Database: path, Kinds: kinds(), OnServer: true})
 	return action.do(context.Background(), alerts, flags.Args(), in, out)
 }
 

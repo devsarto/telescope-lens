@@ -1,0 +1,33 @@
+{{define "content"}}{{with .Data}}
+<div class="head">
+  <h1><bdi>{{.Name}}</bdi> <span class="mark">{{.Service.Title}}</span></h1>
+  <p><a href="/connections">All connections</a></p>
+</div>
+{{if .TestLater}}<div class="notice bad" role="alert"><p><b>No test was sent.</b> There were many tests in the last minute. Wait a minute, then try again.</p></div>
+{{else if .TestFailed}}<div class="notice bad" role="alert">
+  <p><b>The test did not work.</b> {{sentence .TestFailed}}</p>
+  <p>Put that right, then send another test. New alerts wait for a while meanwhile, and are sent when it works.</p>
+</div>
+{{else if .Tested}}<div class="notice good" role="status"><p><b>The test worked.</b> {{.Service.Title}} took the message “This is a test, nothing is wrong”. Check there that it came to the right place.</p></div>{{end}}
+
+{{if not .Tested}}{{template "connection state" .}}{{end}}
+{{if .Service.Fields}}
+<form method="post" action="{{.Address}}/test"><button class="main">Send a test</button></form>
+<p class="plain">It sends a made-up issue now, and waits a few seconds for the answer.</p>
+
+<section class="part">
+  <h2>Name and settings</h2>
+  {{template "help" .Service}}
+  {{if .Near}}<p>This was added on the server, so it may use addresses of that server and of its private network. That ends when you change where it sends to: an address of that kind can only be entered on the server, with the command <code class="code">lensd connection add</code>.</p>{{end}}
+  <form class="form" method="post" action="{{.Address}}">
+    {{template "connection fields" .Form}}
+    <p class="actions"><button>Save the changes</button></p>
+  </form>
+</section>
+{{end}}
+<section class="part">
+  <h2>Remove</h2>
+  <p>It is told nothing any more. The next page asks whether you are sure.</p>
+  <p class="actions"><a class="button" href="{{.Address}}/remove">Remove this connection</a></p>
+</section>
+{{end}}{{end}}

@@ -14,6 +14,14 @@
 // for 24 hours, or after 5 tries when the service refuses it. At most 1,000 issues wait; what comes after that is given
 // up at once. While there is no connection nothing is written at all. Removing a connection removes what waits for it.
 //
+// How sending went last is kept for each connection, for people: since when it fails and why, or when it worked. The same
+// failure again is not written again. A change of the connection forgets it, because it says nothing about the new settings.
+//
+// A connection is near when it may reach this machine and private networks. Only the command on the server makes one
+// (Settings.OnServer), because who can log in to the dashboard must not get into the network behind it. Each Kind marks
+// with Target the fields that decide where something is sent. When one of these changes, the secrets that are stored are
+// not kept, and the connection is not near any more, unless the command made the change.
+//
 // Connections and outboxes are rows in the table state. The secrets of a connection, such as an address that anybody
 // can write to who knows it, are encrypted with a key in a file beside the database: its name with .key at the end. The
 // file is made with the first secret, and only the user who runs lensd can read it.

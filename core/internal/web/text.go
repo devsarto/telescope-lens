@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ago says how long before now something was. After 30 days, and for a clock that is ahead, the date says more.
@@ -26,6 +28,19 @@ func ago(now, t time.Time) string {
 		return "1 day ago"
 	}
 	return fmt.Sprintf("%d days ago", passed/(24*time.Hour))
+}
+
+// sentence makes one of an error, which begins small and has no dot.
+func sentence(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return ""
+	}
+	text = string(unicode.ToUpper(first)) + text[size:]
+	if strings.HasSuffix(text, ".") || strings.HasSuffix(text, "?") {
+		return text
+	}
+	return text + "."
 }
 
 // exact is in the time zone of the server, and says which one that is.

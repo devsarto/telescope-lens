@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"lensd/internal/alert"
 	"lensd/internal/db"
 )
 
@@ -75,7 +76,8 @@ func newSite(t *testing.T) *site {
 	}
 	t.Cleanup(func() { reader.Close() })
 	log := &output{}
-	w := New(Settings{Inbox: "/srv/shop/inbox", AddUser: "lensd user -db /srv/lens.sqlite you@example.com"},
+	w := New(Settings{Inbox: "/srv/shop/inbox", AddUser: "lensd user -db /srv/lens.sqlite you@example.com",
+		Alerts: alert.Settings{Database: path, Kinds: testKinds}},
 		reader, store, slog.New(slog.NewTextHandler(log, nil)))
 	w.latestTime, w.searchTime, w.idTime = time.Minute, time.Minute, time.Minute // a slow machine must not change what a page has
 	return &site{Web: w, t: t, log: log, store: store, routes: w.routes()}
@@ -158,7 +160,7 @@ func (s *site) wantIn() {
 func TestOnlyTheLoginAndItsAssetsAreOpen(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /requests", "GET /requests/latest", "GET /requests/a1", "GET /jobs", "GET /nothing", "GET /login/x", "DELETE /login", "GET /assets/", "GET /status"} {
+	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /requests", "GET /requests/latest", "GET /requests/a1", "GET /jobs", "GET /nothing", "GET /login/x", "GET /connections", "GET /connections/add", "POST /connections/add?kind=chat", "GET /connections/abc", "POST /connections/abc", "POST /connections/abc/test", "GET /connections/abc/remove", "POST /connections/abc/remove", "DELETE /login", "GET /assets/", "GET /status"} {
 		method, path, _ := strings.Cut(request, " ")
 		if a := s.send(method, path, nil); a.StatusCode != http.StatusSeeOther || !strings.HasPrefix(a.Header.Get("Location"), "/login") {
 			t.Errorf("%s: %d to %q", request, a.StatusCode, a.Header.Get("Location"))
@@ -381,7 +383,7 @@ func TestOtherSitesCannotPost(t *testing.T) {
 		"another site":     {"Sec-Fetch-Site", "cross-site"},
 		"an older browser": {"Origin", "https://evil.example"},
 	} {
-		for _, path := range []string{"/logout", "/login", "/issues/1/resolve"} {
+		for _, path := range []string{"/logout", "/login", "/issues/1/resolve", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove"} {
 			a := s.send("POST", path, url.Values{}, func(r *http.Request) { r.Header.Set(header[0], header[1]) })
 			if a.StatusCode != 403 {
 				t.Errorf("%s, %s: %d", name, path, a.StatusCode)
@@ -445,7 +447,7 @@ func TestErrorsHaveAPage(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
 	s.login()
-	for _, path := range []string{"/nothing", "/issues?status=closed", "/issues?after=x", "/issues?after=1-", "/issues/1", "/requests?last=year", "/requests?by=name", "/requests/latest?only=good", "/requests/latest?after=x"} {
+	for _, path := range []string{"/nothing", "/issues?status=closed", "/issues?after=x", "/issues?after=1-", "/issues/1", "/connections/abc", "/connections/abc/remove", "/connections/add?kind=fax", "/requests?last=year", "/requests?by=name", "/requests/latest?only=good", "/requests/latest?after=x"} {
 		if a := s.get(path); a.StatusCode != 404 || !strings.Contains(a.text, "Page not found") {
 			t.Errorf("%s: %d", path, a.StatusCode)
 		}

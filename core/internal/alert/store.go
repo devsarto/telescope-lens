@@ -14,7 +14,8 @@ import (
 
 // The names in the table state: "alert.connection." and its id; "alert.outbox.", the id of the connection, "." and the
 // id of the issue, so that each issue waits once at most for each connection; "alert.waiting." and the id of the
-// connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing.
+// connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing;
+// "alert.result." and the id of the connection, for how sending went last.
 const (
 	keyConnection = "alert.connection."
 	inConnections = "key > 'alert.connection.' AND key < 'alert.connection/'" // / comes after .
@@ -24,6 +25,8 @@ const (
 
 	keyWaiting = "alert.waiting."
 	inWaiting  = "key > 'alert.waiting.' AND key < 'alert.waiting/'"
+
+	keyResult = "alert.result."
 
 	upsert = "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value"
 
@@ -103,6 +106,47 @@ func deleteConnection(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyWaiting+id); err != nil {
 		return fmt.Errorf("delete how many wait for a connection: %w", err)
+	}
+	return deleteResult(ctx, tx, id)
+}
+
+// result is how sending to a connection went, since it was added or changed. Times are unix milliseconds, 0 for never.
+type result struct {
+	Worked int64  `json:"worked,omitzero"` // the last time
+	Failed int64  `json:"failed,omitzero"` // the first time after that
+	Reason string `json:"reason,omitzero"` // of the last failure
+}
+
+// readResult takes a damaged row for none: it is only for people, and the next result replaces it.
+func readResult(ctx context.Context, from db.Querier, connection string) (r result, err error) {
+	var row string
+	err = from.QueryRowContext(ctx, "SELECT value FROM state WHERE key = ?", keyResult+connection).Scan(&row)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return r, fmt.Errorf("read how a connection works: %w", err)
+	}
+	if json.Unmarshal([]byte(row), &r) != nil {
+		return result{}, nil
+	}
+	return r, nil
+}
+
+// storeResult does nothing when the connection was removed or changed while it sent.
+func storeResult(ctx context.Context, store *sql.DB, c stored, r result) error {
+	row, err := json.Marshal(r)
+	if err != nil {
+		return fmt.Errorf("write how a connection works as JSON: %w", err)
+	}
+	_, err = store.ExecContext(ctx, "INSERT INTO state SELECT ?, ? WHERE EXISTS (SELECT 1 FROM state WHERE key = ? AND value = ?) "+
+		"ON CONFLICT DO UPDATE SET value = excluded.value", keyResult+c.ID, string(row), keyConnection+c.ID, c.row)
+	if err != nil {
+		return fmt.Errorf("store how a connection works: %w", err)
+	}
+	return nil
+}
+
+func deleteResult(ctx context.Context, tx *sql.Tx, connection string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyResult+connection); err != nil {
+		return fmt.Errorf("delete how a connection works: %w", err)
 	}
 	return nil
 }
