@@ -41,6 +41,10 @@ var kindNames = map[event.Kind]string{event.Request: "request", event.Job: "job"
 
 func nameOf(kind event.Kind) string { return kindNames[kind] }
 
+// cacheFacts are the numbers of the cache, for one and for more. They are one line: "2 hits, 39 misses, 1 write".
+var cacheFacts = map[string][2]string{"cache_hits": {"hit", "hits"}, "cache_misses": {"miss", "misses"},
+	"cache_writes": {"write", "writes"}, "cache_deletes": {"delete", "deletes"}}
+
 // facts leaves out what the message does not have.
 func facts(e event.Event) []fact {
 	list := []fact{{Name: title(nameOf(e.Kind)), Value: e.Name, IsCode: true}, {Name: "Path", Value: e.Path, IsCode: true}}
@@ -54,9 +58,17 @@ func facts(e event.Event) []fact {
 		list = append(list, fact{Name: "Began", Value: exact(time.UnixMilli(e.Time))})
 	}
 	sent, _ := event.ReadFacts(e.Facts) // checked before it was stored
+	var cache []string
 	for _, f := range sent {
-		list = append(list, fact{Name: title(f.Name), Value: f.Value})
+		if words, ok := cacheFacts[f.Name]; !ok {
+			list = append(list, fact{Name: title(f.Name), Value: f.Value})
+		} else if f.Value == "1" {
+			cache = append(cache, "1 "+words[0])
+		} else {
+			cache = append(cache, f.Value+" "+words[1])
+		}
 	}
+	list = append(list, fact{Name: "Cache", Value: strings.Join(cache, ", ")})
 	list = append(list, fact{Name: "User", Value: e.User}, version("Release", e.App.Release), version("Commit", e.App.Commit), fact{Name: "Environment", Value: e.App.Environment},
 		fact{Name: "Recorded by", Value: strings.TrimSpace(e.App.SDK.Name + " " + e.App.SDK.Version)})
 	return slices.DeleteFunc(list, func(f fact) bool { return f.Value == "" })

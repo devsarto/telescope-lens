@@ -134,6 +134,14 @@ artisan schedule:run
 within 'not with the new setting' 'grep -qa 24h "/proc/$(lensd)/cmdline"'
 echo 'ok    a changed setting restarts it'
 
+sed -i "s/^LENS_WEB_ADDRESS=.*/LENS_WEB_ADDRESS=127.0.0.1:$((port + 1))/" .env   # the server for the downloads has it
+echo 'LENS_WEB_URL=https://lens.example.com' >> .env
+artisan lens:install --no-interaction && says 'Address already in use' || fail 'the port of the dashboard is taken'
+artisan lens:start --background && says 'Address already in use' || fail 'started with a port that is taken'
+artisan lens:install --no-interaction && says 'lensd runs, as process' || fail 'it does not run without its dashboard'
+says 'another program uses that port'
+echo 'ok    a taken port is told before lensd runs and while it runs, and lensd takes the address for alerts'
+
 sed -i 's/^LENS_WEB_ADDRESS=.*/LENS_WEB_ADDRESS=off/' .env
 artisan lens:install --no-interaction && says 'The old lensd was stopped' || fail 'the dashboard off'
 artisan schedule:run

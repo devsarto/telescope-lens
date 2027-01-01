@@ -83,6 +83,8 @@ final class InstallCommand extends Command
         }
         if (in_array($way, Starter::WAYS, true)) {
             $this->showHow($way, $path);
+        } elseif (! $isRunning) {
+            $this->line('To try it now: php artisan lens:start');
         }
         $this->sayWhereDashboardIs($lensd);
 
@@ -292,18 +294,12 @@ final class InstallCommand extends Command
         $this->newLine();
         if ($this->input->isInteractive()) {
             try {
-                $way = $this->choice('lensd does not run yet. What should keep it running? Nothing is changed: you get the text to use', [...Starter::WAYS, 'none']);
-                if ($way === 'none') {
-                    $this->line('To try it now: php artisan lens:start');
-                }
-
-                return $way;
+                return $this->choice('lensd does not run yet. What should keep it running? Nothing is changed: you get the text to use', [...Starter::WAYS, 'none']);
             } catch (MissingInputException) {
                 // no terminal, though nobody said --no-interaction
             }
         }
         $this->line('lensd does not run yet. To see how to keep it running: php artisan lens:install --start-with=systemd (or supervisor, or scheduler)');
-        $this->line('To try it now: php artisan lens:start');
 
         return 'none';
     }
@@ -326,7 +322,11 @@ final class InstallCommand extends Command
     {
         if (($address = $lensd->dashboard()) !== null) {
             $this->newLine();
-            $this->info("The dashboard, while lensd runs: {$address}");
+            if (($problem = $lensd->dashboardProblem()) !== null) {
+                $this->warn($problem);
+            } else {
+                $this->info("The dashboard, while lensd runs: {$address}");
+            }
             $this->line('To add a person who can log in, or to change a password: php artisan lens:user you@example.com');
         }
     }

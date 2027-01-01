@@ -127,4 +127,4 @@
   <ul>{{range .}}<li>{{template "issue" .}}</li>{{end}}</ul>
 </div>{{end}}
 
-{{define "looked at issues"}}Looked at {{number .Looked}} issues, back to those last seen {{exact .Older.LastSeen}}{{if not .List}}, and none has this{{end}}.{{end}}
+{{define "looked at issues"}}Looked at {{count .Looked "issue"}}, back to those last seen {{exact .Older.LastSeen}}{{if not .List}}, and none has this{{end}}.{{end}}

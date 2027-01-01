@@ -2,9 +2,9 @@
 
 Error tracking and monitoring for Laravel, on your own server.
 
-**Version 2.0 is being built on this branch. It is not usable yet.**
+**Version 2.0 is being built on this branch. It has no release yet, and can be tried: see [Lens 2.0](#lens-20).**
 
-## Using it today
+## The released version, 1.x
 
 The released 1.x versions still install:
 
@@ -23,22 +23,30 @@ signed-in user can open it in every environment not named `production`. Publish 
 v1.3.0 has other known problems that are fixed only on the `1.x` branch: see
 [its changelog](https://github.com/devsarto/telescope-lens/blob/1.x/CHANGELOG.md).
 
-## What 2.0 will be
+## Lens 2.0
 
-2.0 is written from scratch and replaces 1.x. There is no upgrade path from 1.x. The plan:
+2.0 is written from scratch and replaces 1.x. There is no upgrade path from 1.x.
 
 - **Nothing in your application's database.** No tables and no migrations. Lens keeps its data in its own file.
 - **No Laravel Telescope.** Lens records what it needs by itself.
 - **Your application comes first.** A request only adds one message to a local file. A separate
-  program, written in Go for Linux, does the rest at low priority and with limits on memory and disk.
-- **Installed with Composer**, plus one artisan command that fetches the program.
-- **Laravel first:** errors, requests, jobs, commands and scheduled tasks, with alerts to the
-  services your team uses. Browser errors come after that.
+  program, `lensd`, written in Go for Linux, does the rest at low priority and with limits on memory and disk.
 
-If you use `php artisan config:cache`, run it again after you install Lens or change a `LENS_` setting. Laravel does
-not read `.env` while that cache is there.
+What works today, on Laravel 11, 12 and 13:
 
-This is a plan, not a list of what works. The [changelog](CHANGELOG.md) shows what is done.
+- Errors, grouped into issues, with the commit they came from. Requests, queued jobs, commands and scheduled tasks, with
+  their queries, log messages and HTTP calls.
+- A dashboard with a login: issues, what ran and how long it took, and search.
+- Alerts about new issues, and those that come back, by Slack, mail or a webhook. They are set up with a command.
+
+What does not yet:
+
+- There is no release. You build `lensd` once yourself, with one script.
+- Nobody has used it for long on a real server. Try it beside what you have now.
+- Errors from browsers: `lensd` can receive them, but nothing in the Laravel package sets that up yet.
+
+**[The guide](docs/server.md)** has all of it: on a laptop, on a server behind nginx, deploys, backup, a week beside
+Telescope, and how to take it out again. The [changelog](CHANGELOG.md) shows what was added.
 
 ## Security
 

@@ -21,6 +21,16 @@ func TestFactsOfEveryKind(t *testing.T) {
 	}
 }
 
+func TestTheCacheIsOneLine(t *testing.T) {
+	s := loggedIn(t)
+	s.work("used", event.Job, "a", time.Minute, func(e *event.Event) {
+		e.Facts = []byte(`{"queue":"mails","cache_hits":2,"cache_misses":39,"cache_writes":1,"cache_deletes":1}`)
+	})
+	s.wantWords("/jobs/used", "Queue mails Cache 2 hits, 39 misses, 1 write, 1 delete Input")
+	s.work("unused", event.Job, "a", time.Minute, func(e *event.Event) { e.Facts = []byte(`{"queue":"mails"}`) })
+	s.wantNo("/jobs/unused", "Cache")
+}
+
 func TestACommitIsShort(t *testing.T) {
 	s := loggedIn(t)
 	s.work("both", event.Job, "a", time.Minute, func(e *event.Event) { e.App.Release, e.App.Commit = "1.4.0", commit })

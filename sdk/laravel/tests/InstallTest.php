@@ -4,6 +4,7 @@ namespace Lens\Laravel\Tests;
 
 use Lens\Laravel\Console\InstallCommand;
 use Lens\Laravel\Program\Lensd;
+use Lens\Laravel\Program\Processes;
 use Lens\Laravel\Program\Release;
 use Lens\Laravel\Program\Starter;
 use Lens\Laravel\Program\WebServer;
@@ -114,6 +115,7 @@ final class InstallTest extends TestCase
         $this->artisan('lens:install')->expectsChoice($question, 'none', ['systemd', 'supervisor', 'scheduler', 'none'])
             ->expectsOutputToContain('php artisan lens:start')->assertSuccessful()->run();
         $this->installs('')->expectsOutputToContain('--start-with=systemd')->assertSuccessful()->run();
+        $this->artisan('lens:install', ['--start-with' => 'none'])->expectsOutputToContain('php artisan lens:start')->assertSuccessful()->run();
         $this->artisan('lens:install', ['--start-with' => 'cron'])->expectsOutputToContain('must be one of')->assertFailed()->run();
         $this->artisan('lens:install', ['--path' => 'here'])->expectsOutputToContain('--path must be')->assertFailed()->run();
     }
@@ -142,13 +144,33 @@ final class InstallTest extends TestCase
         $this->installs('')->doesntExpectOutputToContain('dashboard')->assertSuccessful()->run();
     }
 
+    public function test_a_port_that_another_program_has_is_told(): void
+    {
+        $other   = stream_socket_server('tcp://127.0.0.1:0');
+        $address = stream_socket_get_name($other, false);
+        $port    = (int) substr(strrchr($address, ':'), 1);
+        config(['lens.web_address' => $address]);
+        self::assertTrue(Processes::listens(getmypid(), $port));
+        $this->installs("{$this->folder}/right")
+            ->expectsOutputToContain("cannot be at {$address}: Address already in use")
+            ->doesntExpectOutputToContain('while lensd runs')
+            ->assertSuccessful()->run();
+        fclose($other);
+        self::assertFalse(Processes::listens(getmypid(), $port));
+        $this->installs('')->expectsOutputToContain("while lensd runs: http://{$address}")->assertSuccessful()->run();
+    }
+
     public function test_settings_that_cannot_work_are_told(): void
     {
         config(['lens.inbox' => 'storage/lens/inbox']);
         $this->installs('')->expectsOutputToContain('must be a full path')->assertFailed()->run();
         $this->artisan('lens:start')->expectsOutputToContain('must be a full path')->assertFailed()->run();
 
-        config(['lens.inbox' => $this->folder . '/lens/inbox', 'lens.program' => '/not/there/lensd']);
+        foreach (['lens.example.com', 'https://example.com/lens', 'https://lens.example.com?a', 'https://me:word@example.com'] as $url) {   // lensd would stop at once
+            config(['lens.inbox' => $this->folder . '/lens/inbox', 'lens.web_url' => $url]);
+            $this->installs('')->expectsOutputToContain('LENS_WEB_URL')->assertFailed()->run();
+        }
+        config(['lens.web_url' => 'https://lens.example.com:8443/', 'lens.program' => '/not/there/lensd']);
         $this->installs("{$this->folder}/right")->expectsOutputToContain('LENS_PROGRAM')->assertFailed()->run();
         $this->artisan('lens:start')->expectsOutputToContain('php artisan lens:install')->assertFailed()->run();
     }
@@ -175,8 +197,8 @@ final class InstallTest extends TestCase
         symlink("{$this->folder}/real", "{$this->folder}/link");
         $real = realpath($this->folder) . '/real';
         self::assertSame(["$real/lensd", '-inbox', "$real/inbox", '-db', "$real/lens.sqlite"], (new Lensd(['inbox' => "{$this->folder}/link/inbox"]))->command());
-        self::assertSame(['/p', '-inbox', "$real/inbox", '-db', '/d', '-port', '0', '-memory-mb', '32', '-keep', '24h'],
-            (new Lensd(['inbox' => "$real/inbox", 'program' => '/p', 'database' => '/d', 'port' => 0, 'memory_mb' => '32', 'keep_hours' => 24]))->command());
+        self::assertSame(['/p', '-inbox', "$real/inbox", '-db', '/d', '-port', '0', '-web-url', 'https://lens.test', '-memory-mb', '32', '-keep', '24h'],
+            (new Lensd(['inbox' => "$real/inbox", 'program' => '/p', 'database' => '/d', 'port' => 0, 'web_url' => 'https://lens.test', 'memory_mb' => '32', 'keep_hours' => 24]))->command());
     }
 
     public function test_the_path_that_a_deploy_does_not_change(): void

@@ -95,9 +95,9 @@ process runs, which after a deploy can be older than what is on the disk.
 
 ## `facts`
 
-One flat object: `{"queue":"mails","attempt":2,"max_tries":3}`. The core knows none of the names. It keeps the facts of a
-request, a job, a command and a cron run, and its page lists them in this order. An `error` has no page of its own, so its
-facts are not kept.
+One flat object: `{"queue":"mails","attempt":2,"max_tries":3}`. The core needs none of the names. It keeps the facts of a
+request, a job, a command and a cron run, and its page lists them in this order, those of the cache together in one line.
+An `error` has no page of its own, so its facts are not kept.
 
 | Part | Type | Limit | Meaning |
 |---|---|---|---|

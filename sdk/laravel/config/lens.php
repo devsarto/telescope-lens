@@ -47,6 +47,9 @@ return [
     // port: 127.0.0.1:4881. To open it from elsewhere, leave it on 127.0.0.1 and let nginx or Caddy pass it on, with HTTPS.
     'web_address' => env('LENS_WEB_ADDRESS'),
 
+    // Where people open the dashboard, such as https://lens.example.com. Alerts link to it, and have no links without it.
+    'web_url' => env('LENS_WEB_URL'),
+
     // The memory it tries to stay under: 64 MB.
     'memory_mb' => env('LENS_MEMORY_MB'),
 
