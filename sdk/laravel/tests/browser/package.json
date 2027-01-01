@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "Drives the browsers of run.sh",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.2",
+    "sentry-11": "npm:@sentry/browser@11.30.0",
+    "sentry-9": "npm:@sentry/browser@9.47.0"
+  }
+}

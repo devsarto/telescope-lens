@@ -39,12 +39,14 @@ What works today, on Laravel 11, 12 and 13:
 - A dashboard with a login: issues, what ran and how long it took, and search.
 - Alerts about new issues, and those that come back, by Slack, mail or a webhook. They are set up on the dashboard.
 - A button that creates a task in Jira or ClickUp for an issue.
+- Errors from browsers, linked to the Laravel request they belong to: [one setting, one line in a page, and one block for
+  nginx](docs/browser.md).
 
 What does not yet:
 
 - There is no release. You build `lensd` once yourself, with one script.
 - Nobody has used it for long on a real server. Try it beside what you have now.
-- Errors from browsers: `lensd` can receive them, but nothing in the Laravel package sets that up yet.
+- Errors from browsers show the built files, not your source: there are no source maps.
 
 **[The guide](docs/server.md)** has all of it: on a laptop, on a server behind nginx, deploys, backup, a week beside
 Telescope, and how to take it out again. The [changelog](CHANGELOG.md) shows what was added.

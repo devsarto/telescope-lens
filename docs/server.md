@@ -21,6 +21,8 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 - [Take it out](#take-it-out)
 - [When something is wrong](#when-something-is-wrong)
 
+A guide of its own: [errors from browsers](browser.md).
+
 ## On a laptop
 
 You need Linux on x86-64 or ARM64, PHP 8.2 or later, Laravel 11, 12 or 13, and, until there is a release, Git and Go.
@@ -282,7 +284,7 @@ git rev-parse HEAD > REVISION
 
 `lens:install` says which commit it found.
 
-#### Errors from browsers
+#### Source maps, for errors from browsers
 
 A build makes one long line of your scripts, and an error in a browser names a place in that line. With the source maps of
 the build Lens shows your own file, line and function instead, and the same error stays one issue after the next build.
@@ -300,7 +302,7 @@ The user who deploys needs the right for this command too, as for the one above.
   read your source. The user of `lensd` needs the right to write there. If it has not, leave `-delete` out and delete them
   in the next line, as the user who built: `find public/build -name '*.js.map' -delete`.
 - **Names without a hash**, such as `app.js`, are the same in each build. Then give `-release 1.4.0`, and let the page send
-  the same `release`. The script has to be on the host of the page, and at the same path as below your `public` folder.
+  the same: the package sends `LENS_RELEASE`, or else the whole id of the commit. The script has to be on the host of the page, and at the same path as below your `public` folder.
   Otherwise Lens shows the place in the script, because it cannot know which build it is from. Laravel's Vite plugin
   writes a `manifest.json` that says which names have a hash. Without it Lens knows only some of them.
 - **A release that is live again** after a newer one: without `-release` Lens uses the newest map of a script, so when only

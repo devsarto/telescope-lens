@@ -2,6 +2,8 @@
 // browser. It is off until it has an address. It can be reached from the internet, so it is apart from the
 // status page and trusts nothing.
 //
+// The Laravel package turns it on with LENS_BROWSER, and its command lens:browser shows the lines for nginx.
+//
 // It speaks plain HTTP: a proxy in front of it adds HTTPS. The proxy must
 //   - pass the path on unchanged, or without a folder of its own in front
 //   - read the whole request before it passes it on. nginx does so by itself; Caddy needs request_buffers with a

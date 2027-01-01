@@ -98,6 +98,35 @@ jobs:
           cache-dependency-path: core/go.sum
       - run: sdk/laravel/tests/real-app/run.sh ${{ matrix.laravel }}
 
+  browser:
+    name: Browsers and Laravel ${{ matrix.laravel }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { laravel: 11, php: '8.2' }
+          - { laravel: 12, php: '8.4' }
+          - { laravel: 13, php: '8.5' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: page.js is what its source makes
+        run: sdk/laravel/browser/build.sh && git diff --exit-code
+      - run: command -v nginx || sudo apt-get install --yes nginx
+      - run: npx --yes playwright-core@1.65.2 install --with-deps firefox
+      - run: sdk/laravel/tests/browser/run.sh ${{ matrix.laravel }}
+
   container:
     name: Several users, small disks, no pcntl
     runs-on: ubuntu-latest

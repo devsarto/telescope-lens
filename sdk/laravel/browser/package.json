@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "description": "What build.sh needs to make page.js. An application needs nothing of this.",
+  "dependencies": {
+    "@sentry/browser": "11.30.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

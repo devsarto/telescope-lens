@@ -15,7 +15,7 @@ final class StartCommand extends Command
 
     public function handle(): int
     {
-        $lensd = new Lensd(config('lens'));
+        $lensd = Lensd::current();
         try {
             return $this->start($lensd);
         } catch (Throwable $e) {
