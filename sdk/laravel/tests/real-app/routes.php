@@ -2,6 +2,7 @@
 
 // The routes/web.php of the application that make.sh makes.
 
+use App\LensTask;
 use App\Models\User;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -43,6 +44,17 @@ Route::get('/lens/exit', function () {
 Route::get('/lens/memory', function () {
     ini_set('memory_limit', '40M');
     for ($all = []; ; $all[] = str_repeat('x', 100_000));
+});
+
+// For jobs.sh.
+Route::get('/lens/job/{what}', function (string $what) {
+    match ($what) {
+        'sync'  => LensTask::dispatchSync($what),
+        'after' => LensTask::dispatchAfterResponse($what),
+        default => LensTask::dispatch($what),
+    };
+
+    return 'ok';
 });
 
 // For issues.php. All in one function, so that only the class and the text can keep two errors apart.

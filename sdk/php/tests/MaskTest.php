@@ -163,6 +163,27 @@ final class MaskTest extends TestCase
         ], 10_000));
     }
 
+    public function test_options_of_one_letter(): void
+    {
+        foreach ([
+            'mysqldump -u root -pS3cret shop'       => 'mysqldump -u root -p[redacted] shop',
+            "mysql -uroot -psecret -e 'select 1'"   => "mysql -uroot -p[redacted] -e 'select 1'",
+            "'mariadb-dump' '-psecret' 'shop'"      => "'mariadb-dump' '-p[redacted]' 'shop'",
+            "7z a -p'two words' a.7z"               => "7z a -p'[redacted]' a.7z",
+            'Scheduled command [mysqldump -pS3cret] failed with exit code [2].' => 'Scheduled command [mysqldump -p[redacted]] failed with exit code [2].',
+            'curl -u admin:pw https://a.example/'   => 'curl -u admin:[redacted] https://a.example/',
+            "'curl' '-u' 'admin:S3cret'"            => "'curl' '-u' 'admin:[redacted]'",
+            "curl -uadmin:pw --user='admin:pw'"     => "curl -uadmin:[redacted] --user='admin:[redacted]'",
+        ] as $line => $masked) {
+            self::assertSame($masked, Mask::text($line, 200));
+            self::assertSame($masked, Mask::name($line, 200));
+        }
+        foreach (['mysql -u root -p shop', 'ssh -p 80 host', 'ssh -p2222 host', 'docker run -u 1000:1000 -p8080:80 -p127.0.0.1:81:81 shop', 'find . -path ./vendor -print',
+            'ffmpeg -pix_fmt yuv420p -profile:v main', 'php artisan serve -p=8080', 'tar -p./here', 'curl -u admin https://a.example:80/', 'half-pS3cret'] as $line) {
+            self::assertSame($line, Mask::text($line, 200));
+        }
+    }
+
     public function test_the_name_of_a_command_keeps_its_colon(): void
     {
         foreach (['password:reset', 'password:expire', 'jwt:secret', 'token:prune', 'app:token:prune-old', "'artisan' password:reset --force", 'GET /password/{token}'] as $name) {
@@ -201,7 +222,7 @@ final class MaskTest extends TestCase
     /** @return array<string, array{string}> */
     public static function hostile(): array
     {
-        $parts = ['--', '--a-', '--password ', '--password "', '--a', '{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-',
+        $parts = ['--', '--a-', '--password ', '--password "', '--a', '{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-', 'mysql ', '-p', ' -pa-', '-u', '-u a', '-u a:',
             'a', '1', 'A1', 'a.', 'a@', 'a@a.', 'a%40', '1 ', '1-', '4242 ', '_a', 'sk_', 'sk-a', 'eyJ', 'eyJaaaaaaaa.', '://', '://a:', 'Bearer ',
             'password', 'password ', 'password=', 'password="', "password='", 'password\\', 'password=\\"', 'password"\'`]', 'token:', 'token::',
             '"', '\\', '\\"', ' ', "\n", '-', '-----', '-----BEGIN PRIVATE KEY-----', '-----BEGIN ', 'cookie', 'cookie: ', 'f', 'aB3', "\xC3\xA9", "\xFF"];

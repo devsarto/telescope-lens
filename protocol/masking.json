@@ -164,5 +164,10 @@
   {"text": "GET https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe 401", "masked": "GET https://api.telegram.org/[key]/getMe 401"},
   {"text": "POST https://discord.com/api/v10/webhooks/123456789012345678/aB-c_d 404", "masked": "POST https://discord.com/api/v10/webhooks/[redacted] 404"},
   {"text": "GET https://discordapp.com/api/webhooks/123456789012345678/aB-c_d 404", "masked": "GET https://discordapp.com/api/webhooks/[redacted] 404"},
-  {"text": "using 123456789:AAHdqTcvCH1vGWJ-fSeofSAs0K5_ALDsaw today", "masked": "using [key] today"}
+  {"text": "using 123456789:AAHdqTcvCH1vGWJ-fSeofSAs0K5_ALDsaw today", "masked": "using [key] today"},
+  {"text": "mysqldump -pS3cret shop", "masked": "mysqldump -p[redacted] shop", "core": "mysqldump -pS3cret shop", "why": "Only programs on a server have such options; a browser has no command lines in its texts."},
+  {"text": "curl -u admin:pw https://a.example/", "masked": "curl -u admin:[redacted] https://a.example/", "core": "curl -u admin:pw https://a.example/", "why": "Only programs on a server have such options; a browser has no command lines in its texts."},
+  {"text": "ssh -p 80 host", "masked": "ssh -p 80 host"},
+  {"text": "docker run -u 1000:1000 -p8080:80 shop", "masked": "docker run -u 1000:1000 -p8080:80 shop"},
+  {"text": "find . -path ./vendor", "masked": "find . -path ./vendor"}
 ]
