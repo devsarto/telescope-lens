@@ -11,19 +11,7 @@ trap 'test -z "$worker" || kill "$worker" 2> /dev/null || true' EXIT
 cd "$app"
 export DB_QUEUE_RETRY_AFTER=2   # a job whose worker was killed is given out again after 2 seconds, not 90
 
-cp "$here/LensTask.php" app/LensTask.php
 cp routes/console.php storage/console-before.php
-cat >> routes/web.php <<'PHP'
-Route::get('/lens/job/{what}', function (string $what) {
-    match ($what) {
-        'sync'  => App\LensTask::dispatchSync($what),
-        'after' => App\LensTask::dispatchAfterResponse($what),
-        default => App\LensTask::dispatch($what),
-    };
-
-    return 'ok';
-});
-PHP
 cat >> routes/console.php <<'PHP'
 Artisan::command('lens-good {--slow}', function () { Illuminate\Support\Facades\DB::table('users')->count(); });
 Schedule::command('lens-good');

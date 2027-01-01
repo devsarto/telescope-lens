@@ -1,6 +1,6 @@
 <?php
 
-// For jobs.sh, which puts it in the application.
+// The job of the application that make.sh makes: for jobs.sh, and for the benchmark of jobs.
 
 namespace App;
 
