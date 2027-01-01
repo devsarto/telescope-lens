@@ -4,6 +4,7 @@ namespace Lens\Laravel\Console;
 
 use Illuminate\Console\Command;
 use Lens\Laravel\Program\Lensd;
+use Lens\Laravel\Program\Processes;
 use Lens\Laravel\Program\Release;
 use Lens\Laravel\Program\Starter;
 use Lens\Laravel\Program\WebServer;
@@ -60,11 +61,12 @@ final class InstallCommand extends Command
         }
         if (($problem = $lensd->problem()) !== null) {
             $this->error($problem);
+            $this->sayHowToGetFolder();
             $this->sayWithoutSudo();
 
             return self::FAILURE;
         }
-        $this->keepOutOfGit($lensd);
+        $this->protectFolder($lensd);
         if (! $this->putProgram($release, $lensd)) {
             return self::FAILURE;
         }
@@ -119,19 +121,42 @@ final class InstallCommand extends Command
     private function sayHowWithoutDownload(Release $release): void
     {
         if (str_ends_with($release->version, '-dev')) {
-            $this->line('This version of the package is in development, and no program was published for it. Build it from the same source with release/build.sh, and run:');
+            $this->line('This version of the package is in development, and no program was published for it. Build it from the same source with release/build.sh, copy the lensd.sums it makes to ' . realpath(Release::SUMS) . ', and run:');
         } else {
             $this->line('If this server cannot reach GitHub, download that file elsewhere, copy it here, and run:');
         }
         $this->line("  php artisan lens:install --from=/path/to/{$release->file}");
     }
 
-    /** The inbox and the database can hold personal data. In Laravel's own storage folder nothing keeps them out of Git. */
-    private function keepOutOfGit(Lensd $lensd): void
+    /**
+     * In Laravel's own storage folder nothing keeps the inbox and the database out of Git, and they can hold personal
+     * data. And who can write in that folder could put another program in the place of lensd: only the inbox is shared.
+     */
+    private function protectFolder(Lensd $lensd): void
     {
         $folder = dirname($lensd->inbox());
-        if ($folder === realpath(storage_path('lens')) && ! file_exists($folder . '/.gitignore')) {
+        if ($folder !== realpath(storage_path('lens'))) {
+            return;
+        }
+        if (! file_exists($folder . '/.gitignore')) {
             file_put_contents($folder . '/.gitignore', "*\n");
+        }
+        if (fileowner($folder) === $this->me()) {
+            chmod($folder, fileperms($folder) & 07755);
+        }
+    }
+
+    /** On a server that is in use, a page is often recorded before this command runs: the folder is the web server's then. */
+    private function sayHowToGetFolder(): void
+    {
+        $inbox = storage_path('lens/inbox');
+        if ($this->me() === 0 || config('lens.inbox') !== $inbox) {
+            return;
+        }
+        for ($place = $inbox; ! is_dir($place); $place = dirname($place));
+        if (! is_writable($place) && filegroup($place) !== 0) {
+            $this->line('To put it right:');
+            $this->line('  sudo mkdir -p ' . escapeshellarg($inbox) . ' && ' . $this->share($inbox, filegroup($place)));
         }
     }
 
@@ -154,36 +179,35 @@ final class InstallCommand extends Command
             $this->line("  {$inbox}");
             $this->line('That folder belongs to ' . $this->user(fileowner($inbox)) . '. Run this command again while the web server runs, to check it.');
         }
+        $me = Processes::rights(getmypid());
         foreach ($found as $one) {
             $user    = $this->user($one['user']);
             $blocked = WebServer::blockedAt($inbox, $one, toWrite: true);
             if ($one['user'] === 0 && $one['name'] === 'frankenphp' && fileowner($inbox) !== 0) {
                 $this->warn("frankenphp runs as root with threads. Lens then writes nothing, because it cannot become the owner of {$inbox}. Run frankenphp as " . $this->user(fileowner($inbox)) . '.');
-            } elseif ($blocked === null) {
-                $this->info("{$one['name']} runs as {$user}, which can write to the inbox.");
-            } else {
+            } elseif ($blocked !== null) {
                 $this->warn("{$one['name']} runs as {$user}, which cannot use {$blocked}. If it serves this application, its requests are not recorded. To put it right:");
-                $this->line('  ' . $this->share($inbox, $blocked, $one['groups'][0]));
+                $isOurs = in_array($blocked, [dirname($inbox), $inbox], true);
+                $this->line('  ' . ($isOurs ? $this->share($inbox, $one['groups'][0]) : 'sudo chmod o+x ' . escapeshellarg($blocked)));
+            } elseif (! WebServer::isReadBy($inbox, $one, $me)) {
+                $this->warn("{$one['name']} runs as {$user}, which can write to the inbox, but " . $this->user($me['user']) . ' cannot read what it writes. If it serves this application, its requests do not reach lensd. To put it right:');
+                $this->line('  ' . $this->share($inbox, $one['groups'][0]));
+            } else {
+                $this->info("{$one['name']} runs as {$user}, which can write to the inbox.");
             }
         }
     }
 
-    /**
-     * Both users get the inbox through the web server's group. Not the folder it is in: who can write there could put
-     * another program in the place of lensd.
-     */
-    private function share(string $inbox, string $blocked, int $group): string
+    /** This user gets the folder, and the web server only the inbox in it, through its group: see protectFolder(). */
+    private function share(string $inbox, int $group): string
     {
-        $folder = dirname($inbox);
-        if (! in_array($blocked, [$folder, $inbox], true)) {
-            return 'sudo chmod o+x ' . escapeshellarg($blocked);
-        }
-        $isMember = function_exists('posix_getgroups') && in_array($group, [posix_getegid(), ...posix_getgroups()], true);
-        [$folder, $inbox, $name, $me] = array_map(escapeshellarg(...), [$folder, $inbox, $this->group($group), $this->user($this->me())]);
+        $isMember = in_array($group, Processes::rights(getmypid())['groups'], true);
+        [$folder, $inbox, $name, $me] = array_map(escapeshellarg(...), [dirname($inbox), $inbox, $this->group($group), $this->user($this->me())]);
 
         return ($isMember ? '' : "sudo usermod -aG {$name} {$me} && ")
-            . "sudo chgrp -R {$name} {$folder} && sudo chmod g+x {$folder} && sudo chmod -R g+rwX {$inbox} && sudo chmod g+s {$inbox}"
-            . ($isMember ? '' : "\n  Then log in again, so that the new group counts, and run this command again.");
+            . "sudo chown {$me}:{$name} {$folder} && sudo chmod u+rwx,g+x {$folder}"
+            . " && sudo chown -R {$me}:{$name} {$inbox} && sudo chmod -R ug+rwX {$inbox} && sudo chmod g+s {$inbox}"
+            . "\n  Then " . ($isMember ? '' : 'log in again, so that the new group counts, and ') . 'run this command again.';
     }
 
     private function checkFunctions(): void
@@ -285,7 +309,7 @@ final class InstallCommand extends Command
 
     private function sayWithoutSudo(): void
     {
-        if (! is_executable('/usr/bin/sudo')) {
+        if ($this->me() === 0 && ! is_executable('/usr/bin/sudo')) {
             $this->line('This system has no sudo. As root, this does the same: su -s /bin/sh <user> -c "php artisan lens:install"');
         }
     }

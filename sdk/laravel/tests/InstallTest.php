@@ -182,6 +182,32 @@ final class InstallTest extends TestCase
         }
     }
 
+    public function test_lensd_must_read_what_the_web_server_writes(): void
+    {
+        $inbox = "{$this->folder}/lens/inbox";
+        mkdir($inbox, recursive: true);
+        $group  = filegroup($inbox);
+        $me     = ['user' => fileowner($inbox), 'groups' => [54320]];
+        $member = ['user' => 54321, 'groups' => [54321, $group]];
+        foreach ([[0770, $me, $me, true], [0770, $member, $me, false], [0770, $member, ['groups' => [$group]] + $me, true],
+            [0777, ['groups' => [54321]] + $member, ['groups' => [$group]] + $me, false], [0750, $member, ['groups' => [$group]] + $me, false]] as [$mode, $writer, $reader, $isRead]) {
+            chmod($inbox, $mode);
+            clearstatcache();
+            self::assertSame($isRead, WebServer::isReadBy($inbox, $writer, $reader));
+        }
+    }
+
+    public function test_nobody_else_can_replace_the_program_and_git_does_not_see_it(): void
+    {
+        $this->app->useStoragePath($this->folder);
+        mkdir("{$this->folder}/lens");
+        chmod("{$this->folder}/lens", 0777);
+        $this->installs("{$this->folder}/right")->assertSuccessful()->run();
+        clearstatcache();
+        self::assertSame(0755, fileperms("{$this->folder}/lens") & 0777);
+        self::assertSame("*\n", file_get_contents("{$this->folder}/lens/.gitignore"));
+    }
+
     private function installs(string $from)
     {
         return $this->artisan('lens:install', ['--from' => $from, '--no-interaction' => true]);
