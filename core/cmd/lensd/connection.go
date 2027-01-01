@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"lensd/internal/alert"
+	"lensd/internal/backup"
 	"lensd/internal/db"
 	"lensd/internal/issue"
 )
@@ -33,6 +34,13 @@ func tellOf(alerts *alert.Alerts) issue.Tell {
 				CameBack: n.CameBack, FirstSeen: n.Issue.FirstSeen.UTC(), Count: n.Issue.Count})
 		}
 		return alerts.Note(ctx, tx, issues)
+	}
+}
+
+// tellOfBackups gives what happens to the backups to everybody who hears of issues.
+func tellOfBackups(alerts *alert.Alerts) func(context.Context, *sql.Tx, backup.News) error {
+	return func(ctx context.Context, tx *sql.Tx, n backup.News) error {
+		return alerts.Tell(ctx, tx, alert.Message{About: "backup", Good: n.Good, Title: n.Title, Text: n.Text, Reason: n.Reason})
 	}
 }
 

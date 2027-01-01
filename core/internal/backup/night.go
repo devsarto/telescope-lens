@@ -82,8 +82,16 @@ func (b *Backups) Run(ctx context.Context) {
 	}
 }
 
-// step makes a copy when one is due or asked for. Its error is not about that copy.
+// step makes a copy when one is due or asked for, and then tells people when there is something to tell. Its error is not
+// about that copy.
 func (b *Backups) step(ctx context.Context) error {
+	if err := b.makeWhenDue(ctx); err != nil || ctx.Err() != nil {
+		return err
+	}
+	return b.tell(ctx)
+}
+
+func (b *Backups) makeWhenDue(ctx context.Context) error {
 	now := b.clock()
 	var asked bool
 	b.live.change(func() { asked = b.live.asked })

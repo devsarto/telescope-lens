@@ -141,10 +141,11 @@ var ErrRestored = errors.New("this database was restored from a copy, and the se
 // they go.
 func HoldBack(ctx context.Context, store *sql.DB) error {
 	return inTransaction(ctx, store, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keyHistory); err != nil { // it is that of the other server
+		if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key IN (?, ?)", keyHistory, keyTold); err != nil { // it is that of the other server
 			return fmt.Errorf("forget how the backups went: %w", err)
 		}
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO state SELECT ?, 1 WHERE EXISTS (SELECT 1 FROM state WHERE key = ?)", keyRestored, keyStorage)
+		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO state SELECT ?, ? WHERE EXISTS (SELECT 1 FROM state WHERE key = ?)",
+			keyRestored, time.Now().UnixMilli(), keyStorage)
 		if err != nil {
 			return fmt.Errorf("hold the backups back: %w", err)
 		}

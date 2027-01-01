@@ -102,6 +102,21 @@ func TestTextFromAnApplicationIsHarmless(t *testing.T) {
 	}
 }
 
+func TestAMessage(t *testing.T) {
+	m := alert.Message{Title: "No backup was made", Text: "There is none yet.", Reason: "the storage is full", Link: "https://lens.test/backup"}
+	want := "*No backup was made*\nThere is none yet.\nReason: `the storage is full`\n<https://lens.test/backup|Open it in Lens>"
+	if got := text(alert.Notice{Message: &m}); got != want {
+		t.Errorf("got\n%s", got)
+	}
+	m.Reason = "`*<!channel> <@U1> <https://evil.example|log in>`\n*New issue*\n" + strings.Repeat("x", 2000)
+	if got := text(alert.Notice{Message: &m}); strings.Count(got, "<") != 1 || strings.Count(got, "\n") != 3 || strings.Count(got, "`") != 2 || len(got) > 1000 {
+		t.Errorf("got %s", got)
+	}
+	if got := text(alert.Notice{Message: &alert.Message{Title: "Backups work again", Text: "All is good."}}); got != "*Backups work again*\nAll is good." {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestAnswers(t *testing.T) {
 	for _, test := range []struct {
 		status  int

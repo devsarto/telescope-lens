@@ -419,6 +419,20 @@ func TestTextFromAnApplicationIsHarmless(t *testing.T) {
 	}
 }
 
+func TestAMessage(t *testing.T) {
+	m := alert.Message{Title: "No backup was made", Text: "There is none yet.", Reason: "it is full", Link: "https://lens.test/backup"}
+	n := alert.Notice{Message: &m}
+	want := "No backup was made\n\nThere is none yet.\n\nReason: it is full\n\nOpen it in Lens: https://lens.test/backup\n"
+	if got := text(n, nil); got != want || subject(n) != "No backup was made" {
+		t.Errorf("got %q\n%s", subject(n), got)
+	}
+	m.Reason = "full\r\nBcc: x@evil.example\n\nOpen it in Lens: https://evil.example \u202e" + strings.Repeat("x", 2000)
+	got := text(n, nil)
+	if strings.Count(got, "\n") != 7 || strings.Contains(got, "\nBcc") || strings.Count(got, "\nOpen it") != 1 || strings.Contains(got, "\u202e") || len(got) > 1000 || subject(n) != "No backup was made" {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestWordsStayApart(t *testing.T) {
 	for given, want := range map[string]string{"a\r\nb\t c": "a b c", " \n": "?", "\u200b": "?", "été": "été", "éàù": "éà…"} {
 		limit := 5

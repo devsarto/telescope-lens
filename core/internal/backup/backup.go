@@ -39,6 +39,8 @@ type Backups struct {
 	// Dialer makes the connections to the storage. near is false when somebody has set it up on the dashboard: who can log
 	// in there must not get into the network behind it.
 	Dialer func(near bool) *net.Dialer
+	// Tell writes news for people in this transaction. nil: nobody is told.
+	Tell func(ctx context.Context, tx *sql.Tx, news News) error
 
 	db       *sql.DB
 	database string

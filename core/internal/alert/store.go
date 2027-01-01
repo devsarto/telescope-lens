@@ -13,7 +13,7 @@ import (
 )
 
 // The names in the table state: "alert.connection." and its id; "alert.outbox.", the id of the connection, "." and the
-// id of the issue, so that each issue waits once at most for each connection; "alert.waiting." and the id of the
+// id of the issue, so that each issue waits once at most for each connection, or what a message is about; "alert.waiting." and the id of the
 // connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing;
 // "alert.result." and the id of the connection, for how sending went last; "alert.rules." and the id of the connection,
 // for what it hears of and when: one without this row hears of everything; "alert.summary." and the id of the connection,
@@ -219,14 +219,18 @@ func deleteResult(ctx context.Context, tx *sql.Tx, connection string) error {
 	return nil
 }
 
-// note is one issue in an outbox.
+// note is one issue or one message in an outbox.
 type note struct {
-	Since int64  `json:"since"` // unix milliseconds
-	Issue Issue  `json:"issue"`
-	row   string // as it was read
+	Since   int64    `json:"since"` // unix milliseconds
+	Issue   Issue    `json:"issue,omitzero"`
+	Message *Message `json:"message,omitzero"`
+	row     string   // as it was read
 }
 
 func (n note) key(connection string) string {
+	if n.Message != nil {
+		return keyOutbox + connection + "." + n.Message.About
+	}
 	return fmt.Sprint(keyOutbox, connection, ".", n.Issue.ID)
 }
 
@@ -282,6 +286,26 @@ func put(ctx context.Context, tx *sql.Tx, connection string, notes []note) (over
 		waiting++
 	}
 	return over, addWaiting(ctx, tx, connection, waiting-before)
+}
+
+// putMessage has room always, as one about the same is replaced. That something is over is not told when nobody was told
+// that it was there.
+func putMessage(ctx context.Context, tx *sql.Tx, connection string, n note) error {
+	gone, err := change(ctx, tx, "DELETE FROM state WHERE key = ?", n.key(connection))
+	if err != nil {
+		return err
+	}
+	if n.Message.Good && gone > 0 {
+		return addWaiting(ctx, tx, connection, -gone)
+	}
+	row, err := json.Marshal(n)
+	if err != nil {
+		return fmt.Errorf("write a message as JSON: %w", err)
+	}
+	if _, err := change(ctx, tx, "INSERT INTO state VALUES (?, ?)", n.key(connection), string(row)); err != nil {
+		return err
+	}
+	return addWaiting(ctx, tx, connection, 1-gone)
 }
 
 // change runs a statement on the outbox, and returns how many rows it changed.

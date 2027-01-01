@@ -119,7 +119,7 @@ func run(s settings, log *slog.Logger) error {
 	maps := sourcemap.New(sourcemap.Beside(s.database), log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: readMapped(maps), WhenSkipped: sentry.StopSending}, store, log)
 	backups := backup.New(store, s.database, (s.reserveMB+moreForBackup)<<20)
-	backups.Log = log
+	backups.Log, backups.Tell = log, tellOfBackups(alerts)
 	dashboard := web.New(web.Settings{Address: s.webAddress, Inbox: s.inbox, AddUser: s.addUser(), Alerts: telling, Backups: backups},
 		reader, store, log)
 	sources := []intake.Source{box, remote}
