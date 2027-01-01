@@ -2,7 +2,8 @@
 //
 // The connection is encrypted from the start (tls), after asking the server (starttls), or not at all (none). The
 // certificate is always checked. A server that does not offer STARTTLS when that was chosen gets nothing: somebody in
-// between could have removed the offer. Without encryption a password is only sent to this machine itself.
+// between could have removed the offer. Without encryption a password is only sent when the connection really ends on this
+// machine. A server that stops answering, or does not stop talking, is left after a while.
 //
 // A mail has a subject that says enough in a list, and a plain text. Text from an application is one line, cut and
 // without signs that cannot be seen, before it comes near a header or the mail server.

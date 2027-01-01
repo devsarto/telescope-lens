@@ -10,6 +10,7 @@ import (
 	"maps"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -144,6 +145,10 @@ func (x *test) counts(waiting, sent, givenUp int64) {
 	if err != nil || !maps.Equal(got, want) {
 		x.Errorf("counts %v %v, want %v", got, err, want)
 	}
+	var rows int64
+	if err := x.db.QueryRow("SELECT count(*) FROM state WHERE key LIKE 'alert.outbox.%'").Scan(&rows); err != nil || rows != waiting {
+		x.Errorf("%d rows wait, want %d %v", rows, waiting, err)
+	}
 }
 
 func TestNothingIsWrittenWithoutAConnection(t *testing.T) {
@@ -182,6 +187,24 @@ func TestTheOutboxHasALimit(t *testing.T) {
 	x.counts(0, 1000, 7)
 }
 
+// A dead connection must not use up the room of the others.
+func TestTheLimitIsForEachConnection(t *testing.T) {
+	x := setUp(t)
+	x.add("dead")
+	x.services["dead"].answer = func(Notice) error { return errors.New("down") }
+	x.note(1, 999)
+	x.after(0)
+	x.sent("1 20+979")
+	x.counts(999, 999, 0)
+	x.note(1000, 1500)
+	x.counts(1501, 999, 500)
+	x.after(10 * time.Second)
+	x.sent("1000 20+481")
+	// What waits already is written again, and takes no room.
+	x.note(1, 1)
+	x.counts(1000+1, 1500, 500)
+}
+
 func TestAFailingService(t *testing.T) {
 	x := setUp(t)
 	x.service.answer = func(Notice) error { return errors.New("down") }
@@ -209,7 +232,7 @@ func TestGivesUpAfterADay(t *testing.T) {
 	x.after(23 * time.Hour)
 	x.counts(2, 0, 0)
 	// A day may pass while lensd does not run: it is tried once more all the same.
-	x.senders = map[string]*sender{}
+	x.workers = map[string]*worker{}
 	x.after(2 * time.Hour)
 	x.sent("1 2+0", "1 2+0")
 	x.counts(0, 0, 2)
@@ -281,8 +304,8 @@ func TestRemovingForgetsWhatWaits(t *testing.T) {
 	x.after(0)
 	x.sent()
 	x.sentTo(x.services["two"], "1 3+0")
-	if len(x.senders) != 1 || x.senders[two] == nil {
-		t.Errorf("it still remembers %v", x.senders)
+	if len(x.workers) != 1 || x.workers[two] == nil {
+		t.Errorf("it still remembers %v", x.workers)
 	}
 }
 
@@ -333,9 +356,37 @@ func TestASlowConnectionDoesNotHoldUpTheOthers(t *testing.T) {
 
 // eventuallyIdle waits until a connection has done all that follows an answer.
 func (x *test) eventuallyIdle(id string) {
-	for x.senders[id].busy.Load() {
+	for x.workers[id].busy.Load() {
 		time.Sleep(time.Millisecond)
 	}
+}
+
+// Storing waits for the database behind one worker at most, not behind all.
+func TestWorkersTakeTurnsAtTheDatabase(t *testing.T) {
+	x := setUp(t)
+	before := x.db.Stats().WaitCount
+	var waiting sync.WaitGroup
+	x.inTransaction(func(*sql.Tx) error {
+		for n := range 20 {
+			waiting.Go(func() {
+				var err error
+				if n%2 == 0 {
+					_, err = x.waiting(t.Context(), stored{ID: x.id})
+				} else {
+					err = x.Alerts.remove(t.Context(), stored{ID: x.id}, nil, sentCount)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		time.Sleep(200 * time.Millisecond) // on a slow machine this may see too few, never too many
+		if n := x.db.Stats().WaitCount - before; n > 1 {
+			t.Errorf("%d wait for the database at once", n)
+		}
+		return nil
+	})
+	waiting.Wait()
 }
 
 func TestLinksToTheDashboard(t *testing.T) {
@@ -449,7 +500,7 @@ func TestRunUntilStopped(t *testing.T) {
 func TestQueriesDoNotReadAllOfState(t *testing.T) {
 	x := setUp(t)
 	for _, query := range []string{
-		"SELECT value FROM state WHERE " + inConnections, "SELECT count(*) FROM state WHERE " + inAnyOutbox,
+		"SELECT value FROM state WHERE " + inConnections, "SELECT sum(value) FROM state WHERE " + inWaiting,
 		"SELECT value FROM state WHERE " + strings.ReplaceAll(inOutbox, "?1", "'id'"),
 	} {
 		if plan, err := db.QueryPlan(t.Context(), x.db, query); err != nil || strings.Contains(plan, "SCAN state") {

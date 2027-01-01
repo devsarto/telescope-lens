@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -179,6 +181,91 @@ func TestASecretCannotBeMoved(t *testing.T) {
 	}
 	if err := x.Try(t.Context(), two); err == nil || !strings.Contains(err.Error(), "entered again") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// Somebody who can write in the folder must not make root write into another file, and give that away.
+func TestTheNewKeyFollowsNoLink(t *testing.T) {
+	x := setUp(t)
+	x.remove(x.id)
+	other := filepath.Join(t.TempDir(), "other")
+	err := errors.Join(os.Remove(x.key.path), os.WriteFile(other, []byte("precious"), 0o644), os.Symlink(other, x.key.path+".new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.add("one")
+	if data, err := os.ReadFile(other); err != nil || string(data) != "precious" {
+		t.Errorf("the other file has %q, %v", data, err)
+	}
+	if info, err := os.Lstat(x.key.path); err != nil || info.Mode() != 0o600 {
+		t.Errorf("the key: %v %v", info, err)
+	}
+	if c := x.connections()[0]; c.Problem != "" {
+		t.Errorf("got %+v", c)
+	}
+}
+
+// Root adds the first connection, and lensd runs as the user who owns the database. CI runs this as root.
+func TestTheKeyOfRootBelongsToLensd(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("only for root")
+	}
+	const user, group = 1234, 5678
+	x := setUp(t)
+	x.remove(x.id)
+	if err := errors.Join(os.Remove(x.key.path), os.Chown(x.settings.Database, user, group)); err != nil {
+		t.Fatal(err)
+	}
+	x.add("one")
+	info, err := os.Stat(x.key.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner := info.Sys().(*syscall.Stat_t); owner.Uid != user || owner.Gid != group || info.Mode() != 0o600 {
+		t.Errorf("the key belongs to %d:%d, with %v", owner.Uid, owner.Gid, info.Mode())
+	}
+}
+
+// The secret of a kind must not go where another kind sends it.
+func TestASecretBelongsToItsKind(t *testing.T) {
+	x := setUp(t)
+	other := x.settings.Kinds[0]
+	other.Name = "other"
+	x.settings.Kinds = append(x.settings.Kinds, other)
+	if _, err := x.db.Exec(`UPDATE state SET value = json_set(value, '$.kind', 'other') WHERE key = ?`, keyConnection+x.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Try(t.Context(), x.id); err == nil || !strings.Contains(err.Error(), "entered again") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// A connection that cannot be read must not stop the errors from being stored, or the other connections.
+func TestADamagedConnectionIsLeftOut(t *testing.T) {
+	for _, value := range []any{`{"id":"secret of`, `["secret of"]`, `{"name":7}`, `{}`, `null`, "", 7, []byte{0xff}} {
+		t.Run(fmt.Sprint(value), func(t *testing.T) {
+			x := setUp(t)
+			bad := x.add("bad")
+			if _, err := x.db.Exec("UPDATE state SET value = ? WHERE key = ?", value, keyConnection+bad); err != nil {
+				t.Fatal(err)
+			}
+			x.note(1, 1)
+			for range 3 {
+				x.after(time.Minute)
+			}
+			x.sent("1 1+0")
+			if log := x.logged.String(); strings.Count(log, bad) != 1 || strings.Contains(log, "secret of") {
+				t.Errorf("logged %s", log)
+			}
+			all := x.connections()
+			if len(all) != 2 || all[0].ID != bad || all[0].Problem == "" || all[1].Problem != "" || strings.Contains(fmt.Sprint(all), "secret of") {
+				t.Errorf("got %+v", all)
+			}
+			if err := x.Try(t.Context(), bad); err == nil || strings.Contains(err.Error(), "secret of") {
+				t.Errorf("got %v", err)
+			}
+			x.remove(bad)
+		})
 	}
 }
 

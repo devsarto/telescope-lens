@@ -51,6 +51,8 @@ func (s slack) Send(ctx context.Context, n alert.Notice) error {
 	switch {
 	case err != nil && reasons[answer] != "":
 		return fmt.Errorf("%w (%s): %s", err, answer, reasons[answer])
+	case err == nil && answer == "":
+		return errors.New("the answer of Slack is empty or was cut off")
 	case err == nil && answer != "ok": // such as the page of a channel, which takes anything and shows nothing
 		return fmt.Errorf("%w: this is not how Slack answers, is it the address of an incoming webhook?", alert.ErrRefused)
 	case errors.Is(err, alert.ErrRefused):

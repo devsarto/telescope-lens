@@ -5,11 +5,8 @@
 // fills in and which of these are secrets, checks them, and makes an alert.Channel of them. The command, and later the
 // screens, show what Kind says; encrypting, waiting and trying again are alert's.
 //
-// Mail, for example, needs a folder mail with:
-//   - Fields: the server with its port, the user, the password (Secret), who it is from, who it goes to
-//   - Check: the addresses are addresses, and a user has a password
-//   - Connect: a Channel that writes a subject and a text, and sends them with net/smtp. An answer of 5xx wraps
-//     alert.ErrRefused, one of 4xx does not.
+// The folder webhook is the shortest example. Mail is one that uses nothing from here but Title: it has several fields,
+// of which one is a secret, and speaks SMTP. Its answers of 5xx wrap alert.ErrRefused, those of 4xx do not.
 //
 // It must not know one service, or decide when something is sent again.
 package connect

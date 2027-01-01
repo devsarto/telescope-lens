@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	netmail "net/mail"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -40,7 +41,7 @@ func Kind() alert.Kind {
 			_, err := read(given)
 			return err
 		},
-		Connect: func(given map[string]string) alert.Channel { return channel{given: given} },
+		Connect: func(given map[string]string) alert.Channel { return channel{given: given, timeout: timeout} },
 	}
 }
 
@@ -79,9 +80,12 @@ var serverName = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`) // with : for an IPv6 
 
 func (s settings) checkServer() error {
 	port, err := strconv.Atoi(s.port)
+	_, noIP := netip.ParseAddr(s.server)
 	switch {
 	case !serverName.MatchString(s.server):
 		return errors.New("the mail server must be a name such as smtp.example.com, or an IP address")
+	case strings.Contains(s.server, ":") && noIP != nil:
+		return errors.New("the mail server must be without the port, which is asked for on its own")
 	case err != nil || port < 1 || port > 65535:
 		return errors.New("the port must be a number from 1 to 65535")
 	case !slices.Contains([]string{fromTheStart, startTLS, none}, s.encryption):
@@ -94,7 +98,7 @@ func (s settings) checkServer() error {
 	return nil
 }
 
-// isHere is for a mail server on this machine. net/smtp knows the same three names.
+// isHere tells a person early. net/smtp knows the same three names, and where they really lead is looked at when sending.
 func (s settings) isHere() bool {
 	return slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, s.server)
 }

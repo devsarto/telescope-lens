@@ -22,11 +22,14 @@ const (
 	timeout = 50 * time.Second
 	// goodbye is how long the server may take for its last word, when it has the mail already.
 	goodbye = 2 * time.Second
+	// maxRead is for everything a server says, certificates included. Go reads a line to its end, however long it is.
+	maxRead = 1 << 20
 )
 
 type channel struct {
-	given map[string]string
-	roots *x509.CertPool // who is trusted to sign certificates; nil: whom this machine trusts
+	given   map[string]string
+	timeout time.Duration
+	roots   *x509.CertPool // who is trusted to sign certificates; nil: whom this machine trusts
 }
 
 func (c channel) Send(ctx context.Context, n alert.Notice) error {
@@ -34,18 +37,26 @@ func (c channel) Send(ctx context.Context, n alert.Notice) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(s.server, s.port))
 	if err != nil {
 		return explain(ctx, "the connection", err)
 	}
 	defer conn.Close()
+	return c.talk(ctx, conn, s, n)
+}
+
+func (c channel) talk(ctx context.Context, conn net.Conn, s settings, n alert.Notice) error {
+	conn = &limited{Conn: conn, left: maxRead}
 	defer context.AfterFunc(ctx, func() { conn.Close() })() // ends whatever waits for the server
 
 	client, err := s.open(ctx, conn, &tls.Config{ServerName: s.server, RootCAs: c.roots})
 	if err != nil {
 		return err
+	}
+	if s.password != "" && s.encryption == none && !isLoopback(conn.RemoteAddr()) {
+		return errors.New("the mail server is not on this machine, whatever its name says, so without encryption it is not told the password")
 	}
 	if err := s.logIn(ctx, client); err != nil {
 		return err
@@ -56,6 +67,29 @@ func (c channel) Send(ctx context.Context, n alert.Notice) error {
 	_ = conn.SetDeadline(time.Now().Add(goodbye))
 	_ = client.Quit() // it has the mail, whatever it says now
 	return nil
+}
+
+// limited ends a connection to a server that does not stop talking.
+type limited struct {
+	net.Conn
+	left int
+}
+
+var errTooMuch = errors.New("the mail server says too much")
+
+func (l *limited) Read(into []byte) (int, error) {
+	if l.left == 0 {
+		return 0, errTooMuch
+	}
+	n, err := l.Conn.Read(into[:min(len(into), l.left)])
+	l.left -= n
+	return n, err
+}
+
+// isLoopback looks at where the connection really goes: a name such as localhost can lead anywhere.
+func isLoopback(there net.Addr) bool {
+	address, err := netip.ParseAddrPort(there.String())
+	return err == nil && address.Addr().Unmap().IsLoopback()
 }
 
 // open ends with a connection that is encrypted as it was chosen, or an error.
@@ -119,8 +153,8 @@ func (s settings) logIn(ctx context.Context, client *smtp.Client) error {
 	return err
 }
 
-// login is an old way that some large services, such as Microsoft's, offer instead of PLAIN. read has made sure that
-// the connection is encrypted or stays on this machine.
+// login is an old way that some large services, such as Microsoft's, offer instead of PLAIN. talk has made
+// sure that the connection is encrypted or stays on this machine.
 type login struct{ answers []string }
 
 func (l *login) Start(*smtp.ServerInfo) (way string, first []byte, err error) {

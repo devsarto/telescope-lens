@@ -197,11 +197,12 @@ func TestStoringGoesOnWhileTheWebhookFails(t *testing.T) {
 	for name, test := range map[string]struct {
 		answer func(w http.ResponseWriter)
 		reason string
+		takes  time.Duration // until the reason is there: waitForLog gives up when nothing moves for 30 seconds
 	}{
-		"slow":     {func(http.ResponseWriter) { time.Sleep(11 * time.Second) }, "did not answer in 10s"},
-		"500":      {func(w http.ResponseWriter) { w.WriteHeader(500) }, "answered 500"},
-		"400":      {func(w http.ResponseWriter) { w.WriteHeader(400) }, "answered 400"},
-		"redirect": {func(w http.ResponseWriter) { w.Header().Set("Location", away); w.WriteHeader(307) }, "answered 307"},
+		"slow":     {func(http.ResponseWriter) { time.Sleep(31 * time.Second) }, "did not answer in 30s", 30 * time.Second},
+		"500":      {func(w http.ResponseWriter) { w.WriteHeader(500) }, "answered 500", 0},
+		"400":      {func(w http.ResponseWriter) { w.WriteHeader(400) }, "answered 400", 0},
+		"redirect": {func(w http.ResponseWriter) { w.Header().Set("Location", away); w.WriteHeader(307) }, "answered 307", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -218,6 +219,7 @@ func TestStoringGoesOnWhileTheWebhookFails(t *testing.T) {
 				p.putError(t, newID(1, n), "Second")
 			}
 			l.waitFor(t, status{Stored: 101})
+			time.Sleep(test.takes)
 			l.waitForLog(t, test.reason)
 			l.waitForPage(t, "alerts_sent", 2.0)
 			if got := h.notices(); len(got) < 2 || got[1].Issues[0].Class != "First" {
@@ -232,6 +234,19 @@ func TestStoringGoesOnWhileTheWebhookFails(t *testing.T) {
 			t.Errorf("%d redirects were followed", n)
 		}
 	})
+}
+
+// Such as a webhook that first passes the notice on. Giving up too early would have it do that again and again.
+func TestASlowAnswerIsNoFailure(t *testing.T) {
+	t.Parallel()
+	p, h := newPlace(t), &hook{answer: func(http.ResponseWriter, int) { time.Sleep(11 * time.Second) }}
+	l := startWithWebhook(t, p, h.serve(t))
+	p.putError(t, newID(0, 0), "First")
+	l.waitForPage(t, "alerts_sent", 1.0)
+	if got := h.notices(); len(got) != 1 {
+		t.Errorf("got %d notices: %+v\n%s", len(got), got, l.log)
+	}
+	l.stop(t)
 }
 
 func TestNoticesWaitWhileTheServerIsDown(t *testing.T) {

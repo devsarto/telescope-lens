@@ -110,6 +110,42 @@ func TestCleansSoonerWhenStoringWaits(t *testing.T) {
 	}
 }
 
+// It is tried again each second while the disk is almost full, so a little each time would fill it.
+func TestDeleteBeforeWritesNothingWhileAnotherProgramReads(t *testing.T) {
+	c, path := setUp(t, 0)
+	insert(t, c, 5000, "a", 1)
+	other, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	rows, err := other.Query("SELECT id FROM events")
+	if err != nil || !rows.Next() {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	if err := c.deleteBefore(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before, left := fileSize(t, path), count(t, c)
+	for range 3 {
+		if err := c.deleteBefore(t.Context(), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := fileSize(t, path); after != before || count(t, c) != left || left == 0 {
+		t.Errorf("the files had %d bytes and have %d, %d rows were left and %d are", before, after, left, count(t, c))
+	}
+
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.deleteBefore(t.Context(), time.Now()); err != nil || count(t, c) != 0 {
+		t.Errorf("%d rows are left %v", count(t, c), err)
+	}
+}
+
 // fileSize includes SQLite's second file, where writes go first.
 func fileSize(t *testing.T, path string) int64 {
 	t.Helper()

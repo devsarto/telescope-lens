@@ -107,6 +107,21 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// Slack has likely taken it then, so this says nothing about the address.
+func TestACutAnswerIsNotRefused(t *testing.T) {
+	for _, length := range []string{"2", "500"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", length)
+			io.WriteString(w, "o")
+		}))
+		err := Kind().Connect(map[string]string{"address": server.URL}).Send(t.Context(), alert.Notice{Issues: []alert.Issue{new1}})
+		if err == nil || errors.Is(err, alert.ErrRefused) {
+			t.Errorf("got %v", err)
+		}
+		server.Close()
+	}
+}
+
 func TestTheLongestTextIsShortEnough(t *testing.T) {
 	long := strings.Repeat("&", 2000)
 	link := "https://" + strings.Repeat("a", 200) + ".test/issues"

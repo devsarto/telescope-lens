@@ -33,6 +33,8 @@ func explain(ctx context.Context, to string, err error) error {
 		return fmt.Errorf("the mail server answered %s to %s", numbers(answer), to)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.As(err, &late) && late.Timeout():
 		return errors.New("the mail server did not answer in time: are the port and the encryption right?")
+	case errors.Is(err, errTooMuch):
+		return errTooMuch
 	case errors.As(err, &certificate):
 		return errors.New("the certificate of the mail server is not valid: it is for another name, too old, or from somebody this machine does not trust")
 	case errors.As(err, &noTLS):

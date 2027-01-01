@@ -19,6 +19,7 @@ final class Message
     public const MAX_FRAMES  = 100;
     public const MAX_QUERIES = 200;
     public const MAX_STEPS   = 500;
+    public const MAX_FACTS   = 20;
     private const MAX_COUNT   = 1_000_000_000;
     private const MAX_MS      = 31_536_000_000;   // a year
 
@@ -34,13 +35,14 @@ final class Message
 
     /**
      * The fields have the names and meaning of the format, but any length, and are not masked yet.
-     * `v` and `id` are added here. `time` is now when left out, `outcome` follows from the status or the errors.
+     * `app.release` is the commit when it is left out. `v` and `id` are added here. `time` is now when left out, `outcome` follows from the status or the errors.
      *
      * @param array{
      *     kind: 'request'|'job'|'command'|'cron'|'error',
-     *     app: array{sdk: array{name: string, version: string}, release?: ?string, environment?: ?string},
+     *     app: array{sdk: array{name: string, version: string}, release?: ?string, commit?: ?string, environment?: ?string},
      *     time?: int, trace?: ?string, name?: string, path?: ?string, outcome?: 'ok'|'failed'|'skipped',
      *     status?: int, ms?: float, user?: string|int|null, input?: array,
+     *     facts?: array<string, string|int|float|bool|null>,
      *     errors?: list<array{class: string, message?: string, frames?: list<array{file?: ?string, line?: ?int, column?: ?int, function?: ?string, in_app?: bool}>, cause?: bool}>,
      *     queries?: list<array{sql: string, n: int, ms?: float}>,
      *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string}>,
@@ -87,6 +89,7 @@ final class Message
             ...($kind === 'error' ? [] : $this->result($kind, $data, $errors !== [])),
             'user'     => self::user($this->text($data, 'user')),
             'input'    => self::input($this->list($data, 'input')),
+            'facts'    => $this->facts($this->list($data, 'facts')),
             'errors'   => $errors,
             'queries'  => $queries,
             'timeline' => $this->timeline($this->list($data, 'timeline'), count($all) - count($queries), count($queries), count($errors)),
@@ -124,10 +127,14 @@ final class Message
 
     private function app(array $app): array
     {
-        $sdk = $this->list($app, 'sdk');
+        $sdk     = $this->list($app, 'sdk');
+        $commit  = $this->text($app, 'commit');
+        $commit  = Commit::isHash($commit) ? $commit : '';
+        $release = Utf8::cut($this->text($app, 'release'), 200) ?: $commit;
 
         return self::withoutEmpty([
-            'release'     => Utf8::cut($this->text($app, 'release'), 200),
+            'release'     => $release,
+            'commit'      => Commit::isHash($release) ? '' : $commit,   // one of them says it
             'environment' => Utf8::cut($this->text($app, 'environment'), 100),
             'sdk'         => [
                 'name'    => Utf8::cut($this->text($sdk, 'name'), 100) ?: 'unknown',
@@ -177,6 +184,27 @@ final class Message
         }
 
         return null;
+    }
+
+    private function facts(array $facts): ?object
+    {
+        $kept = [];
+        foreach ($facts as $name => $value) {
+            if ($value === null || $value === '') {
+                continue;
+            }
+            if ($name === '' || ! is_scalar($value) || (is_float($value) && ! is_finite($value)) || count($kept) === self::MAX_FACTS) {
+                $this->dropped = true;
+            } else {
+                $kept[$name] = $value;
+            }
+        }
+        $cut = [];
+        foreach (Mask::input($kept, PHP_INT_MAX) as $name => $value) {
+            $cut[Utf8::cut((string) $name, 50)] = is_string($value) ? Utf8::cut($value, 200) : $value;
+        }
+
+        return $cut === [] ? null : (object) $cut;
     }
 
     private function errors(mixed $errors): array

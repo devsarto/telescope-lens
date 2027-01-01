@@ -145,6 +145,81 @@ func TestNothingIsSentWithoutTheChosenEncryption(t *testing.T) {
 	}
 }
 
+// elsewhere is a connection to this machine that says it goes to another one.
+type elsewhere struct{ net.Conn }
+
+func (elsewhere) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 25} }
+
+// A hosts file can point localhost to another machine.
+func TestThePasswordStaysHereWithoutEncryption(t *testing.T) {
+	for _, test := range []struct {
+		encryption string
+		away, told bool
+	}{{none, true, false}, {none, false, true}, {fromTheStart, true, true}, {startTLS, true, true}} {
+		for _, way := range []string{"PLAIN", "LOGIN"} {
+			server := (&standIn{encryption: test.encryption, offers: []string{"AUTH " + way}}).start(t)
+			others := maps.Clone(user)
+			if test.encryption == none {
+				others["server"] = "localhost"
+			}
+			c := server.channel(t, others).(channel)
+			s, err := read(c.given)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := net.Dial("tcp4", server.address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.away {
+				conn = elsewhere{conn}
+			}
+			err = c.talk(t.Context(), conn, s, one)
+			conn.Close()
+			commands, mails := server.got()
+			if told := strings.Contains(commands, "AUTH"); told != test.told || (err == nil) != test.told || (len(mails) == 1) != test.told {
+				t.Errorf("%+v %s: got %v after\n%s", test, way, err, commands)
+			}
+			if err != nil && (!strings.Contains(err.Error(), "not on this machine") || errors.Is(err, alert.ErrRefused)) {
+				t.Errorf("got %v", err)
+			}
+		}
+	}
+}
+
+// Nothing is between the two ends of a pipe, so what was written is what was read.
+func TestServerThatDoesNotStopTalking(t *testing.T) {
+	for name, line := range map[string]string{"one line": strings.Repeat("x", 1000), "many lines": "220-x\r\n"} {
+		t.Run(name, func(t *testing.T) {
+			here, there := net.Pipe()
+			defer here.Close()
+			written := make(chan int, 1)
+			go func() {
+				defer there.Close()
+				total := 0
+				for total < 4*maxRead { // so that the test ends without the limit too
+					n, err := io.WriteString(there, line)
+					if total += n; err != nil {
+						break
+					}
+				}
+				written <- total
+			}()
+			server := standIn{encryption: none, address: "127.0.0.1:25"}
+			c := server.channel(t, nil).(channel)
+			s, err := read(c.given)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = c.talk(t.Context(), here, s, one)
+			here.Close()
+			if total := <-written; total > maxRead || !errors.Is(err, errTooMuch) {
+				t.Errorf("got %v after %d bytes", err, total)
+			}
+		})
+	}
+}
+
 func TestAnswers(t *testing.T) {
 	const words = " a secret c2VjcmV0"
 	for _, test := range []struct {
@@ -230,6 +305,21 @@ func TestServerThatStopsAnswering(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("its own limit", func(t *testing.T) {
+		t.Parallel()
+		server := (&standIn{encryption: none, silentAt: "EHLO"}).start(t)
+		c := server.channel(t, nil).(channel)
+		if c.timeout <= 0 || c.timeout > time.Minute {
+			t.Errorf("the limit is %v", c.timeout)
+		}
+		c.timeout = 200 * time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second) // so that the test ends without it too
+		defer cancel()
+		if err := c.Send(ctx, one); err == nil || ctx.Err() != nil || !strings.Contains(err.Error(), "did not answer in time") {
+			t.Errorf("got %v", err)
+		}
+	})
 
 	t.Run("lensd stops", func(t *testing.T) {
 		t.Parallel()
@@ -353,6 +443,7 @@ func TestCheck(t *testing.T) {
 		"from": "lens@example.com", "to": "a@example.com"}
 	for _, test := range []struct{ name, value, want string }{ // want is empty when it is good
 		{"server", "", "mail server"}, {"server", "https://secret", "mail server"}, {"server", "a b", "mail server"},
+		{"server", "smtp.example.com:465", "without the port"}, {"server", "localhost:25", "without the port"},
 		{"server", "192.0.2.1", ""}, {"server", "2001:db8::1", ""},
 		{"port", "", "port"}, {"port", "0", "port"}, {"port", "65536", "port"}, {"port", "secret", "port"},
 		{"encryption", "", "encryption"}, {"encryption", "secret", "encryption"}, {"encryption", "STARTTLS", ""},
