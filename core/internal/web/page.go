@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"lensd/internal/alert"
 	"lensd/internal/issue"
 	"lensd/internal/trace"
 )
@@ -42,6 +43,7 @@ func parseTemplates() map[string]*template.Template {
 		pages[path.Base(name)] = template.Must(template.New("layout.html").Funcs(template.FuncMap{
 			"ago":   func(t time.Time) string { return ago(time.Now(), t) },
 			"exact": exact, "iso": iso, "clock": clock, "number": number, "count": count, "took": took, "class": splitClass, "place": splitPlace,
+			"sentence": sentence,
 		}).ParseFS(files, append(slices.Clone(shared), name)...))
 	}
 	return pages
@@ -187,7 +189,7 @@ func (w *Web) fail(rw http.ResponseWriter, who visitor, err error) {
 			Data: "Requests, jobs, commands and cron runs are deleted because of their age, or to keep the database small. Their issues and the numbers of each hour stay."})
 		return
 	}
-	if errors.Is(err, errNoPage) || errors.Is(err, issue.ErrNotFound) {
+	if errors.Is(err, errNoPage) || errors.Is(err, issue.ErrNotFound) || errors.Is(err, alert.ErrNoConnection) {
 		w.show(rw, http.StatusNotFound, who, view{Template: "error.html", Title: "Page not found",
 			Data: "Nothing is at this address. It can have been deleted, or the address is not complete."})
 		return

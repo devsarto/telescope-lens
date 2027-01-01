@@ -23,7 +23,7 @@ func TestWhatIsSent(t *testing.T) {
 	if err := Kind().Check(settings); err != nil {
 		t.Fatal(err)
 	}
-	err := Kind().Connect(settings).Send(t.Context(), alert.Notice{More: 37, Issues: []alert.Issue{{ID: 7, Class: "Declined", Message: "no <card>",
+	err := Kind().Connect(settings, true).Send(t.Context(), alert.Notice{More: 37, Issues: []alert.Issue{{ID: 7, Class: "Declined", Message: "no <card>",
 		Place: "app/Pay.php:12", Environment: "production", Release: "1.4.2", CameBack: true,
 		FirstSeen: time.Date(2027, 1, 31, 10, 0, 0, 0, time.UTC), Count: 3, Link: "https://lens.test/issues/7"}}})
 	if err != nil {

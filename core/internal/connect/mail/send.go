@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"lensd/internal/alert"
+	"lensd/internal/connect"
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 
 type channel struct {
 	given   map[string]string
+	near    bool // as alert.Kind says
 	timeout time.Duration
 	roots   *x509.CertPool // who is trusted to sign certificates; nil: whom this machine trusts
 }
@@ -39,7 +41,7 @@ func (c channel) Send(ctx context.Context, n alert.Notice) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(s.server, s.port))
+	conn, err := connect.Dialer(c.near).DialContext(ctx, "tcp", net.JoinHostPort(s.server, s.port))
 	if err != nil {
 		return explain(ctx, "the connection", err)
 	}

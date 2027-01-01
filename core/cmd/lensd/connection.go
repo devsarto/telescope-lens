@@ -80,16 +80,28 @@ func connectionCommand(words []string, in *os.File, out io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	alerts := alert.New(store, slog.New(slog.DiscardHandler), alert.Settings{Database: path, Kinds: kinds()})
+	alerts := alert.New(store, slog.New(slog.DiscardHandler), alert.Settings{Database: path, Kinds: kinds(), OnServer: true})
 	return action.do(context.Background(), alerts, flags.Args(), in, out)
 }
 
 func labels(kind alert.Kind) string {
 	var all []string
 	for _, field := range kind.Fields {
-		all = append(all, field.Label)
+		all = append(all, labelOf(field))
 	}
 	return strings.Join(all, "; ")
+}
+
+// labelOf has what can be chosen too.
+func labelOf(field alert.Field) string {
+	var values []string
+	for _, c := range field.Choices {
+		values = append(values, c.Value)
+	}
+	if len(values) == 0 {
+		return field.Label
+	}
+	return field.Label + ", one of: " + strings.Join(values, ", ")
 }
 
 func addConnection(ctx context.Context, alerts *alert.Alerts, words []string, in *os.File, out io.Writer) error {
@@ -125,7 +137,10 @@ func ask(field alert.Field, lines *bufio.Reader, in *os.File, out io.Writer) (st
 		show()
 	}
 	defer show()
-	fmt.Fprint(out, field.Label+": ")
+	for _, c := range field.Choices {
+		fmt.Fprintf(out, "  %-10s %s\n", c.Value, c.Label)
+	}
+	fmt.Fprint(out, labelOf(field)+": ")
 	value, err := readLine(lines)
 	if field.Secret {
 		fmt.Fprintln(out)

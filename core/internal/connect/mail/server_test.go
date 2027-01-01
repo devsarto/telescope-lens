@@ -177,7 +177,7 @@ func (s *standIn) channel(t *testing.T, others map[string]string) alert.Channel 
 	if err := Kind().Check(given); err != nil {
 		t.Fatal(err)
 	}
-	c := Kind().Connect(given).(channel)
+	c := Kind().Connect(given, true).(channel)
 	c.roots = s.trusted
 	return c
 }

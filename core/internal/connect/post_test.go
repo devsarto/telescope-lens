@@ -23,7 +23,7 @@ func TestAnswers(t *testing.T) {
 			w.WriteHeader(status)
 			io.WriteString(w, "why\n")
 		}))
-		text, err := Post(t.Context(), "it", server.URL, "x")
+		text, err := Post(t.Context(), "it", server.URL, true, "x")
 		if err == nil || errors.Is(err, alert.ErrRefused) != refused || requests != 1 || text != "why" {
 			t.Errorf("%d: got %q %v after %d requests", status, text, err, requests)
 		}
@@ -44,7 +44,7 @@ func TestRetryAfter(t *testing.T) {
 			w.Header().Set("Retry-After", test.header)
 			w.WriteHeader(test.status)
 		}))
-		_, err := Post(t.Context(), "it", server.URL, "x")
+		_, err := Post(t.Context(), "it", server.URL, true, "x")
 		busy, ok := errors.AsType[*alert.BusyError](err)
 		if ok != (test.want > 0) || ok && busy.Pause != test.want {
 			t.Errorf("%d %q: got %v %+v", test.status, test.header, err, busy)
@@ -76,17 +76,17 @@ func TestErrorsDoNotContainTheAddress(t *testing.T) {
 	defer close(wait)
 
 	for want, address := range map[string]string{
-		"not found":         "http://secret-host.invalid",
-		"refused":           gone.URL,
-		"certificate":       secure.URL,
-		"proper answer":     odd.URL,
-		"did not answer in": slow.URL,
+		"not found":              "http://secret-host.invalid",
+		"refused":                gone.URL,
+		"certificate":            secure.URL,
+		"proper answer":          odd.URL,
+		"did not answer in time": slow.URL,
 	} {
 		ctx, cancel := t.Context(), func() {}
 		if address == slow.URL { // only there: a slow machine can need long for the others
 			ctx, cancel = context.WithTimeout(ctx, time.Second)
 		}
-		_, err := Post(ctx, "it", address+"/secret-path?secret=key", "x")
+		_, err := Post(ctx, "it", address+"/secret-path?secret=key", true, "x")
 		cancel()
 		_, port, _ := strings.Cut(strings.TrimPrefix(address, "https://"), "127.0.0.1:")
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "secret") ||

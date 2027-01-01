@@ -2,10 +2,13 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"net"
 	"net/textproto"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 )
@@ -88,4 +91,63 @@ func TestMailIsAKindOfConnection(t *testing.T) {
 	}
 	l.checkNoSecret(t)
 	l.stop(t)
+}
+
+// The password of a connection stays with its server, and the dashboard reaches no server on this machine.
+func TestMailOnTheDashboard(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	port, mails := serveMail(t)
+	l, address, browser := startWithDashboard(t, p)
+	if out, err := lensdUser(password, "-db", p.database, "jane@example.com"); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	post := func(want, path string, form url.Values) (at string) {
+		t.Helper()
+		answer, err := browser.PostForm(address+path, form)
+		if page := read(t, answer, err); !strings.Contains(page, want) || strings.Contains(page, "secret-path") {
+			t.Errorf("%s: %q is not on the page, or a secret is:\n%s", path, want, page)
+		}
+		return answer.Request.URL.Path
+	}
+	post("Connections", "/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
+	form := url.Values{"name": {"Team"}, "field.server": {"localhost"}, "field.port": {port}, "field.encryption": {"none"}, "field.user": {"user"},
+		"field.password": {"secret-path"}, "field.from": {"lens@example.com"}, "field.to": {"team@example.com"}}
+	at := post("It is saved", "/connections/add?kind=mail", form)
+	post("lensd connection add", at+"/test", nil)
+	if len(mails) != 0 {
+		t.Error("the dashboard reached a mail server on this machine")
+	}
+
+	settings := []string{"127.0.0.1", port, "none", "user", "secret-path", "lens@example.com", "team@example.com"}
+	at = "/connections/" + p.connect(t, "mail", "On the server", strings.Join(settings, "\n"))
+	form.Set("field.server", "127.0.0.1")
+	form.Set("field.password", "")
+	form.Set("field.to", "others@example.com")
+	post("others@example.com", at, form) // who gets it can change, and the rest stays
+	post("The test worked.", at+"/test", nil)
+	form.Set("field.port", "25")
+	post("entered again: Password", at, form)
+	l.checkNoSecret(t)
+	l.stop(t)
+}
+
+// Postmark and others have one token for both. It is nowhere to be read then.
+func TestMailWithOneToken(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	port, mails := serveMail(t)
+	l := start(t, p)
+	l.waitForLog(t, "lensd started")
+	settings := []string{"127.0.0.1", port, "none", "secret-path", "secret-path", "lens@example.com", "team@example.com"}
+	id := p.connect(t, "mail", "Team", strings.Join(settings, "\n"))
+	if out, err := lensdConnection(p, "", "try", id); err != nil || len(mails) != 1 {
+		t.Errorf("got %v %s", err, out)
+	}
+	l.stop(t)
+	for _, end := range []string{"", "-wal"} {
+		if data, err := os.ReadFile(p.database + end); err == nil && bytes.Contains(data, []byte("secret-path")) {
+			t.Errorf("the token can be read in the database%s", end)
+		}
+	}
 }

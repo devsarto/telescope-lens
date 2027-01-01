@@ -33,7 +33,7 @@ func standIn(t *testing.T, status int, answer string, got *map[string]any) alert
 	if err := Kind().Check(settings); err != nil {
 		t.Fatal(err)
 	}
-	return Kind().Connect(settings)
+	return Kind().Connect(settings, true)
 }
 
 var (
@@ -114,7 +114,7 @@ func TestACutAnswerIsNotRefused(t *testing.T) {
 			w.Header().Set("Content-Length", length)
 			io.WriteString(w, "o")
 		}))
-		err := Kind().Connect(map[string]string{"address": server.URL}).Send(t.Context(), alert.Notice{Issues: []alert.Issue{new1}})
+		err := Kind().Connect(map[string]string{"address": server.URL}, true).Send(t.Context(), alert.Notice{Issues: []alert.Issue{new1}})
 		if err == nil || errors.Is(err, alert.ErrRefused) {
 			t.Errorf("got %v", err)
 		}
