@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -44,6 +45,31 @@ func TestSecondLensdRefusesToStart(t *testing.T) {
 	l.stop(t)
 	l = start(t, first)
 	l.waitForLog(t, "lensd started")
+}
+
+// Whoever reads the output of what started lensd waits until nobody has it open any more. There are more than nine
+// files, because a shell may not be able to close those.
+func TestKeepsNothingOfWhatStartedIt(t *testing.T) {
+	t.Parallel()
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	l := prepare(newPlace(t))
+	for range 12 {
+		l.ExtraFiles = append(l.ExtraFiles, write)
+	}
+	l.begin(t)
+	write.Close()
+	if err := read.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := read.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("the pipe is still open: %v", err)
+	}
+	l.waitFor(t, status{})
+	l.stop(t)
 }
 
 // Every thread is checked, because on Linux each has its own priority.

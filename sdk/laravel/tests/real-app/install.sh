@@ -18,6 +18,14 @@ says() { grep -qF -- "$1" "$work/out" || fail "it does not say: $1"; }
 lensd() { for exe in /proc/[0-9]*/exe; do case "$(readlink "$exe" 2> /dev/null)" in "$lens/lensd"*) basename "$(dirname "$exe")" ;; esac; done; }
 within() { tries=0; until eval "$2"; do tries=$((tries + 1)); test "$tries" -lt 100 || fail "$1"; sleep 0.1; done; }
 stored() { php -r '$db = new PDO("sqlite:" . $argv[1]); exit($db->query("SELECT count(*) FROM events WHERE data LIKE " . $db->quote("%{$argv[2]}%"))->fetchColumn() > 0 ? 0 : 1);' "$lens/lens.sqlite" "$1" 2> /dev/null; }
+only_own_files() {   # past input, output and errors, which are for whoever starts it
+    for file in /proc/"$(lensd)"/fd/*; do
+        case "${file##*/}:$(readlink "$file")" in
+            [012]:* | *:"$lens"/* | *:socket:* | *:anon_inode:* | *:/sys/fs/cgroup/*) ;;
+            *) ls -l "$(dirname "$file")"; fail "$1: lensd has a file open that is not its own" ;;
+        esac
+    done
+}
 user() { printf '%s\n' "$1" | artisan lens:user jane@example.com --no-interaction; }
 login() { curl --silent --output "$work/page" --max-time 20 --location --cookie-jar "$work/cookies" --cookie "$work/cookies" --data-urlencode email=jane@example.com --data-urlencode "password=$1" "http://$dashboard/login"; }
 issues() { curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard/issues"; grep -q "$1" "$work/page"; }
@@ -62,6 +70,7 @@ started=$!
 within 'lens:start does not run' 'test -n "$(lensd)"'
 test "$(lensd)" = "$started" || fail 'PHP is still there beside lensd'
 grep -qF "The dashboard: http://$dashboard" "$work/start.log" || fail 'lens:start does not say where the dashboard is'
+only_own_files 'lens:start'
 request 1001 'lens:start became lensd, which has the request'
 
 curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/error"
@@ -80,10 +89,19 @@ artisan lens:start --background && test ! -s "$work/out" || fail 'not silent'
 test "$(lensd)" = "$started" || fail 'two run'
 kill "$started" && wait "$started" || fail 'it did not stop well'
 
+# As a deploy script that reads the output: it ends although lensd runs on.
+php artisan lens:start --background 2>&1 | timeout 10 cat > "$work/out" || fail 'its output does not end'
+test -n "$(lensd)" || fail 'not in the background'
+only_own_files 'lens:start --background'
+kill "$(lensd)"
+within 'it did not stop' 'test -z "$(lensd)"'
+echo 'ok    started in the background, lensd keeps nothing open of what started it'
+
 # As a server does it, every minute.
 echo "\\Illuminate\\Support\\Facades\\Schedule::command('lens:start --background')->everyMinute()->evenInMaintenanceMode();" >> routes/console.php
 artisan schedule:run
 within 'the scheduler did not start it' 'test -n "$(lensd)"'
+only_own_files 'the scheduler'
 first=$(lensd)
 artisan schedule:run
 test "$(lensd)" = "$first" || fail 'the scheduler started another'
