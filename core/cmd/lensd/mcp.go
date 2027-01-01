@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"lensd/internal/db"
+	"lensd/internal/deploy"
 	"lensd/internal/event"
 	"lensd/internal/issue"
 	"lensd/internal/mcp"
@@ -63,7 +64,7 @@ func mcpCommand(words []string, in *os.File, out io.Writer) error {
 type reading struct{ database string }
 
 func (r reading) lens(mayChange bool) mcp.Lens {
-	lens := mcp.Lens{Issues: r.issues, Issue: r.issue, Runs: r.runs, Run: r.run, Costs: r.costs, Search: r.search, Last: r.last}
+	lens := mcp.Lens{Issues: r.issues, Issue: r.issue, Runs: r.runs, Run: r.run, Costs: r.costs, Search: r.search, Last: r.last, Began: r.began, Around: r.around}
 	if mayChange {
 		lens.SetStatus = r.setStatus
 	}
@@ -75,6 +76,7 @@ type features struct {
 	issues  *issue.Issues
 	traces  *trace.Trace
 	metrics *metric.Metrics
+	deploys *deploy.Deploys
 }
 
 func (r reading) open(ctx context.Context) (f features, done func(), err error) {
@@ -95,7 +97,7 @@ func (r reading) open(ctx context.Context) (f features, done func(), err error) 
 	case err != nil:
 		return f, nil, err
 	}
-	return features{issue.New(reader, nil), trace.New(reader), metric.New(reader)}, func() { reader.Close() }, nil
+	return features{issue.New(reader, nil), trace.New(reader), metric.New(reader), deploy.New(reader)}, func() { reader.Close() }, nil
 }
 
 func (r reading) last(ctx context.Context) (at time.Time, err error) {
@@ -293,6 +295,46 @@ func (r reading) run(ctx context.Context, id string) (d mcp.RunDetail, err error
 	}
 	d.Same, err = f.sameTrace(ctx, e.Trace, time.UnixMilli(e.Time), func(_ *issue.Occurrence, message string) bool { return message == id })
 	return d, err
+}
+
+func (r reading) began(ctx context.Context, id int64) (*mcp.Beginning, error) {
+	f, done, err := r.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	b, noted, err := f.deploys.Began(ctx, id)
+	if err != nil || !noted {
+		return nil, err
+	}
+	app := event.App{Commit: b.Commit, Release: b.Release, Environment: b.Environment}
+	return &mcp.Beginning{App: app, At: time.UnixMilli(b.At), Back: b.Back}, nil
+}
+
+func (r reading) around(ctx context.Context, app event.App, at time.Time) (around mcp.Around, err error) {
+	f, done, err := r.open(ctx)
+	if err != nil {
+		return around, err
+	}
+	defer done()
+	found, err := f.deploys.Around(ctx, app.Environment, deploy.VersionOf(app), at)
+	if err != nil || found.This == nil {
+		return around, err
+	}
+	this := toStretch(*found.This)
+	around.This = &this
+	if found.Before != nil {
+		before := toStretch(*found.Before)
+		around.Before = &before
+	}
+	for _, s := range found.Near {
+		around.Near = append(around.Near, toStretch(s))
+	}
+	return around, nil
+}
+
+func toStretch(s deploy.Stretch) mcp.Stretch {
+	return mcp.Stretch{App: event.App{Commit: s.Commit, Release: s.Release}, From: time.UnixMilli(s.From), To: time.UnixMilli(s.To)}
 }
 
 var costOrders = map[string]metric.Order{"total": metric.ByTotal, "count": metric.ByCount, "failed": metric.ByFailed, "slowest": metric.BySlowest}

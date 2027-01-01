@@ -16,6 +16,10 @@ type Lens struct {
 	Run    func(ctx context.Context, id string) (RunDetail, error)
 	Costs  func(context.Context, CostSearch) (Costs, error)
 	Search func(ctx context.Context, text string) (SearchResult, error)
+	// Began is with which version an issue began, or came back after it was resolved; nil when that was not noted.
+	Began func(ctx context.Context, issue int64) (*Beginning, error)
+	// Around is what ran in the environment of an application at a time and before it.
+	Around func(ctx context.Context, app event.App, at time.Time) (Around, error)
 	// SetStatus is nil when nothing may be changed.
 	SetStatus func(ctx context.Context, issue int64, resolved bool) error
 	// Last is when the newest message began, or the zero time. It is asked when there is nothing to show.
@@ -122,6 +126,25 @@ type RunDetail struct {
 	Event  event.Event
 	Errors []Failure // all of it, each with the ones that led to it; IssueID is 0 when it has no issue, ID when it is not kept
 	Same   SameTrace
+}
+
+// Beginning is the first error of an issue, or the first after it was resolved.
+type Beginning struct {
+	App  event.App // without the SDK
+	At   time.Time
+	Back bool
+}
+
+// Stretch is a time in which one version ran, from the first message of it that Lens got to one of the last.
+type Stretch struct {
+	App      event.App // only the commit and the release
+	From, To time.Time
+}
+
+type Around struct {
+	This   *Stretch  // the version that was asked for; nil when it was not noted
+	Before *Stretch  // another one that began last before that; nil when it is not known
+	Near   []Stretch // these and others around the time, the oldest first
 }
 
 type CostSearch struct {

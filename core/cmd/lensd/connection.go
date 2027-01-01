@@ -17,14 +17,21 @@ import (
 	"lensd/internal/alert"
 	"lensd/internal/backup"
 	"lensd/internal/db"
+	"lensd/internal/deploy"
 	"lensd/internal/issue"
 )
 
-// tellOf connects two features that must not know each other.
-func tellOf(alerts *alert.Alerts) issue.Tell {
+// tellOf connects features that must not know each other.
+func tellOf(alerts *alert.Alerts, deploys *deploy.Deploys) issue.Tell {
 	return func(ctx context.Context, tx *sql.Tx, news []issue.News) error {
 		var issues []alert.Issue
 		for _, n := range news {
+			if n.First != nil {
+				began := deploy.Beginning{Version: deploy.VersionOf(n.First.App), Environment: n.First.App.Environment, At: n.First.At.UnixMilli(), Back: n.CameBack}
+				if err := deploys.NoteIssue(ctx, tx, n.Issue.ID, began); err != nil {
+					return err
+				}
+			}
 			var alsoIn []alert.Seen
 			for _, app := range n.AlsoIn {
 				alsoIn = append(alsoIn, alert.Seen{Environment: app.Environment, Release: app.Release})

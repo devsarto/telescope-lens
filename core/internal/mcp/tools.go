@@ -84,6 +84,11 @@ func (s *Server) makeTools(lens Lens) []tool {
 				`"since":{"type":"string","description":"Such as 1h, 24h (default) or 30d ago, or a time. Counted in whole hours"}`,
 				`"until":{"type":"string","description":"The end, written like since, which it needs. Default now"}`, limitField),
 			reads, with(q.topCosts)},
+		{"find_commit", "Find the commit that broke it", "Which commit likely caused an issue, who made it and when: the version that it began or came back with, the version before it, how sure that is, " +
+			"and the exact git commands to run in the repository to see who last changed these lines, what was there before, and what changed in between. " +
+			"Use it for \"who broke this\", \"which commit\", \"since when\" and \"what changed\". It takes an issue, or a run that failed or is slow.",
+			object("", `"issue":{"type":"integer","description":"From list_issues or search"}`, `"run":{"type":"string","description":"Instead of issue: 32 characters, from list_runs or get_issue"}`),
+			reads, with(q.findCommit)},
 		{"search", "Search", "Finds a text in issues, routes, jobs, commands, database statements, paths and user ids, or what has an id of 32 characters: a request, or all with one trace id. " +
 			"Use it when a person gives a word or an id and not a kind.",
 			object("text", `"text":{"type":"string","description":"All words must be there, in any order"}`),

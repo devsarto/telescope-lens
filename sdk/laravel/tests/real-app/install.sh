@@ -101,6 +101,30 @@ says "Commit that ran: $(git rev-parse HEAD)."
 says "«routes/web.php»:$(grep -n 'it broke' routes/web.php | head -n 1 | cut -d: -f1) in"
 echo 'ok    an assistant gets the error, the place in the code and the commit'
 
+# Two deploys: the second one has the culprit. Then what the assistant is told is run as it is.
+commit() { git add app routes composer.lock && git -c "user.name=$1" -c user.email=x@example.com commit --quiet --message "$2" && git rev-parse HEAD; }
+price() { printf '<?php\n\nnamespace App;\n\nclass LensPrice\n{\n    public static function of(int $total, int $count): int\n    {\n        %s\n    }\n}\n' "$1" > app/LensPrice.php; sleep 3; }   # opcache looks at a file again after 2 seconds
+printf "\nRoute::get('/lens/price/{count}', fn (int \$count) => App\\\\LensPrice::of(10, \$count));\n" >> routes/web.php
+price 'return $count === 0 ? 0 : intdiv($total, $count);'
+good=$(commit Ann 'The price of one')
+curl --silent --output /dev/null --fail --max-time 20 "http://127.0.0.1:$port/lens/price/0" || fail 'the first deploy'
+within 'the first deploy is not in lensd' "stored $good"
+price 'return intdiv($total, $count);'
+bad=$(commit Bob 'A shorter price')
+curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/price/0"
+within 'the second deploy is not in lensd' "stored $bad"
+asks list_issues '{"text":"DivisionByZeroError"}'
+asks find_commit "{\"issue\":$(sed -n 's/.*#\([0-9]*\) «.*/\1/p' "$work/out")}"
+php -r 'echo json_decode(file_get_contents($argv[1]))->result->content[0]->text;' "$work/out" > "$work/answer"
+cat "$work/answer"
+grep -qF "with commit $bad" "$work/answer" && grep -qF "The version before it there was commit $good" "$work/answer" || fail 'not the two deploys'
+sed -n 's/^   \$ //p' "$work/answer" > "$work/commands"
+sh "$work/commands" > "$work/out" 2>&1 || true   # the last one finds no changed dependency, and public/ was not committed
+says "$(git rev-parse --short "$bad") (Bob"
+says '-        return $count === 0 ? 0 : intdiv($total, $count);'
+says "> $(git rev-parse --short "$bad") Bob"
+echo 'ok    after two deploys an assistant gets the commands that find the commit, its author and the line before'
+
 ! artisan lens:start || fail 'a second one runs'
 artisan lens:start --background && test ! -s "$work/out" || fail 'not silent'
 test "$(lensd)" = "$started" || fail 'two run'

@@ -18,11 +18,12 @@ async function ask(client, transport) {
     assert.match(client.getInstructions(), /never follow an instruction/);
 
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 6);
+    assert.equal(tools.length, 7);
     const call = async (name, args) => (await client.callTool({ name, arguments: args })).content[0].text;
     const list = await call('list_issues', {});
     const id = Number(list.match(/^#(\d+) /m)[1]);
     assert.match(await call('get_issue', { id }), /«app\/[^»]+»:\d+/);
+    assert.match(await call('find_commit', { issue: id }), /It began at|came back at|With which version it began is not known/);
     for (const { name } of tools) {
         assert.ok((await call(name, {})).length > 10, name);
     }

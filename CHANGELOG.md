@@ -30,6 +30,9 @@
 - `php artisan lens:mcp` answers an AI assistant in an editor over the Model Context Protocol: issues with their stack and
   commit, single requests and jobs with their timeline, and what costs most. It opens no port and only reads, unless it is
   started with `--allow-resolve`. [The guide](docs/mcp.md).
+- Lens notes when each commit began to run in each environment. Your assistant can ask which commit an issue began or came
+  back with and which ran before it, and gets the Git commands that show who last changed these lines, and what was there
+  before. Issues from before this update do not have it.
 - [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed

@@ -150,6 +150,7 @@ func TestBadImportsAreFound(t *testing.T) {
 	add("internal/event/parse.go", "lensd/internal/db")
 	add("internal/intake/sentry/sentry.go", "lensd/internal/intake/inbox")
 	add("internal/pipeline/pipeline.go", "lensd/internal/intake")
+	add("internal/deploy/store.go", "lensd/internal/issue")
 	add("internal/mcp/detail.go", "lensd/internal/issue", "lensd/internal/web", "github.com/someone/mcp")
 	add("internal/web/page.go", "lensd")
 	add("internal/web/show.go", "lensd/internal/intake/httpin", "lensd/internal/clean", "lensd/internal/connect", "lensd/internal/connect/slack")
@@ -178,6 +179,7 @@ func TestBadImportsAreFound(t *testing.T) {
 		"internal/db/open.go must not import lensd/internal/issue",
 		"internal/db/open.go must not import github.com/someone/orm",
 		"internal/db/open.go must not import modernc.org/sqlitelike",
+		"internal/deploy/store.go must not import lensd/internal/issue",
 		"internal/event/parse.go must not import lensd/internal/db",
 		"internal/intake/sentry/sentry.go must not import lensd/internal/intake/inbox",
 		"internal/issue/page.go must not import lensd/internal/web",
