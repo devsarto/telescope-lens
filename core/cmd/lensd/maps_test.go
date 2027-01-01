@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"lensd/internal/db"
 	"lensd/internal/event"
@@ -140,90 +139,115 @@ func TestMapsCommandSaysWhatIsWrong(t *testing.T) {
 	}
 }
 
-// The command is killed while it writes. After that the builds from before are there as a whole, the new one is there as
-// a whole or not at all, and the next run takes everything, also when it was killed while it deleted .map files.
+// The command is killed after any number of files. After that the builds from before are there as a whole, and the new one
+// as a whole or not at all. What a kill left is deleted the next time.
 func TestMapsKilledAtAnyMoment(t *testing.T) {
 	t.Parallel()
-	const scripts, wantHalfWay, mostRounds = 30, 10, 200
+	const scripts, wantOfEach, mostRounds = 60, 10, 300
 	p := newPlace(t)
 	start(t, p).waitForLog(t, "lensd started")
-	first := t.TempDir()
-	smallBuild(t, first, "app-Czouq0r6.js", "")
-	lensdMaps(t, p, first)
-	maps := sourcemap.New(sourcemap.Beside(p.database), slog.New(slog.NewTextHandler(t.Output(), nil)))
-	mapped := func(script string) bool {
-		e := event.Event{Errors: []event.Error{{Frames: []event.Frame{{File: "https://shop.example.com/" + script, Line: 1, Column: 22}}}}}
-		maps.Apply(&e)
-		f := e.Errors[0].Frames[0]
-		if f.NoMap == "" && (f.File != "src/pay.js" || f.Function != "pay") || f.NoMap == event.MapNotReadable {
-			t.Errorf("%s: got %+v", script, f)
+	folder := sourcemap.Beside(p.database)
+	maps := sourcemap.New(folder, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	there := func(names []string) int {
+		t.Helper()
+		e := event.Event{Errors: []event.Error{{}}}
+		for _, name := range names {
+			e.Errors[0].Frames = append(e.Errors[0].Frames, event.Frame{File: "https://shop.example.com/" + name, Line: 1, Column: 22})
 		}
-		return f.NoMap == ""
+		maps.Apply(&e)
+		mapped := 0
+		for i, f := range e.Errors[0].Frames {
+			if f.NoMap == "" {
+				mapped++
+			}
+			if f.NoMap == "" && (f.File != "src/pay.js" || f.Function != "pay") || f.NoMap == event.MapNotReadable {
+				t.Errorf("%s: got %+v", names[i], f)
+			}
+		}
+		return mapped
 	}
 
-	halfWay, rounds := 0, 0
-	for ; halfWay < wantHalfWay && rounds < mostRounds; rounds++ {
+	small := t.TempDir()
+	smallBuild(t, small, "app-Czouq0r6.js", "")
+	lensdMaps(t, p, small)
+
+	all := []string{"app-Czouq0r6.js"} // the scripts of every build that was taken
+	whileTaking, whileDeleting, rounds := 0, 0, 0
+	for ; (whileTaking < wantOfEach || whileDeleting < wantOfEach) && rounds < mostRounds; rounds++ {
 		build := t.TempDir()
-		name := func(i int) string { return fmt.Sprintf("app-Dz%dq%dr6.js", 10+rounds%90, 10+i) }
+		var names []string
 		for i := range scripts {
-			smallBuild(t, build, name(i), strings.Repeat("//\n", 1+rounds/90)+"// "+fmt.Sprint(rounds)+"\n")
+			names = append(names, fmt.Sprintf("app-Dz%03dq%02d.js", rounds, i))
+			smallBuild(t, build, names[i], fmt.Sprintf("// %d %d\n", rounds, i))
 		}
-		before := filesIn(t, sourcemap.Beside(p.database))
+		// It is killed when it has written or deleted so many files. Every script gets one, and the last is the index.
+		written, deleted := filesIn(t, folder)+1+rand.IntN(scripts+1), 1+rand.IntN(scripts-1)
+		enough := func() bool { return filesIn(t, folder) >= written }
+		if rounds%4 == 0 { // as soon as the index is another one
+			before := indexOf(t, folder)
+			enough = func() bool {
+				now := indexOf(t, folder)
+				return now.Size() != before.Size() || !os.SameFile(now, before)
+			}
+		}
+		if rounds%2 == 1 {
+			enough = func() bool { return filesIn(t, build) <= 2*scripts-deleted }
+		}
 		command := mapsCommandOf(p, "-delete", build)
 		if err := command.Start(); err != nil {
 			t.Fatal(err)
 		}
 		ended := make(chan struct{})
 		go func() { _ = command.Wait(); close(ended) }()
-		// Half of the kills come just after the first file, the others when .map files are being deleted.
 		for waiting := true; waiting; {
 			select {
 			case <-ended:
 				waiting = false
 			default:
-				waiting = filesIn(t, sourcemap.Beside(p.database)) == before
-				if rounds%2 == 1 {
-					waiting = filesIn(t, build) == 2*scripts
-				}
+				waiting = !enough()
 			}
 		}
-		time.Sleep(time.Duration(rand.IntN(2000)) * time.Microsecond)
 		_ = command.Process.Kill()
 		<-ended
-		if left := filesIn(t, build); command.ProcessState.Success() {
-			if left != scripts {
-				t.Fatalf("%d files are left of the build", left)
-			}
-		} else {
-			halfWay++
-		}
 
-		there := 0
-		for i := range scripts {
-			if mapped(name(i)) {
-				there++
+		mapped, left := there(names), filesIn(t, build)
+		switch {
+		case mapped == 0 && left == 2*scripts:
+			whileTaking++
+		case mapped == scripts && left == scripts:
+			all = append(all, names...)
+		case mapped == scripts:
+			all = append(all, names...)
+			whileDeleting++
+			lensdMaps(t, p, "-delete", build)
+			if left := filesIn(t, build); left != scripts {
+				t.Errorf("round %d: %d files are left of the build", rounds, left)
 			}
+		default:
+			t.Fatalf("round %d: %d of %d scripts have a map, and the build has %d files", rounds, mapped, scripts, left)
 		}
-		if there != 0 && there != scripts {
-			t.Fatalf("round %d: %d of %d scripts have a map", rounds, there, scripts)
-		}
-		if !mapped("app-Czouq0r6.js") {
-			t.Fatalf("round %d: the build from before is lost", rounds)
-		}
-		if out := lensdMaps(t, p, "-delete", build); !strings.Contains(out, fmt.Sprintf("Took the maps of %d scripts", scripts)) {
-			t.Fatalf("round %d: then it said %s", rounds, out)
-		}
-		if left := filesIn(t, build); left != scripts {
-			t.Fatalf("round %d: %d files are left of the build", rounds, left)
+		if mapped := there(all); mapped != len(all) {
+			t.Fatalf("round %d: of the builds from before %d scripts of %d have a map", rounds, mapped, len(all))
 		}
 	}
-	t.Logf("%d kills, %d of them half-way", rounds, halfWay)
-	if halfWay < wantHalfWay {
-		t.Error("too few kills came while maps were taken, so this proves little")
+	t.Logf("%d kills: %d while maps were taken, %d while .map files were deleted", rounds, whileTaking, whileDeleting)
+	if whileTaking < wantOfEach || whileDeleting < wantOfEach {
+		t.Error("too few kills came half-way, so this proves little")
 	}
-	if unfinished, err := filepath.Glob(filepath.Join(sourcemap.Beside(p.database), "*.part")); err != nil || len(unfinished) != 0 {
-		t.Errorf("left: %v %v", unfinished, err)
+
+	lensdMaps(t, p, small)
+	if got, want := filesIn(t, folder), len(all)+2; got != want { // and the index and the lock
+		t.Errorf("%d files are left, want %d", got, want)
 	}
+}
+
+func indexOf(t *testing.T, folder string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(folder, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
 }
 
 func filesIn(t *testing.T, folder string) int {

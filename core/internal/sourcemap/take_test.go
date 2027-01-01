@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -117,7 +118,7 @@ func TestPlaceThatTheScriptDoesNotHave(t *testing.T) {
 	for _, c := range []struct {
 		line, column int
 		want         string
-	}{{1, 22, "src/pay.js:3:5 pay"}, {1, 1000, "unsure"}, {2, 1, "unsure"}, {0, 0, "unsure"}, {1, 0, "unsure"}, {1, 1, "src/pay.js:2:8 "}} {
+	}{{1, 22, "src/pay.js:3:5 pay"}, {1, 1000, "unsure"}, {2, 1, "unsure"}, {0, 0, "unsure"}, {1, 0, "unsure"}, {1, 1, "src/pay.js:2:8 "}, {1, 21, "src/pay.js:2:17 pay"}} {
 		if got := placeOf(newMaps(t, maps), errorAt(hashed, c.line, c.column)); got != c.want {
 			t.Errorf("%d:%d: got %s, want %s", c.line, c.column, got, c.want)
 		}
@@ -390,47 +391,55 @@ func TestDamagedFiles(t *testing.T) {
 }
 
 // Errors come while builds are taken and old ones are deleted. Each shows its own line or the place in the script, and
-// never another line.
+// never another line. A build that was taken is there without a pause, until there is no more room for it.
 func TestErrorsWhileBuildsAreTaken(t *testing.T) {
-	maps := t.TempDir()
-	m := newMaps(t, maps)
 	const builds = 30
-	s := usual
-	s.MaxSize = 3 * take(t, t.TempDir(), usual, withoutSource(t, builds)).Size
-	done := make(chan struct{})
-	var asking sync.WaitGroup
-	var right [4]int
-	for reader := range right {
-		asking.Go(func() {
-			for i := 0; ; i++ {
-				select {
-				case <-done:
-					return
-				default:
-				}
-				line := i%builds + 2
+	for name, room := range map[string]int64{"with room for all": 1000, "with room for three": 3} {
+		t.Run(name, func(t *testing.T) {
+			maps := t.TempDir()
+			m := newMaps(t, maps)
+			s := usual
+			s.MaxSize = room * take(t, t.TempDir(), usual, withoutSource(t, builds)).Size
+			ask := func(build int) string {
 				e := errorAt(plainJS, 1, 22)
-				e.App.Release = fmt.Sprint(line)
-				switch got := placeOf(m, e); got {
-				case fmt.Sprintf("src/pay.js:%d:5 pay", line):
-					right[reader]++
-				case "none", "unsure", "unreadable":
-				default:
-					t.Errorf("line %d: got %s", line, got)
-				}
+				e.App.Release = fmt.Sprint(build)
+				return placeOf(m, e)
+			}
+			var newest atomic.Int64
+			done := make(chan struct{})
+			var asking sync.WaitGroup
+			for range 4 {
+				asking.Go(func() {
+					for i := 1; ; i++ {
+						select {
+						case <-done:
+							return
+						default:
+						}
+						build := i%builds + 1
+						taken := int(newest.Load()) >= build
+						switch got := ask(build); got {
+						case fmt.Sprintf("src/pay.js:%d:5 pay", build+1):
+						case "none", "unsure", "unreadable":
+							if taken && room > builds {
+								t.Errorf("build %d was taken: got %s", build, got)
+							}
+						default:
+							t.Errorf("build %d: got %s", build, got)
+						}
+					}
+				})
+			}
+			for i := 1; i <= builds; i++ {
+				s.Release = fmt.Sprint(i)
+				take(t, maps, s, withoutSource(t, i+1))
+				newest.Store(int64(i))
+			}
+			close(done)
+			asking.Wait()
+			if got := ask(builds); got != fmt.Sprintf("src/pay.js:%d:5 pay", builds+1) {
+				t.Errorf("after all: %s", got)
 			}
 		})
 	}
-	for i := range builds {
-		s.Release = fmt.Sprint(i + 2)
-		take(t, maps, s, withoutSource(t, i+2))
-	}
-	close(done)
-	asking.Wait()
-	e := errorAt(plainJS, 1, 22)
-	e.App.Release = fmt.Sprint(builds + 1)
-	if got := placeOf(m, e); got != fmt.Sprintf("src/pay.js:%d:5 pay", builds+1) {
-		t.Errorf("after all: %s", got)
-	}
-	t.Logf("right places while builds came: %v", right)
 }

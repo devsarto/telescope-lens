@@ -30,7 +30,6 @@ type place uint64
 
 func newPlace(line, column int) place { return place(line)<<32 | place(column) }
 func (p place) line() int             { return int(p >> 32) }
-func (p place) column() int           { return int(p & math.MaxUint32) }
 
 // segment says that what begins at a place of the script came from a place in a source.
 type segment struct {
