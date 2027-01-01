@@ -31,12 +31,13 @@ left() { php -r '$db = new PDO("sqlite:database/database.sqlite"); echo $db->que
 until_empty() { tries=0; until test "$(left)" = 0; do "$@"; tries=$((tries + 1)); test "$tries" -lt 60 || { echo "Jobs are left"; exit 1; }; sleep 0.5; done; }
 get() { curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/job/$1"; }
 
-# One worker that goes on and on, until it is told to stop.
-php artisan queue:work --sleep=0.1 > storage/worker.log 2>&1 &
-worker=$!
+# One worker that goes on and on, until it is told to stop. It begins after the requests: the queue is in SQLite, and
+# when a request writes at the same moment the worker gets "database is locked", which is then one failure more.
 for what in done flaky fails gives-up sync after; do
     get "$what"
 done
+php artisan queue:work --sleep=0.1 > storage/worker.log 2>&1 &
+worker=$!
 until_empty true
 php artisan queue:restart > /dev/null
 wait "$worker"

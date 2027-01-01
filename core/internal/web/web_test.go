@@ -155,6 +155,45 @@ func (s *site) wantIn() {
 	}
 }
 
+// endless is a form with a file in it that does not end before 1 MB.
+type endless struct {
+	io.Reader
+	read int
+}
+
+func newEndless() *endless {
+	begin := "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f\"\r\n\r\n"
+	return &endless{Reader: io.MultiReader(strings.NewReader(begin), strings.NewReader(strings.Repeat("x", 1<<20)))}
+}
+
+func (e *endless) Read(into []byte) (int, error) {
+	n, err := e.Reader.Read(into)
+	e.read += n
+	return n, err
+}
+
+func TestABodyWithoutEndIsNotRead(t *testing.T) {
+	s := newSite(t)
+	s.addUser()
+	try := func(method, path string) {
+		t.Helper()
+		body := newEndless()
+		s.send(method, path, nil, func(r *http.Request) {
+			r.Body = io.NopCloser(body)
+			r.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+		})
+		if body.read > maxForm+4096 {
+			t.Errorf("%s %s: read %d bytes", method, path, body.read)
+		}
+	}
+	try("GET", "/login")
+	try("POST", "/login")
+	s.login()
+	for _, path := range []string{"/issues", "/requests", "/requests/latest", "/search?q=card", "/login"} {
+		try("GET", path)
+	}
+}
+
 func TestOnlyTheLoginAndItsAssetsAreOpen(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
