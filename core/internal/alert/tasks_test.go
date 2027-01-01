@@ -328,7 +328,7 @@ func TestTasksThatCannotBeRead(t *testing.T) {
 	}
 
 	x, b, id = withBoard(t)
-	x.key.path += ".lost"
+	x.key.Path += ".lost"
 	x.makeTask(id, false)
 	if x.task(TaskNone, "have to be entered again"); len(b.made) != 0 {
 		t.Error("made without the secrets")

@@ -238,7 +238,7 @@ func TestNewRulesChangeNothingElse(t *testing.T) {
 	if c, err := x.Connection(t.Context(), x.id); err != nil || c.Worked.IsZero() || !c.Near || c.Waiting != 0 || c.Rules.News != BackOnly {
 		t.Errorf("how it went while the rules changed is not kept: %+v %v", c, err)
 	}
-	if err := errors.Join(x.Change(t.Context(), x.id, "near", map[string]string{"place": "near"}), os.Remove(x.key.path)); err != nil {
+	if err := errors.Join(x.Change(t.Context(), x.id, "near", map[string]string{"place": "near"}), os.Remove(x.key.Path)); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := x.Connection(t.Context(), x.id); err != nil || c.Rules.News != BackOnly {
