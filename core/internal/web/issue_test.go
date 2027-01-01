@@ -19,9 +19,11 @@ const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 func ref(n int) *int { return &n }
 
-// failedRequest began a minute ago.
+// began is read once, so that the time between two messages is always the same.
+var began = time.Now().Add(-time.Minute)
+
 func failedRequest() event.Event {
-	return event.Event{ID: "a1", Kind: event.Request, Time: time.Now().Add(-time.Minute).UnixMilli(), Trace: traceID,
+	return event.Event{ID: "a1", Kind: event.Request, Time: began.UnixMilli(), Trace: traceID,
 		App: event.App{Release: "1.4.0", Environment: "production", SDK: event.SDK{Name: "lens-laravel", Version: "2"}}, Name: "GET /orders/{id}", Path: "/orders/7",
 		Outcome: event.Failed, Status: 500, Ms: 84.21, User: "42", Input: []byte(`{"coupon":"SPRING","card":"[redacted]"}`),
 		Errors: []event.Error{
@@ -36,7 +38,7 @@ func failedRequest() event.Event {
 }
 
 func browserError() event.Event {
-	return event.Event{ID: "b1", Kind: event.Failure, Time: time.Now().Add(-58 * time.Second).UnixMilli(), Trace: traceID, Path: "/checkout",
+	return event.Event{ID: "b1", Kind: event.Failure, Time: began.Add(2 * time.Second).UnixMilli(), Trace: traceID, Path: "/checkout",
 		App:      event.App{SDK: event.SDK{Name: "sentry.javascript.browser", Version: "11"}},
 		Errors:   []event.Error{{Class: "TypeError", Message: "total is undefined", Frames: []event.Frame{{File: "https://shop.example.com/app.js", Line: 1, Column: 900, Function: "pay", InApp: true}}}},
 		Timeline: []event.Step{{Type: "click", At: -1500, Text: "button#pay"}}}
