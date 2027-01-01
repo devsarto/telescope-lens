@@ -1,0 +1,434 @@
+# Running Lens 2.0
+
+This guide is for a PHP developer who looks after a small Linux server: first Lens on a laptop, then on the server, a
+week beside Laravel Telescope, and how to take it out again.
+
+Lens has two parts. The package in your application writes a line to a local file for each request, job and error. A
+program, `lensd`, reads that file, keeps everything in one SQLite file of its own, shows the dashboard and sends alerts.
+Your application's database gets no tables.
+
+**There is no release of 2.0 yet.** So the program has to be built once from the source, and things can still change.
+
+The commands here were run for this guide with PHP 8.5, Laravel 13 and nginx 1.29. What was not run says *(not run)*.
+Those with `sudo` were run in a container where one user deploys, another has `sudo`, and `lensd` runs as `www-data`. The
+examples use `/srv/shop` for the application, `www-data` for the user of PHP, and `lens.example.com`. Put yours there.
+
+- [On a laptop](#on-a-laptop)
+- [On a server](#on-a-server): [the user](#which-user), [keep it running](#keep-lensd-running),
+  [the dashboard](#the-dashboard-from-elsewhere), [deploys](#deploys), [alerts](#alerts), [backup](#backup)
+- [A week beside Telescope](#a-week-beside-telescope)
+- [Take it out](#take-it-out)
+- [When something is wrong](#when-something-is-wrong)
+
+## On a laptop
+
+You need Linux on x86-64 or ARM64, PHP 8.2 or later, Laravel 11, 12 or 13, and, until there is a release, Git and Go.
+Any Go from 1.21 should do, because it fetches the version that the build needs. Only 1.27 was tried.
+
+### 1. Build the program
+
+Beside your application:
+
+```bash
+git clone https://github.com/devsarto/telescope-lens.git
+telescope-lens/release/build.sh lens-build
+```
+
+`lens-build` now has `lensd` for both processors, and `lensd.sums`. `lens:install` checks the program with those sums.
+
+### 2. Add the package
+
+Put a copy of the package in your application, with the sums of what you built, and commit it. Then every deploy has the
+same package, and `composer install` on the server needs nothing else. In the folder of the application:
+
+```bash
+mkdir -p packages/lens
+git -C ../telescope-lens archive HEAD | tar -x -C packages/lens
+cp ../lens-build/lensd.sums packages/lens/sdk/laravel/lensd.sums
+composer config repositories.lens '{"type":"path","url":"packages/lens","options":{"symlink":false,"versions":{"devsarto/telescope-lens":"2.0.x-dev"}}}'
+composer require devsarto/telescope-lens:2.0.x-dev
+```
+
+The third line matters: without it `lens:install` refuses the program that you built.
+
+For a newer version later, run `git -C ../telescope-lens pull`, build again and delete `packages/lens`. Then run the
+first three lines above again, `composer reinstall devsarto/telescope-lens`, and `lens:install` as below. `composer
+update` and `composer install` do not see that the copy has changed: a deploy that keeps its `vendor` folder needs the
+`reinstall` too.
+
+### 3. Install, add yourself, start
+
+```bash
+php artisan lens:install --from=../lens-build/lensd-2.0.0-dev-linux-amd64
+php artisan lens:user you@example.com
+php artisan lens:start
+```
+
+On ARM64 the file ends in `arm64`. `lens:install` also looks at your server and says what is missing. It asks what should
+keep `lensd` running: on a laptop `none` is fine. `lens:user` asks for a password of 10 characters or more; the e-mail is
+only a name to log in with, Lens sends nothing to it. `lens:start` runs until Ctrl+C.
+
+Open a few pages of your application, then <http://127.0.0.1:4880>.
+
+Everything is in `storage/lens`, which Git ignores: the program, `inbox` and `lens.sqlite`.
+
+### When port 4880 is taken
+
+`lens:install` and `lens:start` say so, and `lensd` records all the same, without a dashboard. Choose another port in
+`.env`, and run `php artisan lens:install` again:
+
+```ini
+LENS_WEB_ADDRESS=127.0.0.1:4881
+```
+
+A second application with Lens on the same computer has a `lensd` of its own. Give it `LENS_PORT=4871` as well: that is
+the port of `http://127.0.0.1:4870/status`, which has the numbers of `lensd` as JSON.
+
+## On a server
+
+Bring the application there as always, `packages/lens` included, and copy the one `lensd` file for its processor, such as
+to `/tmp`.
+
+### Which user
+
+Run `lensd`, and every `lens:` command, as the user that PHP-FPM runs as. PHP makes the files in `storage/lens/inbox`,
+and `lensd` has to read and delete them. With one user there is nothing to set up. On Debian and Ubuntu that is mostly
+`www-data`, on a server of Forge mostly `forge`. This shows it:
+
+```bash
+ps -eo user,args | grep '[p]hp-fpm: pool'
+```
+
+```bash
+cd /srv/shop &&
+sudo -u www-data php artisan lens:install --no-interaction --from=/tmp/lensd-2.0.0-dev-linux-amd64 &&
+sudo -u www-data php artisan lens:user you@example.com
+```
+
+`lens:install` finds the running PHP-FPM and says whether it can write to the inbox. If you deploy as another user and
+want `lensd` to run as that one, `lens:install` prints the commands that give both users a group.
+
+Queue workers and the scheduler should run as the same user too: one that cannot write to the inbox records nothing.
+
+### Keep lensd running
+
+`lensd` starts nothing by itself: something has to start it after a reboot and after a crash. **Use one of these two.**
+`php artisan lens:install --start-with=systemd` (or `supervisor`) prints the same file with your paths, user and PHP.
+
+`lensd` runs at the lowest priority and on one processor core. It tries to stay under 64 MB of memory, and its database
+under 1 GB.
+
+#### systemd
+
+`/etc/systemd/system/lens-shop.service`:
+
+```ini
+[Unit]
+Description=Lens for /srv/shop
+StartLimitIntervalSec=0
+
+[Service]
+User=www-data
+WorkingDirectory=/srv/shop
+ExecStart="/usr/bin/php" artisan lens:start
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+```
+
+*(not run: these need root and systemd)*
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now lens-shop
+systemctl status lens-shop
+journalctl -u lens-shop -n 50
+```
+
+#### Supervisor
+
+`/etc/supervisor/conf.d/lens-shop.conf`:
+
+```ini
+[program:lens-shop]
+command="/usr/bin/php" artisan lens:start
+directory=/srv/shop
+user=www-data
+autostart=true
+autorestart=true
+startretries=1000
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/lens-shop.log
+stdout_logfile_maxbytes=1MB
+```
+
+*(not run)*
+
+```bash
+sudo supervisorctl reread
+sudo supervisorctl update
+sudo supervisorctl status lens-shop
+```
+
+On a server of Forge, a daemon is the same thing: the command `php artisan lens:start`, the folder of the site, and the
+user `forge`. *(not run)*
+
+Without root, Laravel's scheduler can do it: `php artisan lens:install --start-with=scheduler` prints the line.
+
+### The dashboard from elsewhere
+
+`lensd` listens on `127.0.0.1` only and speaks no HTTPS. Leave it so, and let nginx pass the dashboard on, on a name of
+its own. It cannot be in a folder of another site, such as `example.com/lens`.
+
+```nginx
+server {
+    listen 80;
+    server_name lens.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name lens.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/lens.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/lens.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:4880;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+*(`nginx -t` was run, the reload and getting a certificate were not.)*
+
+The login needs all three headers:
+
+| Header | Without it |
+|---|---|
+| `Host` | `lensd` compares it with the address of the page a form came from. A browser that sends only `Origin` cannot log in: "This form came from another address" |
+| `X-Forwarded-For` | After 10 wrong passwords in a minute an address has to wait. Without the header all visitors are one address, so anybody can keep you out. And nginx passes on what a visitor wrote in it, so somebody who guesses passwords can be a new address each time |
+| `X-Forwarded-Proto` | The cookie of the login is not marked `Secure`, so a browser would also send it without HTTPS |
+
+Set `X-Forwarded-For` to `$remote_addr`, as above: then it has only what nginx saw itself. Is something else in front of
+nginx, such as Cloudflare or a load balancer? Then `$remote_addr` is that one, and all visitors are one address again.
+Let nginx find the real one first, with `set_real_ip_from` and `real_ip_header`. *(not run)*
+
+With a port that is not 443 in the address, write `proxy_set_header Host $http_host;`, which has the port.
+
+No name or certificate yet? An SSH tunnel does for one person: `ssh -L 4880:127.0.0.1:4880 you@server`, and then
+<http://127.0.0.1:4880> on your laptop. *(not run)*
+
+### Deploys
+
+Add this to the end of the deploy script, with the folder that is live now:
+
+```bash
+cd /srv/shop &&
+php artisan config:cache &&
+sudo -u www-data php artisan lens:install --no-interaction
+```
+
+`lens:install` has to run as the user of `lensd`, whoever deploys. When you deploy as that user, as on most servers of
+Forge, leave `sudo -u www-data` out. Otherwise the user who deploys needs the right to run this one command without a
+password. For a user `deploy` that is this line, with the `\` and the full path of your PHP, added with
+`sudo visudo -f /etc/sudoers.d/lens`:
+
+```
+deploy ALL=(www-data) NOPASSWD: /usr/bin/php artisan lens\:install --no-interaction
+```
+
+Run by the wrong user, `lens:install` changes nothing, ends with an error, and says as whom to run it. When `lensd` does
+not run at that moment, it also prints commands that give the folder to the user who deploys. Do not use those: `lensd`
+could not start again as `www-data`.
+
+`lens:install` restarts `lensd` only when the program or a setting changed: it stops it, and systemd or Supervisor starts
+the new one. What is recorded meanwhile waits in the inbox. A new version of your application alone needs no restart.
+
+**When the package was updated** and brings another `lensd`, `lens:install` needs the file, as the first time. Until
+there is a release it cannot download it: copy the file to the server, and after the deploy run the command once by hand
+with `--from=`.
+
+**Settings.** With `config:cache` Laravel does not read `.env` any more. After a change of a `LENS_` setting run the
+commands above, in this order.
+
+**PHP-FPM.** With `opcache.validate_timestamps=0` PHP runs the old code, and the old cached configuration, until PHP-FPM
+is reloaded: `sudo systemctl reload php8.4-fpm` *(not run)*. Do that in the deploy as before.
+
+**The commit.** Each error says which Git commit it came from. Lens reads it from `.git` in the folder of the
+application, which the user of PHP must be able to read. After `git pull` in the same folder, and with
+`opcache.validate_timestamps=0`, messages have no commit until PHP-FPM is reloaded, because the old code still runs. If
+a release has no `.git`, let the deploy write the file, before the release goes live:
+
+```bash
+git rev-parse HEAD > REVISION
+```
+
+`lens:install` says which commit it found.
+
+#### Several releases in folders
+
+Envoyer, Deployer and others make a new folder for each release, and a link `current` to the newest. Then:
+
+- **`storage` must be shared**: one folder outside of the releases, with a link to it in each release. Those tools do
+  that already. `lensd`, its database and the inbox are in it, so they stay when an old release is deleted. `lensd` runs
+  from the real path of that folder, not from a release.
+- **The file for systemd or Supervisor names the link**, `/srv/shop/current`, never one release. `lens:install` finds the
+  link. If it does not, give it: `--path=/srv/shop/current`.
+- **Run `lens:install` after the link was changed**, in `/srv/shop/current`. In Envoyer that is a hook after "Activate
+  New Release". *(Envoyer itself was not tried, folders and links like these were.)*
+- **A release mostly has no `.git`**: write `REVISION`, as above.
+
+### Alerts
+
+`lensd` can tell people about a new issue, and about one that was resolved and came back. There are three kinds:
+`slack`, `mail` and `webhook`. For now this is a command of `lensd` itself; a page in the dashboard comes.
+
+```bash
+sudo -u www-data /srv/shop/storage/lens/lensd connection add -db /srv/shop/storage/lens/lens.sqlite slack team
+sudo -u www-data /srv/shop/storage/lens/lensd connection list -db /srv/shop/storage/lens/lens.sqlite
+sudo -u www-data /srv/shop/storage/lens/lensd connection try -db /srv/shop/storage/lens/lens.sqlite sugskpau
+sudo -u www-data /srv/shop/storage/lens/lensd connection remove -db /srv/shop/storage/lens/lens.sqlite sugskpau
+```
+
+The paths are written out because only `www-data` may look into that folder. With releases in folders, write
+`/srv/shop/current/storage/lens` here and below.
+
+`team` is a name you choose. `add` asks for the rest, such as the address of Slack's incoming webhook, and prints the id
+that `try` and `remove` take, here `sugskpau`. `try` sends a made-up issue. `connection -h` has what each kind
+asks for. *(A webhook was tried for this guide; Slack and a mail server were not.)*
+
+For links in alerts, Lens must know where people open the dashboard. It cannot find that out behind nginx, so set it in
+`.env` when you have both alerts and a name for the dashboard, and then do as after each change of a setting:
+
+```ini
+LENS_WEB_URL=https://lens.example.com
+```
+
+Without it alerts come without links. Nothing else needs it.
+
+### Backup
+
+Two files matter, both in `storage/lens`:
+
+- `lens.sqlite` has everything: issues, numbers, users and connections.
+- `lens.sqlite.key` is there when you have alerts. The addresses and passwords of connections are encrypted with it.
+  **Keep it in another place than the database**, such as your password manager or another server: who has both can read
+  them.
+
+Do not copy `lens.sqlite` while `lensd` runs: what was stored last is in a second file, and the copy can be broken. This
+makes a good copy while it runs, and needs the package `sqlite3`. The copy has personal data of your visitors, so the
+first line makes a folder that only `www-data` can open. The file of the copy must not exist yet:
+
+```bash
+sudo install -d -o www-data -g www-data -m 700 /var/backups/lens &&
+sudo -u www-data sqlite3 /srv/shop/storage/lens/lens.sqlite "VACUUM INTO '/var/backups/lens/lens-$(date +%F).sqlite'"
+```
+
+To bring it back, `lensd` must not run. Copy all of this at once: after a step that fails, such as a wrong name of the
+copy, nothing more happens *(the two lines with systemctl were not run)*:
+
+```bash
+sudo test -f /var/backups/lens/lens-2027-01-31.sqlite &&
+sudo -u www-data mkdir /srv/shop/storage/lens/before &&
+sudo systemctl stop lens-shop &&
+sudo -u www-data sh -c 'cd /srv/shop/storage/lens && mv lens.sqlite* before/' &&
+sudo install -o www-data -g www-data -m 600 /var/backups/lens/lens-2027-01-31.sqlite /srv/shop/storage/lens/lens.sqlite &&
+sudo install -o www-data -g www-data -m 600 /path/to/lens.sqlite.key /srv/shop/storage/lens/lens.sqlite.key &&
+sudo systemctl start lens-shop
+```
+
+Without alerts there is no key: leave that line out. If the server still had the key, it is now
+`/srv/shop/storage/lens/before/lens.sqlite.key`. When a step failed after `lensd` was stopped, put right what it says, and
+go on from that line.
+
+Delete the folder `before` when all is well. Without the key everything else works, and `connection list` says which connections
+need their secrets again: remove those and add them anew.
+
+Requests, jobs and errors are kept for 48 hours, or as `LENS_KEEP_HOURS` says. Issues and the numbers of each hour stay.
+
+## A week beside Telescope
+
+Both can run at the same time: Lens does not use Telescope and changes nothing in it. Leave Telescope as it is, and add
+this to `.env`, so that Lens does not record Telescope's own pages and commands:
+
+```ini
+LENS_IGNORE_PATHS=up,telescope*
+LENS_IGNORE_COMMANDS=telescope:*
+```
+
+Two things to know when you compare them:
+
+- While Telescope is on, its own statements are among the queries of each request in Lens, and need time there.
+- Telescope keeps what you let it keep, Lens 48 hours, and the numbers after that.
+
+**What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
+commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, and
+how often the cache was used; what belongs together by its trace; the numbers of each route and job; search; alerts.
+
+**What Telescope has and Lens does not:** the values in queries, the text of mails, the keys of the cache, headers,
+sessions and answers, model events, other events, gates, views, Redis commands and dumps. If you need one of these each
+day, keep Telescope on your laptop.
+
+After the week, first turn Telescope off and work without it for some days. It needs `config:cache` again when you use
+that:
+
+```ini
+TELESCOPE_ENABLED=false
+```
+
+Then remove it. If you have `app/Providers/TelescopeServiceProvider.php`, delete that first, and its line in
+`bootstrap/providers.php`:
+
+```bash
+composer remove laravel/telescope
+```
+
+The tables `telescope_entries`, `telescope_entries_tags` and `telescope_monitoring` stay in your database until you drop
+them. Delete the migration that Telescope put in `database/migrations`, its name ends in
+`_create_telescope_entries_table.php`, or each new database gets them again. `config/telescope.php` and the two
+`LENS_IGNORE_` lines can go too.
+
+## Take it out
+
+To stop recording for a while, `LENS_ENABLED=false` is enough, with `config:cache` and a reload of PHP-FPM.
+
+To take it out, stop `lensd` before the package goes, or systemd starts a command for ever that is not there
+*(the three lines with systemctl and the file of systemd were not run)*:
+
+```bash
+sudo systemctl disable --now lens-shop &&
+sudo rm /etc/systemd/system/lens-shop.service &&
+sudo systemctl daemon-reload &&
+cd /srv/shop &&
+composer remove devsarto/telescope-lens &&
+composer config --unset repositories.lens &&
+composer update --lock &&
+rm -r packages/lens &&
+sudo rm -r /srv/shop/storage/lens
+```
+
+`composer update --lock` changes no package: it only writes to `composer.lock` that `composer.json` is another one now.
+Commit both. Then delete the `LENS_` lines in `.env`, `config/lens.php` if you made one, the line of the scheduler if you used it,
+the lines in the deploy script and the site in nginx. Your application's database has nothing of Lens.
+
+## When something is wrong
+
+Run `php artisan lens:install` again, as the user of `lensd` and while PHP-FPM runs. It changes only what is not right,
+and checks the user, the folders, the port and whether `lensd` runs.
+
+- **No requests on the dashboard:** is the configuration cached from before Lens? Run `php artisan config:cache`.
+- **No dashboard:** the log of `lensd` says why. It is in `journalctl -u lens-shop` *(not run)*, in the file that
+  Supervisor's `stdout_logfile` names, or with the scheduler in `storage/lens/lensd.log`.
+- **Does it keep up?** `curl http://127.0.0.1:4870/status` on the server: `waiting` is empty when all is well.

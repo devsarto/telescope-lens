@@ -57,7 +57,7 @@ func (w *Web) listNames(r *http.Request, s section) (view, error) {
 		by = "total"
 	}
 	address := func(last, by string) string { return s.Path + "?" + url.Values{"last": {last}, "by": {by}}.Encode() }
-	p := namesPage{Section: s, Views: s.views(s.Path), CanSkip: s.Kind == event.Job || s.Kind == event.Cron, Inbox: w.settings.Inbox}
+	p := namesPage{Section: s, Views: s.views(s.Path), CanSkip: s.Kind == event.Cron, Inbox: w.settings.Inbox}
 	var length time.Duration
 	for _, one := range ranges {
 		p.Ranges = append(p.Ranges, option{one.title, address(one.word, by), one.word == last})

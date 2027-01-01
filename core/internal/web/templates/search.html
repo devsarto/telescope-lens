@@ -44,7 +44,7 @@
 <section class="group">
   <h2>{{.Section.Title}}</h2>
   {{if .Days}}{{template "runs" .}}{{end}}
-  {{if .Found.Cut}}<p class="plain">Looked at {{number .Found.Looked}} {{.Section.One}}s, from the newest back to {{exact .Found.Older.Time}}{{if not .Days}}, and none has this{{end}}. <a href="{{.Older}}">Look further back</a></p>
+  {{if .Found.Cut}}<p class="plain">Looked at {{count .Found.Looked .Section.One}}, from the newest back to {{exact .Found.Older.Time}}{{if not .Days}}, and none has this{{end}}. <a href="{{.Older}}">Look further back</a></p>
   {{else if .All}}<p><a href="{{.All}}">All {{.Section.One}}s with this</a></p>{{end}}
 </section>
 {{end}}{{end}}

@@ -45,8 +45,11 @@ final class StartCommand extends Command
 
             return self::FAILURE;
         }
+        if (($problem = $lensd->isRunning() ? null : $lensd->dashboardProblem()) !== null) {
+            $this->warn($problem);
+        }
         if (! $this->option('background')) {
-            if (($address = $lensd->dashboard()) !== null) {
+            if ($problem === null && ($address = $lensd->dashboard()) !== null) {
                 $this->info("The dashboard: {$address}");
             }
 
