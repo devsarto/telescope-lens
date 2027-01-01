@@ -1,7 +1,7 @@
 {{define "content"}}{{with .Data}}
 <div class="title">
   <h1>{{with class .Issue.Class}}<bdi class="whole" dir="ltr"><bdi class="before" dir="ltr">{{.Start}}</bdi><wbr><bdi dir="ltr">{{.End}}</bdi></bdi>{{end}}
-    {{if .Issue.Regressed}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
+    {{if and .Issue.Regressed (eq .Issue.Status "open")}}<span class="mark back" title="It happened again after it was resolved">came back</span>{{end}}
     {{if .Issue.Mixed}}<span class="mark" title="One function had too many different errors. They are counted together here.">various errors</span>{{end}}
   </h1>
   {{if eq .Issue.Status "open"}}<form method="post" action="/issues/{{.Issue.ID}}/resolve"><button>Resolve</button></form>

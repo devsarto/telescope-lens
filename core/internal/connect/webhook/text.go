@@ -26,6 +26,8 @@ func text(n alert.Notice) string {
 		switch {
 		case n.Summary != nil:
 			what = connect.Times(issue) + ": "
+		case issue.Reached:
+			what = connect.Reached(issue, connect.Code(issue.Environment, maxShort)) + ": "
 		case issue.CameBack:
 			what = "Came back: "
 		}
@@ -47,6 +49,9 @@ func line(i alert.Issue) string {
 	}
 	if i.Release != "" {
 		line += ", release " + connect.Code(i.Release, maxShort)
+	}
+	if i.Reached {
+		line += ", " + connect.Known(i)
 	}
 	if i.Link != "" {
 		line += " " + i.Link

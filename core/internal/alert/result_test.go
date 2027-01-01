@@ -193,6 +193,31 @@ func TestWhatIsGivenUpIsCounted(t *testing.T) {
 	}
 }
 
+// A service refuses, and while it does, some of what it refused gets too old.
+func TestWhatIsGivenUpIsCountedOnce(t *testing.T) {
+	x := setUp(t)
+	x.service.answer = func(Notice) error { return errors.New("down") }
+	old := x.now.Add(-giveUpAfter + 90*time.Minute).UnixMilli()
+	x.note(1, 3)
+	if _, err := x.db.Exec("UPDATE state SET value = json_set(value, '$.since', ?) WHERE key LIKE 'alert.outbox.%'", old); err != nil {
+		t.Fatal(err)
+	}
+	x.note(4, 4)
+	x.service.answer = func(Notice) error { return ErrRefused }
+	x.after(0)
+	x.after(time.Hour)
+	x.counts(4, 0, 0)
+	x.after(time.Hour) // the first three are a day old now
+	x.counts(1, 0, 3)
+	for range maxRefusals {
+		x.after(time.Hour)
+	}
+	x.counts(0, 0, 4)
+	if c := x.connections()[0]; c.GivenUp != 4 {
+		t.Errorf("%d given up, want 4", c.GivenUp)
+	}
+}
+
 func TestRepeats(t *testing.T) {
 	for _, test := range []struct {
 		text, secret string

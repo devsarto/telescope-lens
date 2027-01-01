@@ -249,14 +249,15 @@ func storeTally(ctx context.Context, tx *sql.Tx, id string, t tally) error {
 // addToTally leaves a damaged row alone: it must not keep an error from being stored.
 const addToTally = `UPDATE state SET value = json_set(value, '$.back', value->>'back' + ?) WHERE key = ? AND json_valid(value)`
 
-// tallyUp counts what came back for the next summary, whatever the other rules say.
+// tallyUp counts what came back for the next summary, whatever the other rules say. One that came back before, and now
+// reaches another environment, was counted then.
 func tallyUp(ctx context.Context, tx *sql.Tx, c stored, issues []Issue) error {
 	if c.rules.Summary == "" {
 		return nil
 	}
 	back := 0
 	for _, issue := range issues {
-		if issue.CameBack {
+		if issue.CameBack && len(issue.Before) == 0 {
 			back++
 		}
 	}

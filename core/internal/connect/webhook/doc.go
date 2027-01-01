@@ -4,6 +4,10 @@
 //	  "environment": "production", "release": "1.4.2", "came_back": false, "first_seen": "2027-01-31T10:00:00Z",
 //	  "count": 1, "link": "https://lens.example.com/issues/7"}], "more": 37}
 //
+// An issue that is known and happened for the first time in an environment that the connection chose also has
+// "reached": true. first_seen says since when it is known. With "came_back": true too, it was resolved, came back in another
+// environment, and has now reached this one.
+//
 // The daily summary has one more, and its issues are those that came in most often, with their count since then:
 //
 //	"summary": {"since": "2027-01-30T09:00:00+02:00", "new": 3, "came_back": 1, "open": 12}

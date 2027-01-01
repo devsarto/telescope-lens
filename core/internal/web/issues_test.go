@@ -97,6 +97,14 @@ func TestIssues(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.wantTexts("/issues", "various errors")
+
+	// It came back before it was resolved once more, so that is no news any more.
+	s.resolveAll(time.Now())
+	for _, path := range []string{"/issues?status=resolved", "/issues/2"} {
+		if page := s.get(path).text; !strings.Contains(page, "TypeError") || strings.Contains(page, "came back") {
+			t.Errorf("%s: a resolved issue says that it came back\n%s", path, page)
+		}
+	}
 }
 
 func TestPagesWithoutIssues(t *testing.T) {
