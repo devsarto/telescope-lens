@@ -63,8 +63,14 @@ final class InstallCommand extends Command
             return self::FAILURE;
         }
         if (($problem = $lensd->problem()) !== null) {
-            $this->error($problem);
-            $this->sayHowToGetFolder();
+            $owner = $this->otherOwner($lensd);
+            if ($owner !== null) {
+                $this->error("lensd runs here as {$owner}. Run this command as that user:");
+                $this->line("  sudo -u {$owner} php artisan lens:install");
+            } else {
+                $this->error($problem);
+                $this->sayHowToGetFolder();
+            }
             $this->sayWithoutSudo('lens:install');
 
             return self::FAILURE;
@@ -153,6 +159,15 @@ final class InstallCommand extends Command
         }
     }
 
+    /** The user of a lensd that runs, when it is another one. Without its folder that lensd could not start again. */
+    private function otherOwner(Lensd $lensd): ?string
+    {
+        $process = $lensd->process();
+        $user    = $process === null ? null : Processes::rights($process)['user'] ?? null;
+
+        return $user === null || $user === $this->me() ? null : $this->user($user);
+    }
+
     /** On a server that is in use, a page is often recorded before this command runs: the folder is the web server's then. */
     private function sayHowToGetFolder(): void
     {
@@ -162,7 +177,7 @@ final class InstallCommand extends Command
         }
         for ($place = $inbox; ! is_dir($place); $place = dirname($place));
         if (! is_writable($place) && filegroup($place) !== 0) {
-            $this->line('To put it right:');
+            $this->line('If lensd is to run as ' . $this->user(fileowner($place)) . ', run this command as that user. If it is to run as ' . $this->user($this->me()) . ':');
             $this->line('  sudo mkdir -p ' . escapeshellarg($inbox) . ' && ' . $this->share($inbox, filegroup($place)));
         }
     }
@@ -314,7 +329,7 @@ final class InstallCommand extends Command
         $this->newLine();
         $this->line((new Starter($path ?? $base, $this->user($this->me())))->text($way));
         $this->newLine();
-        $this->line('After each deploy run: php artisan lens:install --no-interaction');
+        $this->line('After each deploy run, as ' . $this->user($this->me()) . ': php artisan lens:install --no-interaction');
     }
 
     /** Whether somebody can log in already is in lensd's database: the second line is right in both cases. */

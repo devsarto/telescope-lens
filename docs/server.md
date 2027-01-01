@@ -10,7 +10,7 @@ Your application's database gets no tables.
 **There is no release of 2.0 yet.** So the program has to be built once from the source, and things can still change.
 
 The commands here were run for this guide with PHP 8.5, Laravel 13 and nginx 1.29. What was not run says *(not run)*.
-They were run as one user on a computer without PHP-FPM, so without the `sudo -u www-data` that a server needs. The
+Those with `sudo` were run in a container where one user deploys, another has `sudo`, and `lensd` runs as `www-data`. The
 examples use `/srv/shop` for the application, `www-data` for the user of PHP, and `lens.example.com`. Put yours there.
 
 - [On a laptop](#on-a-laptop)
@@ -100,8 +100,8 @@ ps -eo user,args | grep '[p]hp-fpm: pool'
 ```
 
 ```bash
-cd /srv/shop
-sudo -u www-data php artisan lens:install --no-interaction --from=/tmp/lensd-2.0.0-dev-linux-amd64
+cd /srv/shop &&
+sudo -u www-data php artisan lens:install --no-interaction --from=/tmp/lensd-2.0.0-dev-linux-amd64 &&
 sudo -u www-data php artisan lens:user you@example.com
 ```
 
@@ -232,22 +232,35 @@ No name or certificate yet? An SSH tunnel does for one person: `ssh -L 4880:127.
 
 ### Deploys
 
-Add this to the end of the deploy script, in the folder that is live now, as the user of `lensd`:
+Add this to the end of the deploy script, with the folder that is live now:
 
 ```bash
-php artisan config:cache
-php artisan lens:install --no-interaction
+cd /srv/shop &&
+php artisan config:cache &&
+sudo -u www-data php artisan lens:install --no-interaction
 ```
+
+`lens:install` has to run as the user of `lensd`, whoever deploys. When you deploy as that user, as on most servers of
+Forge, leave `sudo -u www-data` out. Otherwise the user who deploys needs the right to run this one command without a
+password. For a user `deploy` that is this line, with the `\` and the full path of your PHP, added with
+`sudo visudo -f /etc/sudoers.d/lens`:
+
+```
+deploy ALL=(www-data) NOPASSWD: /usr/bin/php artisan lens\:install --no-interaction
+```
+
+Run by the wrong user, `lens:install` changes nothing, ends with an error, and says as whom to run it. When `lensd` does
+not run at that moment, it also prints commands that give the folder to the user who deploys. Do not use those: `lensd`
+could not start again as `www-data`.
 
 `lens:install` restarts `lensd` only when the program or a setting changed: it stops it, and systemd or Supervisor starts
 the new one. What is recorded meanwhile waits in the inbox. A new version of your application alone needs no restart.
-When you deploy as another user it cannot stop `lensd`, and prints the command that can.
 
 **When the package was updated** and brings another `lensd`, `lens:install` needs the file, as the first time. Until
-there is a release it cannot download it: copy the file to the server before the deploy, and add `--from=` to the
-command.
+there is a release it cannot download it: copy the file to the server, and after the deploy run the command once by hand
+with `--from=`.
 
-**Settings.** With `config:cache` Laravel does not read `.env` any more. After a change of a `LENS_` setting run both
+**Settings.** With `config:cache` Laravel does not read `.env` any more. After a change of a `LENS_` setting run the
 commands above, in this order.
 
 **PHP-FPM.** With `opcache.validate_timestamps=0` PHP runs the old code, and the old cached configuration, until PHP-FPM
@@ -283,15 +296,17 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
 `slack`, `mail` and `webhook`. For now this is a command of `lensd` itself; a page in the dashboard comes.
 
 ```bash
-cd /srv/shop/storage/lens
-sudo -u www-data ./lensd connection add -db lens.sqlite slack team
-sudo -u www-data ./lensd connection list -db lens.sqlite
-sudo -u www-data ./lensd connection try -db lens.sqlite sugskpau
-sudo -u www-data ./lensd connection remove -db lens.sqlite sugskpau
+sudo -u www-data /srv/shop/storage/lens/lensd connection add -db /srv/shop/storage/lens/lens.sqlite slack team
+sudo -u www-data /srv/shop/storage/lens/lensd connection list -db /srv/shop/storage/lens/lens.sqlite
+sudo -u www-data /srv/shop/storage/lens/lensd connection try -db /srv/shop/storage/lens/lens.sqlite sugskpau
+sudo -u www-data /srv/shop/storage/lens/lensd connection remove -db /srv/shop/storage/lens/lens.sqlite sugskpau
 ```
 
+The paths are written out because only `www-data` may look into that folder. With releases in folders, write
+`/srv/shop/current/storage/lens` here and below.
+
 `team` is a name you choose. `add` asks for the rest, such as the address of Slack's incoming webhook, and prints the id
-that `try` and `remove` take, here `sugskpau`. `try` sends a made-up issue. `./lensd connection -h` has what each kind
+that `try` and `remove` take, here `sugskpau`. `try` sends a made-up issue. `connection -h` has what each kind
 asks for. *(A webhook was tried for this guide; Slack and a mail server were not.)*
 
 For links in alerts, Lens must know where people open the dashboard. It cannot find that out behind nginx, so set it in
@@ -313,29 +328,32 @@ Two files matter, both in `storage/lens`:
   them.
 
 Do not copy `lens.sqlite` while `lensd` runs: what was stored last is in a second file, and the copy can be broken. This
-makes a good copy while it runs, and needs the package `sqlite3`. The new file must not exist yet:
+makes a good copy while it runs, and needs the package `sqlite3`. The copy has personal data of your visitors, so the
+first line makes a folder that only `www-data` can open. The file of the copy must not exist yet:
 
 ```bash
-cd /srv/shop/storage/lens
-sudo -u www-data sqlite3 lens.sqlite "VACUUM INTO '/var/backups/lens/lens-$(date +%F).sqlite'"
+sudo install -d -o www-data -g www-data -m 700 /var/backups/lens &&
+sudo -u www-data sqlite3 /srv/shop/storage/lens/lens.sqlite "VACUUM INTO '/var/backups/lens/lens-$(date +%F).sqlite'"
 ```
 
-`www-data` must be able to write to that folder. The copy has personal data of your visitors, so keep others out of it:
-`chmod 700`.
-
-To bring it back, stop `lensd` first *(the two lines with systemctl were not run)*:
+To bring it back, `lensd` must not run. Copy all of this at once: after a step that fails, such as a wrong name of the
+copy, nothing more happens *(the two lines with systemctl were not run)*:
 
 ```bash
-sudo systemctl stop lens-shop
-cd /srv/shop/storage/lens
-sudo -u www-data mkdir -p before
-sudo -u www-data sh -c 'mv lens.sqlite* before/'
-sudo install -o www-data -g www-data -m 600 /var/backups/lens/lens-2027-01-31.sqlite lens.sqlite
-sudo install -o www-data -g www-data -m 600 /path/to/lens.sqlite.key lens.sqlite.key
+sudo test -f /var/backups/lens/lens-2027-01-31.sqlite &&
+sudo -u www-data mkdir /srv/shop/storage/lens/before &&
+sudo systemctl stop lens-shop &&
+sudo -u www-data sh -c 'cd /srv/shop/storage/lens && mv lens.sqlite* before/' &&
+sudo install -o www-data -g www-data -m 600 /var/backups/lens/lens-2027-01-31.sqlite /srv/shop/storage/lens/lens.sqlite &&
+sudo install -o www-data -g www-data -m 600 /path/to/lens.sqlite.key /srv/shop/storage/lens/lens.sqlite.key &&
 sudo systemctl start lens-shop
 ```
 
-Delete `before` when all is well. Without the key everything else works, and `connection list` says which connections
+Without alerts there is no key: leave that line out. If the server still had the key, it is now
+`/srv/shop/storage/lens/before/lens.sqlite.key`. When a step failed after `lensd` was stopped, put right what it says, and
+go on from that line.
+
+Delete the folder `before` when all is well. Without the key everything else works, and `connection list` says which connections
 need their secrets again: remove those and add them anew.
 
 Requests, jobs and errors are kept for 48 hours, or as `LENS_KEEP_HOURS` says. Issues and the numbers of each hour stay.
@@ -378,7 +396,9 @@ composer remove laravel/telescope
 ```
 
 The tables `telescope_entries`, `telescope_entries_tags` and `telescope_monitoring` stay in your database until you drop
-them. `config/telescope.php` and the two `LENS_IGNORE_` lines can go too.
+them. Delete the migration that Telescope put in `database/migrations`, its name ends in
+`_create_telescope_entries_table.php`, or each new database gets them again. `config/telescope.php` and the two
+`LENS_IGNORE_` lines can go too.
 
 ## Take it out
 
@@ -388,17 +408,19 @@ To take it out, stop `lensd` before the package goes, or systemd starts a comman
 *(the three lines with systemctl and the file of systemd were not run)*:
 
 ```bash
-sudo systemctl disable --now lens-shop
-sudo rm /etc/systemd/system/lens-shop.service
-sudo systemctl daemon-reload
-cd /srv/shop
-composer remove devsarto/telescope-lens
-composer config --unset repositories.lens
-rm -r packages/lens
-sudo rm -r storage/lens
+sudo systemctl disable --now lens-shop &&
+sudo rm /etc/systemd/system/lens-shop.service &&
+sudo systemctl daemon-reload &&
+cd /srv/shop &&
+composer remove devsarto/telescope-lens &&
+composer config --unset repositories.lens &&
+composer update --lock &&
+rm -r packages/lens &&
+sudo rm -r /srv/shop/storage/lens
 ```
 
-Then delete the `LENS_` lines in `.env`, `config/lens.php` if you made one, the line of the scheduler if you used it,
+`composer update --lock` changes no package: it only writes to `composer.lock` that `composer.json` is another one now.
+Commit both. Then delete the `LENS_` lines in `.env`, `config/lens.php` if you made one, the line of the scheduler if you used it,
 the lines in the deploy script and the site in nginx. Your application's database has nothing of Lens.
 
 ## When something is wrong

@@ -33,7 +33,7 @@ final class Lensd
             return "LENS_WEB_ADDRESS is \"{$web}\". It must be an address and a port, such as 127.0.0.1:4881, or off.";
         }
         $url = (string) ($this->config['web_url'] ?? '');
-        if ($url !== '' && preg_match('~^https?://[\pL\d._:\[\]-]+/?$~Du', $url) !== 1) {
+        if ($url !== '' && preg_match('~^https?://[\pL\d._-]+(:\d+)?/?$~Du', $url) !== 1) {
             return "LENS_WEB_URL is \"{$url}\". It must be like https://lens.example.com, with nothing after the name and the port.";
         }
         if (($problem = (new Inbox($this->config['inbox']))->problem()) !== null) {
@@ -47,7 +47,10 @@ final class Lensd
     /** Without links: a deploy changes where they lead, and later deletes the release they led to. */
     public function inbox(): string
     {
-        return realpath($this->config['inbox']) ?: $this->config['inbox'];
+        $inbox = $this->config['inbox'];
+
+        // A user who may not look into the folder around it can still see where that one is.
+        return realpath($inbox) ?: (realpath(dirname($inbox)) ?: dirname($inbox)) . '/' . basename($inbox);
     }
 
     public function database(): string

@@ -72,6 +72,7 @@ within 'lens:start does not run' 'test -n "$(lensd)"'
 test "$(lensd)" = "$started" || fail 'PHP is still there beside lensd'
 grep -qF "The dashboard: http://$dashboard" "$work/start.log" || fail 'lens:start does not say where the dashboard is'
 only_own_files 'lens:start'
+artisan lens:install --no-interaction && says 'lensd runs, as process' && says "The dashboard, while lensd runs: http://$dashboard" || fail 'its own port counts as taken'
 request 1001 'lens:start became lensd, which has the request'
 
 curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/error"
@@ -137,6 +138,7 @@ echo 'ok    a changed setting restarts it'
 sed -i "s/^LENS_WEB_ADDRESS=.*/LENS_WEB_ADDRESS=127.0.0.1:$((port + 1))/" .env   # the server for the downloads has it
 echo 'LENS_WEB_URL=https://lens.example.com' >> .env
 artisan lens:install --no-interaction && says 'Address already in use' || fail 'the port of the dashboard is taken'
+! (export LENS_WEB_URL=https://host:abc; artisan lens:install --no-interaction) && says 'LENS_WEB_URL is' || fail 'an address that lensd does not take'
 artisan lens:start --background && says 'Address already in use' || fail 'started with a port that is taken'
 artisan lens:install --no-interaction && says 'lensd runs, as process' || fail 'it does not run without its dashboard'
 says 'another program uses that port'

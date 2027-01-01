@@ -166,7 +166,7 @@ final class InstallTest extends TestCase
         $this->installs('')->expectsOutputToContain('must be a full path')->assertFailed()->run();
         $this->artisan('lens:start')->expectsOutputToContain('must be a full path')->assertFailed()->run();
 
-        foreach (['lens.example.com', 'https://example.com/lens', 'https://lens.example.com?a', 'https://me:word@example.com'] as $url) {   // lensd would stop at once
+        foreach (['lens.example.com', 'https://example.com/lens', 'https://lens.example.com?a', 'https://me:word@example.com', 'https://host:abc', 'https://::1', 'https://host:'] as $url) {   // lensd would stop at once
             config(['lens.inbox' => $this->folder . '/lens/inbox', 'lens.web_url' => $url]);
             $this->installs('')->expectsOutputToContain('LENS_WEB_URL')->assertFailed()->run();
         }
