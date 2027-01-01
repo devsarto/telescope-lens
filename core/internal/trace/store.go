@@ -1,12 +1,14 @@
 package trace
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"lensd/internal/db"
@@ -84,9 +86,9 @@ func (t *Trace) readTrace(ctx context.Context, query, trace string, at time.Time
 // selectNewest is read only as far as its reader wants, and has only what a search looks at: the rest of a summary takes
 // five times as long, so selectSummaries has that for what was found.
 const (
-	selectNewest = `SELECT id, time, (? = '' OR data->>'name' = ?) AND (NOT ? OR data->>'outcome' = 'failed') AND coalesce(data->>'ms', 0) >= ?,
+	selectNewest = `SELECT id, time, coalesce(data->>'ms', 0) AS ms, (? = '' OR data->>'name' = ?) AND (NOT ? OR data->>'outcome' = 'failed') AND coalesce(data->>'ms', 0) >= ?,
 			coalesce(data->>'name', ''), coalesce(data->>'path', ''), coalesce(data->>'user', '')
-		FROM events WHERE kind = ? AND (time, id) < (?, ?) ORDER BY time DESC, id DESC LIMIT ?`
+		FROM events WHERE kind = ? AND (time, id) < (?, ?) AND time >= ? ORDER BY time DESC, id DESC LIMIT ?`
 	selectSummaries = `SELECT id, time, message_id,
 			json_object('name', data->>'name', 'path', data->>'path', 'outcome', data->>'outcome', 'status', data->>'status', 'ms', data->>'ms',
 				'user', data->>'user', 'queries', (SELECT sum(value->>'n') FROM json_each(data, '$.queries')), 'errors', json_array_length(data, '$.errors'),
@@ -116,7 +118,7 @@ type Position struct {
 	ID   int64     `json:"-"` // of the row
 }
 
-// Search says which messages Newest looks for. An empty Name is any.
+// Search says which messages Newest and Slowest look for. An empty Name is any.
 type Search struct {
 	Kind   event.Kind
 	Name   string
@@ -124,11 +126,12 @@ type Search struct {
 	FromMs float64  // took this long or longer
 	Words  db.Words // in its name, its path or its user
 	After  Position
+	Since  time.Time // the zero time is all there is
 	Limit  int
 	Within time.Duration
 }
 
-// Found is what Newest found.
+// Found is what Newest or Slowest found.
 type Found struct {
 	List   []Summary
 	Older  Position // where to go on; empty when there is nothing older
@@ -138,22 +141,54 @@ type Found struct {
 
 // Newest returns messages of one kind, the one that began last first. Nothing but the time has an index, so for a search
 // that finds little it would read everything there is: it stops after maxLooked messages or some time.
-func (t *Trace) Newest(ctx context.Context, s Search) (f Found, err error) {
+func (t *Trace) Newest(ctx context.Context, s Search) (Found, error) {
+	found, err := t.look(ctx, s, s.Limit)
+	if err != nil {
+		return Found{}, err
+	}
+	return t.found(ctx, found)
+}
+
+// Slowest returns those that took the longest, the slowest first. It compares the newest ones, as far as Newest would look
+// for one that is not there: when it was Cut, an older one can have taken longer.
+func (t *Trace) Slowest(ctx context.Context, s Search) (Found, error) {
+	found, err := t.look(ctx, s, t.maxLooked+1) // more than it looks at, so nothing else ends it
+	if err != nil {
+		return Found{}, err
+	}
+	slices.SortStableFunc(found.List, func(a, b match) int { return cmp.Compare(b.ms, a.ms) })
+	found.List = found.List[:min(s.Limit, len(found.List))]
+	f, err := t.found(ctx, found)
+	slices.SortStableFunc(f.List, func(a, b Summary) int { return cmp.Compare(b.Ms, a.Ms) })
+	return f, err
+}
+
+// match is a message that a search found, before the rest of it is read.
+type match struct {
+	Position
+	ms float64
+}
+
+func (t *Trace) look(ctx context.Context, s Search, most int) (db.Looked[match], error) {
 	before, id := s.After.Time.UnixMilli(), s.After.ID
 	if s.After == (Position{}) {
 		before, id = math.MaxInt64, math.MaxInt64
 	}
-	found, err := db.Look(ctx, t.db, db.Stop{Found: s.Limit, Looked: t.maxLooked, Looking: s.Within}, func(rows *sql.Rows) (p Position, matches bool, err error) {
+	found, err := db.Look(ctx, t.db, db.Stop{Found: most, Looked: t.maxLooked, Looking: s.Within}, func(rows *sql.Rows) (m match, matches bool, err error) {
 		var at int64
 		var name, path, user string
-		err = rows.Scan(&p.ID, &at, &matches, &name, &path, &user)
-		p.Time = time.UnixMilli(at)
-		return p, matches && s.Words.In(name, path, user), err
-	}, selectNewest, s.Name, s.Name, s.Failed, s.FromMs, string(s.Kind), before, id)
+		err = rows.Scan(&m.ID, &at, &m.ms, &matches, &name, &path, &user)
+		m.Time = time.UnixMilli(at)
+		return m, matches && s.Words.In(name, path, user), err
+	}, selectNewest, s.Name, s.Name, s.Failed, s.FromMs, string(s.Kind), before, id, s.Since.UnixMilli())
 	if err != nil {
-		return f, fmt.Errorf("read the newest of %s: %w", s.Kind, err)
+		return found, fmt.Errorf("look through the newest of %s: %w", s.Kind, err)
 	}
-	f = Found{Older: found.Older, Looked: found.Looked, Cut: found.Cut}
+	return found, nil
+}
+
+func (t *Trace) found(ctx context.Context, found db.Looked[match]) (f Found, err error) {
+	f = Found{Older: found.Older.Position, Looked: found.Looked, Cut: found.Cut}
 	if len(found.List) > 0 {
 		f.List, err = t.summaries(ctx, found.List)
 	}
@@ -161,7 +196,7 @@ func (t *Trace) Newest(ctx context.Context, s Search) (f Found, err error) {
 }
 
 // summaries leaves out a message that was deleted in this moment.
-func (t *Trace) summaries(ctx context.Context, of []Position) ([]Summary, error) {
+func (t *Trace) summaries(ctx context.Context, of []match) ([]Summary, error) {
 	ids := make([]int64, len(of))
 	for i, one := range of {
 		ids[i] = one.ID

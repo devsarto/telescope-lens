@@ -192,7 +192,18 @@ final class Lensd
      */
     public function run(): int
     {
-        $command = $this->command();
+        return $this->become($this->command());
+    }
+
+    /** The same for an assistant, which speaks with it over standard input and output. */
+    public function answerAssistant(bool $mayResolve): int
+    {
+        return $this->become([$this->program(), 'mcp', '-db', $this->database(), ...$mayResolve ? ['-allow-resolve'] : []]);
+    }
+
+    /** @param list<string> $command */
+    private function become(array $command): int
+    {
         chdir('/');   // not in a release that a later deploy deletes
         if (function_exists('pcntl_exec')) {
             pcntl_exec($command[0], array_slice($command, 1), []);

@@ -39,6 +39,7 @@ use Lens\Laravel\Browser\Script;
 use Lens\Laravel\Browser\Settings;
 use Lens\Laravel\Console\BrowserCommand;
 use Lens\Laravel\Console\InstallCommand;
+use Lens\Laravel\Console\McpCommand;
 use Lens\Laravel\Console\StartCommand;
 use Lens\Laravel\Console\UserCommand;
 use Throwable;
@@ -79,7 +80,7 @@ final class LensServiceProvider extends ServiceProvider
             Recorder::safely(Script::routes(...));
         }
         if ($this->app->runningInConsole()) {
-            $this->commands([BrowserCommand::class, InstallCommand::class, StartCommand::class, UserCommand::class]);
+            $this->commands([BrowserCommand::class, InstallCommand::class, McpCommand::class, StartCommand::class, UserCommand::class]);
             $this->publishes([self::CONFIG => $this->app->configPath('lens.php')], 'lens-config');
         }
     }

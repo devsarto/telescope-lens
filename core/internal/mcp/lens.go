@@ -1,0 +1,163 @@
+package mcp
+
+import (
+	"context"
+	"time"
+
+	"lensd/internal/event"
+)
+
+// Lens answers what the tools ask. Each function reads the database as it is at that moment.
+type Lens struct {
+	Issues func(context.Context, IssueSearch) (Found[Issue], error)
+	// Issue takes the id of one of its errors too, or 0 for the newest.
+	Issue  func(ctx context.Context, id, failure int64) (IssueDetail, error)
+	Runs   func(context.Context, RunSearch) (FoundRuns, error)
+	Run    func(ctx context.Context, id string) (RunDetail, error)
+	Costs  func(context.Context, CostSearch) (Costs, error)
+	Search func(ctx context.Context, text string) (SearchResult, error)
+	// SetStatus is nil when nothing may be changed.
+	SetStatus func(ctx context.Context, issue int64, resolved bool) error
+	// Last is when the newest message began, or the zero time. It is asked when there is nothing to show.
+	Last func(context.Context) (time.Time, error)
+}
+
+// Problem is an error that the assistant can do something about, in the words of Lens. It must not have recorded text.
+type Problem string
+
+func (p Problem) Error() string { return string(p) }
+
+// Position is a place in a list that is sorted by time. The empty one is before the newest.
+type Position struct {
+	Time time.Time
+	ID   int64
+}
+
+// Found is a part of a list, the newest first.
+type Found[T any] struct {
+	List   []T
+	Older  Position // where to go on; empty when there is nothing older
+	Looked int64
+	Cut    bool // it stopped looking before the list was full
+}
+
+type IssueSearch struct {
+	Status      string // open or resolved; empty is both
+	Environment string
+	Text        string
+	Since       time.Time
+	New         bool // it never happened before Since
+	Before      Position
+	Limit       int
+}
+
+type Issue struct {
+	ID                  int64
+	Class, Message      string
+	Place               string // file:line
+	Mixed               bool   // various errors, what one function had over its limit
+	Resolved            bool
+	CameBack            bool
+	Count               int64
+	FirstSeen, LastSeen time.Time
+}
+
+// Failure is one time an issue happened.
+type Failure struct {
+	ID, IssueID int64
+	// In is what came with it. Its ID is that of the whole request, job or other work, and its Errors begin with this one.
+	In event.Event
+}
+
+type IssueDetail struct {
+	Issue  Issue
+	Kept   int       // how many failures are kept
+	Newest []Failure // some of these, without queries and timeline
+	Number int       // the place of This among the kept ones; the newest is 1, and 0 says that none is kept
+	This   Failure
+	Work   *event.Event // what it happened in; nil when it came on its own, or that is deleted
+	Same   SameTrace
+}
+
+// SameTrace is what else one action caused.
+type SameTrace struct {
+	Failures []Failure
+	Runs     []Run
+	More     bool // there can be more than these
+}
+
+// Run is one line about a request, job, command or cron run.
+type Run struct {
+	Kind           event.Kind
+	ID             string
+	Row            int64 // with Time its Position in a list
+	Time           time.Time
+	Name, Path     string
+	User           string
+	Outcome        event.Outcome
+	Status         int
+	Ms             float64
+	Queries        int64
+	Errors         int
+	DetailsDropped bool // there can have been more of these two
+}
+
+type RunSearch struct {
+	Kind        event.Kind
+	Name, Text  string
+	Failed      bool
+	FromMs      float64
+	Since       time.Time
+	Before      Position
+	SlowestOnly bool // the slowest first, of those it can look at
+	Limit       int
+}
+
+type FoundRuns struct {
+	Found[Run]
+	// HintFrom and HintTo are a time that has one, when it was Cut and found none. They are zero when nobody knows.
+	HintFrom, HintTo time.Time
+}
+
+type RunDetail struct {
+	Event  event.Event
+	Errors []Failure // all of it, each with the ones that led to it; IssueID is 0 when it has no issue, ID when it is not kept
+	Same   SameTrace
+}
+
+type CostSearch struct {
+	Kind  string // a kind of work, or Statements
+	Order string // total, count, failed or slowest
+	Since time.Time
+	Limit int
+}
+
+// Statements is the kind for the statements of the database.
+const Statements = "statement"
+
+type Cost struct {
+	Kind           string
+	Name           string
+	Others         bool // all names that came after the limit of an hour
+	Count, Failed  int64
+	TotalMs, MaxMs float64
+}
+
+type Costs struct {
+	List          []Cost
+	All           int
+	Count, Failed int64
+	From          time.Time // where the numbers really begin
+	HasOthers     bool
+}
+
+type SearchResult struct {
+	// For an id:
+	IsID bool
+	Same SameTrace
+	// For a text:
+	Issues Found[Issue]
+	Names  []Cost
+	Runs   []Run
+	Cut    bool // some of it was not looked at
+}
