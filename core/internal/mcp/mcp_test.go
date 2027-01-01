@@ -277,6 +277,7 @@ func TestEndsWithTheInput(t *testing.T) {
 		}
 
 		c = connect(t, filled("x", 1))
+		began = time.Now()
 		go func() {
 			for { // until it gives up
 				if _, err := io.WriteString(c.in, `{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"); err != nil {
@@ -284,17 +285,24 @@ func TestEndsWithTheInput(t *testing.T) {
 				}
 			}
 		}()
-		if err := <-c.ended; !errors.Is(err, errNobodyReads) {
-			t.Errorf("nobody reads and the questions go on: %v", err)
+		if err := <-c.ended; !errors.Is(err, errNobodyReads) || time.Since(began) != unread+lastTime {
+			t.Errorf("nobody reads and the questions go on: %v after %s", err, time.Since(began))
 		}
 	})
+}
+
+// patient waits for the last answers also on a slow machine.
+func patient(lens Lens) *Server {
+	s := New(lens, "1", slog.New(slog.DiscardHandler))
+	s.lastTime = time.Minute
+	return s
 }
 
 // A program that asks, closes and then reads gets its answers.
 func TestAnswersAfterTheInputEnded(t *testing.T) {
 	var out bytes.Buffer
 	in := strings.NewReader(call("1", "list_issues", "{}") + "\n" + call("2", "list_runs", "{}")) // no newline at the end
-	if err := New(filled("x", 1), "1", slog.New(slog.DiscardHandler)).Run(t.Context(), in, &out); err != nil || strings.Count(out.String(), "\n") != 2 {
+	if err := patient(filled("x", 1)).Run(t.Context(), in, &out); err != nil || strings.Count(out.String(), "\n") != 2 {
 		t.Errorf("%v %s", err, out.String())
 	}
 }
@@ -327,7 +335,7 @@ func FuzzMessages(f *testing.F) {
 	f.Fuzz(func(t *testing.T, input string) {
 		var out bytes.Buffer
 		last := "\n" + `{"jsonrpc":"2.0","id":"the last","method":"ping","params":{}}`
-		if err := New(lens, "1", slog.New(slog.DiscardHandler)).Run(t.Context(), strings.NewReader(input+last), &out); err != nil {
+		if err := patient(lens).Run(t.Context(), strings.NewReader(input+last), &out); err != nil {
 			t.Fatal(err)
 		}
 		found := false

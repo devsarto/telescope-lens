@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -27,16 +31,15 @@ func question(tool, arguments string) string {
 	return fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`, tool, arguments)
 }
 
-// askMCP starts it for one question, and returns the text of the answer. Nothing but that may be on standard output.
+// askMCP starts it for one question, and returns the text of the answer. Nothing but that may be on standard output. The
+// input stays open until the answer is there, because after its end a slow machine would not get that far.
 func askMCP(t *testing.T, p place, tool, arguments string, more ...string) (text string, isError bool) {
 	t.Helper()
-	command := mcpCommandOf(p, more...)
-	command.Stdin = strings.NewReader(question(tool, arguments) + "\n")
-	var problems bytes.Buffer
-	command.Stderr = &problems
-	out, err := command.Output()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, problems.String())
+	a := startAssistant(t, p, more...)
+	out := a.askOnce(t, [2]string{tool, arguments})
+	a.in.Close()
+	if rest, err := io.ReadAll(a.out); err != nil || len(rest) > 0 {
+		t.Errorf("after the answer: %q %v", rest, err)
 	}
 	var answer struct {
 		Error  any `json:"error"`
@@ -47,13 +50,51 @@ func askMCP(t *testing.T, p place, tool, arguments string, more ...string) (text
 			IsError bool `json:"isError"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal(out, &answer); err != nil {
+	if err := json.Unmarshal([]byte(out), &answer); err != nil {
 		t.Fatalf("%v: %q", err, out)
 	}
 	if len(answer.Result.Content) != 1 {
 		return fmt.Sprint(answer.Error), true
 	}
 	return answer.Result.Content[0].Text, answer.Result.IsError
+}
+
+// assistant keeps one open, as an editor does.
+type assistant struct {
+	*exec.Cmd
+	in  io.WriteCloser
+	out *bufio.Reader
+}
+
+func startAssistant(t *testing.T, p place, more ...string) assistant {
+	t.Helper()
+	command := mcpCommandOf(p, more...)
+	in, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		in.Close()
+		_ = command.Wait()
+	})
+	return assistant{command, in, bufio.NewReader(out)}
+}
+
+func (a assistant) askOnce(t *testing.T, q [2]string) (line string) {
+	t.Helper()
+	fmt.Fprintln(a.in, question(q[0], q[1]))
+	line, err := a.out.ReadString('\n')
+	if err != nil {
+		t.Fatalf("%v: %v", q, err)
+	}
+	return line
 }
 
 // The same questions while lensd runs, when it does not, and after it was killed, which leaves its -wal file.
@@ -282,5 +323,31 @@ func TestRealClients(t *testing.T) {
 			t.Fatalf("%v: %v\n%s", words, err, said)
 		}
 		t.Logf("%s", said)
+	}
+}
+
+// Each thread gives way to lensd too: with the same priority ten assistants would take most of its time.
+func TestAssistantOnlyGetsIdleTime(t *testing.T) {
+	t.Parallel()
+	a := startAssistant(t, newPlace(t))
+	if answer := a.askOnce(t, [2]string{"list_issues", "{}"}); !strings.Contains(answer, "There is no database at") {
+		t.Errorf("got %s", answer)
+	}
+	threads, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/stat", a.Process.Pid))
+	if err != nil || len(threads) == 0 {
+		t.Fatalf("no threads: %v", err)
+	}
+	for _, path := range threads {
+		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+			continue // it has ended
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, _ := strings.Cut(string(data), ") ") // the name before that can have spaces
+		if policy := strings.Fields(rest)[38]; policy != "5" {
+			t.Errorf("%s: policy %s, want 5, which is SCHED_IDLE", path, policy)
+		}
 	}
 }

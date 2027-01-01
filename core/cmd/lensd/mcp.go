@@ -53,7 +53,7 @@ func mcpCommand(words []string, in *os.File, out io.Writer) error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := giveWay(64 << 20); err != nil {
+	if err := giveWayToLensd(64 << 20); err != nil {
 		log.Warn("cannot set the lowest priority", "error", err)
 	}
 	return mcp.New(reading{path}.lens(*mayChange), version, log).Run(context.Background(), in, out)

@@ -41,6 +41,7 @@ What works today, on Laravel 11, 12 and 13:
 - A button that creates a task in Jira or ClickUp for an issue.
 - Errors from browsers, linked to the Laravel request they belong to: [one setting, one line in a page, and one block for
   nginx](docs/browser.md).
+- An AI assistant in your editor can ask what is broken, slow or failed, over MCP: [one line](docs/mcp.md).
 
 What does not yet:
 

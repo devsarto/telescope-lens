@@ -107,6 +107,13 @@ func everyQuestion() map[string][2]string {
 
 var marked = regexp.MustCompile(`«[^«»]*»…?`)
 
+var askedAt = regexp.MustCompile(`^Lens, [-0-9 :]+ UTC`)
+
+// outside is an answer without what was recorded, and without when it was asked.
+func outside(answer string) string {
+	return askedAt.ReplaceAllString(marked.ReplaceAllString(answer, "«»"), "Lens, now")
+}
+
 // Nothing that was recorded gets out of its marks: without what is between them, an answer is the same for every text.
 func TestHostileTextStaysInItsMarks(t *testing.T) {
 	good := connect(t, filled("fine", 2))
@@ -120,8 +127,13 @@ func TestHostileTextStaysInItsMarks(t *testing.T) {
 			if !strings.Contains(want, "«fine") && !strings.Contains(want, "fine»") {
 				t.Errorf("%s has nothing recorded:\n%s", name, want)
 			}
-			if got, want := marked.ReplaceAllString(answer, "«»"), marked.ReplaceAllString(want, "«»"); got != want {
+			if got, want := outside(answer), outside(want); got != want {
 				t.Errorf("%q, %s: got\n%s\nwant\n%s", hostile, name, got, want)
+			}
+			for _, text := range marked.FindAllString(answer, -1) {
+				if strings.Contains(text, "\n") {
+					t.Errorf("%q, %s: a recorded text has more than one line: %q", hostile, name, text)
+				}
 			}
 			if at := strings.IndexFunc(answer, isHidden); at >= 0 {
 				t.Errorf("%q, %s: there is a hidden character in %q", hostile, name, answer[at:])

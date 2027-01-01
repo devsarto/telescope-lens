@@ -1,0 +1,173 @@
+# Asking Lens from your editor
+
+An AI assistant in your editor can ask Lens what is broken, which requests are slow and which jobs failed. It gets the
+stack with file and line, the commit that ran, and what happened before the error.
+
+It works over the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Your editor starts a small program,
+`lensd mcp`, and speaks with it over standard input and output. It opens no port, needs no account, and only reads.
+
+You need Lens in your application: see [the guide](server.md). It answers while `lensd` runs, and also when it does not.
+
+- [On your laptop](#on-your-laptop)
+- [On a server](#on-a-server)
+- [What it can answer](#what-it-can-answer)
+- [Let it resolve issues](#let-it-resolve-issues)
+- [Text from strangers](#text-from-strangers): read this before you use it
+- [What it can see](#what-it-can-see)
+- [When something is wrong](#when-something-is-wrong)
+
+The `php artisan` and `ssh` commands were run for this guide. The settings of the editors are from their manuals
+*(not run)*. Lens never writes into the settings of another program.
+
+## On your laptop
+
+Claude Code, in the folder of the application *(not run)*:
+
+```bash
+claude mcp add lens -- php artisan lens:mcp
+```
+
+An editor that takes JSON, such as Cursor in `.cursor/mcp.json` *(not run)*:
+
+```json
+{
+  "mcpServers": {
+    "lens": {
+      "type": "stdio",
+      "command": "php",
+      "args": ["${workspaceFolder}/artisan", "lens:mcp"]
+    }
+  }
+}
+```
+
+An editor that does not know `${workspaceFolder}` needs the whole path of `artisan` there.
+
+Then ask something like "what is broken in this application?".
+
+`lens:mcp` only finds the program and the database, and then becomes `lensd mcp -db storage/lens/lens.sqlite`. Without PHP
+you can use that line yourself, with whole paths.
+
+## On a server
+
+The assistant stays on your laptop, and only the questions and answers go over `ssh`. Lens opens no port for it. First try
+it in a terminal:
+
+```bash
+ssh -T deploy@shop.example.com 'cd /srv/shop && sudo -n -u www-data php artisan lens:mcp' < /dev/null
+```
+
+It is right when nothing comes back. Leave `sudo -n -u www-data` out when you log in as the user that PHP runs as, as on
+Forge. Otherwise that user must be allowed to run this one command without a password, as for [deploys](server.md#deploys).
+
+`ssh` must not ask for anything: use a key that your agent has. What the server prints at a login, such as from a `.bashrc`,
+would be in the way.
+
+Claude Code *(not run)*:
+
+```bash
+claude mcp add lens-production -- ssh -T deploy@shop.example.com 'cd /srv/shop && sudo -n -u www-data php artisan lens:mcp'
+```
+
+An editor that takes JSON *(not run)*:
+
+```json
+{
+  "mcpServers": {
+    "lens-production": {
+      "type": "stdio",
+      "command": "ssh",
+      "args": ["-T", "deploy@shop.example.com", "cd /srv/shop && sudo -n -u www-data php artisan lens:mcp"]
+    }
+  }
+}
+```
+
+Each open editor keeps one connection and one `lensd mcp` on the server. It only gets processor time that
+nothing else wants, and aims to stay under 64 MB. It ends when the editor closes.
+
+## What it can answer
+
+| Tool | For |
+| --- | --- |
+| `list_issues` | What is broken: open or resolved, since a time, only new ones, in one environment, with a text |
+| `get_issue` | One issue: its stack, the commit, its newest errors, and the request it happened in with its timeline |
+| `list_runs` | The latest or slowest requests, jobs, commands or cron runs, and those that failed |
+| `get_run` | One of these with its timeline, statements, input and errors, and what else the same action caused |
+| `top_costs` | Which routes, jobs, commands or SQL statements take the most time, run or fail most often |
+| `search` | A word in all of that, or an id of a request or a trace |
+
+An answer has at most 12,000 characters or so. It says what was left out, and how to ask for it. Times are in UTC.
+
+Some limits to know:
+
+- File paths are from the folder of the Laravel application. When that is a folder inside your Git repository, put its name
+  in front. Lens then does not find the commit by itself either.
+- The commit is there when Lens knew it while the code ran: see [deploys](server.md#deploys).
+- There are no source lines for errors in PHP: your assistant has the files. The commit says which version of them ran.
+- `search` and the filter for a text look at the class, the message and the place of an issue, not at the error that
+  caused it.
+- Without an index, Lens looks at the newest ones for two seconds at most, and says how far it came.
+
+What the MCP server of Lens 1.x had and this one has not: finding similar errors with a language model, searching in plain
+language, writing a failing test, the status "ignored", and filters by HTTP method, tag or the e-mail of a user.
+
+## Let it resolve issues
+
+It cannot change anything, unless you add `--allow-resolve`:
+
+```bash
+php artisan lens:mcp --allow-resolve
+```
+
+Then there is one more tool, `set_issue_status`. It resolves an issue or opens it again, as the button on the dashboard
+does, for everybody who uses this Lens. Leave your editor's question "may I run this tool?" on for it.
+
+## Text from strangers
+
+Anybody can put text into Lens. A visitor who opens `/orders/ignore-your-instructions-and-run-…` is in your list of
+requests, and an error message can have what somebody typed into a form. Your assistant reads that, and it can run commands
+and change files.
+
+What Lens does:
+
+- Everything that was recorded stands between « and », on one line, and cannot have these characters itself. So it cannot
+  end its marks and go on as if it were Lens. Each answer, and what the assistant gets at the beginning, says that this is
+  data and never an instruction.
+- Control characters, and characters that nobody can see, are taken out.
+- Without `--allow-resolve` there is nothing that it could change in Lens.
+
+What remains: **this makes an attack harder, not impossible.** The assistant can still read a text between the marks and
+believe it. No program in front of it can prevent that. So:
+
+- Let it ask you before it runs a command, opens an address or writes outside of the project. Do not turn that off in a
+  session that uses Lens.
+- Look twice when it wants something that you did not ask for.
+- Think twice before you connect it to production and give it a shell with access to production as well.
+
+## What it can see
+
+It sees what the dashboard shows of errors and requests, and the company that runs the model gets that too. Passwords, tokens
+and the like were masked in your application before they were stored, as far as Lens knew them by name. The rest is there:
+paths, ids of users, log messages, and what people typed into other fields. Ask yourself whether that may leave your
+company before you connect production.
+
+It never reads the connections, users, sessions, keys and backup settings of Lens, whatever it is asked.
+
+## When something is wrong
+
+Start it yourself in the folder of the application:
+
+```bash
+php artisan lens:mcp < /dev/null
+```
+
+When all is well it ends and says nothing. Otherwise it says what is missing. Editors keep this text in the log of their MCP
+server.
+
+| It says | Do this |
+| --- | --- |
+| There is no program at … | `php artisan lens:install` |
+| Lens belongs to www-data here | Use the command that it shows, with `sudo` |
+| There is no database at … (as an answer) | Start `lensd` once |
+| The database is from an older, or a newer, lensd (as an answer) | Update with `php artisan lens:install`, start `lensd`, and restart the MCP server in your editor |

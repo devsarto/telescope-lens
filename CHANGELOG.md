@@ -26,6 +26,9 @@
   error. [The guide](docs/browser.md).
 - `lensd maps` takes the source maps of a build, and errors from browsers then show the real file, line and function, and
   stay one issue over several builds.
+- `php artisan lens:mcp` answers an AI assistant in an editor over the Model Context Protocol: issues with their stack and
+  commit, single requests and jobs with their timeline, and what costs most. It opens no port and only reads, unless it is
+  started with `--allow-resolve`. [The guide](docs/mcp.md).
 - [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed
