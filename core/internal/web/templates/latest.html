@@ -6,19 +6,10 @@
 <div class="filters">
   <nav class="switch" aria-label="Which {{.Section.One}}s">{{template "options" .Filters}}</nav>
   {{if .Name}}<p>{{.Section.Name}}: <bdi class="code" dir="ltr">{{.Name}}</bdi> <a href="{{.AnyName}}">Show all</a></p>{{end}}
+  {{if .Text}}<p>With: <bdi>{{.Text}}</bdi> <a href="{{.AnyText}}">Show all</a></p>{{end}}
 </div>
 {{if .Days}}
-<div class="runs{{if ne .Section.Kind "request"}} without-path{{end}}">
-  <div class="columns" aria-hidden="true"><span>Began</span><span>{{.Section.Name}}</span><span class="path">Path</span><span>Result</span><span>Took</span><span>Queries</span><span>User</span></div>
-  {{range .Days}}
-  <section>
-    <h2>{{.Title}}</h2>
-    <ul>
-      {{range .Rows}}<li>{{template "run" .}}</li>{{end}}
-    </ul>
-  </section>
-  {{end}}
-</div>
+{{template "runs" .}}
 {{else if not .Found.Cut}}
 <div class="empty">
   {{if .Oldest.IsZero}}
@@ -48,13 +39,3 @@
 {{end}}
 {{if not .Oldest.IsZero}}<p class="plain kept">The oldest {{.Section.One}} that is kept began <time datetime="{{iso .Oldest}}">{{exact .Oldest}}</time>. They are deleted after 48 hours when nothing else is set, and sooner when the database is at its limit. The numbers of each hour stay.</p>{{end}}
 {{end}}{{end}}
-
-{{define "run"}}<a class="run" href="{{.Address}}">
-    <time datetime="{{iso .Time}}" title="{{exact .Time}}">{{clock .Time}}</time>
-    <bdi class="name" dir="ltr">{{.Name}}</bdi>
-    <bdi class="path{{if .InName}} in-name{{end}}" dir="ltr">{{.Path}}</bdi>
-    <span class="result{{if .Failed}} wrong{{else if .Refused}} loud{{end}}">{{.Result}}{{if and .Errors (not .Failed)}} <span class="mark" title="It reported an error, and did not fail">error</span>{{end}}</span>
-    <span class="took{{if .Slow}} loud{{end}}">{{took .Ms}}</span>
-    <span class="count">{{if and .DetailsDropped (not .Queries)}}<span title="The message was too large to keep them">?</span>{{else}}{{number .Queries}}{{if .DetailsDropped}}<span title="There can have been more: the message was too large to keep all">+</span>{{end}}{{end}}<span class="label"> {{if eq .Queries 1}}query{{else}}queries{{end}}</span></span>
-    <span class="user">{{if .User}}<span class="label">user </span><bdi>{{.User}}</bdi>{{end}}</span>
-</a>{{end}}

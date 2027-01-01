@@ -77,6 +77,7 @@ func newSite(t *testing.T) *site {
 	log := &output{}
 	w := New(Settings{Inbox: "/srv/shop/inbox", AddUser: "lensd user -db /srv/lens.sqlite you@example.com"},
 		reader, store, slog.New(slog.NewTextHandler(log, nil)))
+	w.latestTime, w.searchTime, w.idTime = time.Minute, time.Minute, time.Minute // a slow machine must not change what a page has
 	return &site{Web: w, t: t, log: log, store: store, routes: w.routes()}
 }
 

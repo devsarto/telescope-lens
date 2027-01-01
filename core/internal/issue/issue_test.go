@@ -616,6 +616,9 @@ func TestQueriesUseAnIndex(t *testing.T) {
 	for query, want := range map[string]string{
 		selectIssue:  "SEARCH issues USING INTEGER PRIMARY KEY (rowid=?)",
 		selectIssues: "SEARCH issues USING INDEX issues_status (status=? AND last_seen<?)",
+		// In the order of the index, so it can stop at any row.
+		selectBoth:      "MERGE (UNION ALL)\nLEFT\nSEARCH issues USING INDEX issues_status (status=? AND last_seen<?)\nRIGHT\nSEARCH issues USING INDEX issues_status (status=? AND last_seen<?)",
+		selectByMessage: "SEARCH events USING INDEX events_message (message_id=?)",
 		selectRoom: "SCAN CONSTANT ROW\nSCALAR SUBQUERY 1\nSEARCH issues USING COVERING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
 			"SCALAR SUBQUERY 2\nSEARCH issues USING COVERING INDEX issues_spot (spot=?)",
 		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",
