@@ -5,8 +5,8 @@
 </div>
 {{if .None}}
 <div class="empty">
-  <h2>No {{.Section.One}}s yet</h2>
-  <p>Lens counts each {{.Section.One}} by its name, and keeps the numbers after the {{.Section.One}} itself is deleted.</p>
+  <h2>No {{.Section.One}} was counted yet</h2>
+  <p>Lens counts each {{.Section.One}} by its name, and keeps the numbers after the {{.Section.One}} itself is deleted.{{if .CanSkip}} One that was due and did not run is not counted: <a href="{{(index .Views 1).Address}}">Latest</a> has those.{{end}}</p>
   {{template "connect" .Inbox}}
 </div>
 {{else}}
@@ -16,6 +16,7 @@
 </div>
 <p class="plain">{{number .Names.Count}} {{.Section.One}}{{if ne .Names.Count 1}}s{{end}}{{if .Names.Failed}}, {{number .Names.Failed}} failed{{end}}, since <time datetime="{{iso .Names.From}}">{{exact .Names.From}}</time>.
   {{if .Names.Day}}Of days more than 30 days ago only a whole day (UTC) is kept, so this has all of the first one.{{else}}Numbers are kept for each hour, so this begins with a full one.{{end}}
+  {{if .CanSkip}}One that was due and did not run is not counted.{{else if eq .Section.Kind "request"}}A request fails when its status is 500 or more.{{end}}
   {{if not .Begins.IsZero}}The first number there is came in the hour from <time datetime="{{iso .Begins}}">{{exact .Begins}}</time>.{{end}}</p>
 {{if .Rows}}
 <table class="data by-name">

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"time"
 
+	"lensd/internal/event"
 	"lensd/internal/metric"
 )
 
@@ -20,9 +21,10 @@ type namesPage struct {
 	Names   metric.Names
 	Rows    []nameRow
 	// Begins is when the first numbers are from, when that is later than the range. It is the zero time otherwise.
-	Begins time.Time
-	None   bool // there never was one
-	Inbox  string
+	Begins  time.Time
+	None    bool // there never was one
+	CanSkip bool // one can be due and not run
+	Inbox   string
 }
 
 type nameRow struct {
@@ -51,7 +53,7 @@ func (w *Web) listNames(r *http.Request, s section) (view, error) {
 		by = "total"
 	}
 	address := func(last, by string) string { return s.Path + "?" + url.Values{"last": {last}, "by": {by}}.Encode() }
-	p := namesPage{Section: s, Views: s.views(s.Path), Inbox: w.settings.Inbox}
+	p := namesPage{Section: s, Views: s.views(s.Path), CanSkip: s.Kind == event.Job || s.Kind == event.Cron, Inbox: w.settings.Inbox}
 	var length time.Duration
 	for _, one := range ranges {
 		p.Ranges = append(p.Ranges, option{one.title, address(one.word, by), one.word == last})

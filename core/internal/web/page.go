@@ -183,7 +183,7 @@ func (w *Web) show(rw http.ResponseWriter, status int, who visitor, v view) {
 func (w *Web) fail(rw http.ResponseWriter, who visitor, err error) {
 	if errors.Is(err, trace.ErrNotFound) {
 		w.show(rw, http.StatusNotFound, who, view{Template: "error.html", Title: "Not here any more",
-			Data: "Requests, jobs, commands and cron runs are deleted because of their age, or to keep the database small. Their errors, and the numbers of each hour, stay longer."})
+			Data: "Requests, jobs, commands and cron runs are deleted because of their age, or to keep the database small. Their issues and the numbers of each hour stay."})
 		return
 	}
 	if errors.Is(err, errNoPage) || errors.Is(err, issue.ErrNotFound) {

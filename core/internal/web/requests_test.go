@@ -82,7 +82,7 @@ func TestRoutes(t *testing.T) {
 
 func TestWhatTheNumbersCoverIsSaid(t *testing.T) {
 	s := loggedIn(t)
-	s.wantWords("/requests", "No requests yet", "/srv/shop/inbox")
+	s.wantWords("/requests", "No request was counted yet", "/srv/shop/inbox")
 	s.work("old", event.Request, "GET /old", 29*24*time.Hour, nil)
 	s.wantWords("/requests", "0 requests, since", "None in this time")
 	s.wantWords("/requests?last=month", "1 request, since", "GET /old")
@@ -259,7 +259,7 @@ func TestEveryKindHasItsPages(t *testing.T) {
 	s.wantWords("/jobs/latest", `App\Jobs\SendMail failed 3 s`)
 	s.wantWords("/jobs/job", "Result failed", "About this job", "Latest like this")
 	s.wantWords("/commands/latest", "orders:clean ok 12 ms")
-	s.wantWords("/cron", "No cron runs yet")
+	s.wantWords("/cron", "No cron run was counted yet", "did not run is not counted: Latest has those")
 	s.wantWords("/cron/latest", "orders:clean did not run")
 	s.wantWords("/cron/cron", "Result did not run", "Cron run orders:clean")
 }
