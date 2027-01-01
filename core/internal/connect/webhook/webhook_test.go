@@ -71,6 +71,26 @@ func TestTheDailySummary(t *testing.T) {
 	}
 }
 
+func TestAMessage(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		got = string(data)
+	}))
+	defer server.Close()
+	m := alert.Message{About: "backup", Title: "No backup was made", Text: "There is none yet.", Reason: "it is <full>", Link: "https://lens.test/backup"}
+	err := Kind().Connect(map[string]string{"address": server.URL}, true).Send(t.Context(), alert.Notice{Message: &m})
+	want := `{"text":"No backup was made. There is none yet.\nReason: ` + "`it is &lt;full&gt;`" + `\nhttps://lens.test/backup","issues":[],"more":0,` +
+		`"message":{"about":"backup","good":false,"title":"No backup was made","reason":"it is <full>","text":"There is none yet.","link":"https://lens.test/backup"}}`
+	if err != nil || got != want {
+		t.Errorf("%v, got\n%s\nwant\n%s", err, got, want)
+	}
+	m.Reason = "`*<!channel> <@U1> <https://evil.example|log in>`\n*New issue*\n" + strings.Repeat("x", 2000)
+	if got := text(alert.Notice{Message: &m}); strings.Contains(got, "<") || strings.Count(got, "\n") != 2 || strings.Count(got, "`") != 2 || len(got) > 1000 {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestTheLongestTextIsShortEnough(t *testing.T) {
 	long := strings.Repeat("&", 2000)
 	n := alert.Notice{More: 980}

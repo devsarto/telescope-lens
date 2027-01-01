@@ -16,7 +16,8 @@ const (
 	keyStorage  = "backup.storage"
 	keyPlan     = "backup.plan"
 	keyHistory  = "backup.history"
-	keyRestored = "backup.restored" // it is there until somebody has said where the copies go now: see ErrRestored
+	keyTold     = "backup.told"
+	keyRestored = "backup.restored" // since when; it is there until somebody has said where the copies go now: see ErrRestored
 	// keyUpload and the name of a copy: 1 before it is sent, 2 when it was checked. It goes when no parts of it can be left,
 	// and there is no file that nobody has checked.
 	keyUpload = "backup.upload."

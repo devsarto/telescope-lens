@@ -23,6 +23,10 @@ const (
 
 // live is what only the running lensd knows, and what the page shows without asking the storage.
 type live struct {
+	// together is held while the history and making change, so that the page never has a copy that is ready and still being
+	// made, or one that is being made and was cut. It is held for a write in the database, and never for the storage.
+	together sync.RWMutex
+
 	mutex  sync.Mutex
 	asked  bool      // somebody wants a copy now
 	making time.Time // since when one is being made; zero: none is
@@ -50,6 +54,15 @@ func ring(bell chan struct{}) {
 	case bell <- struct{}{}:
 	default: // it rings already
 	}
+}
+
+// noteMaking writes to the history that a copy begins (since is set) or how it ended.
+func (b *Backups) noteMaking(since time.Time, write func() error) error {
+	b.live.together.Lock()
+	defer b.live.together.Unlock()
+	err := write()
+	b.live.change(func() { b.live.making = since })
+	return err
 }
 
 // Ask has a copy made now by the lensd that runs, and does not wait for it.
@@ -82,8 +95,17 @@ func (b *Backups) Run(ctx context.Context) {
 	}
 }
 
-// step makes a copy when one is due or asked for. Its error is not about that copy.
+// step makes a copy when one is due or asked for, and then tells people when there is something to tell. Its error is not
+// about that copy.
 func (b *Backups) step(ctx context.Context) error {
+	err := b.makeWhenDue(ctx)
+	if ctx.Err() != nil {
+		return err
+	}
+	return errors.Join(err, b.tell(ctx, err)) // that no try can even begin is what people have to hear as well
+}
+
+func (b *Backups) makeWhenDue(ctx context.Context) error {
 	now := b.clock()
 	var asked bool
 	b.live.change(func() { asked = b.live.asked })
@@ -108,13 +130,17 @@ func (b *Backups) step(ctx context.Context) error {
 	if err != nil || !isDue && !asked {
 		return err
 	}
-	if isDue { // written first: a copy that kills lensd each time must not be begun again at once
-		if err := b.noteTry(ctx, night, before.triesOf(night)+1, now); err != nil {
-			return err
+	defer b.live.change(func() { b.live.making = time.Time{} }) // mostly it is over before, when the history has its end
+	err = b.noteMaking(now, func() error {
+		if !isDue {
+			return nil
 		}
+		return b.noteTry(ctx, night, before.triesOf(night)+1, now) // first: a copy that kills lensd each time must not be begun again at once
+	})
+	if err != nil {
+		return err
 	}
-	b.live.change(func() { b.live.asked, b.live.busy, b.live.making = false, time.Time{}, now })
-	defer b.live.change(func() { b.live.making = time.Time{} })
+	b.live.change(func() { b.live.asked, b.live.busy = false, time.Time{} })
 
 	limited, cancel := context.WithTimeout(ctx, longest)
 	defer cancel()
@@ -267,7 +293,10 @@ func (b *Backups) Look(ctx context.Context, from db.Querier, now time.Time) (s S
 		return s, err
 	}
 	s.Plan, s.NoPlan = plan, !ok
+	b.live.together.RLock()
 	h, err := readHistory(ctx, from)
+	b.live.change(func() { s.Making = b.live.making })
+	b.live.together.RUnlock()
 	if err != nil {
 		return s, err
 	}
@@ -279,10 +308,10 @@ func (b *Backups) Look(ctx context.Context, from db.Querier, now time.Time) (s S
 	}
 	b.live.change(func() {
 		l := b.live
-		if s.Making = l.making; now.Sub(l.busy).Abs() < time.Minute {
+		if now.Sub(l.busy).Abs() < time.Minute {
 			s.Busy = l.busy
 		}
-		if l.asked && l.making.IsZero() { // it begins in a moment
+		if l.asked && s.Making.IsZero() { // it begins in a moment
 			s.Making = now
 		}
 		isHere := sameFolder(l.place, set.Place)

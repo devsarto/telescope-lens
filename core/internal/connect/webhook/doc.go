@@ -12,6 +12,12 @@
 //
 //	"summary": {"since": "2027-01-30T09:00:00+02:00", "new": 3, "came_back": 1, "open": 12}
 //
+// What is about Lens itself has no issues, and a message. about says which page of the dashboard has more, and good that
+// what was wrong before is over:
+//
+//	"message": {"about": "backup", "good": false, "title": "No backup was made", "reason": "...", "text": "...",
+//	  "link": "https://lens.example.com/backup"}
+//
 // What is not known is left out. text says the same for people, in the way that Slack and many chats like it take it
 // from an incoming webhook. Text from an application is shown as code in it: a name or link in there must not ping
 // anybody.

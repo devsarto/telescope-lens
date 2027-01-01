@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -116,6 +118,9 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	if len(notes) == 0 { // news first: a summary that fails must not hold it up
 		return a.sendSummary(ctx, now, c, p)
 	}
+	if at := slices.IndexFunc(notes, func(n note) bool { return n.Message != nil }); at >= 0 {
+		notes = notes[at : at+1]
+	}
 	kind, settings, err := a.opened(c)
 	if err == nil {
 		err = kind.Connect(settings, c.Near).Send(ctx, a.notice(notes))
@@ -200,6 +205,15 @@ func (p *progress) settled(ctx context.Context) error {
 }
 
 func (a *Alerts) notice(notes []note) Notice {
+	if notes[0].Message != nil {
+		m := *notes[0].Message
+		if a.settings.WebURL != "" {
+			m.Link = a.settings.WebURL + "/" + m.About
+			_, host, _ := strings.Cut(a.settings.WebURL, "://")
+			m.Text += " This is from Lens at " + host + "." // Slack shows only the words of a link
+		}
+		return Notice{Message: &m}
+	}
 	listed := min(len(notes), maxListed)
 	n := Notice{More: len(notes) - listed, Link: a.link("")}
 	for _, note := range notes[:listed] {

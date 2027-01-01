@@ -89,8 +89,8 @@ func TestSetUpABackup(t *testing.T) {
 		t.Errorf("got %d %v", a.StatusCode, a.Header)
 	}
 	s.has(s.get("/backup"), "A copy is being made")
-	page = s.wait("Last good copy:")
-	s.has(page, "1 copy, as the storage listed them", "last good copy</span>", "!A copy is being made")
+	page = s.wait("last good copy</span>") // the list has it a moment later than the line above it
+	s.has(page, "Last good copy:", "1 copy, as the storage listed them", "!A copy is being made")
 	s.hides(recovery, page)
 	s.hides(s3test.Secret, page, s.get("/backup"))
 	if copies := len(server.Files()); copies != 1 {

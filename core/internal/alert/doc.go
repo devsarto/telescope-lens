@@ -44,6 +44,12 @@
 //   - It comes when no alert waits and it is not quiet. One that could not be sent is tried until the next day, and then its
 //     numbers are in the next one.
 //
+// A Message is about Lens itself, such as that no backup was made. Whoever has it to tell decides when (Tell), in a
+// transaction of its own, and each connection for alerts gets it, whatever it chose about issues. Only quiet hours hold it
+// back. It waits in the same outbox, with room even when that is full, and is sent alone and before the issues. One about
+// the same replaces it. When it is over before the first one was sent, both go: nobody hears that something works again who
+// did not hear that it was broken. A reminder that still waits is replaced. In the seconds in which the first one is being sent, the second one can be missing because of that.
+//
 // Rules have a row of their own. So a change of them leaves the connection, its secrets, where it may go and how
 // sending went as they are. They are read together with the connections, in one query, and only when there is news.
 //

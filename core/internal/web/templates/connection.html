@@ -46,6 +46,7 @@
   <h2>What it hears of, and when</h2>
   {{if .RulesSaved}}<div class="notice good" role="status"><p><b>It is saved.</b> This counts from now on. What waits already is still sent.</p></div>{{end}}
   <p>{{.Hears}}</p>
+  <p>It is also told when no backup of Lens was made, and when that works again. Only the quiet hours count for that.</p>
   {{with .RulesForm}}<form class="form" method="post" action="{{$.Address}}/rules#rules">
     {{with .Problem}}<div class="notice bad" id="problem" role="alert"><p><b>Nothing was saved.</b> {{sentence .}}</p></div>{{end}}
     <label for="news">It hears of</label>
