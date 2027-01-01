@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"lensd/internal/connect"
 	"lensd/internal/intake/httpin"
@@ -137,8 +138,13 @@ func (s *settings) checkWebURL() error {
 	}
 	s.webURL = strings.TrimSuffix(s.webURL, "/")
 	parsed, err := url.Parse(s.webURL)
-	if err != nil || connect.CheckAddress(s.webURL) != nil || parsed.Scheme+"://"+parsed.Host != s.webURL {
+	if err != nil || connect.CheckAddress(s.webURL) != nil || parsed.Scheme+"://"+parsed.Host != s.webURL || strings.ContainsFunc(parsed.Host, breaksLink) {
 		return errors.New("-web-url must be like https://lens.example.com, with nothing after the name and the port")
 	}
 	return nil
+}
+
+// breaksLink is for what Go takes in the name of a server, but what could end a link in a message, such as >.
+func breaksLink(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(".-_:[]", r)
 }

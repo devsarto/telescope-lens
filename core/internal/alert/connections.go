@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -50,7 +49,11 @@ type stored struct {
 	Settings map[string]string `json:"settings,omitempty"`
 	Secrets  []byte            `json:"secrets,omitempty"` // JSON like Settings, encrypted
 	row      string            // as it was read
+	damaged  bool              // only the id is known
 }
+
+// owner is what its secrets are bound to.
+func (c stored) owner() string { return c.Kind + "/" + c.ID }
 
 const maxName = 100
 
@@ -92,6 +95,9 @@ func (a *Alerts) Change(ctx context.Context, id, name string, settings map[strin
 		c, err := readConnection(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if c.damaged {
+			return errDamaged
 		}
 		return a.save(ctx, tx, c, name, settings)
 	})
@@ -145,13 +151,13 @@ func (a *Alerts) save(ctx context.Context, tx *sql.Tx, c stored, name string, se
 		return err
 	}
 	c.Settings = plain
-	if c.Secrets, err = a.encrypted(secret, c.ID); err != nil {
+	if c.Secrets, err = a.encrypted(secret, c.owner()); err != nil {
 		return err
 	}
 	return storeConnection(ctx, tx, c)
 }
 
-func (a *Alerts) encrypted(secrets map[string]string, id string) ([]byte, error) {
+func (a *Alerts) encrypted(secrets map[string]string, owner string) ([]byte, error) {
 	if len(secrets) == 0 {
 		return nil, nil
 	}
@@ -159,7 +165,7 @@ func (a *Alerts) encrypted(secrets map[string]string, id string) ([]byte, error)
 	if err != nil {
 		return nil, errors.New("the secrets cannot be written as JSON") // the cause could repeat them
 	}
-	return a.key.encrypt(text, id)
+	return a.key.encrypt(text, owner)
 }
 
 func checkName(name string) (string, error) {
@@ -188,9 +194,18 @@ func (a *Alerts) kind(name string) (Kind, error) {
 	return Kind{}, fmt.Errorf("the kind must be one of: %s", strings.Join(names, ", ")) // the other one can be a secret
 }
 
+var errDamaged = errors.New("it is damaged: remove it and add it again")
+
+func (a *Alerts) kindOf(c stored) (Kind, error) {
+	if c.damaged {
+		return Kind{}, errDamaged
+	}
+	return a.kind(c.Kind)
+}
+
 // channel is the way to the service of a connection.
 func (a *Alerts) channel(c stored) (Channel, error) {
-	kind, err := a.kind(c.Kind)
+	kind, err := a.kindOf(c)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +220,7 @@ func (a *Alerts) secrets(c stored) (secrets map[string]string, err error) {
 	if c.Secrets == nil { // it is new, or its kind needs none
 		return nil, nil
 	}
-	text, err := a.key.decrypt(c.Secrets, c.ID)
+	text, err := a.key.decrypt(c.Secrets, c.owner())
 	if err != nil {
 		return nil, fmt.Errorf("its secrets have to be entered again: %w", err)
 	}
@@ -224,11 +239,16 @@ func together(plain, secret map[string]string) map[string]string {
 	return all
 }
 
-// told are the connections that hear about issues. One of a kind that only a newer lensd knows is left alone.
-func (a *Alerts) told(ctx context.Context, from db.Querier) ([]stored, error) {
+// told are the connections that hear about issues. The others cannot: they are damaged, or of a kind that only a newer
+// lensd knows. They are no error, because storing must go on.
+func (a *Alerts) told(ctx context.Context, from db.Querier) (told, others []stored, err error) {
 	all, err := readConnections(ctx, from)
-	return slices.DeleteFunc(all, func(c stored) bool {
-		_, err := a.kind(c.Kind)
-		return err != nil
-	}), err
+	for _, c := range all {
+		if _, err := a.kindOf(c); err == nil {
+			told = append(told, c)
+		} else {
+			others = append(others, c)
+		}
+	}
+	return told, others, err
 }

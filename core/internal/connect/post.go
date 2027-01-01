@@ -19,7 +19,9 @@ import (
 )
 
 const (
-	timeout = 10 * time.Second
+	// timeout is long because of a webhook that first passes the notice on, and answers then: giving up before that
+	// would have it do so again with each try.
+	timeout = 30 * time.Second
 	maxText = 1000 // bytes of an answer
 )
 
@@ -34,7 +36,7 @@ func CheckAddress(address string) error {
 
 // Post sends what as JSON, and returns the beginning of the answer, also beside an error. who is the service in words,
 // such as "Slack". Any 2xx is a success. A redirect is not followed: the notice would go to a place nobody has chosen.
-// No error contains any part of the address. The answer can: do not show it.
+// No error contains any part of the address. The answer can: do not show it. It is empty when it was cut off.
 func Post(ctx context.Context, who, address string, what any) (text string, err error) {
 	data, err := json.Marshal(what)
 	if err != nil {
@@ -53,7 +55,10 @@ func Post(ctx context.Context, who, address string, what any) (text string, err 
 		return "", withoutAddress(who, err)
 	}
 	defer answer.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(answer.Body, maxText)) // the status says enough when this fails
+	body, err := io.ReadAll(io.LimitReader(answer.Body, maxText))
+	if err != nil {
+		body = nil // the status says whether it was taken
+	}
 	return strings.TrimSpace(string(body)), check(who, answer)
 }
 

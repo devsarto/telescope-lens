@@ -234,6 +234,19 @@ func TestStoringGoesOnWhileTheWebhookFails(t *testing.T) {
 	})
 }
 
+// Such as a webhook that first passes the notice on. Giving up too early would have it do that again and again.
+func TestASlowAnswerIsNoFailure(t *testing.T) {
+	t.Parallel()
+	p, h := newPlace(t), &hook{answer: func(http.ResponseWriter, int) { time.Sleep(11 * time.Second) }}
+	l := startWithWebhook(t, p, h.serve(t))
+	p.putError(t, newID(0, 0), "First")
+	l.waitForPage(t, "alerts_sent", 1.0)
+	if got := h.notices(); len(got) != 1 {
+		t.Errorf("got %d notices: %+v\n%s", len(got), got, l.log)
+	}
+	l.stop(t)
+}
+
 func TestNoticesWaitWhileTheServerIsDown(t *testing.T) {
 	t.Parallel()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")

@@ -2,8 +2,10 @@
 // person has set up, such as a channel of Slack, and an outbox for each.
 //
 // A notice is first written to the outbox, in the same transaction as the error, and sent later. So a slow or dead
-// service holds up nothing, and a restart or a crash loses nothing. A crash just after sending can send a notice
-// twice: nobody can send and delete in one step, and twice is better than never.
+// service holds up nothing, and a restart or a crash loses nothing. But a notice can come twice, or more often: lensd
+// cannot know that a service took it when the answer does not arrive. That is so when lensd stops or crashes between
+// sending and deleting, when the connection breaks, and when the service needs longer than 30 seconds to answer: then
+// it comes again with each try. Twice is better than never.
 //
 // Each connection is served on its own: one that is slow or dead does not hold up the others, and what follows counts
 // for each. What waits is sent together, as one notice that lists the first 20 issues and says how many more there are,
@@ -21,7 +23,8 @@
 //     are encrypted: names, other settings, and the issues that wait can be read in a copy.
 //
 // Without the right key a connection stays, with a text that says its secrets have to be entered again, and what is
-// sent to it waits as if the service was dead. The others go on. A secret is never logged, shown, or given back by the
+// sent to it waits as if the service was dead. One that is damaged, or of a kind this lensd does not know, is left out
+// and named in the log and the list: it must not stop an error from being stored. The others go on. A secret is never logged, shown, or given back by the
 // functions here.
 //
 // It must not know a service: connect/* does, and each has a Kind. It must not import issue: main connects the two.

@@ -21,9 +21,9 @@ type keyFile struct {
 }
 
 // encrypt makes the key when there is none. Call it inside a transaction: these wait for each other, also those of
-// another process, so that only one key is made. The id is checked when decrypting: a secret cannot be moved to
-// another connection.
-func (f keyFile) encrypt(text []byte, id string) ([]byte, error) {
+// another process, so that only one key is made. owner is checked when decrypting: a secret cannot be moved to another
+// connection, or be used by another kind, which could send it elsewhere.
+func (f keyFile) encrypt(text []byte, owner string) ([]byte, error) {
 	key, err := os.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		key, err = f.make()
@@ -35,10 +35,10 @@ func (f keyFile) encrypt(text []byte, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aead.Seal(nil, nil, text, []byte(id)), nil
+	return aead.Seal(nil, nil, text, []byte(owner)), nil
 }
 
-func (f keyFile) decrypt(secret []byte, id string) ([]byte, error) {
+func (f keyFile) decrypt(secret []byte, owner string) ([]byte, error) {
 	key, err := os.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("the key %s is missing", f.path)
@@ -50,7 +50,7 @@ func (f keyFile) decrypt(secret []byte, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := aead.Open(nil, nil, secret, []byte(id))
+	text, err := aead.Open(nil, nil, secret, []byte(owner))
 	if err != nil {
 		return nil, fmt.Errorf("the key %s is not the one they were encrypted with", f.path)
 	}
@@ -69,10 +69,14 @@ func (f keyFile) cipher(key []byte) (cipher.AEAD, error) {
 }
 
 // make writes another file first, so that a crash never leaves half a key. It is on the disk before the secrets are.
+// That file must be a new one: root can run this in a folder of another user, who could put a link there.
 func (f keyFile) make() ([]byte, error) {
 	key := make([]byte, keySize)
 	_, _ = rand.Read(key) // never fails
-	file, err := os.OpenFile(f.path+".new", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err := os.Remove(f.path + ".new"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	file, err := os.OpenFile(f.path+".new", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}

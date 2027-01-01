@@ -47,6 +47,12 @@ jobs:
           # Sentry's own SDK in browsers that are part of the runner. It downloads the SDK from npm.
           - name: Errors from real browsers
             run: LENS_TEST_BROWSERS="google-chrome firefox" go test -count=1 -v -run TestRealBrowser ./cmd/lensd
+          # A test that skips itself is no success here.
+          - name: The key that root makes
+            run: |
+              CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/alert.test" ./internal/alert
+              docker run --rm --network none -v "$RUNNER_TEMP/alert.test:/alert.test:ro" alpine:3.22 /alert.test -test.v -test.run TestTheKeyOfRootBelongsToLensd | tee "$RUNNER_TEMP/root.log"
+              grep -q '^--- PASS: TestTheKeyOfRootBelongsToLensd' "$RUNNER_TEMP/root.log"
           - name: Fuzz the browser message
             run: go test -run '^$' -fuzz FuzzRead -fuzztime 30s ./internal/intake/sentry
           - name: Build for linux/amd64
