@@ -30,6 +30,7 @@ foreach ([
     '/lens/user'       => ['GET /lens/user', 200, 'ok'],
     '/lens/exit'       => ['GET /lens/exit', 200, 'ok'],
     '/lens/memory'     => ['GET /lens/memory', 500, 'failed'],
+    '/lens/mails'      => ['GET /lens/mails', 200, 'ok'],
     '/lens/old-cache'  => ['GET (no route)', 404, 'ok'],
     '/lens/invite/[redacted]' => ['GET /lens/invite/{token}', 200, 'ok'],
     '/lens/boot'       => ['GET (no route)', 500, 'failed'],
@@ -37,7 +38,7 @@ foreach ([
     $m = $get($path);
     $same($path, $expected, [$m['name'] ?? null, $m['status'] ?? null, $m['outcome'] ?? null]);
 }
-$same('count', 13, count($messages));
+$same('count', 14, count($messages));
 
 $normal = $get('/lens/normal/7');
 $same('normal: the trace of the caller', '4bf92f3577b34da6a3ce929d0e0e4736', $normal['trace']);
@@ -46,12 +47,18 @@ $same('normal: one statement, 15 times', [15], array_values(array_filter(array_c
 $same('normal: log', ['info: normal page'], array_values(array_filter(array_column($normal['timeline'], 'text'))));
 $same('normal: no errors', false, isset($normal['errors']));
 
+$texts = static fn (string $type): array => array_column(array_filter($get('/lens/mails')['timeline'] ?? [], static fn (array $step): bool => $step['type'] === $type), 'text');
+$same('mails: one step each', ['App\\LensMail to 2 receivers'], $texts('mail'));
+$same('mails: one step for all receivers of a notification', ['App\\LensNotice via mail to 3 receivers'], $texts('notification'));
+$same('mails: the mailer writes them to the log, and that is not sent', [], $texts('log'));
+$same('mails: the cache', ['cache_hits' => 2, 'cache_misses' => 1, 'cache_writes' => 1], $get('/lens/mails')['facts'] ?? null);
+
 $same('error: one', ['RuntimeException'], array_column($get('/lens/error')['errors'], 'class'));
 $same('error: where', ['routes/web.php', '{closure}'], [$first($get('/lens/error'))['file'], preg_replace('/.*(->|::)/', '', $first($get('/lens/error'))['function'])]);
 $same('view: where', ['resources/views/lens-broken.blade.php', 2], [$first($get('/lens/view'))['file'], $first($get('/lens/view'))['line']]);
 $same('sql: one', ['Illuminate\\Database\\UniqueConstraintViolationException'], array_column($get('/lens/sql')['errors'], 'class'));
 $same('sql: message', 'SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: users.email (SQL: insert into "users" ("name", "email", "password") values (?, ...))', $get('/lens/sql')['errors'][0]['message']);
-$same('nothing of the values', 0, preg_match('/Jane|jane@|a-secret|not-for/', file_get_contents($argv[1])));
+$same('nothing of the values', 0, preg_match('/Jane|jane@|a-secret|not-for|dear you/', file_get_contents($argv[1])));
 $same('user', '2', $get('/lens/user')['user'] ?? null);
 $same('memory: error', 'Symfony\\Component\\ErrorHandler\\Error\\FatalError', $get('/lens/memory')['errors'][0]['class'] ?? null);
 $same('boot: error', 'a provider broke', $get('/lens/boot')['errors'][0]['message'] ?? null);
