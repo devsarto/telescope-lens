@@ -61,7 +61,7 @@ func TestWhatIsSent(t *testing.T) {
 				"- Came back: TypeError\n  41 times\n  https://lens.test/issues/8\n\nand 36 more: https://lens.test/issues\n"},
 		{alert.Notice{Issues: []alert.Issue{new1}, Link: "https://lens.test/issues", Summary: &alert.Summary{Since: time.Date(2027, 1, 30, 9, 0, 0, 0, time.UTC), New: 3, CameBack: 1, Open: 12}},
 			"Daily summary: 3 new, 1 came back, 12 open",
-			"Daily summary: 3 new, 1 came back, 12 open\n\nSince 30 January, 09:00 these happened most:\n\n- PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, once\n" +
+			"Daily summary: 3 new, 1 came back, 12 open\n\nSince 30 January, 09:00 these came in most often:\n\n- PaymentDeclined: no card\n  in app/Gateway.php:88, on production, release 1.4.2, once\n" +
 				"  https://lens.test/issues/7\n\nAll issues: https://lens.test/issues\n"},
 	} {
 		server := (&standIn{encryption: none}).start(t)

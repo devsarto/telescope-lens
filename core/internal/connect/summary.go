@@ -11,21 +11,18 @@ func Numbers(s alert.Summary) string {
 	return fmt.Sprintf("Daily summary: %d new, %d came back, %d open", s.New, s.CameBack, s.Open)
 }
 
-// Since is its second line, before the issues of the notice.
+// Since is its second line, before the issues of the notice. They can have happened before, and come in since.
 func Since(n alert.Notice) string {
 	text := "Since " + n.Summary.Since.Format("2 January, 15:04")
 	if len(n.Issues) == 0 {
-		return text + " no error happened."
+		return text + " no error came in."
 	}
-	return text + " these happened most:"
+	return text + " these came in most often:"
 }
 
 // Times says how often an issue happened.
 func Times(i alert.Issue) string {
-	switch {
-	case i.AtLeast:
-		return fmt.Sprintf("at least %d times", i.Count)
-	case i.Count == 1:
+	if i.Count == 1 {
 		return "once"
 	}
 	return fmt.Sprintf("%d times", i.Count)

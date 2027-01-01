@@ -46,9 +46,9 @@ func TestTheDailySummary(t *testing.T) {
 	defer server.Close()
 	since := time.Date(2027, 1, 30, 9, 0, 0, 0, time.FixedZone("EET", 7200))
 	err := Kind().Connect(map[string]string{"address": server.URL}, true).Send(t.Context(), alert.Notice{Summary: &alert.Summary{Since: since, New: 3, Open: 12},
-		Issues: []alert.Issue{{ID: 7, Class: "Declined", FirstSeen: since.UTC(), Count: 50, AtLeast: true}}})
-	want := `{"text":"Daily summary: 3 new, 0 came back, 12 open\nSince 30 January, 09:00 these happened most:\nat least 50 times: ` + "`Declined`" + `",` +
-		`"issues":[{"id":7,"class":"Declined","came_back":false,"first_seen":"2027-01-30T07:00:00Z","count":50,"at_least":true}],"more":0,` +
+		Issues: []alert.Issue{{ID: 7, Class: "Declined", FirstSeen: since.UTC(), Count: 50}}})
+	want := `{"text":"Daily summary: 3 new, 0 came back, 12 open\nSince 30 January, 09:00 these came in most often:\n50 times: ` + "`Declined`" + `",` +
+		`"issues":[{"id":7,"class":"Declined","came_back":false,"first_seen":"2027-01-30T07:00:00Z","count":50}],"more":0,` +
 		`"summary":{"since":"2027-01-30T09:00:00+02:00","new":3,"came_back":0,"open":12}}`
 	if err != nil || got != want {
 		t.Errorf("%v, got\n%s\nwant\n%s", err, got, want)

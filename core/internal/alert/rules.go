@@ -73,7 +73,7 @@ func (a *Alerts) SetRules(ctx context.Context, id string, rules Rules) error {
 			return &WrongError{Hide: rules.Environments, Err: errors.New("an environment has the text of a secret in it, and everybody who can log in would see it there")}
 		}
 		now := time.Now()
-		if err := changeTally(ctx, tx, id, c.rules.Rules, rules, now); err != nil {
+		if err := a.changeTally(ctx, tx, id, c.rules.Rules, rules, now); err != nil {
 			return err
 		}
 		return storeRules(ctx, tx, id, storedRules{Rules: rules, Changed: now.UnixMilli()})
@@ -178,8 +178,12 @@ func (r Rules) Sentence() string {
 	} else {
 		text += fmt.Sprintf(", but not from %s to %s (%s): what happens then comes as one message afterwards.", r.Quiet.From, r.Quiet.To, r.Zone)
 	}
-	if r.Summary != "" {
-		text += fmt.Sprintf(" A summary comes each day at %s (%s).", r.Summary, r.Zone)
+	if at, err := time.Parse(clockLayout, r.Summary); err == nil {
+		if r.quietTime().covers(minuteOf(at)) {
+			text += fmt.Sprintf(" A summary comes each day at %s, when the quiet hours end.", r.Quiet.To)
+		} else {
+			text += fmt.Sprintf(" A summary comes each day at %s (%s).", r.Summary, r.Zone)
+		}
 	}
 	return text
 }
@@ -207,14 +211,18 @@ func minuteOf(t time.Time) int { return t.Hour()*60 + t.Minute() }
 
 // at looks at the clock on the wall only. So nothing is special in a night when that is changed.
 func (q quietTime) at(t time.Time) bool {
-	if q.zone == nil {
+	return q.zone != nil && q.covers(minuteOf(t.In(q.zone)))
+}
+
+// covers takes a minute of the day.
+func (q quietTime) covers(minute int) bool {
+	switch {
+	case q.zone == nil:
 		return false
+	case q.from < q.to:
+		return q.from <= minute && minute < q.to
 	}
-	now := minuteOf(t.In(q.zone))
-	if q.from < q.to {
-		return q.from <= now && now < q.to
-	}
-	return q.from <= now || now < q.to
+	return q.from <= minute || minute < q.to
 }
 
 // end is when the quiet hours are over that are on now; zero when they are not on.

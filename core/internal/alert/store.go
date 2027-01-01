@@ -17,7 +17,7 @@ import (
 // connection, for how many issues are in its outbox: counting 1,000 rows for each new issue would hold up storing;
 // "alert.result." and the id of the connection, for how sending went last; "alert.rules." and the id of the connection,
 // for what it hears of and when: one without this row hears of everything; "alert.summary." and the id of the connection,
-// for what happened since its last daily summary.
+// for its next daily summary; "alert.counts." and the id of the connection, for how often each issue had happened at the last.
 const (
 	keyConnection = "alert.connection."
 	inConnections = "key > 'alert.connection.' AND key < 'alert.connection/'" // / comes after .
@@ -33,6 +33,7 @@ const (
 	keyRules = "alert.rules."
 
 	keySummary = "alert.summary."
+	keyCounts  = "alert.counts."
 
 	// Each comes with its rules, so that deciding whom to tell takes one query.
 	selectConnections = "SELECT substr(key, 18), value, (SELECT value FROM state AS r WHERE r.key = 'alert.rules.' || substr(c.key, 18)) FROM state AS c WHERE "

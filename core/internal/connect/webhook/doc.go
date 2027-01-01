@@ -4,8 +4,7 @@
 //	  "environment": "production", "release": "1.4.2", "came_back": false, "first_seen": "2027-01-31T10:00:00Z",
 //	  "count": 1, "link": "https://lens.example.com/issues/7"}], "more": 37}
 //
-// The daily summary has one more, and its issues are those that happened most, with their count since then. at_least is
-// true in one when it can have been more:
+// The daily summary has one more, and its issues are those that came in most often, with their count since then:
 //
 //	"summary": {"since": "2027-01-30T09:00:00+02:00", "new": 3, "came_back": 1, "open": 12}
 //

@@ -11,8 +11,8 @@ import (
 	"lensd/internal/db"
 )
 
-// Summary is the numbers that come once a day, from all environments. The issues of its notice are those that happened
-// most since then, with how often in Count, and not news.
+// Summary is the numbers that come once a day, from all environments. They are about what was stored since then, also when
+// it happened before. The issues of its notice are those that came most often, with how often in Count, and not news.
 type Summary struct {
 	Since    time.Time `json:"since"` // the last one, or when it was asked for, in the time zone of the rules
 	New      int64     `json:"new"`
@@ -22,23 +22,26 @@ type Summary struct {
 
 // Numbers are what a summary needs to be told by whoever knows all issues.
 type Numbers struct {
-	Open int64
-	Most []Issue // the most frequent, with how often in Count
+	New, Open int64
+	Most      []Issue         // the most frequent, with how often in Count
+	Counts    map[int64]int64 // how often each issue happened until now, by its id
 }
 
-// maxMost is how many issues a summary lists.
-const maxMost = 5
+const (
+	maxMost = 5 // how many issues a summary lists
+	// summaryTimeout is for its numbers, on a slow disk.
+	summaryTimeout = 30 * time.Second
+	// summaryAgain is how long one that could not be sent waits. News does not wait for that.
+	summaryAgain = 10 * time.Minute
+)
 
-// summaryTimeout is for its numbers: a slow disk must not keep a connection from its alerts for long.
-const summaryTimeout = 30 * time.Second
-
-// tally is what happened since the last summary of a connection. What is new is counted when it is noted, because an issue
-// does not say later when it came back.
+// tally is what is known since the last summary of a connection. How often each issue had happened then says what was
+// stored since: the times in an error say when it happened, and it can arrive days later.
 type tally struct {
-	Since int64 `json:"since"` // unix milliseconds
-	Done  int64 `json:"done"`  // the hour up to which summaries were sent or given up, unix milliseconds
-	New   int64 `json:"new"`
-	Back  int64 `json:"back"`
+	Since  int64           `json:"since"` // unix milliseconds
+	Done   int64           `json:"done"`  // the hour of the last one that was sent, unix milliseconds
+	Back   int64           `json:"back"`  // counted when it is noted: an issue does not say later when it came back
+	Counts map[int64]int64 `json:"-"`     // in a row of its own, as it is long
 }
 
 // lastSummary is the newest hour for a summary that has come. In a night that has not that hour it is a little off, and in
@@ -67,71 +70,104 @@ func (a *Alerts) sendSummary(ctx context.Context, now time.Time, c stored, p *pr
 	if err != nil {
 		return err
 	}
-	t, err := a.readTally(ctx, c, now)
-	if err != nil || last.UnixMilli() <= t.Done {
+	if now.Before(p.summary) {
+		return nil
+	}
+	select {
+	case a.counting <- struct{}{}: // one at a time: pages need the other connection for reading
+	default:
+		return nil // it is tried again in a second, and news does not wait
+	}
+	t, numbers, err := a.readSummary(ctx, c, last)
+	<-a.counting
+	if err != nil {
+		p.summary = now.Add(summaryAgain)
 		return err
 	}
-	p.next = now.Add(sendEvery) // also when the numbers cannot be read
-	n, err := a.summary(ctx, t, last.Location())
-	if err != nil {
-		return err
+	if numbers.Counts == nil {
+		return nil
 	}
 	channel, err := a.channel(c)
 	if err == nil {
-		err = channel.Send(ctx, n)
+		err = channel.Send(ctx, a.summary(t, numbers, last.Location()))
 	}
 	switch {
 	case err == nil, isPartly(err):
-		return a.sent(ctx, now, c, p, func(ctx context.Context) error { return a.endTally(ctx, c, t, now, last) }, err)
+		return a.sent(ctx, now, c, p, func(ctx context.Context) error {
+			return a.endTally(ctx, c, t.Back, tally{Since: now.UnixMilli(), Done: last.UnixMilli(), Counts: numbers.Counts})
+		}, err)
 	case ctx.Err() != nil:
 		return nil
 	}
-	pause := p.pause(now, err)
-	if errors.Is(err, ErrRefused) {
-		p.refusals++
-	}
-	if p.refusals < maxRefusals {
-		a.log.Warn("cannot send a daily summary, trying again", "connection", c.Name, "reason", err, "again_in", pause)
-		return a.keepResult(ctx, c, err, 0)
-	}
-	a.log.Error("a daily summary was refused, its numbers come with the next one", "connection", c.Name, "reason", err)
-	*p = progress{to: p.to, next: now.Add(sendEvery)}
-	return errors.Join(a.endTally(ctx, c, tally{}, time.UnixMilli(t.Since), last), a.keepResult(ctx, c, err, 0))
+	p.next, p.summary = now.Add(pauseAfter(0, err)), now.Add(summaryAgain)
+	a.log.Warn("cannot send a daily summary, trying again", "connection", c.Name, "reason", err, "again_in", summaryAgain)
+	return a.keepResult(ctx, c, err, 0)
 }
 
-func (a *Alerts) summary(ctx context.Context, t tally, zone *time.Location) (Notice, error) {
+// readSummary returns no Counts when none is due. All is read in one transaction, so that the numbers belong together.
+func (a *Alerts) readSummary(ctx context.Context, c stored, last time.Time) (t tally, n Numbers, err error) {
 	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
 	defer cancel()
-	since := time.UnixMilli(t.Since).In(zone)
-	numbers, err := a.settings.Numbers(ctx, since, maxMost)
+	tx, err := a.settings.Reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return Notice{}, fmt.Errorf("read the numbers for a daily summary: %w", err)
+		return t, n, fmt.Errorf("begin to read a daily summary: %w", err)
 	}
-	n := Notice{Link: a.link(""), Summary: &Summary{Since: since, New: t.New, CameBack: t.Back, Open: numbers.Open}}
+	defer tx.Rollback()
+	t, ok, err := readTally(ctx, tx, c.ID)
+	if err != nil || ok && last.UnixMilli() <= t.Done {
+		return t, n, err
+	}
+	if ok {
+		t.Counts, ok, err = readCounts(ctx, tx, c.ID)
+	}
+	if err != nil {
+		return t, n, err
+	}
+	if !ok { // damaged
+		tx.Rollback()
+		return t, n, a.beginAgain(ctx, c)
+	}
+	n, err = a.settings.Numbers(ctx, tx, t.Counts, maxMost)
+	return t, n, err
+}
+
+func (a *Alerts) summary(t tally, numbers Numbers, zone *time.Location) Notice {
+	n := Notice{Link: a.link(""), Summary: &Summary{Since: time.UnixMilli(t.Since).In(zone), New: numbers.New, CameBack: t.Back, Open: numbers.Open}}
 	for _, issue := range numbers.Most {
 		issue = issue.shortened()
 		issue.Link = a.link(fmt.Sprint("/", issue.ID))
 		n.Issues = append(n.Issues, issue)
 	}
-	return n, nil
+	return n
 }
 
-// newTally is for a connection that gets summaries from now on, or whose tally is damaged.
-func newTally(now time.Time) tally { return tally{Since: now.UnixMilli(), Done: now.UnixMilli()} }
+// beginTally is for a connection that gets summaries from now on, or whose tally is damaged.
+func (a *Alerts) beginTally(ctx context.Context, tx *sql.Tx, id string) error {
+	t := tally{Since: time.Now().UnixMilli(), Done: time.Now().UnixMilli()}
+	if a.settings.Numbers != nil {
+		n, err := a.settings.Numbers(ctx, tx, nil, 0)
+		if err != nil {
+			return err
+		}
+		t.Counts = n.Counts
+	}
+	return errors.Join(storeTally(ctx, tx, id, t), storeCounts(ctx, tx, id, t.Counts))
+}
 
-func (a *Alerts) readTally(ctx context.Context, c stored, now time.Time) (t tally, err error) {
+func (a *Alerts) beginAgain(ctx context.Context, c stored) error {
 	a.turn.Lock()
 	defer a.turn.Unlock()
-	t, ok, err := readTally(ctx, a.db, c.ID)
-	if err != nil || ok {
-		return t, err
-	}
-	t = newTally(now)
-	return t, inTransaction(ctx, a.db, func(tx *sql.Tx) error { return storeTally(ctx, tx, c.ID, t) })
+	a.log.Error("the numbers for a daily summary are damaged, they begin again", "connection", c.Name)
+	return inTransaction(ctx, a.db, func(tx *sql.Tx) error {
+		if _, err := readConnection(ctx, tx, c.ID); err != nil { // it was removed
+			return err
+		}
+		return a.beginTally(ctx, tx, c.ID)
+	})
 }
 
-// endTally takes the numbers that were sent off those that were counted: there can be more since.
-func (a *Alerts) endTally(ctx context.Context, c stored, sent tally, since, done time.Time) error {
+// endTally begins the next day. What came back since the summary was read stays counted.
+func (a *Alerts) endTally(ctx context.Context, c stored, told int64, next tally) error {
 	a.turn.Lock()
 	defer a.turn.Unlock()
 	return inTransaction(ctx, a.db, func(tx *sql.Tx) error {
@@ -139,12 +175,13 @@ func (a *Alerts) endTally(ctx context.Context, c stored, sent tally, since, done
 		if err != nil || !ok { // it was removed, or wants no summaries any more
 			return err
 		}
-		return storeTally(ctx, tx, c.ID, tally{Since: since.UnixMilli(), Done: done.UnixMilli(), New: max(0, t.New-sent.New), Back: max(0, t.Back-sent.Back)})
+		next.Back = max(0, t.Back-told)
+		return errors.Join(storeTally(ctx, tx, c.ID, next), storeCounts(ctx, tx, c.ID, next.Counts))
 	})
 }
 
 // changeTally follows the rules: another hour counts from now on, and the numbers stay.
-func changeTally(ctx context.Context, tx *sql.Tx, id string, before, after Rules, now time.Time) error {
+func (a *Alerts) changeTally(ctx context.Context, tx *sql.Tx, id string, before, after Rules, now time.Time) error {
 	if after.Summary == "" {
 		return deleteTally(ctx, tx, id)
 	}
@@ -153,7 +190,7 @@ func changeTally(ctx context.Context, tx *sql.Tx, id string, before, after Rules
 	case err != nil:
 		return err
 	case !ok:
-		t = newTally(now)
+		return a.beginTally(ctx, tx, id)
 	case before.Summary == after.Summary && before.Zone == after.Zone:
 		return nil
 	}
@@ -177,6 +214,27 @@ func readTally(ctx context.Context, from db.Querier, id string) (t tally, ok boo
 	return t, true, nil
 }
 
+// readCounts returns false when there are none that can be read.
+func readCounts(ctx context.Context, from db.Querier, id string) (counts map[int64]int64, ok bool, err error) {
+	var row string
+	err = from.QueryRowContext(ctx, "SELECT value FROM state WHERE key = ?", keyCounts+id).Scan(&row)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, fmt.Errorf("read how often issues had happened: %w", err)
+	}
+	return counts, json.Unmarshal([]byte(row), &counts) == nil && counts != nil, nil
+}
+
+func storeCounts(ctx context.Context, tx *sql.Tx, id string, counts map[int64]int64) error {
+	row, err := json.Marshal(counts)
+	if err != nil {
+		return fmt.Errorf("write how often issues happened as JSON: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, upsert, keyCounts+id, string(row)); err != nil {
+		return fmt.Errorf("store how often issues happened: %w", err)
+	}
+	return nil
+}
+
 func storeTally(ctx context.Context, tx *sql.Tx, id string, t tally) error {
 	row, err := json.Marshal(t)
 	if err != nil {
@@ -189,9 +247,9 @@ func storeTally(ctx context.Context, tx *sql.Tx, id string, t tally) error {
 }
 
 // addToTally leaves a damaged row alone: it must not keep an error from being stored.
-const addToTally = `UPDATE state SET value = json_set(value, '$.new', value->>'new' + ?, '$.back', value->>'back' + ?) WHERE key = ? AND json_valid(value)`
+const addToTally = `UPDATE state SET value = json_set(value, '$.back', value->>'back' + ?) WHERE key = ? AND json_valid(value)`
 
-// tallyUp counts news for the next summary, whatever the other rules say.
+// tallyUp counts what came back for the next summary, whatever the other rules say.
 func tallyUp(ctx context.Context, tx *sql.Tx, c stored, issues []Issue) error {
 	if c.rules.Summary == "" {
 		return nil
@@ -202,14 +260,17 @@ func tallyUp(ctx context.Context, tx *sql.Tx, c stored, issues []Issue) error {
 			back++
 		}
 	}
-	if _, err := tx.ExecContext(ctx, addToTally, len(issues)-back, back, keySummary+c.ID); err != nil {
+	if back == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, addToTally, back, keySummary+c.ID); err != nil {
 		return fmt.Errorf("count for a daily summary: %w", err)
 	}
 	return nil
 }
 
 func deleteTally(ctx context.Context, tx *sql.Tx, id string) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", keySummary+id); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key IN (?, ?)", keySummary+id, keyCounts+id); err != nil {
 		return fmt.Errorf("delete the numbers for a daily summary: %w", err)
 	}
 	return nil

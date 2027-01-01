@@ -71,16 +71,17 @@ type Issue struct {
 	CameBack    bool      `json:"came_back"` // it was resolved
 	FirstSeen   time.Time `json:"first_seen"`
 	Count       int64     `json:"count"`
-	AtLeast     bool      `json:"at_least,omitzero"` // Count is not all, only in a summary
-	Link        string    `json:"link,omitzero"`     // set when it is sent, so that what waits gets the address of today
+	Link        string    `json:"link,omitzero"` // set when it is sent, so that what waits gets the address of today
 }
 
 type Settings struct {
 	Database string // its file: the key for the secrets is beside it
 	WebURL   string // where people open the dashboard, such as https://lens.example.com; empty: notices have no links
 	Kinds    []Kind
-	// Numbers are those of all issues, and up to so many of the most frequent since a time. nil: no summaries are sent.
-	Numbers func(ctx context.Context, since time.Time, most int) (Numbers, error)
+	// Numbers compares all issues with how often each had happened before, and names up to so many of the most frequent.
+	// nil: no summaries are sent. Reader is for that: it does not hold up storing.
+	Numbers func(ctx context.Context, tx *sql.Tx, before map[int64]int64, most int) (Numbers, error)
+	Reader  *sql.DB
 	// OnServer is only for the command that somebody runs on the server: what is added or moved may then reach this machine
 	// and private networks. Never set it for the dashboard.
 	OnServer bool
@@ -96,10 +97,11 @@ type Alerts struct {
 	leftOut  map[string]string  // the rows of connections that the log has named, by id; only step uses it
 	running  sync.WaitGroup     // the workers that are busy
 	turn     sync.Mutex         // for the worker that reads or changes an outbox
+	counting chan struct{}      // holds one: the numbers for a summary are being read
 }
 
 func New(store *sql.DB, log *slog.Logger, settings Settings) *Alerts {
-	return &Alerts{db: store, log: log, settings: settings, workers: map[string]*worker{}, leftOut: map[string]string{},
+	return &Alerts{db: store, log: log, settings: settings, workers: map[string]*worker{}, leftOut: map[string]string{}, counting: make(chan struct{}, 1),
 		key: keyFile{path: settings.Database + ".key", database: settings.Database}}
 }
 

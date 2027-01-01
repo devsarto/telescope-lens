@@ -11,7 +11,7 @@
 // at the address that is really connected to, so a name cannot hide it. What goes through a proxy of this server, which
 // is only so for what the command added, is not checked behind that proxy.
 //
-// A notice with a Summary is not news: its issues are those that happened most in a day. Numbers, Since and Times say it in
+// A notice with a Summary is not news: its issues are those that came in most often in a day. Numbers, Since and Times say it in
 // words. A kind that makes something of each new issue must look at Summary first.
 //
 // The folder webhook is the shortest example. Mail is one that uses only Title and Dialer from here: it has several fields,

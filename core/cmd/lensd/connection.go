@@ -32,19 +32,15 @@ func tellOf(alerts *alert.Alerts) issue.Tell {
 	}
 }
 
-// summaryOf is what a daily summary says about all issues.
-func summaryOf(issues *issue.Issues) func(context.Context, time.Time, int) (alert.Numbers, error) {
-	return func(ctx context.Context, since time.Time, most int) (n alert.Numbers, err error) {
-		if n.Open, err = issues.CountOpen(ctx); err != nil {
-			return n, err
-		}
-		often, err := issues.MostSince(ctx, since, most)
-		for _, o := range often {
-			n.Most = append(n.Most, alert.Issue{ID: o.Issue.ID, Class: o.Issue.Class, Message: o.Issue.Message, Place: o.Issue.Place,
-				FirstSeen: o.Issue.FirstSeen.UTC(), Count: o.Times, AtLeast: o.AtLeast})
-		}
-		return n, err
+// numbers is what a daily summary says about all issues.
+func numbers(ctx context.Context, tx *sql.Tx, before map[int64]int64, most int) (alert.Numbers, error) {
+	c, err := issue.ChangeSince(ctx, tx, before, most)
+	n := alert.Numbers{New: c.New, Open: c.Open, Counts: c.Counts}
+	for _, o := range c.Most {
+		n.Most = append(n.Most, alert.Issue{ID: o.Issue.ID, Class: o.Issue.Class, Message: o.Issue.Message, Place: o.Issue.Place,
+			FirstSeen: o.Issue.FirstSeen.UTC(), Count: o.Times})
 	}
+	return n, err
 }
 
 const connectionUsage = `lensd connection add [-db path] <kind> <name>     tells a service about new issues and those that come back

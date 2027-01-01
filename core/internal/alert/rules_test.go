@@ -309,6 +309,10 @@ func TestTheSentence(t *testing.T) {
 		{Rules{News: BackOnly, Quiet: QuietHours{"9:00", "17:30"}, Zone: "Africa/Cairo"},
 			"It hears of issues that came back only, but not from 09:00 to 17:30 (Africa/Cairo): what happens then comes as one message afterwards."},
 		{Rules{News: NewOnly, Summary: "9:00", Zone: "UTC"}, "It hears of new issues only, at any time. A summary comes each day at 09:00 (UTC)."},
+		{Rules{Quiet: QuietHours{"22:00", "8:00"}, Summary: "7:30", Zone: "UTC"}, "It hears of new issues and of those that came back, but not from 22:00 to 08:00 (UTC): " +
+			"what happens then comes as one message afterwards. A summary comes each day at 08:00, when the quiet hours end."},
+		{Rules{Quiet: QuietHours{"22:00", "8:00"}, Summary: "8:00", Zone: "UTC"}, "It hears of new issues and of those that came back, but not from 22:00 to 08:00 (UTC): " +
+			"what happens then comes as one message afterwards. A summary comes each day at 08:00 (UTC)."},
 		{Rules{Environments: []string{" "}, Zone: "UTC"}, "It hears of new issues and of those that came back, at any time."},
 	} {
 		x.rule(test.rules)

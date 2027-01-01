@@ -44,14 +44,14 @@ var (
 func TestTheDailySummary(t *testing.T) {
 	since := time.Date(2027, 1, 30, 9, 0, 0, 0, time.UTC)
 	often := back2
-	often.CameBack, often.AtLeast, often.Count = false, true, 50
+	often.CameBack, often.Count = false, 50
 	n := alert.Notice{Issues: []alert.Issue{often}, Link: "https://lens.test/issues", Summary: &alert.Summary{Since: since, New: 3, CameBack: 1, Open: 12}}
-	want := "*Daily summary: 3 new, 1 came back, 12 open*\nSince 30 January, 09:00 these happened most:\n" +
-		"• `TypeError`, at least 50 times, <https://lens.test/issues/8|open>\n<https://lens.test/issues|Open all issues>"
+	want := "*Daily summary: 3 new, 1 came back, 12 open*\nSince 30 January, 09:00 these came in most often:\n" +
+		"• `TypeError`, 50 times, <https://lens.test/issues/8|open>\n<https://lens.test/issues|Open all issues>"
 	if got := text(n); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
-	if got := text(alert.Notice{Summary: &alert.Summary{Since: since}}); got != "*Daily summary: 0 new, 0 came back, 0 open*\nSince 30 January, 09:00 no error happened." {
+	if got := text(alert.Notice{Summary: &alert.Summary{Since: since}}); got != "*Daily summary: 0 new, 0 came back, 0 open*\nSince 30 January, 09:00 no error came in." {
 		t.Errorf("got %s", got)
 	}
 }

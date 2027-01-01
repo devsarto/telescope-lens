@@ -31,6 +31,7 @@ type progress struct {
 	to       string    // the connection as it was stored
 	next     time.Time // when something may be sent again
 	failures int       // since the last success
+	summary  time.Time // when a summary that could not be sent may be tried again
 	refusals int       // of these, the refused ones
 	refused  []note    // what was sent when the first of them came
 	// settle writes that something was sent. It stays until that worked, and nothing else is sent before.
@@ -208,20 +209,11 @@ func (a *Alerts) notice(notes []note) Notice {
 	return n
 }
 
-// pause counts a failure, and returns how long the next try waits.
-func (p *progress) pause(now time.Time, reason error) time.Duration {
-	pause := pauseAfter(p.failures)
-	if busy, ok := errors.AsType[*BusyError](reason); ok {
-		pause = min(max(pause, busy.Pause), maxPause)
-	}
-	p.failures++
-	p.next = now.Add(pause)
-	return pause
-}
-
 // failed decides when to try again, and returns what to give up.
 func (a *Alerts) failed(now time.Time, c stored, p *progress, notes []note, reason error) (hopeless []note) {
-	pause := p.pause(now, reason)
+	pause := pauseAfter(p.failures, reason)
+	p.failures++
+	p.next = now.Add(pause)
 	tooOld := c.rules.quietTime().before(now, giveUpAfter) // waiting through quiet hours is no failure
 	for _, n := range notes {
 		if !time.UnixMilli(max(n.Since, c.rules.Changed)).After(tooOld) {
@@ -252,7 +244,11 @@ func (a *Alerts) giveUp(ctx context.Context, c stored, hopeless []note) error {
 	return a.remove(ctx, c, hopeless, givenUpCount)
 }
 
-// pauseAfter doubles with each failure: 10 s, 20 s, 40 s, up to an hour.
-func pauseAfter(failures int) time.Duration {
-	return min(sendEvery<<min(failures, 10), maxPause)
+// pauseAfter doubles with each failure: 10 s, 20 s, 40 s, up to an hour. It is longer when the service asks for that.
+func pauseAfter(failures int, reason error) time.Duration {
+	pause := min(sendEvery<<min(failures, 10), maxPause)
+	if busy, ok := errors.AsType[*BusyError](reason); ok {
+		pause = min(max(pause, busy.Pause), maxPause)
+	}
+	return pause
 }
