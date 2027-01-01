@@ -3,7 +3,8 @@
 // It can tell Slack and others about new issues.
 //
 // main.go only builds the parts and connects them. The other files here are about the process itself: its settings,
-// what it inherits, its limits, its locks, its log, its status page and the commands that add users and connections.
+// what it inherits, its limits, its locks, its log, its status page and the commands: to add users and connections, and to
+// make and restore backups.
 package main
 
 import (
@@ -42,7 +43,8 @@ var version = "dev"
 func kinds() []alert.Kind { return []alert.Kind{slack.Kind(), webhook.Kind(), mail.Kind()} }
 
 func main() {
-	commands := map[string]func(words []string, in *os.File, out io.Writer) error{"user": userCommand, "connection": connectionCommand}
+	commands := map[string]func(words []string, in *os.File, out io.Writer) error{
+		"user": userCommand, "connection": connectionCommand, "backup": backupCommand, "restore": restoreCommand}
 	if len(os.Args) > 1 && commands[os.Args[1]] != nil {
 		if err := commands[os.Args[1]](os.Args[2:], os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "lensd %s: %v\n", os.Args[1], err)
