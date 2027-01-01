@@ -75,16 +75,17 @@ func newInput(e event.Event) *input {
 type work struct {
 	Kind, Name string
 	Result     string
+	When       string // it began, from the error that is shown
 	Issue      string // the address of its error, or nothing
 	Facts      []fact
 	Input      *input
 	Activity   activity
 }
 
-// newWork marks the error this in the timeline, when there is one.
-func newWork(e event.Event, this event.Error) work {
+// newWork marks the first error in the timeline, when there is one.
+func newWork(e event.Event) work {
 	return work{Kind: nameOf(e.Kind), Name: e.Name, Result: result(e), Facts: facts(e), Input: newInput(e),
-		Activity: newActivity("server-query-", e.Errors, e.Queries, e.Timeline, e.DetailsDropped, this)}
+		Activity: newActivity("server-query-", e.Errors, e.Queries, e.Timeline, e.DetailsDropped, firstError(e.Errors))}
 }
 
 // stack is one error of a chain with its calls.
@@ -196,7 +197,7 @@ func newActivity(id string, errors []event.Error, queries []event.Query, timelin
 		case s.Type == event.StepError && *s.Ref < len(errors):
 			e := errors[*s.Ref]
 			one.Text, one.IsBad = strings.TrimSuffix(e.Class+": "+e.Message, ": "), true
-			if middle < 0 && e.Class == this.Class && e.Message == this.Message {
+			if middle < 0 && isSameError(e, this) {
 				one.IsThis, middle = true, len(steps)
 			}
 		}
@@ -209,6 +210,11 @@ func newActivity(id string, errors []event.Error, queries []event.Query, timelin
 	from, to := max(0, middle-stepsAtFirst), min(len(steps), middle+stepsAtFirst/4)
 	a.Earlier, a.Steps, a.Later = steps[:from], steps[from:to], steps[to:]
 	return a
+}
+
+// isSameError looks at the calls too: two functions can throw the same class with the same message.
+func isSameError(a, b event.Error) bool {
+	return a.Class == b.Class && a.Message == b.Message && slices.Equal(a.Frames, b.Frames)
 }
 
 // isSameQuery finds a statement in a loop: its runs are one line in the timeline.

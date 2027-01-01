@@ -105,6 +105,7 @@ const (
 	selectOccurrence  = occurrenceFields + "WHERE id = ? AND issue_id = ?"
 	// The + keeps SQLite away from the index on kind and time, which has far more rows than one trace.
 	selectByTrace = occurrenceFields + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +kind = 'occurrence' ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
+	countByTrace  = "SELECT count(*) FROM (SELECT 1 FROM events WHERE trace = ? AND +kind = 'occurrence' LIMIT ?)"
 	selectKept    = "SELECT id FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC LIMIT ?"
 )
 
@@ -189,6 +190,14 @@ func (i *Issues) ByTrace(ctx context.Context, trace string, near time.Time, limi
 		return nil, fmt.Errorf("read the occurrences of trace %s: %w", trace, err)
 	}
 	return list, nil
+}
+
+// CountByTrace says how many occurrences a trace has. It does not count further than atMost.
+func (i *Issues) CountByTrace(ctx context.Context, trace string, atMost int) (n int, err error) {
+	if err := i.db.QueryRowContext(ctx, countByTrace, trace, atMost).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count the occurrences of trace %s: %w", trace, err)
+	}
+	return n, nil
 }
 
 func scanOccurrences(rows *sql.Rows) (Occurrence, error) { return scanOccurrence(rows.Scan) }

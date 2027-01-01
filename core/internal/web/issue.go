@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -19,6 +20,12 @@ import (
 // linkedAtMost is how many errors and how many requests of one trace a page shows.
 const linkedAtMost = 10
 
+// countedAtMost is how far the errors of one trace are counted.
+const countedAtMost = 1000
+
+// failedNear is how long before an error in a browser a failed request is more likely behind it than a later good one.
+const failedNear = time.Minute
+
 // issuePage is one issue, with one of the errors that are kept of it.
 type issuePage struct {
 	Issue        issue.Issue
@@ -33,6 +40,7 @@ type issuePage struct {
 	Server       *work    // for an error in a browser: the request of the same trace that says most about it
 	Links        []link   // what else has the same trace
 	NoLinks      string   // why there is none
+	MoreLinks    string   // what of the trace is not among them
 	NoWork       string   // why Own has nothing, when the whole message is not there
 }
 
@@ -133,7 +141,7 @@ func (w *Web) addWork(ctx context.Context, p *issuePage) error {
 	o := p.Error
 	if o.Kind == event.Failure {
 		p.Facts = facts(event.Event{Kind: o.Kind, Path: o.Path, User: o.User, App: o.App})
-		p.Own = newActivity("query-", o.Errors, o.Queries, o.Timeline, o.DetailsDropped, o.Errors[0])
+		p.Own = newActivity("query-", o.Errors, o.Queries, o.Timeline, o.DetailsDropped, firstError(o.Errors))
 		p.Own.NeedsNoQueries = true
 		return nil
 	}
@@ -147,7 +155,7 @@ func (w *Web) addWork(ctx context.Context, p *issuePage) error {
 		return err
 	}
 	p.Facts, p.Input = facts(e), newInput(e)
-	p.Own = newActivity("query-", e.Errors, e.Queries, e.Timeline, e.DetailsDropped, o.Errors[0])
+	p.Own = newActivity("query-", e.Errors, e.Queries, e.Timeline, e.DetailsDropped, firstError(o.Errors))
 	return nil
 }
 
@@ -170,7 +178,7 @@ func (w *Web) addLinks(ctx context.Context, p *issuePage) error {
 		return err
 	}
 	others = slices.DeleteFunc(others, func(o issue.Occurrence) bool { return o.ID == p.Error.ID })
-	messages, err := w.messagesOf(ctx, p.Error)
+	messages, err := readMessages(w.traces.ByTrace(ctx, p.Error.Trace, p.Error.Time, linkedAtMost))
 	if err != nil {
 		return err
 	}
@@ -179,7 +187,7 @@ func (w *Web) addLinks(ctx context.Context, p *issuePage) error {
 	for _, o := range others {
 		hasError[o.MessageID] = true
 		p.Links = append(p.Links, link{InBrowser: isBrowser(&o), Address: errorAddress(o.IssueID, o.ID),
-			Title: o.Errors[0].Class, Text: o.Errors[0].Message, When: between(p.Error.Time, o.Time)})
+			Title: cmp.Or(firstError(o.Errors).Class, "(no name)"), Text: firstError(o.Errors).Message, When: between(p.Error.Time, o.Time)})
 	}
 	for _, e := range messages {
 		if !hasError[e.ID] {
@@ -189,65 +197,97 @@ func (w *Web) addLinks(ctx context.Context, p *issuePage) error {
 	if len(p.Links) == 0 {
 		p.NoLinks = "Nothing else that is kept has the same trace."
 	}
+	if p.MoreLinks, err = w.moreLinks(ctx, p.Error.Trace, len(others), len(messages)); err != nil {
+		return err
+	}
 	if p.Error.Kind == event.Failure {
-		p.Server, err = w.behind(ctx, p.Error, others, messages)
+		p.Server, err = w.behind(ctx, p.Error, others)
 	}
 	return err
 }
 
-func (w *Web) messagesOf(ctx context.Context, o *issue.Occurrence) ([]event.Event, error) {
-	found, err := w.traces.ByTrace(ctx, o.Trace, o.Time, linkedAtMost)
+// moreLinks says what of a trace a page leaves out.
+func (w *Web) moreLinks(ctx context.Context, trace string, others, messages int) (string, error) {
+	var left []string
+	if others >= linkedAtMost {
+		all, err := w.issues.CountByTrace(ctx, trace, countedAtMost)
+		if err != nil {
+			return "", err
+		}
+		if more := all - 1 - others; more > 0 {
+			text := fmt.Sprintf("Errors of this trace that are not shown: %d", more)
+			if all == countedAtMost {
+				text += " or more"
+			}
+			left = append(left, text+".")
+		}
+	}
+	if messages == linkedAtMost {
+		left = append(left, fmt.Sprintf("Of its requests and jobs, only the %d nearest in time are looked at.", linkedAtMost))
+	}
+	return strings.Join(left, " "), nil
+}
+
+// readMessages takes what the trace package returns.
+func readMessages(found [][]byte, err error) ([]event.Event, error) {
 	if err != nil {
 		return nil, err
 	}
 	messages := make([]event.Event, len(found))
 	for i, data := range found {
 		if err := json.Unmarshal(data, &messages[i]); err != nil {
-			return nil, fmt.Errorf("read a message of trace %s: %w", o.Trace, err)
+			return nil, fmt.Errorf("read a message of a trace: %w", err)
 		}
 	}
 	return messages, nil
 }
 
-// behind chooses the work on the server that says most about an error that came on its own: the last that began before
-// it and has an error, or else the last. It is nil when there is none.
-func (w *Web) behind(ctx context.Context, o *issue.Occurrence, others []issue.Occurrence, messages []event.Event) (*work, error) {
-	for _, other := range slices.Backward(others) {
-		if other.Kind == event.Failure || other.Time.After(o.Time) {
-			continue
-		}
-		e, err := w.message(ctx, other.MessageID)
-		if errors.Is(err, trace.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		found := newWork(e, other.Errors[0])
-		found.Issue = errorAddress(other.IssueID, other.ID)
-		return &found, nil
+// behind chooses the work on the server that says most about an error that came on its own: the last that failed
+// shortly before it, or else the last before it. It is nil when there is none.
+func (w *Web) behind(ctx context.Context, o *issue.Occurrence, others []issue.Occurrence) (*work, error) {
+	earlier, err := readMessages(w.traces.Before(ctx, o.Trace, o.Time, linkedAtMost))
+	if err != nil || len(earlier) == 0 {
+		return nil, err
 	}
-	for _, e := range slices.Backward(messages) {
-		if e.Time <= o.Time.UnixMilli() {
-			found := newWork(e, event.Error{})
-			return &found, nil
-		}
+	at := slices.IndexFunc(earlier, func(e event.Event) bool {
+		return (e.Outcome == event.Failed || len(e.Errors) > 0) && o.Time.Sub(time.UnixMilli(e.Time)) <= failedNear
+	})
+	e, err := w.message(ctx, earlier[max(at, 0)].ID)
+	if errors.Is(err, trace.ErrNotFound) { // deleted in this moment
+		return nil, nil
 	}
-	return nil, nil
+	if err != nil {
+		return nil, err
+	}
+	found := newWork(e)
+	found.When = between(o.Time, time.UnixMilli(e.Time))
+	if at := slices.IndexFunc(others, func(other issue.Occurrence) bool { return other.MessageID == e.ID }); at >= 0 {
+		found.Issue = errorAddress(others[at].IssueID, others[at].ID)
+	}
+	return &found, nil
 }
 
-// isBrowser: the message format does not say it, but a file with a web address is only in a browser, and an error
-// without a stack has the name of its SDK.
 func isBrowser(o *issue.Occurrence) bool {
-	if o.Kind != event.Failure {
-		return false
+	return o.Kind == event.Failure && isBrowserSDK(o.App.SDK.Name)
+}
+
+// onServers are the SDKs of Sentry for JavaScript that do not run in a browser.
+var onServers = []string{"node", "node-core", "nestjs", "bun", "deno", "cloudflare", "vercel-edge", "serverless",
+	"aws-serverless", "google-cloud-serverless", "hono", "elysia"}
+
+// isBrowserSDK: the message format does not say where an error happened. An SDK for both sides, such as nextjs, has one
+// name for the two and counts as a browser.
+func isBrowserSDK(name string) bool {
+	kind, isJavaScript := strings.CutPrefix(name, "sentry.javascript.")
+	return isJavaScript && !slices.Contains(onServers, kind)
+}
+
+// firstError is the one an issue is about. It is empty when there is none: a page must not fail for that.
+func firstError(list []event.Error) event.Error {
+	if len(list) == 0 {
+		return event.Error{}
 	}
-	for _, f := range o.Errors[0].Frames {
-		if strings.HasPrefix(f.File, "https://") || strings.HasPrefix(f.File, "http://") {
-			return true
-		}
-	}
-	return strings.Contains(o.App.SDK.Name, "browser")
+	return list[0]
 }
 
 func result(e event.Event) string {

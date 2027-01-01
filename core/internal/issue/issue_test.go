@@ -496,6 +496,20 @@ func TestReadOneOccurrence(t *testing.T) {
 	}
 }
 
+func TestCountByTrace(t *testing.T) {
+	i, _ := setUp(t)
+	for n := range 4 {
+		e := failure(int64(n), "")
+		e.Trace = "f1"
+		process(t, i, e)
+	}
+	for atMost, want := range map[int]int{10: 4, 3: 3} {
+		if n, err := i.CountByTrace(t.Context(), "f1", atMost); err != nil || n != want {
+			t.Errorf("at most %d: %d %v", atMost, n, err)
+		}
+	}
+}
+
 func TestReopen(t *testing.T) {
 	i, _ := setUp(t)
 	process(t, i, failure(1, ""))

@@ -26,7 +26,7 @@
 <div class="parts">
   <section class="part">
     <h2>{{if .InBrowser}}Calls in the browser{{else}}Calls{{end}}</h2>
-    {{range .Chain}}{{template "stack" .}}{{end}}
+    {{range .Chain}}{{template "stack" .}}{{else}}<p class="plain">It came without its calls.</p>{{end}}
   </section>
 
   <aside class="part">
@@ -44,6 +44,7 @@
       <span class="what">{{if .Address}}<a href="{{.Address}}"><bdi class="code">{{.Title}}</bdi></a>{{else}}<bdi class="code">{{.Title}}</bdi>{{end}}<bdi class="text">{{.Text}}</bdi></span>
       <span class="when">{{.When}}</span>
     </li>{{end}}</ul>{{else}}<p class="plain">{{.NoLinks}}</p>{{end}}
+    {{with .MoreLinks}}<p class="plain">{{.}}</p>{{end}}
   </section>
 
   {{if .NoWork}}<section class="part"><h2>What happened before it</h2><p class="plain">That was deleted with the message it was in.</p></section>
@@ -51,7 +52,7 @@
 
   {{with .Server}}<section class="part behind">
     <h2>On the server: <bdi class="code">{{.Name}}</bdi></h2>
-    <p>The {{.Kind}} with the same trace, {{.Result}}.{{if .Issue}} <a href="{{.Issue}}">Its error</a>{{end}}</p>
+    <p>The {{.Kind}} with the same trace, started {{.When}}: {{.Result}}.{{if .Issue}} <a href="{{.Issue}}">Its error</a>{{end}}</p>
     <details><summary>About this {{.Kind}}</summary>{{template "facts" .Facts}}{{with .Input}}<h3>Input</h3>{{template "input" .}}{{end}}</details>
     {{template "activity" .Activity}}
   </section>{{end}}
@@ -84,6 +85,7 @@
 <section class="part">
   <h2>What happened</h2>
   {{if .Steps}}
+  {{if .Dropped}}<p class="plain">Not all details fitted in the message, so steps can be missing here.</p>{{end}}
   {{with .Earlier}}<details class="more"><summary>Show {{len .}} earlier</summary>{{template "steps" .}}</details>{{end}}
   {{template "steps" .Steps}}
   {{with .Later}}<details class="more"><summary>Show {{len .}} later</summary>{{template "steps" .}}</details>{{end}}
@@ -92,11 +94,11 @@
 {{if .Queries}}
 <section class="part">
   <h2>Queries</h2>
-  <p class="plain">{{.Runs}} in {{.QueryTime}}, those that took the most time first.</p>
+  <p class="plain">{{.Runs}} in {{.QueryTime}}, those that took the most time first.{{if .Dropped}} Not all details fitted in the message: the application can have run more, and these numbers are only of what is here.{{end}}</p>
   {{template "queries" .Queries}}
   {{with .MoreQueries}}<details class="more"><summary>Show {{len .}} more</summary>{{template "queries" .}}</details>{{end}}
 </section>
-{{else if and .Steps (not .NeedsNoQueries)}}
+{{else if and (or .Steps .Dropped) (not .NeedsNoQueries)}}
 <section class="part"><h2>Queries</h2><p class="plain">{{if .Dropped}}None is stored. They can have been too many.{{else}}None ran.{{end}}</p></section>
 {{end}}
 {{end}}

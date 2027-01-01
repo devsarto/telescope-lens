@@ -314,3 +314,171 @@ func TestTook(t *testing.T) {
 		}
 	}
 }
+
+// request is one of the trace that began some time from the browser's error.
+func request(id, name string, from time.Duration, outcome event.Outcome) event.Event {
+	e := failedRequest()
+	e.ID, e.Name, e.Time, e.Outcome = id, name, began.Add(2*time.Second+from).UnixMilli(), outcome
+	if outcome == event.OK {
+		e.Status, e.Errors, e.Timeline = 200, nil, nil
+	}
+	return e
+}
+
+func TestTheRequestBehindABrowserError(t *testing.T) {
+	another := browserError()
+	another.ID, another.Time, another.Errors[0].Class = "b2", another.Time-500, "RangeError"
+	var later []event.Event // nearer than any before it
+	for n := range linkedAtMost + 1 {
+		later = append(later, request(fmt.Sprint("later", n), "GET /later", time.Duration(n+1)*time.Millisecond, event.Failed))
+	}
+	for name, test := range map[string]struct {
+		others []event.Event
+		want   string // empty: no request at all
+	}{
+		"a good one is nearer than one that failed long ago": {[]event.Event{request("a", "GET /old", -8*time.Hour, event.Failed), request("b", "POST /pay", -2*time.Second, event.OK)}, "POST /pay The request with the same trace, started 2 s before: 200 after"},
+		"one that failed shortly before":                     {[]event.Event{request("a", "GET /failed", -50*time.Second, event.Failed), request("b", "GET /good", -time.Second, event.OK)}, "GET /failed The request with the same trace, started 50 s before: 500 after"},
+		"one that failed over a minute before":               {[]event.Event{request("a", "GET /failed", -61*time.Second, event.Failed), request("b", "GET /good", -time.Second, event.OK)}, "GET /good The request with the same trace, started 1 s before"},
+		"only an old one":                                    {[]event.Event{request("a", "GET /old", -8*time.Hour, event.OK)}, "GET /old The request with the same trace, started 8h0m0s before"},
+		"later ones, however many and near":                  {append(later, request("a", "GET /before", -5*time.Second, event.OK)), "GET /before The request with the same trace, started 5 s before"},
+		"only later ones":                                    {later, ""},
+		"another error in the browser":                       {[]event.Event{another}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := loggedIn(t)
+			for _, e := range test.others {
+				s.put(e)
+			}
+			s.put(browserError())
+			path := s.address("TypeError")
+			if test.want != "" {
+				s.wantWords(path, "On the server: "+test.want)
+			} else if page := words(s.get(path).text); strings.Contains(page, "On the server: ") {
+				t.Errorf("a request:\n%s", page)
+			}
+		})
+	}
+}
+
+func TestACutListIsSaid(t *testing.T) {
+	s := loggedIn(t)
+	const steps, queries = "so steps can be missing here", "the application can have run more, and these numbers are only of what is here"
+	e := failedRequest()
+	s.put(e)
+	path := s.address(`App\PaymentDeclined`)
+	if page := words(s.get(path).text); strings.Contains(page, steps) || strings.Contains(page, queries) {
+		t.Errorf("a whole message is called cut:\n%s", page)
+	}
+	e.ID, e.DetailsDropped, e.Time = "cut", true, e.Time+1
+	s.put(e)
+	s.wantWords(path, steps, queries)
+	e.ID, e.Time, e.Timeline, e.Queries = "nothing left", e.Time+1, nil, nil
+	s.put(e)
+	s.wantWords(path, "This was left out", "Queries None is stored")
+}
+
+func TestLinksThatAreLeftOutAreCounted(t *testing.T) {
+	s := loggedIn(t)
+	for n := range linkedAtMost + 4 {
+		e := failedRequest()
+		e.ID, e.Time = fmt.Sprint(n), e.Time+int64(n)
+		e.Errors[0].Class = fmt.Sprint("Error", n)
+		s.put(e)
+		if n == linkedAtMost-2 {
+			if page := words(s.get(s.address("Error0")).text); strings.Contains(page, "not shown") || strings.Contains(page, "looked at") {
+				t.Errorf("nothing is left out yet:\n%s", page)
+			}
+		}
+	}
+	s.wantWords(s.address("Error0"), "Errors of this trace that are not shown: 3.", "only the 10 nearest in time are looked at")
+}
+
+func TestIsBrowserSDK(t *testing.T) {
+	for name, want := range map[string]bool{
+		"sentry.javascript.browser": true, "sentry.javascript.react": true, "sentry.javascript.vue": true, "sentry.javascript.nextjs": true,
+		"sentry.javascript.node": false, "sentry.javascript.node-core": false, "sentry.javascript.nestjs": false, "sentry.javascript.bun": false,
+		"sentry.javascript.deno": false, "sentry.javascript.cloudflare": false, "sentry.javascript.vercel-edge": false, "sentry.javascript.aws-serverless": false,
+		"sentry.php.laravel": false, "sentry.python": false, "lens-laravel": false, "unknown": false, "": false,
+	} {
+		if got := isBrowserSDK(name); got != want {
+			t.Errorf("%q: %v", name, got)
+		}
+	}
+	s := loggedIn(t)
+	e := browserError()
+	e.App.SDK.Name, e.Errors[0].Frames = "sentry.javascript.react", nil
+	s.put(e)
+	s.wantWords(s.address("TypeError"), "Calls in the browser It came without its calls", "In a visitor's browser")
+}
+
+// Two functions threw the same class with the same message: each issue marks its own.
+func TestTheRightErrorIsMarked(t *testing.T) {
+	s := loggedIn(t)
+	e := failedRequest()
+	e.Errors = []event.Error{
+		{Class: "Same", Message: "same", Frames: []event.Frame{{File: "app/A.php", Line: 1, Function: "A::run", InApp: true}}},
+		{Class: "Same", Message: "same", Frames: []event.Frame{{File: "app/B.php", Line: 2, Function: "B::run", InApp: true}}}}
+	e.Timeline = []event.Step{{Type: event.StepError, At: 1, Ref: ref(0)}, {Type: event.StepError, At: 2, Ref: ref(1)}}
+	s.put(e)
+	list, err := s.issues.List(t.Context(), issue.Open, issue.Position{}, 10)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%d issues %v", len(list), err)
+	}
+	marked := regexp.MustCompile(`aria-current="true">\s*<span class="at">([^<]*)<`)
+	for _, one := range list {
+		want := map[string]string{"app/A.php:1": "1 ms", "app/B.php:2": "2 ms"}[one.Place]
+		if got := marked.FindAllStringSubmatch(s.get(fmt.Sprintf("/issues/%d", one.ID)).text, -1); len(got) != 1 || got[0][1] != want {
+			t.Errorf("%s: marked %q, want the one at %s", one.Place, got, want)
+		}
+	}
+}
+
+func TestQueriesOfAnActivity(t *testing.T) {
+	queries := []event.Query{{SQL: "quick", N: 1, Ms: 1}, {SQL: "slow", N: 1, Ms: slowFrom}, {SQL: "often", N: repeatedFrom, Ms: slowFrom * repeatedFrom * 0.99}, {SQL: "nearly", N: repeatedFrom - 1, Ms: 2}}
+	var steps []event.Step
+	for n := range queries {
+		steps = append(steps, event.Step{Type: event.StepQuery, Ref: ref(n)})
+	}
+	a := newActivity("q-", nil, queries, steps, false, event.Error{})
+	var got []string
+	ids := map[string]string{}
+	for _, q := range a.Queries {
+		got = append(got, fmt.Sprintf("%s slow=%v repeated=%v", q.SQL, q.Slow, q.Repeated))
+		ids["#"+q.ID] = q.SQL
+	}
+	want := "often slow=false repeated=true, slow slow=true repeated=false, nearly slow=false repeated=false, quick slow=false repeated=false"
+	if strings.Join(got, ", ") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, ", "), want)
+	}
+	for _, s := range a.Steps {
+		if ids[s.Query] != s.Text {
+			t.Errorf("the step %q leads to %q", s.Text, ids[s.Query])
+		}
+	}
+	s := loggedIn(t)
+	s.put(failedRequest())
+	s.wantTexts(s.address(`App\PaymentDeclined`), `<a href="#query-0"><bdi>select * from orders`, `<tr id="query-0">`)
+}
+
+// An error that happened before its issue was resolved, and arrives after that, does not open it again.
+func TestResolvedNow(t *testing.T) {
+	s := loggedIn(t)
+	s.happen("Failure", "", 2*time.Minute)
+	path := s.address("Failure")
+	s.send("POST", path+"/resolve", url.Values{})
+	s.happen("Failure", "", time.Minute)
+	s.wantWords(path, "Status Resolved", "2 times")
+}
+
+// It should not be possible, but one bad row must not cost the page.
+func TestAnOccurrenceWithoutErrors(t *testing.T) {
+	s := loggedIn(t)
+	s.put(failedRequest())
+	s.put(browserError())
+	request, browser := s.address(`App\PaymentDeclined`), s.address("TypeError")
+	if _, err := s.store.Exec("UPDATE events SET data = json_remove(data, '$.errors') WHERE kind = 'occurrence'"); err != nil {
+		t.Fatal(err)
+	}
+	s.wantWords(request, "It came without its calls", "(no name)")
+	s.wantWords(browser, "It came without its calls", "(no name)", "On the server: GET /orders/{id}")
+}

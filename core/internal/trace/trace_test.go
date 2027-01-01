@@ -161,6 +161,28 @@ func TestByTrace(t *testing.T) {
 	}
 }
 
+func TestBefore(t *testing.T) {
+	tr, _ := setUp(t)
+	long := event.Event{ID: "long", Kind: event.Request, Time: 2, Trace: "t1", Outcome: event.Failed, Errors: []event.Error{{Class: "E"}},
+		Queries: []event.Query{{SQL: "select 1", N: 1}}, Timeline: []event.Step{{Type: "log"}}, Input: []byte(`{"a":1}`)}
+	process(t, tr, long, event.Event{ID: "first", Kind: event.Request, Time: 1, Trace: "t1"}, event.Event{ID: "after", Kind: event.Job, Time: 4, Trace: "t1"},
+		event.Event{ID: "same", Kind: event.Job, Time: 3, Trace: "t1"}, event.Event{ID: "other", Kind: event.Job, Time: 3, Trace: "t2"})
+	found, err := tr.Before(t.Context(), "t1", time.UnixMilli(3), 2)
+	if err != nil || len(found) != 2 || !strings.Contains(string(found[0]), `"same"`) || !strings.Contains(string(found[1]), `"long"`) {
+		t.Fatalf("got %s %v", found, err)
+	}
+	near, err := tr.ByTrace(t.Context(), "t1", time.UnixMilli(2), 1)
+	if err != nil || len(near) != 1 {
+		t.Fatalf("got %s %v", near, err)
+	}
+	for _, data := range [][]byte{found[1], near[0]} {
+		var e event.Event
+		if err := json.Unmarshal(data, &e); err != nil || e.Queries != nil || e.Timeline != nil || e.Input != nil || len(e.Errors) != 1 || e.Outcome != event.Failed {
+			t.Errorf("got %+v %v", e, err)
+		}
+	}
+}
+
 func TestLast(t *testing.T) {
 	tr, _ := setUp(t)
 	if at, ok, err := tr.Last(t.Context()); ok || err != nil {
@@ -177,6 +199,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 	for query, want := range map[string]string{
 		selectByID:    "SEARCH events USING INDEX events_message (message_id=?)",
 		selectByTrace: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
+		selectBefore:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		selectLast:    "SEARCH 4-ROW VALUES CLAUSE\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING COVERING INDEX events_age (kind=?)",
 	} {
 		if got, err := db.QueryPlan(t.Context(), store, query); err != nil || got != want {
