@@ -18,7 +18,8 @@ type Rules struct {
 	News         News       `json:"news,omitzero"`
 	Environments []string   `json:"environments,omitempty"` // such as production; empty: all
 	Quiet        QuietHours `json:"quiet,omitzero"`
-	Zone         string     `json:"zone,omitzero"` // of the quiet hours, one of Zones; empty without them
+	Summary      string     `json:"summary,omitzero"` // when the daily summary comes, such as 09:00; empty: none comes
+	Zone         string     `json:"zone,omitzero"`    // of the quiet hours and the summary, one of Zones; empty without them
 }
 
 // News is which issues are told.
@@ -74,7 +75,11 @@ func (a *Alerts) SetRules(ctx context.Context, id string, rules Rules) error {
 		if secrets, err := a.secrets(c); err == nil && rules.repeat(secrets) { // these would be shown
 			return &WrongError{Hide: rules.Environments, Err: errors.New("an environment has the text of a secret in it, and everybody who can log in would see it there")}
 		}
-		return storeRules(ctx, tx, id, storedRules{Rules: rules, Changed: time.Now().UnixMilli()})
+		now := time.Now()
+		if err := a.changeTally(ctx, tx, id, c.rules.Rules, rules, now); err != nil {
+			return err
+		}
+		return storeRules(ctx, tx, id, storedRules{Rules: rules, Changed: now.UnixMilli()})
 	})
 }
 
@@ -103,20 +108,28 @@ func (r Rules) checked() (Rules, error) {
 		return r, fmt.Errorf("these are more than %d environments", maxEnvironments)
 	}
 	r.Environments = environments
-	if r.Quiet == (QuietHours{}) {
+	var wrongQuiet, wrongSummary error
+	if r.Quiet != (QuietHours{}) {
+		r.Quiet, wrongQuiet = r.Quiet.checked()
+	}
+	if r.Summary != "" {
+		var at time.Time
+		at, wrongSummary = time.Parse(clockLayout, r.Summary)
+		r.Summary = at.Format(clockLayout)
+	}
+	switch {
+	case wrongQuiet != nil:
+		return r, wrongQuiet
+	case wrongSummary != nil:
+		return r, errors.New("the time of the daily summary must be from 00:00 to 23:59")
+	case r.Quiet == (QuietHours{}) && r.Summary == "":
 		r.Zone = ""
 		return r, nil
-	}
-	quiet, err := r.Quiet.checked()
-	switch {
-	case err != nil:
-		return r, err
 	case r.Zone == "":
-		return r, errors.New("choose the time zone of the quiet hours")
+		return r, errors.New("choose the time zone")
 	case !slices.Contains(Zones(), r.Zone):
 		return r, errors.New("this time zone is not known")
 	}
-	r.Quiet = quiet
 	return r, nil
 }
 
@@ -164,9 +177,18 @@ func (r Rules) Sentence() string {
 		text += ", in the environment " + strings.Join(r.Environments, " or ") + " or an unknown one"
 	}
 	if r.Quiet == (QuietHours{}) {
-		return text + ", at any time."
+		text += ", at any time."
+	} else {
+		text += fmt.Sprintf(", but not from %s to %s (%s): what happens then comes as one message afterwards.", r.Quiet.From, r.Quiet.To, r.Zone)
 	}
-	return text + fmt.Sprintf(", but not from %s to %s (%s): what happens then comes as one message afterwards.", r.Quiet.From, r.Quiet.To, r.Zone)
+	if at, err := time.Parse(clockLayout, r.Summary); err == nil {
+		if r.quietTime().covers(minuteOf(at)) {
+			text += fmt.Sprintf(" A summary comes each day at %s, when the quiet hours end.", r.Quiet.To)
+		} else {
+			text += fmt.Sprintf(" A summary comes each day at %s (%s).", r.Summary, r.Zone)
+		}
+	}
+	return text
 }
 
 // quietTime is QuietHours to count with.
@@ -192,14 +214,18 @@ func minuteOf(t time.Time) int { return t.Hour()*60 + t.Minute() }
 
 // at looks at the clock on the wall only. So nothing is special in a night when that is changed.
 func (q quietTime) at(t time.Time) bool {
-	if q.zone == nil {
+	return q.zone != nil && q.covers(minuteOf(t.In(q.zone)))
+}
+
+// covers takes a minute of the day.
+func (q quietTime) covers(minute int) bool {
+	switch {
+	case q.zone == nil:
 		return false
+	case q.from < q.to:
+		return q.from <= minute && minute < q.to
 	}
-	now := minuteOf(t.In(q.zone))
-	if q.from < q.to {
-		return q.from <= now && now < q.to
-	}
-	return q.from <= now || now < q.to
+	return q.from <= minute || minute < q.to
 }
 
 // end is when the quiet hours are over that are on now; zero when they are not on.

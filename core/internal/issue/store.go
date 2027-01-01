@@ -1,12 +1,14 @@
 package issue
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"lensd/internal/db"
@@ -204,6 +206,54 @@ func (i *Issues) Occurrences(ctx context.Context, issue int64) ([]Occurrence, er
 		return nil, fmt.Errorf("read the occurrences of issue %d: %w", issue, err)
 	}
 	return list, nil
+}
+
+// Change is what was stored since there were fewer errors.
+type Change struct {
+	New, Open int64           // issues
+	Most      []Often         // those that came most often, the first one most
+	Counts    map[int64]int64 // how often each issue happened until now, by its id, for the next time
+}
+
+type Often struct {
+	Issue Issue
+	Times int64
+}
+
+// ChangeSince compares all issues with their counts of before. It goes by what was stored and not by when that happened,
+// and needs no occurrences, of which only some are kept. Issues are never deleted, so a count never gets smaller.
+func ChangeSince(ctx context.Context, from db.Querier, before map[int64]int64, most int) (Change, error) {
+	c := Change{Counts: map[int64]int64{}}
+	type more struct{ id, times int64 }
+	list, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (m more, err error) {
+		var count int64
+		var open bool
+		err = rows.Scan(&m.id, &count, &open)
+		old, known := before[m.id]
+		if !known {
+			c.New++
+		}
+		if open {
+			c.Open++
+		}
+		c.Counts[m.id], m.times = count, count-old
+		return m, err
+	}, "SELECT id, count, status = 'open' FROM issues")
+	if err != nil {
+		return c, fmt.Errorf("count all issues: %w", err)
+	}
+	slices.SortFunc(list, func(a, b more) int { return cmp.Or(cmp.Compare(b.times, a.times), cmp.Compare(b.id, a.id)) })
+	for _, m := range list[:min(most, len(list))] {
+		if m.times <= 0 {
+			break
+		}
+		one, err := scanIssue(from.QueryRowContext(ctx, selectIssue, m.id).Scan)
+		if err != nil {
+			return c, fmt.Errorf("read issue %d: %w", m.id, err)
+		}
+		c.Most = append(c.Most, Often{one, m.times})
+	}
+	return c, nil
 }
 
 // Kept returns the ids of the occurrences that are kept, the newest first.

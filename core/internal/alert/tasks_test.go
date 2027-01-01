@@ -2,6 +2,7 @@ package alert
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -250,6 +251,31 @@ func TestAServiceForTasksHasNoRules(t *testing.T) {
 	if c, err := x.Connection(t.Context(), id); err != nil || c.Rules.News != AllNews {
 		t.Errorf("got %+v %v", c.Rules, err)
 	}
+}
+
+// Also not when its rules ask for one, which only a row from elsewhere can.
+func TestAServiceForTasksGetsNoSummary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		x, b, id := withBoard(t)
+		x.withNumbers()
+		x.at("2027-01-04", "12:00")
+		if err := x.SetRules(t.Context(), id, daily); !errors.Is(err, ErrNoConnection) {
+			t.Errorf("got %v", err)
+		}
+		x.rule(daily)
+		x.inTransaction(func(tx *sql.Tx) error { return storeRules(t.Context(), tx, id, storedRules{Rules: daily}) })
+		x.cameBack(1)
+		x.at("2027-01-05", "08:59")
+		x.service.got = nil
+		for _, clock := range []string{"09:00", "09:01"} {
+			x.at("2027-01-05", clock)
+		}
+		x.summaries("4 Jan 12:00: 1 1 12") // the other connection
+		x.id = id
+		if rows := x.row(keySummary) + x.row(keyCounts) + x.row(keyResult); rows != "" || len(b.made) != 0 || strings.Contains(x.logged.String(), "damaged") {
+			t.Errorf("made %d, stored %s\n%s", len(b.made), rows, x.logged)
+		}
+	})
 }
 
 func TestTheTaskOfARemovedConnectionStays(t *testing.T) {

@@ -4,6 +4,10 @@
 //	  "environment": "production", "release": "1.4.2", "came_back": false, "first_seen": "2027-01-31T10:00:00Z",
 //	  "count": 1, "link": "https://lens.example.com/issues/7"}], "more": 37}
 //
+// The daily summary has one more, and its issues are those that came in most often, with their count since then:
+//
+//	"summary": {"since": "2027-01-30T09:00:00+02:00", "new": 3, "came_back": 1, "open": 12}
+//
 // What is not known is left out. text says the same for people, in the way that Slack and many chats like it take it
 // from an incoming webhook. Text from an application is shown as code in it: a name or link in there must not ping
 // anybody.

@@ -55,9 +55,10 @@ type Channel interface {
 
 // Notice is what people are told at once.
 type Notice struct {
-	Issues []Issue
-	More   int    // how many there are besides Issues
-	Link   string // to all issues on the dashboard; empty when nobody has said where that is
+	Issues  []Issue
+	More    int      // how many there are besides Issues
+	Link    string   // to all issues on the dashboard; empty when nobody has said where that is
+	Summary *Summary // the numbers of a day; nil for news
 }
 
 // Issue is how an issue was when it appeared or came back. Fields without a value are not known.
@@ -79,6 +80,10 @@ type Settings struct {
 	Database string // its file: the key for the secrets is beside it
 	WebURL   string // where people open the dashboard, such as https://lens.example.com; empty: notices have no links
 	Kinds    []Kind
+	// Numbers compares all issues with how often each had happened before, and names up to so many of the most frequent.
+	// nil: no summaries are sent. Reader is for that: it does not hold up storing.
+	Numbers func(ctx context.Context, tx *sql.Tx, before map[int64]int64, most int) (Numbers, error)
+	Reader  *sql.DB
 	// OnServer is only for the command that somebody runs on the server: what is added or moved may then reach this machine
 	// and private networks. Never set it for the dashboard.
 	OnServer bool
@@ -94,10 +99,11 @@ type Alerts struct {
 	leftOut  map[string]string  // the rows of connections that the log has named, by id; only step uses it
 	running  sync.WaitGroup     // the workers that are busy
 	turn     sync.Mutex         // for the worker that reads or changes an outbox
+	counting chan struct{}      // holds one: the numbers for a summary are being read
 }
 
 func New(store *sql.DB, log *slog.Logger, settings Settings) *Alerts {
-	return &Alerts{db: store, log: log, settings: settings, workers: map[string]*worker{}, leftOut: map[string]string{},
+	return &Alerts{db: store, log: log, settings: settings, workers: map[string]*worker{}, leftOut: map[string]string{}, counting: make(chan struct{}, 1),
 		key: secret.Beside(settings.Database)}
 }
 
@@ -108,6 +114,9 @@ func (a *Alerts) Note(ctx context.Context, tx *sql.Tx, issues []Issue) error {
 		return err
 	}
 	for _, c := range connections {
+		if err := tallyUp(ctx, tx, c, issues); err != nil {
+			return err
+		}
 		if err := a.noteFor(ctx, tx, c, issues); err != nil {
 			return err
 		}

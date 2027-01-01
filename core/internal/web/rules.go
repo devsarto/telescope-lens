@@ -48,6 +48,7 @@ func givenRules(r *http.Request) alert.Rules {
 		News:         alert.News(r.PostFormValue("news")),
 		Environments: strings.Split(r.PostFormValue("environments"), ","),
 		Quiet:        alert.QuietHours{From: r.PostFormValue("from"), To: r.PostFormValue("to")},
+		Summary:      r.PostFormValue("summary"),
 		Zone:         r.PostFormValue("zone"),
 	}
 }

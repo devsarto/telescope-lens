@@ -45,6 +45,8 @@ func TestChooseWhatAConnectionHearsOf(t *testing.T) {
 	if !strings.HasPrefix(s.stored(), before[:strings.Index(before, "alert.result.")]) {
 		t.Errorf("new rules changed the connection:\n%s\n%s", before, s.stored())
 	}
+	s.want(s.send("POST", to+"/rules", rulesOf("summary", "09:00", "zone", "UTC")), 303)
+	s.has(s.get(to), all+" A summary comes each day at 09:00 (UTC).", `name="summary" type="time" value="09:00"`)
 	s.want(s.send("POST", to+"/rules", rulesOf()), 303)
 	s.has(s.get(to), all)
 	s.want(s.send("POST", "/connections/none/rules", rulesOf()), 404)
