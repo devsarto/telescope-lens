@@ -482,3 +482,37 @@ func TestAnOccurrenceWithoutErrors(t *testing.T) {
 	s.wantWords(request, "It came without its calls", "(no name)")
 	s.wantWords(browser, "It came without its calls", "(no name)", "On the server: GET /orders/{id}")
 }
+
+// With a source map the page shows the lines around the place, and nothing is said about maps.
+func TestPlaceFromASourceMap(t *testing.T) {
+	s := loggedIn(t)
+	e := browserError()
+	e.Errors[0].Frames = []event.Frame{{File: "node_modules/table/index.js", Line: 3, Column: 1, Function: "sort"},
+		{File: "resources/js/checkout.ts", Line: 9, Column: 12, Function: "pay", InApp: true, CodeFrom: 8, Code: "\tpay(order) {\n\t\treturn \"</pre><script>\" + order.total;\n\t}"}}
+	s.put(e)
+	s.wantWords(s.address("TypeError"), "1 call outside your code", `pay resources/js/checkout.ts:9:12 8 pay(order) { 9 return "</pre><script>" + order.total; 10 }`)
+	page := s.get(s.address("TypeError")).text
+	if strings.Contains(page, "<script>") || !strings.Contains(page, `<span class="this"><span class="number">9</span>`) || strings.Contains(page, "source map") {
+		t.Errorf("the page:\n%s", page)
+	}
+}
+
+func TestWhyAPlaceIsNotFromASourceMap(t *testing.T) {
+	for reason, want := range map[event.NoMap]string{
+		event.NoMapThere:      `had no source map for it when the error came: run "lensd maps" after each build`,
+		event.NoMapSurelyFits: `cannot be sure that its source map for this name is from the same build: the scripts need a hash in their names that Lens knows, or a page on the same host`,
+		event.MapEndsBefore:   "it is not in the script that Lens has the source map for, or the browser gave no exact place: make sure that nothing changes the scripts",
+		event.MapHasNoPlace:   "its source map says nothing about it",
+		event.MapNotReadable:  "could not read its source map: the log of lensd says why",
+		"":                    "",
+	} {
+		s := loggedIn(t)
+		e := browserError()
+		e.Errors[0].Frames[0].NoMap = reason
+		s.put(e)
+		s.wantWords(s.address("TypeError"), "pay https://shop.example.com/app.js:1:900", want)
+		if page := s.get(s.address("TypeError")).text; strings.Contains(page, "This is the place in the script") != (reason != "") {
+			t.Errorf("%q: the page:\n%s", reason, page)
+		}
+	}
+}

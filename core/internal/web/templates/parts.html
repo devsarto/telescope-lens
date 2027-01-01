@@ -24,7 +24,8 @@
 {{define "calls"}}{{if .Own}}<ol class="own">{{range .Frames}}{{template "call" .}}{{end}}</ol>
 {{else}}<details class="others"{{if .Open}} open{{end}}><summary>{{len .Frames}} {{if eq (len .Frames) 1}}call{{else}}calls{{end}} outside your code</summary><ol>{{range .Frames}}{{template "call" .}}{{end}}</ol></details>{{end}}{{end}}
 
-{{define "call"}}<li><bdi>{{or .Function "(no name)"}}</bdi><bdi class="file">{{if .File}}{{.File}}{{if .Line}}:{{.Line}}{{if .Column}}:{{.Column}}{{end}}{{end}}{{else}}part of the language{{end}}</bdi></li>{{end}}
+{{define "call"}}<li><bdi>{{or .Function "(no name)"}}</bdi><bdi class="file">{{if .File}}{{.File}}{{if .Line}}:{{.Line}}{{if .Column}}:{{.Column}}{{end}}{{end}}{{else}}part of the language{{end}}</bdi>{{if .Code}}<pre class="source" tabindex="0">{{range code .}}<span{{if .IsThis}} class="this"{{end}}><span class="number">{{.Number}}</span>{{.Text}}
+</span>{{end}}</pre>{{end}}</li>{{end}}
 
 {{define "same trace"}}
 <section class="part">

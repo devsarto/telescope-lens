@@ -27,6 +27,7 @@ type issuePage struct {
 	Number, Kept int               // the newest is 1
 	Newer, Older string            // the addresses of the errors beside this one, or nothing
 	Chain        []stack           // the error and what led to it
+	Minified     string            // why the calls are not those of the sources, or nothing
 	Own          work              // what it happened in; for an error that came on its own only what that has itself
 	NoWork       string            // why Own has little, when the whole message is not there
 	Trace        sameTrace
@@ -54,6 +55,9 @@ func (w *Web) showIssue(r *http.Request) (view, error) {
 	if p.Error != nil {
 		p.InBrowser = isBrowser(p.Error)
 		p.Chain = stacks(p.Error.Errors)
+		if p.InBrowser {
+			p.Minified = whyMinified(p.Error.Errors)
+		}
 		if err := w.addWork(r.Context(), &p); err != nil {
 			return view{}, err
 		}

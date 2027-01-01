@@ -22,6 +22,8 @@
 - Errors from browsers, off until `LENS_BROWSER=true`. `@lensBrowserScript` or `@lensBrowser` puts Sentry's open-source SDK on
   a page, from your own domain, and `php artisan lens:browser` says what is missing and makes a page that sends a test
   error. [The guide](docs/browser.md).
+- `lensd maps` takes the source maps of a build, and errors from browsers then show the real file, line and function, and
+  stay one issue over several builds.
 - [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed

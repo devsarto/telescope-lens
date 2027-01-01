@@ -124,7 +124,10 @@ Each frame:
 | `line` | integer | no | 0 to 1,000,000,000 | 0 or left out: not known |
 | `column` | integer | no | 0 to 1,000,000,000 | 0 or left out: not known |
 | `function` | string | no | 300 | |
-| `in_app` | boolean | no | | `true` for the application's own code, `false` or left out for a library. Only the SDK can know this: the core never guesses it from a path |
+| `in_app` | boolean | no | | `true` for the application's own code, `false` or left out for a library. Only the SDK can know this: the core never guesses it from a path, except when a source map says which file a place in a browser's script came from |
+
+A source map also gives a frame `code`, `code_from` and `no_map` in what the core stores. A message cannot have them: they are
+dropped.
 
 Errors are grouped by `class`, by `file` and `function` of the first frame with `in_app` (or else the first frame),
 and by `message` without its values. So `class` and `function` must be the same each time: when a language puts a file, a line or a hash
