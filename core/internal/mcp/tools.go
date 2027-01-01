@@ -52,7 +52,7 @@ func (s *Server) makeTools(lens Lens) []tool {
 			"The one that happened last comes first. Use it for \"what is broken\", \"what is new since the deploy\" and \"which errors are on production\".",
 			object("", `"status":{"type":"string","enum":["open","resolved","all"],"description":"Default open"}`, sinceField,
 				`"only_new":{"type":"boolean","description":"With since: only those that never happened before it"}`,
-				`"environment":{"type":"string","description":"Such as production. Issues whose environment is not known are left out"}`,
+				`"environment":{"type":"string","description":"Such as production: issues that happened there since they were new or last came back. Times, counts, since and only_new are of all environments together, so this with since does not mean that it happened there since then. Issues whose environment is not known are left out"}`,
 				`"text":{"type":"string","description":"Words in the class, message or file"}`,
 				`"before":{"type":"string","description":"Where to go on, as an answer said"}`, limitField),
 			reads, with(q.listIssues)},
@@ -76,10 +76,13 @@ func (s *Server) makeTools(lens Lens) []tool {
 			object("id", `"id":{"type":"string","description":"32 characters, from list_runs, get_issue or search"}`, partField, fromField),
 			reads, with(q.getRun)},
 		{"top_costs", "What costs most", "Routes, jobs, commands, cron runs or database statements with how often they ran, failed and how long they took, the most expensive first. " +
-			"Use it for \"what is slow\", \"which queries take the most time\" and \"what fails most\". It counts every run, also those whose details are deleted.",
+			"Use it for \"what is slow\", \"which queries take the most time\" and \"what fails most\". It counts every run, also those whose details are deleted. " +
+			"For \"is it slower since yesterday\" ask twice, with since 48h and until 24h, and with since 24h.",
 			object("", `"kind":{"type":"string","enum":["request","job","command","cron","statement"],"description":"Default request, which is by route. statement is SQL"}`,
+				`"name":{"type":"string","description":"Only this one, by its exact name, such as GET /orders/{id}"}`,
 				`"order":{"type":"string","enum":["total","count","failed","slowest"],"description":"Total time (default), how often, how often failed, or the slowest single run"}`,
-				`"since":{"type":"string","description":"Such as 1h, 24h (default) or 30d ago, or a time. Counted in whole hours"}`, limitField),
+				`"since":{"type":"string","description":"Such as 1h, 24h (default) or 30d ago, or a time. Counted in whole hours"}`,
+				`"until":{"type":"string","description":"The end, written like since, which it needs. Default now"}`, limitField),
 			reads, with(q.topCosts)},
 		{"search", "Search", "Finds a text in issues, routes, jobs, commands, database statements, paths and user ids, or what has an id of 32 characters: a request, or all with one trace id. " +
 			"Use it when a person gives a word or an id and not a kind.",

@@ -267,6 +267,16 @@ func TestGoingOnInALongList(t *testing.T) {
 	}
 }
 
+func TestABrowserErrorWithoutAPath(t *testing.T) {
+	lens := filled("x", 1)
+	lens.Issue = func(context.Context, int64, int64) (IssueDetail, error) {
+		return IssueDetail{Number: 1, Kept: 1, This: Failure{In: event.Event{Kind: event.Failure, Name: "/shop/:id"}}}, nil
+	}
+	if answer := connect(t, lens).use("get_issue", `{"id":1}`).text(); !strings.Contains(answer, "as errors in a browser do. Page «/shop/:id».\n") {
+		t.Error(answer)
+	}
+}
+
 // Every argument that a tool describes is one that it takes, and no other.
 func TestArguments(t *testing.T) {
 	lens := filled("x", 1)
@@ -313,6 +323,8 @@ func TestArguments(t *testing.T) {
 		{"get_run", `{"id":"` + anID + `0"}`}:                  "id must be",
 		{"get_run", `{"id":"` + anID + `","part":"all"}`}:      "part must be one of",
 		{"top_costs", `{"kind":"statement","order":"failed"}`}: "Lens does not know which statements failed",
+		{"top_costs", `{"until":"1h"}`}:                        "until needs since",
+		{"top_costs", `{"since":"1h","until":"2h"}`}:           "until must be later than since",
 		{"search", `{}`}:                 "text is needed",
 		{"set_issue_status", `{"id":1}`}: "status is needed",
 	} {

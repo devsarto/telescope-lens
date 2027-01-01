@@ -94,13 +94,18 @@ nothing else wants, and aims to stay under 64 MB. It ends when the editor closes
 | `get_issue` | One issue: its stack, the commit, its newest errors, and the request it happened in with its timeline |
 | `list_runs` | The latest or slowest requests, jobs, commands or cron runs, and those that failed |
 | `get_run` | One of these with its timeline, statements, input and errors, and what else the same action caused |
-| `top_costs` | Which routes, jobs, commands or SQL statements take the most time, run or fail most often |
+| `top_costs` | Which routes, jobs, commands or SQL statements take the most time, run or fail most often, also one of them, or from one time to another: "is it slower since yesterday?" |
 | `search` | A word in all of that, or an id of a request or a trace |
 
 An answer has at most 12,000 characters or so. It says what was left out, and how to ask for it. Times are in UTC.
 
 Some limits to know:
 
+- Single requests, jobs, commands and cron runs are deleted after 48 hours when nothing else is set. `list_runs` and `search`
+  say since when they are kept. `top_costs` counts the older ones too.
+- `list_issues` can look for an environment, but times and counts are of all environments together. With `production` and
+  `since 1h` it also lists an issue that was in production yesterday and on staging just now. `get_issue` has the
+  environment of each error that is kept.
 - File paths are from the folder of the Laravel application. When that is a folder inside your Git repository, put its name
   in front. Lens then does not find the commit by itself either.
 - The commit is there when Lens knew it while the code ran: see [deploys](server.md#deploys).
@@ -162,7 +167,8 @@ Start it yourself in the folder of the application:
 php artisan lens:mcp < /dev/null
 ```
 
-When all is well it ends and says nothing. Otherwise it says what is missing. Editors keep this text in the log of their MCP
+When all is well it ends and says nothing. A PHP warning on the output, from before Laravel has started, is in the way of the
+protocol: then use `php -d display_errors=stderr artisan lens:mcp`. Otherwise it says what is missing. Editors keep this text in the log of their MCP
 server.
 
 | It says | Do this |

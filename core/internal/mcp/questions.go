@@ -47,6 +47,9 @@ func (q questions) listIssues(ctx context.Context, a *answer, args issuesArgs) e
 	if err != nil {
 		return err
 	}
+	if search.Environment != "" {
+		a.say("Environment %s: an issue is listed when it happened there since it was new or last came back. Times, counts, since and only_new are of all environments together, so the last time can have been in another one: get_issue shows the environment of each of its newest errors.", search.Environment)
+	}
 	if len(found.List) == 0 {
 		a.say("No issue was found.")
 		if err := q.sayLast(ctx, a); err != nil {
@@ -154,9 +157,8 @@ func (q questions) listRuns(ctx context.Context, a *answer, args runsArgs) error
 	for shown < len(found.List) && a.fits("%s", runLine(found.List[shown])) {
 		shown++
 	}
-	if !found.HintFrom.IsZero() {
-		a.note("There was one between %s and %s: ask the same with before: \"%s\".", found.HintFrom, found.HintTo, Position{Time: found.HintTo}.write())
-		return nil
+	if search.Since.Before(found.Oldest) || found.Oldest.IsZero() {
+		sayDeleted(a, found.Oldest)
 	}
 	if search.SlowestOnly {
 		saySlowest(a, found.Found, shown)
@@ -164,6 +166,15 @@ func (q questions) listRuns(ctx context.Context, a *answer, args runsArgs) error
 	}
 	sayMore(a, found.Found, shown, kindNames[search.Kind]+"s", func(r Run) Position { return Position{r.Time, r.Row} })
 	return nil
+}
+
+// sayDeleted keeps an assistant from taking "none is kept" for "there was none". Nothing knows whether there was one.
+func sayDeleted(a *answer, oldest time.Time) {
+	if oldest.IsZero() {
+		a.note("None is kept now: single ones are deleted after some time. top_costs still counts those, with how many failed and the slowest.")
+		return
+	}
+	a.note("Only those since %s are kept: older ones were deleted, if there were any, and are not in this answer. top_costs still counts them, with how many failed and the slowest.", oldest)
 }
 
 // saySlowest: these are not in order of time, so the place of the last one is not where to go on.
@@ -229,8 +240,10 @@ func RunOf(e event.Event) Run {
 
 type costsArgs struct {
 	Kind  string `json:"kind"`
+	Name  string `json:"name"`
 	Order string `json:"order"`
 	Since string `json:"since"`
+	Until string `json:"until"`
 	Limit int    `json:"limit"`
 }
 
@@ -247,25 +260,39 @@ func (q questions) topCosts(ctx context.Context, a *answer, args costsArgs) erro
 		return Problem("Lens does not know which statements failed: list_issues has the errors of the database.")
 	}
 	if args.Since == "" {
+		if args.Until != "" {
+			return Problem("until needs since: from when on?")
+		}
 		args.Since = "24h"
 	}
 	since, err := readTime("since", args.Since, q.now())
 	if err != nil {
 		return err
 	}
-	costs, err := q.lens.Costs(ctx, CostSearch{Kind: kind, Order: order, Since: since, Limit: limitOf(args.Limit)})
+	until, err := readTime("until", args.Until, q.now())
+	if err != nil {
+		return err
+	}
+	if !until.IsZero() && !until.After(since) {
+		return Problem("until must be later than since.")
+	}
+	costs, err := q.lens.Costs(ctx, CostSearch{Kind: kind, Name: args.Name, Order: order, Since: since, Until: until, Limit: limitOf(args.Limit)})
 	if err != nil {
 		return err
 	}
 	if len(costs.List) == 0 {
-		a.say("Nothing of this kind was counted since %s.", costs.From)
+		if args.Name != "" {
+			a.say("Nothing with exactly the name %s was counted from %s to %s.", args.Name, costs.From, costs.To)
+			return nil
+		}
+		a.say("Nothing of this kind was counted from %s to %s.", costs.From, costs.To)
 		return q.sayLast(ctx, a)
 	}
 	failures := own("")
 	if kind != Statements { // nobody knows it of these
 		failures = own(fmt.Sprintf(", %d failed", costs.Failed))
 	}
-	a.say("Since %s, all together: %s%s.", costs.From, times(costs.Count), failures)
+	a.say("From %s to %s, all names together: %s%s.", costs.From, costs.To, times(costs.Count), failures)
 	shown := 0
 	for shown < len(costs.List) && a.fits("%s", costLine(costs.List[shown])) {
 		shown++
@@ -291,6 +318,15 @@ func costLine(c Cost) own {
 	return own(line)
 }
 
+// sayKept is sayDeleted for a search, which finds issues and names of older ones too.
+func (a *answer) sayKept(oldest time.Time) {
+	if oldest.IsZero() {
+		a.note("No single request, job, command or cron run is kept now: they are deleted after some time.")
+		return
+	}
+	a.note("Single requests, jobs, commands and cron runs are kept since %s: older ones were deleted, if there were any.", oldest)
+}
+
 type searchArgs struct {
 	Text string `json:"text"`
 }
@@ -307,6 +343,7 @@ func (q questions) search(ctx context.Context, a *answer, args searchArgs) error
 	if found.IsID {
 		if !a.sameTrace(found.Same) {
 			a.say("Nothing that is kept has this id.")
+			a.sayKept(found.Oldest)
 		}
 		return nil
 	}
@@ -335,6 +372,7 @@ func (q questions) search(ctx context.Context, a *answer, args searchArgs) error
 		}
 		a.note("  (At most 5 of each kind are here: list_runs with this text has more.)")
 	}
+	a.sayKept(found.Oldest)
 	if found.Cut {
 		a.note("Lens looked at the newest ones only, so older ones can have this text too.")
 	}

@@ -25,7 +25,6 @@ const (
 	// lookTime is for a search without an index, and searchTime for each of the many that "search" does.
 	lookTime   = 2 * time.Second
 	searchTime = 200 * time.Millisecond
-	hintTime   = 500 * time.Millisecond
 	// sameTraceAtMost is how many errors and how many requests of one trace an answer has, and foundAtMost how many of each
 	// kind a search.
 	sameTraceAtMost = 10
@@ -79,6 +78,10 @@ type features struct {
 }
 
 func (r reading) open(ctx context.Context) (f features, done func(), err error) {
+	// Files that another user makes beside the database would stop lensd. SQLite gives those of root to the owner.
+	if err := checkOwner(r.database); err != nil && !errors.Is(err, fs.ErrNotExist) && os.Geteuid() != 0 {
+		return f, nil, mcp.Problem("Lens cannot answer this user: " + err.Error() + ".")
+	}
 	reader, err := db.OpenKnown(ctx, r.database)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -210,7 +213,9 @@ func (f features) sameTrace(ctx context.Context, id string, near time.Time, isSh
 	if id == "" {
 		return s, nil
 	}
-	failures, err := f.issues.ByTrace(ctx, id, near, sameTraceAtMost+1)
+	// Two more than are shown: one of them can be what is shown already, and the other then says that there are more.
+	const asked = sameTraceAtMost + 2
+	failures, err := f.issues.ByTrace(ctx, id, near, asked)
 	if err != nil {
 		return s, err
 	}
@@ -219,7 +224,7 @@ func (f features) sameTrace(ctx context.Context, id string, near time.Time, isSh
 			s.Failures = append(s.Failures, toFailure(o))
 		}
 	}
-	messages, err := f.traces.ByTrace(ctx, id, near, sameTraceAtMost+1)
+	messages, err := f.traces.ByTrace(ctx, id, near, asked)
 	if err != nil {
 		return s, err
 	}
@@ -232,7 +237,8 @@ func (f features) sameTrace(ctx context.Context, id string, near time.Time, isSh
 			s.Runs = append(s.Runs, mcp.RunOf(e))
 		}
 	}
-	s.More = len(failures) > sameTraceAtMost || len(messages) > sameTraceAtMost
+	s.More = len(failures) == asked || len(messages) == asked || len(s.Failures) > sameTraceAtMost || len(s.Runs) > sameTraceAtMost
+	s.Failures, s.Runs = s.Failures[:min(sameTraceAtMost, len(s.Failures))], s.Runs[:min(sameTraceAtMost, len(s.Runs))]
 	return s, nil
 }
 
@@ -246,35 +252,14 @@ func (r reading) runs(ctx context.Context, s mcp.RunSearch) (found mcp.FoundRuns
 	if s.SlowestOnly {
 		find = f.traces.Slowest
 	}
-	search := trace.Search{Kind: s.Kind, Name: s.Name, Failed: s.Failed, FromMs: s.FromMs, Words: db.NewWords(s.Text), After: trace.Position{Time: s.Before.Time, ID: s.Before.ID},
-		Since: s.Since, Limit: s.Limit, Within: lookTime}
-	looked, err := find(ctx, search)
+	looked, err := find(ctx, trace.Search{Kind: s.Kind, Name: s.Name, Failed: s.Failed, FromMs: s.FromMs, Words: db.NewWords(s.Text), After: trace.Position{Time: s.Before.Time, ID: s.Before.ID},
+		Since: s.Since, Limit: s.Limit, Within: lookTime})
 	if err != nil {
 		return found, err
 	}
 	found.Found = mcp.Found[mcp.Run]{List: toRuns(s.Kind, looked.List), Older: mcp.Position(looked.Older), Looked: looked.Looked, Cut: looked.Cut}
-	if looked.Cut && len(looked.List) == 0 && s.Text == "" { // the numbers know nothing of a path or a user
-		found.HintFrom, found.HintTo, err = f.hint(ctx, search, looked.Older.Time)
-	}
+	found.Oldest, _, err = f.traces.Oldest(ctx, s.Kind)
 	return found, err
-}
-
-// hint finds an hour that has such a run in the numbers, when it can still be kept.
-func (f features) hint(ctx context.Context, s trace.Search, before time.Time) (from, to time.Time, err error) {
-	oldest, some, err := f.traces.Oldest(ctx, s.Kind)
-	if err != nil || !some {
-		return from, to, err
-	}
-	short, cancel := context.WithTimeout(ctx, hintTime)
-	defer cancel()
-	began, ended, some, err := f.metrics.LastLike(short, string(s.Kind), metric.Like{Name: s.Name, Failed: s.Failed, FromMs: s.FromMs}, before)
-	if short.Err() != nil && ctx.Err() == nil {
-		return from, to, nil // the answer goes without it
-	}
-	if err != nil || !some || !ended.Before(before) || !ended.After(oldest) || ended.Before(s.Since) {
-		return from, to, err
-	}
-	return began, ended, nil
 }
 
 func toRuns(kind event.Kind, list []trace.Summary) (runs []mcp.Run) {
@@ -322,11 +307,40 @@ func (r reading) costs(ctx context.Context, s mcp.CostSearch) (c mcp.Costs, err 
 	if kind == mcp.Statements {
 		kind = metric.Query
 	}
-	names, err := f.metrics.Names(ctx, kind, s.Since, time.Now(), costOrders[s.Order], s.Limit)
+	until := time.Now()
+	if !s.Until.IsZero() { // without the hour that it is in, so that the next time can begin there
+		if until, _, err = f.metrics.Began(ctx, s.Until); err != nil {
+			return c, err
+		}
+	}
+	names, err := f.metrics.Names(ctx, kind, s.Since, until, costOrders[s.Order], s.Limit)
 	if err != nil {
 		return c, err
 	}
-	return mcp.Costs{List: toCosts(s.Kind, names.List), All: names.All, Count: names.Count, Failed: names.Failed, From: names.From, HasOthers: names.Rest}, nil
+	if s.Name != "" {
+		if names.List, err = f.named(ctx, kind, s.Name, s.Since, until); err != nil {
+			return c, err
+		}
+		names.All = len(names.List)
+	}
+	first, some, err := f.metrics.First(ctx, kind)
+	if some && first.After(names.From) && first.Before(until) { // Lens was not there before
+		names.From = first
+	}
+	return mcp.Costs{List: toCosts(s.Kind, names.List), All: names.All, Count: names.Count, Failed: names.Failed, From: names.From, To: until, HasOthers: names.Rest}, err
+}
+
+// named adds up one name, also when it is not among the first ones.
+func (f features) named(ctx context.Context, kind, name string, from, to time.Time) ([]metric.Named, error) {
+	hours, err := f.metrics.Hours(ctx, kind, name, from, to)
+	if err != nil || len(hours) == 0 {
+		return nil, err
+	}
+	sum := metric.Named{Name: name}
+	for _, h := range hours {
+		sum.Count, sum.Failed, sum.TotalMs, sum.MaxMs = sum.Count+h.Count, sum.Failed+h.Failed, sum.TotalMs+h.TotalMs, max(sum.MaxMs, h.MaxMs)
+	}
+	return []metric.Named{sum}, nil
 }
 
 func toCosts(kind string, list []metric.Named) (costs []mcp.Cost) {
@@ -342,6 +356,15 @@ func (r reading) search(ctx context.Context, text string) (s mcp.SearchResult, e
 		return s, err
 	}
 	defer done()
+	for _, kind := range []event.Kind{event.Request, event.Job, event.Command, event.Cron} {
+		at, some, err := f.traces.Oldest(ctx, kind)
+		if err != nil {
+			return s, err
+		}
+		if some && (s.Oldest.IsZero() || at.Before(s.Oldest)) {
+			s.Oldest = at
+		}
+	}
 	if id, isID := mcp.ReadID(text); isID {
 		s.IsID = true
 		s.Same, err = f.withID(ctx, id)

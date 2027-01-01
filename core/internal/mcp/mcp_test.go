@@ -159,7 +159,7 @@ func TestBrokenMessages(t *testing.T) {
 		"cut off":           {`{"jsonrpc":"2.0","id":5,"meth`, "", parseError},
 		"a number":          {`5`, "", invalidRequest},
 		"an empty list":     {`[]`, "", invalidRequest},
-		"a list in a list":  {`[[]]`, "", invalidRequest},
+		"a list of one":     {`[{"jsonrpc":"2.0","id":5,"method":"ping"}]`, "", invalidRequest},
 		"no method":         {`{"jsonrpc":"2.0","id":5}`, "5", invalidRequest},
 		"a method of 5":     {`{"jsonrpc":"2.0","id":5,"method":5}`, "5", invalidRequest},
 		"no id":             {`{"jsonrpc":"2.0","id":null,"method":"ping"}`, "", invalidRequest},
@@ -181,9 +181,8 @@ func TestBrokenMessages(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}`, `{"jsonrpc":"2.0","id":1,"result":{}}`} {
 		c.send(line)
 	}
-	c.send(`[{"jsonrpc":"2.0","id":"a","method":"ping"},{"jsonrpc":"2.0","id":"b","method":"ping"}]`)
-	if a, b := c.receive(), c.receive(); string(a.ID) != `"a"` || string(b.ID) != `"b"` {
-		t.Errorf("a list of two: %+v %+v", a, b)
+	if g := c.ask(`{"jsonrpc":"2.0","id":"after","method":"ping"}`); string(g.ID) != `"after"` {
+		t.Errorf("one of them has an answer: %+v", g)
 	}
 }
 

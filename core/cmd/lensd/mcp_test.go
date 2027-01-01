@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -350,4 +351,98 @@ func TestAssistantOnlyGetsIdleTime(t *testing.T) {
 			t.Errorf("%s: policy %s, want 5, which is SCHED_IDLE", path, policy)
 		}
 	}
+}
+
+// at moves a message to another time.
+func at(message string, ago time.Duration) string {
+	return regexp.MustCompile(`"time":\d+`).ReplaceAllString(message, fmt.Sprintf(`"time":%d`, time.Now().Add(-ago).UnixMilli()))
+}
+
+// storeAll stores messages with a lensd that then stops.
+func storeAll(t *testing.T, p place, messages ...string) {
+	t.Helper()
+	l := start(t, p)
+	if err := p.put(inboxFile, "\n"+strings.Join(messages, "\n")+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	l.waitFor(t, status{Stored: int64(len(messages))})
+	l.stop(t)
+}
+
+func says(t *testing.T, p place, tool, arguments string, want ...string) {
+	t.Helper()
+	text, _ := askMCP(t, p, tool, arguments)
+	for _, one := range want {
+		if without, is := strings.CutPrefix(one, "!"); is == strings.Contains(text, without) {
+			t.Errorf("%s %s: want %q in\n%s", tool, arguments, one, text)
+		}
+	}
+}
+
+// An assistant must not take "none is kept" for "there was none". The numbers know of what was deleted.
+func TestAssistantIsToldWhatWasDeleted(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	slow := strings.Replace(message(newID(0, 1)), `"ms":41.7`, `"ms":9000`, 1)
+	storeAll(t, p, at(slow, 70*time.Hour), at(message(newID(0, 2)), 2*time.Hour))
+	p.change(t, "DELETE FROM events WHERE kind = 'request' AND data->>'ms' = 9000")
+	const note = "older ones were deleted"
+	says(t, p, "list_runs", `{"since":"7d","min_ms":5000}`, "No request was found.", "Only those since", note, "top_costs")
+	says(t, p, "list_runs", `{"order":"slowest"}`, "after 42 ms", note)
+	says(t, p, "list_runs", `{"since":"1h"}`, "No request was found.", "!"+note)
+	says(t, p, "list_runs", `{"kind":"job"}`, "None is kept now")
+	says(t, p, "top_costs", `{"since":"7d"}`, "2 times", "slowest 9 s", "2 failed")
+	says(t, p, "search", `{"text":"nothing has this"}`, note)
+	says(t, p, "search", `{"text":"`+newID(0, 9)+`"}`, note)
+}
+
+// Only the last time of an issue is known, and not where that was.
+func TestAssistantIsToldThatTimesAreOfAllEnvironments(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	storeAll(t, p, at(errorIn(1, "Moved", "production"), 30*time.Hour), at(errorIn(2, "Moved", "staging"), 30*time.Minute))
+	const note = "since and only_new are of all environments together"
+	says(t, p, "list_issues", `{"environment":"production","since":"1h"}`, "«Moved»", "2 times", note)
+	says(t, p, "list_issues", `{"environment":"production","since":"1h","only_new":true}`, "No issue was found.", note)
+	says(t, p, "list_issues", `{"since":"1h"}`, "«Moved»", "!"+note)
+	says(t, p, "get_issue", `{"id":1}`, "environment «production»", "environment «staging»")
+}
+
+func TestAssistantComparesTwoDays(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	fast := strings.Replace(message(newID(0, 1)), `"ms":41.7`, `"ms":7`, 1)
+	other := strings.Replace(message(newID(0, 3)), "GET /orders/{id}", "GET /other", 1)
+	storeAll(t, p, at(fast, 30*time.Hour), at(message(newID(0, 2)), 2*time.Hour), at(other, 30*time.Hour))
+	says(t, p, "top_costs", `{"name":"GET /orders/{id}","since":"48h","until":"24h"}`, "«GET /orders/{id}»: once, 7 ms in all", "!/other")
+	says(t, p, "top_costs", `{"name":"GET /orders/{id}","since":"24h"}`, "«GET /orders/{id}»: once, 42 ms in all")
+	says(t, p, "top_costs", `{"name":"GET /orders/{id}","since":"48h"}`, "2 times, 49 ms in all", "slowest 42 ms")
+	says(t, p, "top_costs", `{"name":"GET /orders","since":"48h"}`, "Nothing with exactly the name «GET /orders»")
+}
+
+// Exactly as many as are shown is not "more".
+func TestAssistantCountsATrace(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	var messages []string
+	for n := range 11 {
+		messages = append(messages, strings.Replace(message(newID(0, n)), `"trace":"`+newID(0, n), `"trace":"`+newID(0, 0), 1))
+	}
+	storeAll(t, p, messages...)
+	says(t, p, "get_run", `{"id":"`+newID(0, 0)+`"}`, newID(0, 10), "!There can be more")
+	p2 := newPlace(t)
+	storeAll(t, p2, append(messages, strings.Replace(message(newID(0, 11)), `"trace":"`+newID(0, 11), `"trace":"`+newID(0, 0), 1))...)
+	says(t, p2, "get_run", `{"id":"`+newID(0, 0)+`"}`, "There can be more")
+}
+
+func TestAssistantOfAnotherUser(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root may read it")
+	}
+	p := newPlace(t)
+	if err := os.Symlink("/etc/passwd", p.database); err != nil {
+		t.Fatal(err)
+	}
+	says(t, p, "list_issues", "{}", "run this as the user that lensd runs as", "belongs to the user 0")
 }

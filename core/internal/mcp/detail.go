@@ -65,7 +65,7 @@ func (q questions) getIssue(ctx context.Context, a *answer, args issueArgs) erro
 	case e.Kind != event.Failure:
 		a.say("It happened in the %s %s, path %s, user %s. The details of that were deleted because of their age.", kindNames[e.Kind], e.Name, e.Path, e.User)
 	default:
-		a.say("It came on its own, as errors in a browser do. Path %s, user %s.", e.Path, e.User)
+		a.say("It came on its own, as errors in a browser do.%s%s", unlessEmpty(" Page ", cmp.Or(e.Path, e.Name)), unlessEmpty(" User ", e.User))
 	}
 	p.overview(a)
 	if !a.sameTrace(d.Same) {
@@ -78,6 +78,14 @@ func (q questions) getIssue(ctx context.Context, a *answer, args issueArgs) erro
 		}
 	}
 	return nil
+}
+
+// unlessEmpty is a sentence, or nothing.
+func unlessEmpty(title own, text string) own {
+	if text == "" {
+		return ""
+	}
+	return title + recorded(text, 300) + "."
 }
 
 type runArgs struct {
@@ -392,7 +400,7 @@ func (a *answer) sameTrace(s SameTrace) bool {
 		a.say("  %s", runLine(one))
 	}
 	if s.More {
-		a.note("  (There are more: these are the nearest in time.)")
+		a.note("  (There can be more: these are the nearest in time.)")
 	}
 	return true
 }

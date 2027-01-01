@@ -65,7 +65,7 @@ func failed(id jsontext.Value, code int, text string) response {
 // lenient: half a character, which a program that cuts text can send, becomes �.
 var lenient = jsontext.AllowInvalidUTF8(true)
 
-// take answers one line. A list of messages was allowed in the revision of 2025-03-26; each gets an answer of its own.
+// take answers one line. A list of messages was allowed in the revision of 2025-03-26 only, and no client sends one.
 func (c *session) take(ctx context.Context, line []byte) (sent bool) {
 	value := jsontext.Value(line)
 	if len(strings.TrimSpace(string(line))) == 0 {
@@ -74,22 +74,6 @@ func (c *session) take(ctx context.Context, line []byte) (sent bool) {
 	if !value.IsValid(lenient) {
 		return c.send(failed(nil, parseError, "this is not JSON"))
 	}
-	if value.Kind() != '[' {
-		return c.takeOne(ctx, value)
-	}
-	var list []jsontext.Value
-	if err := json.Unmarshal(value, &list, lenient); err != nil || len(list) == 0 {
-		return c.send(failed(nil, invalidRequest, "this is not a message"))
-	}
-	for _, one := range list {
-		if !c.takeOne(ctx, one) {
-			return false
-		}
-	}
-	return true
-}
-
-func (c *session) takeOne(ctx context.Context, value jsontext.Value) (sent bool) {
 	var m message
 	if value.Kind() != '{' || json.Unmarshal(value, &m, lenient) != nil {
 		return c.send(failed(nil, invalidRequest, "this is not a message"))

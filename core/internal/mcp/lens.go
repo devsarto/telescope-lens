@@ -115,8 +115,7 @@ type RunSearch struct {
 
 type FoundRuns struct {
 	Found[Run]
-	// HintFrom and HintTo are a time that has one, when it was Cut and found none. They are zero when nobody knows.
-	HintFrom, HintTo time.Time
+	Oldest time.Time // of this kind that is kept; the zero time when there is none
 }
 
 type RunDetail struct {
@@ -127,8 +126,10 @@ type RunDetail struct {
 
 type CostSearch struct {
 	Kind  string // a kind of work, or Statements
+	Name  string // only this one; empty is all
 	Order string // total, count, failed or slowest
 	Since time.Time
+	Until time.Time // the zero time is now
 	Limit int
 }
 
@@ -147,7 +148,7 @@ type Costs struct {
 	List          []Cost
 	All           int
 	Count, Failed int64
-	From          time.Time // where the numbers really begin
+	From, To      time.Time // where the numbers really begin and end. They are of whole hours, or older ones of whole days
 	HasOthers     bool
 }
 
@@ -160,4 +161,6 @@ type SearchResult struct {
 	Names  []Cost
 	Runs   []Run
 	Cut    bool // some of it was not looked at
+	// For both:
+	Oldest time.Time // request, job, command or cron run that is kept; the zero time when there is none
 }
