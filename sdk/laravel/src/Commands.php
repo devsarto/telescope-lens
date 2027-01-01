@@ -16,7 +16,7 @@ final class Commands
         'queue:work', 'queue:listen', 'horizon', 'horizon:work', 'horizon:supervisor', 'schedule:run', 'schedule:work', 'schedule:finish',
         'octane', 'octane:*', 'serve', 'tinker', 'pail', 'reverb:start', 'pulse:work', 'pulse:check', 'inertia:start-ssr',
         // Composer and every deploy run them, often as another user and before the application is complete.
-        'package:discover', 'optimize', 'optimize:*', 'config:*', 'route:*', 'view:*', 'event:*',
+        'package:discover', 'vendor:publish', 'key:generate', 'storage:link', 'optimize', 'optimize:*', 'config:*', 'route:*', 'view:*', 'event:*',
         'lens:*', 'list', 'help', 'completion', '_complete', 'invoke-serialized-closure',
     ];
 

@@ -81,6 +81,7 @@ final class CommandTest extends TestCase
         Artisan::command('ignored:this', fn () => report(new RuntimeException('still sent')));
         Artisan::call('list');
         Artisan::call('schedule:run');
+        Artisan::call('vendor:publish', ['--tag' => 'laravel-assets']);   // Composer runs it, in a new application too
         Artisan::call('ignored:this');
         self::assertSame('error', $this->message()['kind']);
     }
