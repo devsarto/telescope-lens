@@ -130,6 +130,7 @@ func TestBrowserErrorBecomesAnIssue(t *testing.T) {
 		for _, failure := range sent.Errors {
 			for i := range failure.Frames {
 				failure.Frames[i].NoMap = event.NoMapThere // nobody gave lensd a map
+				failure.Frames[i].OwnHost = false          // only for finding one, and not stored
 			}
 		}
 		kept, err := issues.Occurrences(t.Context(), found.ID)
