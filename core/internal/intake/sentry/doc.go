@@ -31,7 +31,10 @@
 // All text that is kept goes through mask.go first. A value of the wrong type is left out, and one that is
 // too long is cut: only broken JSON costs the error.
 //
-// What a page needs. The address of Lens goes in the DSN, with one of the keys of -http-keys and any number:
+// The Laravel package sets all of this up: see docs/browser.md and sdk/laravel/browser/lens.js. That one keeps the trace of
+// the page until it is loaded again, also when its address changes.
+//
+// What any other page needs. The address of Lens goes in the DSN, with one of the keys of -http-keys and any number:
 //
 //	Sentry.init({
 //		dsn: 'https://<key>@lens.example.com/1',

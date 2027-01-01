@@ -4,6 +4,7 @@ namespace Lens\Laravel\Console;
 
 use Illuminate\Console\Command;
 use Lens\Commit;
+use Lens\Laravel\Browser\Settings;
 use Lens\Laravel\Program\Lensd;
 use Lens\Laravel\Program\Processes;
 use Lens\Laravel\Program\Release;
@@ -33,7 +34,7 @@ final class InstallCommand extends Command
     public function handle(): int
     {
         try {
-            return $this->install(new Lensd(config('lens')));
+            return $this->install(Lensd::current());
         } catch (Throwable $e) {
             $this->error($e->getMessage());
 
@@ -93,6 +94,7 @@ final class InstallCommand extends Command
             $this->line('To try it now: php artisan lens:start');
         }
         $this->sayWhereDashboardIs($lensd);
+        $this->sayAboutBrowsers(Settings::current());
 
         return self::SUCCESS;
     }
@@ -343,6 +345,17 @@ final class InstallCommand extends Command
                 $this->info("The dashboard, while lensd runs: {$address}");
             }
             $this->line('To add a person who can log in, or to change a password: php artisan lens:user you@example.com');
+        }
+    }
+
+    private function sayAboutBrowsers(Settings $settings): void
+    {
+        if (! $settings->isWanted()) {
+            $this->line('For errors from browsers too, set LENS_BROWSER=true in .env and run this command again.');
+        } elseif (($problem = $settings->problem()) !== null) {
+            $this->warn("Errors from browsers are not taken. {$problem}");
+        } else {
+            $this->line('Errors from browsers are on. To see what they still need, and to test them: php artisan lens:browser');
         }
     }
 

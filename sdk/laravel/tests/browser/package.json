@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Drives the browsers of run.sh",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

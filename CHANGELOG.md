@@ -19,6 +19,9 @@
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and
   `lensd restore` brings a lost server back with it.
+- Errors from browsers, off until `LENS_BROWSER=true`. `@lensBrowserScript` or `@lensBrowser` puts Sentry's open-source SDK on
+  a page, from your own domain, and `php artisan lens:browser` says what is missing and makes a page that sends a test
+  error. [The guide](docs/browser.md).
 - [A guide](docs/server.md) for a laptop and a server.
 
 ### Removed
