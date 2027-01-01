@@ -30,6 +30,7 @@ final class CommandTest extends TestCase
         self::assertSame(['command', 'orders:close', 'ok'], [$m['kind'], $m['name'], $m['outcome']]);
         self::assertSame(['shop' => 'north', 'token' => '[redacted]', 'force' => true], $m['input']);
         self::assertSame(['query', 'log'], array_column($m['timeline'], 'type'));
+        self::assertSame(['exit_code' => 0], $m['facts']);
         self::assertGreaterThan(0, $m['ms']);
     }
 
@@ -39,7 +40,8 @@ final class CommandTest extends TestCase
         self::assertSame(3, Artisan::call('orders:close'));
         event(new Looping('database', 'default'));   // no error comes
         $m = $this->message();
-        self::assertSame(['failed', 'exit code 3'], [$m['outcome'], $m['timeline'][0]['text']]);
+        self::assertSame(['failed', ['exit_code' => 3]], [$m['outcome'], $m['facts']]);
+        self::assertArrayNotHasKey('timeline', $m, 'It is not said twice.');
         self::assertArrayNotHasKey('errors', $m);
     }
 

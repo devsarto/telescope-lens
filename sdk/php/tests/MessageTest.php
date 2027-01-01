@@ -94,6 +94,11 @@ final class MessageTest extends TestCase
         $error = [['class' => 'E', 'message' => 'boom']];
 
         return [
+            'facts are text'          => [['facts' => 'queue'], ['errors' => $error]],
+            'a fact is a list'        => [['facts' => ['queue' => ['a'], 'attempt' => 1]], ['errors' => $error, 'facts' => ['attempt' => 1]]],
+            'a fact is no number'     => [['facts' => ['a' => NAN, 'b' => INF, 'c' => 1.5]], ['errors' => $error, 'facts' => ['c' => 1.5]]],
+            'a fact has no name'      => [['facts' => ['' => 1]], ['errors' => $error]],
+            'too many facts'          => [['facts' => range(1, 21)], ['errors' => $error, 'facts' => range(1, 20)]],
             'input is text'           => [['input' => 'a=1'], ['errors' => $error]],
             'user is an object'       => [['user' => new \stdClass()], ['errors' => $error]],
             'user is a list'          => [['user' => [1]], ['errors' => $error]],
@@ -131,6 +136,42 @@ final class MessageTest extends TestCase
         self::assertArrayNotHasKey('details_dropped', $m);
     }
 
+    public function test_facts(): void
+    {
+        $m = self::make(['kind' => 'job', 'name' => 'x', 'facts' => [
+            'queue' => 'mails', 'attempt' => 2, 'again' => false, 'nothing' => null, 'empty' => '', 'db_password' => 'hunter2', 'jane@example.com' => 'to jane@example.com', 'a' => '* * * * *',
+        ]]);
+        self::assertSame(['queue' => 'mails', 'attempt' => 2, 'again' => false, 'db_password' => '[redacted]', '[email]' => 'to [email]', 'a' => '* * * * *'], $m['facts']);
+        self::assertArrayNotHasKey('details_dropped', $m);
+        self::assertArrayNotHasKey('facts', self::make(['kind' => 'job', 'name' => 'x', 'facts' => ['a' => null]]));
+    }
+
+    public function test_long_facts_are_cut(): void
+    {
+        foreach (['x', '😀', "\xFF"] as $character) {
+            $long = str_repeat($character, 20_000);
+            $m    = self::make(['kind' => 'job', 'name' => 'x', 'facts' => ['a' => $long, $long => 1]]);
+            [$name, $cut] = array_keys($m['facts']);
+            self::assertGreaterThan(195, strlen($m['facts'][$name]));
+            self::assertGreaterThan(45, strlen($cut));
+        }
+        // A secret that lies across the cut.
+        $m = self::make(['kind' => 'job', 'name' => 'x', 'facts' => ['a' => str_repeat('x ', 95) . 'jane.maria.doe@example.com']]);
+        self::assertStringNotContainsString('jane', $m['facts']['a']);
+    }
+
+    public function test_release_and_commit(): void
+    {
+        $commit = str_repeat('0123456789', 4);
+        $app    = static fn (array $app): array => array_diff_key(self::make(['kind' => 'job', 'name' => 'x', 'app' => $app + ['sdk' => ['name' => 'a', 'version' => '1']]])['app'], ['sdk' => 0]);
+        self::assertSame(['release' => $commit], $app(['commit' => $commit]));
+        self::assertSame(['release' => $commit], $app(['commit' => $commit, 'release' => '']));
+        self::assertSame(['release' => '1.4.0', 'commit' => $commit], $app(['commit' => $commit, 'release' => '1.4.0']));
+        self::assertSame(['release' => $commit], $app(['commit' => str_repeat('a', 64), 'release' => $commit]), 'What was set counts.');
+        self::assertSame(['release' => '1.4.0'], $app(['commit' => 'abc1234', 'release' => '1.4.0']));
+        self::assertSame([], $app(['commit' => $commit . "\n"]));
+    }
+
     public function test_every_text_a_user_can_reach_is_masked(): void
     {
         $text = 'x jane@example.com';
@@ -147,7 +188,8 @@ final class MessageTest extends TestCase
         $frame = ['file' => $x(1000), 'line' => 1_000_000_000, 'column' => 1_000_000_000, 'function' => $x(300), 'in_app' => true];
         $data  = [
             'kind' => 'request', 'name' => $x(200), 'path' => $x(1000), 'user' => $x(200), 'status' => 599, 'ms' => 31_536_000_000, 'outcome' => 'ok',
-            'app'      => ['release' => $x(200), 'environment' => $x(100), 'sdk' => ['name' => $x(100), 'version' => $x(100)]],
+            'facts'    => array_combine(array_map(static fn (int $i): string => $i . $x(48), range(10, 29)), array_fill(0, 20, $x(200))),
+            'app'      => ['release' => $x(200), 'commit' => str_repeat('a', 64), 'environment' => $x(100), 'sdk' => ['name' => $x(100), 'version' => $x(100)]],
             'errors'   => [['class' => $x(300), 'message' => $x(2000), 'frames' => array_fill(0, 100, $frame)], ...array_fill(0, 9, ['class' => 'E'])],
             'queries'  => [['sql' => $x(2000), 'n' => 1_000_000_000, 'ms' => 31_536_000_000], ...array_fill(0, 199, ['sql' => 'select 1', 'n' => 1, 'ms' => 0])],
             'timeline' => [['type' => $x(50), 'at' => -31_536_000_000, 'ms' => 31_536_000_000, 'text' => $x(1000)], ...array_fill(0, 499, ['type' => 'query', 'at' => 1, 'ref' => 199])],

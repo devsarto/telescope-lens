@@ -7,7 +7,7 @@
 
 {{define "when"}}<time datetime="{{iso .}}" title="{{exact .}}">{{ago .}}</time>{{end}}
 
-{{define "facts"}}<dl class="facts">{{range .}}<dt>{{.Name}}</dt><dd{{if .IsCode}} class="code"{{end}}>{{if .Link}}<a href="{{.Link}}"><bdi>{{.Value}}</bdi></a>{{else}}<bdi>{{.Value}}</bdi>{{end}}</dd>{{end}}</dl>{{end}}
+{{define "facts"}}<dl class="facts">{{range .}}<dt>{{.Name}}</dt><dd{{if .IsCode}} class="code"{{end}}>{{if .Link}}<a href="{{.Link}}"><bdi>{{.Value}}</bdi></a>{{else}}<bdi{{with .Whole}} title="{{.}}"{{end}}>{{.Value}}</bdi>{{end}}</dd>{{end}}</dl>{{end}}
 
 {{define "input"}}{{if .IsLong}}<details><summary>Show all of it</summary><pre>{{.Text}}</pre></details>{{else}}<pre>{{.Text}}</pre>{{end}}{{end}}
 

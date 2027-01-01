@@ -3,6 +3,7 @@
 namespace Lens\Laravel\Console;
 
 use Illuminate\Console\Command;
+use Lens\Commit;
 use Lens\Laravel\Program\Lensd;
 use Lens\Laravel\Program\Processes;
 use Lens\Laravel\Program\Release;
@@ -73,6 +74,7 @@ final class InstallCommand extends Command
             return self::FAILURE;
         }
         $this->checkRecording();
+        $this->checkCommit();
         $this->checkWebServer($lensd);
         $this->checkFunctions();
         $isRunning = $this->restart($lensd);
@@ -171,6 +173,21 @@ final class InstallCommand extends Command
         if ($this->laravel->configurationIsCached()) {
             $this->line('The configuration is cached. After a change in .env run: php artisan config:cache');
         }
+    }
+
+    /** An error that was stored without its commit never gets it. */
+    private function checkCommit(): void
+    {
+        $base    = $this->laravel->basePath();
+        $release = (string) config('lens.release');
+        $commit  = Commit::isHash($release) ? $release : Commit::of($base);
+        if ($commit !== null) {
+            $this->info('Errors are stored with the Git commit of the application' . ($release === '' || $release === $commit ? '' : " and release {$release}") . ": {$commit}");
+
+            return;
+        }
+        $this->warn("No Git commit was found in {$base}, so errors do not say which one they came from. Let each deploy or image build set one of these to what \"git rev-parse HEAD\" prints:");
+        $this->line('  LENS_RELEASE in .env, or a file ' . $base . '/REVISION');
     }
 
     private function checkWebServer(Lensd $lensd): void

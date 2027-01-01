@@ -11,6 +11,10 @@ return [
     // cannot, and writes only where nobody but root can change anything: run it as the owner instead.
     'inbox' => env('LENS_INBOX') ?: storage_path('lens/inbox'),
 
+    // The version that runs: a name such as "1.4.0", or a Git commit. Empty, Lens takes the commit from .git or from a file
+    // REVISION in the folder of the application. Set it, to the whole hash, when neither is there, as in most images.
+    'release' => env('LENS_RELEASE'),
+
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.
     'ignore_paths' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_PATHS', 'up')))),
 

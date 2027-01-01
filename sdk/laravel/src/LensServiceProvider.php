@@ -25,6 +25,7 @@ use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Queue;
 use Illuminate\Support\ServiceProvider;
+use Lens\Commit;
 use Lens\Inbox;
 use Lens\Laravel\Console\InstallCommand;
 use Lens\Laravel\Console\StartCommand;
@@ -44,7 +45,9 @@ final class LensServiceProvider extends ServiceProvider
             $config = $this->settings();
             $this->app['config']->set('lens', $config);   // the commands need the same ones
             if ($config['enabled']) {
-                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath())), $config);
+                // Not kept in the configuration: config:cache would keep the commit of today for the next deploy.
+                $version = ['release' => $config['release'] ?? null, 'commit' => Commit::of($this->app->basePath())];
+                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath()), $version), $config);
             }
         });
     }
