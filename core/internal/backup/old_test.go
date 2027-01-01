@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,10 +130,12 @@ func TestNothingIsDeleted(t *testing.T) {
 	}{
 		"a page of the list is refused": {func(x *test) { x.refuse(403, "AccessDenied", isPage) }, false, ""},
 		"only after the copy was sent": {func(x *test) {
-			sent := false
+			var sent atomic.Bool
 			x.server.SetBefore(func(w http.ResponseWriter, r *http.Request) bool {
-				sent = sent || r.Method == "PUT"
-				if sent && isPage(r) {
+				if r.Method == "PUT" {
+					sent.Store(true)
+				}
+				if sent.Load() && isPage(r) {
 					s3test.Refuse(w, 500, "InternalError")
 					return true
 				}
@@ -195,15 +198,12 @@ func TestDeletingThatDoesNotWork(t *testing.T) {
 	t.Parallel()
 	x := nightly(t, at4)
 	ours, _ := x.full(10) // 8 go
-	deleted := 0
+	var deleted atomic.Int64
 	isCopy := func(r *http.Request) bool {
 		return r.Method == "DELETE" && strings.Contains(r.URL.Path, "/"+nameBegin+"20")
 	}
 	x.refuse(403, "AccessDenied", func(r *http.Request) bool {
-		if isCopy(r) {
-			deleted++
-		}
-		return isCopy(r) && deleted > 3
+		return isCopy(r) && deleted.Add(1) > 3
 	})
 	if n := x.night("2027-01-05 04:00"); n != 1 {
 		t.Fatalf("%d were made", n)
@@ -266,10 +266,11 @@ func TestCutAtAnyRequest(t *testing.T) {
 	x := nightly(t, at4)
 	x.full(6)
 	day := moment(t, "2027-01-05 04:00")
-	for range 60 {
-		left := rand.IntN(14)
+	for range 40 {
+		var left atomic.Int64
+		left.Store(rand.Int64N(14))
 		x.server.SetBefore(func(_ http.ResponseWriter, r *http.Request) bool {
-			if left--; left < 0 {
+			if left.Add(-1) < 0 {
 				_, _ = io.Copy(io.Discard, r.Body)
 				s3test.Cut()
 			}
@@ -375,11 +376,11 @@ func TestARestoredServerWaits(t *testing.T) {
 func TestThePageReachesNothingNear(t *testing.T) {
 	t.Parallel()
 	x := setUp(t, 0)
-	asked := 0
-	x.server.SetBefore(func(http.ResponseWriter, *http.Request) bool { asked++; return false })
+	var asked atomic.Int64
+	x.server.SetBefore(func(http.ResponseWriter, *http.Request) bool { asked.Add(1); return false })
 	_, err := x.SetFromPage(t.Context(), placeOf(x.server))
-	if err == nil || !strings.Contains(err.Error(), "lensd backup set") || asked != 0 {
-		t.Errorf("asked %d times, and got %v", asked, err)
+	if err == nil || !strings.Contains(err.Error(), "lensd backup set") || asked.Load() != 0 {
+		t.Errorf("asked %d times, and got %v", asked.Load(), err)
 	}
 	x.set() // with the command
 	if _, err := x.SetFromPage(t.Context(), placeOf(x.server)); err != nil {

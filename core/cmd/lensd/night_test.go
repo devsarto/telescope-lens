@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,15 +149,20 @@ func TestKilledWhileOldCopiesGo(t *testing.T) {
 	p.missNight(t, 5)
 	gone := 0
 	for _, lost := range []bool{false, true, false} {
-		reached, deleted := make(chan bool, 100), 0
+		reached := make(chan bool, 100)
+		var deleted atomic.Int64
 		hang := func(r *http.Request) bool {
 			if r.Method == "DELETE" && strings.Contains(r.URL.Path, "/lensd-20") {
-				deleted++
+				deleted.Add(1)
 			}
-			if deleted == 6 {
-				reached <- true
+			if deleted.Load() < 6 {
+				return false
 			}
-			return deleted >= 6
+			select {
+			case reached <- true:
+			default:
+			}
+			return true
 		}
 		if lost { // it was done, and the answer does not arrive
 			server.SetLost(hang)

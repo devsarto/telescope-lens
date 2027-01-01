@@ -231,13 +231,23 @@ func (l *lensd) eventually(t *testing.T, ok func() bool, problem func() string) 
 }
 
 // files lists the database and what is in the inbox, with sizes. And with when they last changed: SQLite writes the
-// -wal file again from its beginning, so while much is deleted no size has to change.
+// -wal file again from its beginning, so while much is deleted no size has to change. A copy that is being made is a file
+// without a name.
 func (l *lensd) files() string {
 	var list strings.Builder
 	inbox, _ := filepath.Glob(filepath.Join(l.place.inbox, "*"))
 	for _, path := range append(inbox, l.place.database, l.place.database+"-wal") {
 		if info, err := os.Stat(path); err == nil {
 			fmt.Fprintf(&list, "%s: %d bytes, changed %s\n", filepath.Base(path), info.Size(), info.ModTime().Format(time.TimeOnly+".000"))
+		}
+	}
+	open, _ := filepath.Glob(fmt.Sprintf("/proc/%d/fd/*", l.Process.Pid))
+	for _, path := range open {
+		if name, err := os.Readlink(path); err != nil || !strings.HasSuffix(name, " (deleted)") {
+			continue
+		}
+		if info, err := os.Stat(path); err == nil {
+			fmt.Fprintf(&list, "without a name: %d bytes\n", info.Size())
 		}
 	}
 	return list.String()

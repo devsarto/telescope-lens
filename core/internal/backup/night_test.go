@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,19 +169,18 @@ func TestTriesInOneNight(t *testing.T) {
 	x := nightly(t, at4)
 	log := &strings.Builder{}
 	x.Log = slog.New(slog.NewTextHandler(log, nil))
-	tries := 0
+	var tries atomic.Int64
 	x.refuse(503, "SlowDown", func(r *http.Request) bool {
 		if r.URL.Query().Get("list-type") == "2" && len(r.URL.Query().Get("prefix")) == len("lens/"+nameBegin) {
-			tries++
+			tries.Add(1)
 		}
 		return true
 	})
-	tries = 0
 	var times []string
 	for now := moment(t, "2027-01-05 03:30"); now.Before(moment(t, "2027-01-06 03:30")); now = now.Add(time.Minute) {
-		before := tries
+		before := tries.Load()
 		x.night(now.Format("2006-01-02 15:04"))
-		if tries != before {
+		if tries.Load() != before {
 			times = append(times, now.Format("15:04"))
 		}
 	}
