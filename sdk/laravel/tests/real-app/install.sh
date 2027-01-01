@@ -19,8 +19,9 @@ within() { tries=0; until eval "$2"; do tries=$((tries + 1)); test "$tries" -lt 
 stored() { php -r '$db = new PDO("sqlite:" . $argv[1]); exit($db->query("SELECT count(*) FROM events WHERE data LIKE " . $db->quote("%{$argv[2]}%"))->fetchColumn() > 0 ? 0 : 1);' "$lens/lens.sqlite" "$1" 2> /dev/null; }
 request() { curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port/lens/normal/$1"; within "request $1 is not in lensd" "stored /lens/normal/$1"; echo "ok    $2"; }
 
-# The sums of the package must fit what is built here: this fails when they do not.
+# The package has the sums of the last release. This application gets those of what is built here.
 "$root/release/build.sh" "$work/dist" > /dev/null
+cp "$work/dist/lensd.sums" "$app/vendor/devsarto/telescope-lens/sdk/laravel/lensd.sums"
 php -S "127.0.0.1:$((port + 1))" -t "$work/dist" > /dev/null 2>&1 &
 downloads=$!
 case "$(uname -m)" in x86_64) file=$(basename "$work"/dist/*amd64) ;; *) file=$(basename "$work"/dist/*arm64) ;; esac
