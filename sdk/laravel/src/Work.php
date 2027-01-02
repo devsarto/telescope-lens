@@ -39,11 +39,11 @@ final class Work
     private array $notifications = [];
 
     /**
-     * The last uses of the cache, events and jobs that were put on a queue, by type. Apart from the other steps, which they would push out.
+     * The last of what can be hundreds, by type: uses of the cache, events, jobs that were put on a queue and the like. Apart from the other steps, which they would push out.
      *
      * @var array<string, list<array{type: string, at: float, ms: float, of: string}>>
      */
-    private array $frequent = ['cache' => [], 'event' => [], 'job' => []];
+    private array $frequent = ['cache' => [], 'event' => [], 'job' => [], 'model' => [], 'gate' => [], 'redis' => []];
 
     /** How often the cache was used in all, by the name of the fact: see CacheUse. A 0 is not sent. */
     public array $totals = ['cache_hits' => 0, 'cache_misses' => 0, 'cache_writes' => 0, 'cache_deletes' => 0];
@@ -138,10 +138,10 @@ final class Work
         $this->trim($this->steps, Message::MAX_STEPS);
     }
 
-    /** @param 'cache'|'event'|'job' $type For hundreds of calls: nothing is looked at here */
-    public function frequent(string $type, string $of): void
+    /** @param 'cache'|'event'|'job'|'model'|'gate'|'redis' $type For hundreds of calls: nothing is looked at here */
+    public function frequent(string $type, string $of, float $ms = 0): void
     {
-        $this->frequent[$type][] = ['type' => $type, 'at' => microtime(true) * 1000, 'ms' => 0.0, 'of' => $of];
+        $this->frequent[$type][] = ['type' => $type, 'at' => microtime(true) * 1000 - $ms, 'ms' => $ms, 'of' => $of];
         if (count($this->frequent[$type]) >= 2 * self::MAX_FREQUENT) {
             $this->keepLast($type);
         }

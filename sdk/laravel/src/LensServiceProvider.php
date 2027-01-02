@@ -3,6 +3,7 @@
 namespace Lens\Laravel;
 
 use Closure;
+use Illuminate\Auth\Access\Events\GateEvaluated;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
@@ -29,6 +30,7 @@ use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Queue;
+use Illuminate\Redis\Events\CommandExecuted;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
 use Lens\Commit;
@@ -161,8 +163,15 @@ final class LensServiceProvider extends ServiceProvider
         }
 
         $events = new Events($recorder);
-        $this->app['events']->listen('*', static function (string $name) use ($events): void {
-            $events->seen($name);
+        $this->app['events']->listen('*', static function (string $name, array $payload) use ($events): void {
+            $events->seen($name, $payload);
+        });
+        $on(GateEvaluated::class, (new Gates($recorder))->evaluated(...));
+        $on(CommandExecuted::class, (new RedisUse($recorder, $keepsCacheKeys))->executed(...));
+        $this->callAfterResolving('redis', static function (object $redis): void {
+            if (method_exists($redis, 'enableEvents')) {
+                $redis->enableEvents();   // Laravel tells of no command without it
+            }
         });
 
         $on(JobProcessing::class, static fn (JobProcessing $event) => app(Jobs::class)->start($event));

@@ -29,7 +29,7 @@ return [
     // means none. One that has an exception with it does not: the exception is the issue.
     'log_levels' => array_filter(array_map('trim', explode(',', (string) env('LENS_LOG_LEVELS', 'error,critical,alert,emergency')))),
 
-    // The last keys that were used in the cache go with each request and job, without their values. Addresses and tokens in
+    // The last keys that were used in the cache and in Redis go with each request and job, without their values. Addresses and tokens in
     // them are masked as in any text. Turn this off when your keys have something else in them that nobody should read.
     'cache_keys' => env('LENS_CACHE_KEYS', true),
 

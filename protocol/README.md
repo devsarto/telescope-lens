@@ -166,7 +166,7 @@ What happened during the work, in order.
 | `at` | number | no | -31,536,000,000 to 31,536,000,000 | Milliseconds since `time`. Left out: 0. Can be a little below 0 when the clock was corrected |
 | `ms` | number | no | 0 to 31,536,000,000 | How long it took. Left out: 0 |
 | `ref` | integer | for `query` and `error` | a place in the list | Which entry of `queries` or `errors` this is. The first is 0 |
-| `text` | string | no | 1,000 | What to show for the other types: `warning: stock is low`, `GET https://api.example.com/rates 200`, `hit settings:shop`, `App\Events\OrderPaid to App\Listeners\Notify@handle (queued)`, `App\Notifications\Paid via mail to 3 receivers`, `App\Jobs\SendInvoice, queued on mails` |
+| `text` | string | no | 1,000 | What to show for the other types: `warning: stock is low`, `GET https://api.example.com/rates 200`, `hit settings:shop`, `App\Events\OrderPaid to App\Listeners\Notify@handle (queued)`, `App\Notifications\Paid via mail to 3 receivers`, `App\Jobs\SendInvoice, queued on mails`, `updated App\Models\Order 7 (status, total)`, `denied update on App\Models\Order 7`, `get stock:7` |
 
 `ref` keeps messages small: a statement that ran 50 times is written once.
 

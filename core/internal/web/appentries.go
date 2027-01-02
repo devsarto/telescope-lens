@@ -249,6 +249,23 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 	case "mail":
 		c["mailable"], c["receivers"], _ = strings.Cut(step.Text, " to ")
 		c["duration"] = round(step.Ms, 10)
+	case "model": // such as: updated App\Models\Order 7 (status, total)
+		action, model, _ := strings.Cut(step.Text, " ")
+		model, columns, hasColumns := strings.Cut(strings.TrimSuffix(model, ")"), " (")
+		c["action"], c["model"] = action, strings.Replace(model, " ", ":", 1)
+		if hasColumns {
+			c["changes"] = strings.Split(columns, ", ")
+		}
+	case "gate": // such as: denied update on App\Models\Order 7
+		result, ability, _ := strings.Cut(step.Text, " ")
+		ability, about, hasArguments := strings.Cut(ability, " on ")
+		c["result"], c["ability"] = result, ability
+		if hasArguments {
+			c["arguments"] = strings.Split(about, ", ")
+		}
+	case "redis": // such as: get stock:7
+		c["command"], c["time"] = step.Text, round(step.Ms, 100)
+		row.isMeasure = true
 	case "job", "command", "schedule":
 		name, queue, isQueued := strings.Cut(step.Text, ", queued")
 		c["name"], c["command"] = name, name

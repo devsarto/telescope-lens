@@ -585,7 +585,8 @@ request or job the first five different lines count, each once. What you write b
 levels with `LENS_LOG_LEVELS=critical,alert,emergency`; empty means none.
 
 With each request and job go the last 50 keys it used in the cache, masked in the same way: a name or a word in a key that
-is a secret, but does not look like one, is not recognised. `LENS_CACHE_KEYS=false` leaves the keys out. The values in the
+is a secret, but does not look like one, is not recognised. `LENS_CACHE_KEYS=false` leaves the keys out, also those of
+Redis. The values in the
 cache are never sent.
 
 An issue says how many people it hits, also when they are not signed in. For each of those a request has a hash of the IP
@@ -594,10 +595,11 @@ is sent, such as Firefox on Linux.
 
 **What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
 commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, the
-last 50 events with their listeners, how often the cache was used and the last 50 keys; what belongs together by its trace; the numbers of each route and job; search; alerts.
+last 50 events with their listeners, the last 50 changed models with the names of the columns, what the last 50 gates answered,
+the last 50 commands for Redis with their keys, how often the cache was used and the last 50 keys; what belongs together by its trace; the numbers of each route and job; search; alerts.
 
 **What Telescope has and Lens does not:** the values in queries, the text of mails, the values in the cache, what an event carries,
-headers, sessions and answers, model events, gates, views, Redis commands and dumps. If you need one of these each
+headers, sessions and answers, views and dumps. If you need one of these each
 day, keep Telescope on your laptop.
 
 After the week, first turn Telescope off and work without it for some days. It needs `config:cache` again when you use
