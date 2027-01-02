@@ -93,7 +93,7 @@ final class Mask
     /** Free text with its secrets masked, as valid UTF-8 of at most $limit bytes. */
     public static function text(string $text, int $limit): string
     {
-        return self::cutAndMask($text, $limit, self::mask(...));
+        return self::cutAndMask($text, $limit, false);
     }
 
     /**
@@ -102,15 +102,14 @@ final class Mask
      */
     public static function code(string $code, int $limit): string
     {
-        return self::cutAndMask($code, $limit, static fn (string $text): ?string => self::mask($text, true));
+        return self::cutAndMask($code, $limit, true);
     }
 
-    /** @param callable(string): ?string $mask */
-    private static function cutAndMask(string $text, int $limit, callable $mask): string
+    private static function cutAndMask(string $text, int $limit, bool $keepLines): string
     {
         // Only what can be kept is looked at. Masking makes text shorter: when too little is left, look at more.
         for ($window = $limit + self::MARGIN; ; $window *= 4) {
-            $masked = $mask(Utf8::cut($text, $window));
+            $masked = self::mask(Utf8::cut($text, $window), $keepLines);
             if ($masked === null || strlen($text) <= $window) {
                 return Utf8::cut($masked ?? self::FAILED, $limit);
             }
@@ -197,28 +196,36 @@ final class Mask
         return '(?:' . self::names(self::LAST_NAMES) . '|(?<=[_-])session|(?-i:(?<=[a-z])Session))(?:[_-]?\d{1,2})?';
     }
 
-    private static function mask(string $text, bool $keepLines = false): ?string
+    private static function mask(string $text, bool $keepLines): ?string
     {
-        $replace = $keepLines ? self::replaceInLines(...) : preg_replace(...);
         if ($keepLines) {   // first: the other patterns would take only some of the letters of such a line
-            $text = $replace(array_keys(self::PARTS_OF_KEYS), array_values(self::PARTS_OF_KEYS), $text);
+            $text = self::replace(self::PARTS_OF_KEYS, $text, true);
         }
         // Few texts have these two, and the patterns take long to compile.
         if ($text !== null && stripos($text, 'value') !== false) {
-            $text = $replace(self::pairPattern(), self::MASKED, $text);
+            $text = self::replace([self::pairPattern() => self::MASKED], $text, $keepLines);
         }
         if ($text !== null && str_contains($text, '--')) {
-            $text = $replace(self::optionPattern(), self::MASKED, $text);
+            $text = self::replace([self::optionPattern() => self::MASKED], $text, $keepLines);
         }
-        $text = $text === null ? null : $replace(array_keys(self::patterns()), array_values(self::patterns()), $text);
+        $text = $text === null ? null : self::replace(self::patterns(), $text, $keepLines);
 
         return $text === null ? null : preg_replace_callback(self::CARD, static fn (array $m): string => self::isCard($m[0]) ? '[card]' : $m[0], $text);
     }
 
-    /** As preg_replace(), and each replacement has the line ends of what it replaces. */
-    private static function replaceInLines(string|array $patterns, string|array $replacements, string $text): ?string
+    /**
+     * Which of the two is meant is asked here and not by keeping self::x(...) or preg_replace(...) in a variable: with its JIT
+     * on, PHP 8.2 and 8.3 crashed after calling through that.
+     *
+     * @param array<string, string> $patterns each with what replaces it
+     * @param bool $keepLines each replacement has the line ends of what it replaces
+     */
+    private static function replace(array $patterns, string $text, bool $keepLines): ?string
     {
-        foreach (array_combine((array) $patterns, (array) $replacements) as $pattern => $replacement) {
+        if (! $keepLines) {
+            return preg_replace(array_keys($patterns), array_values($patterns), $text);
+        }
+        foreach ($patterns as $pattern => $replacement) {
             $text = preg_replace_callback($pattern, static function (array $m) use ($replacement): string {
                 $with = str_replace('$1', $m[1] ?? '', $replacement);
 
