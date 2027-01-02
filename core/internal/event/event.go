@@ -49,7 +49,7 @@ type Event struct {
 	Facts jsontext.Value `json:"facts"` // the same; ReadFacts has them one by one
 
 	// More is an object with what the application chose to send besides, such as its session. It can be about a person, so it
-	// is only for the page of this message: never for an issue, an alert, an assistant or a provider of AI.
+	// is only for the page of this message: never for an issue, an alert or an assistant.
 	More jsontext.Value `json:"more,omitzero"`
 
 	// DetailsDropped says that there was more than is kept here. The SDK sets it when it leaves out

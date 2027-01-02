@@ -176,7 +176,7 @@ func TestHostileText(t *testing.T) {
 	}
 }
 
-// The page's own markup comes from two places, and both take the markup out of what they get. Alpine would run what it
+// The page's own markup comes from one place, which takes the markup out of what it gets. Alpine would run what it
 // finds in an attribute, whatever the Content-Security-Policy says.
 func TestThePageInsertsNoMarkupOfOthers(t *testing.T) {
 	page, err := appFiles.ReadFile("app/page.html")
@@ -184,7 +184,7 @@ func TestThePageInsertsNoMarkupOfOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, found := range regexp.MustCompile(`x-html="([^"]*)"`).FindAllSubmatch(page, -1) {
-		if text := string(found[1]); text != "row.main" && !strings.HasPrefix(text, "renderMarkdown(") {
+		if text := string(found[1]); text != "row.main" {
 			t.Errorf("x-html has %s", text)
 		}
 	}
@@ -199,18 +199,6 @@ func TestThePageInsertsNoMarkupOfOthers(t *testing.T) {
 	for _, row := range rows {
 		if strings.Count(string(row[1]), "${") != strings.Count(string(row[1]), "${this.escapeHtml(") {
 			t.Errorf("not escaped: %s", row[1])
-		}
-	}
-	for _, function := range []string{"renderMarkdown(src)", "inlineMd(s)"} {
-		_, body, _ := strings.Cut(string(script), "        "+function+" {")
-		body, _, _ = strings.Cut(body, "\n        },")
-		if !strings.Contains(body, "replace(/</g, '&lt;')") {
-			t.Errorf("%s does not escape", function)
-		}
-		for _, put := range regexp.MustCompile(`\$\{([^}]*)\}`).FindAllStringSubmatch(body, -1) {
-			if !strings.HasPrefix(put[1], "esc(") && !strings.HasPrefix(put[1], "this.inlineMd(") && put[1] != "lvl + 3" {
-				t.Errorf("%s puts in %s", function, put[1])
-			}
 		}
 	}
 }

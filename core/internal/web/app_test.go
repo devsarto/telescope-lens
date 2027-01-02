@@ -90,10 +90,9 @@ func TestAnswersNeedALogin(t *testing.T) {
 		s.ask("GET", path, "", 401)
 	}
 	s.ask("POST", "/issues/1/status", `{"status":"resolved"}`, 401)
-	for _, path := range []string{"/issues/1/analyse", "/issues/1/ticket", "/issues/1/merge", "/batches/a1/ai-explain"} {
+	for _, path := range []string{"/issues/1/ticket", "/issues/1/merge"} {
 		s.ask("POST", path, "{}", 401)
 	}
-	s.ask("GET", "/issues/1/analyse/question", "", 401)
 	s.ask("DELETE", "/issues/1", "", 401)
 	s.wantOut(s.get("/"))
 
@@ -263,11 +262,8 @@ func TestWhatTheApplicationChoseToSend(t *testing.T) {
 	wantAt(t, query, "private-value", "entry", "content", "bindings", 0)
 	wantAt(t, query, "select ?", "entry", "content", "sql")
 	wantAt(t, s.ask("GET", "/entries/"+id+":1", "", 200), "set", "entry", "content", "command")
-	for _, path := range []string{"/issues/1", "/issues/1/analyse/question"} {
-		answer := fmt.Sprint(s.ask("GET", path, "", 200))
-		if strings.Contains(answer, "private-") || strings.Contains(answer, "203.0.113.7") {
-			t.Errorf("%s has what was only for the page of the request", path)
-		}
+	if answer := fmt.Sprint(s.ask("GET", "/issues/1", "", 200)); strings.Contains(answer, "private-") || strings.Contains(answer, "203.0.113.7") {
+		t.Error("the issue has what was only for the page of the request")
 	}
 }
 

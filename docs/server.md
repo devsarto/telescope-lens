@@ -16,7 +16,7 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 - [On a laptop](#on-a-laptop)
 - [On a server](#on-a-server): [the user](#which-user), [keep it running](#keep-lensd-running),
   [the dashboard](#the-dashboard-from-elsewhere), [deploys](#deploys), [alerts](#alerts),
-  [tasks](#tasks-in-jira-and-clickup), [explanations by AI](#explanations-by-ai), [backup](#backup)
+  [tasks](#tasks-in-jira-and-clickup), [backup](#backup)
 - [A week beside Telescope](#a-week-beside-telescope)
 - [Take it out](#take-it-out)
 - [When something is wrong](#when-something-is-wrong)
@@ -428,42 +428,12 @@ nothing else: a status or a comment is not copied in either direction.
   not lead to any more. So wait a few minutes, and look there yourself before you press it again. When the connection is
   removed, the page still says that nobody knows, and the word to look for.
 
-### Explanations by AI
-
-A model can say what probably went wrong in an issue, where, and what to look at next. This is off until you enter a provider on
-the page "AI" of the dashboard: Anthropic, OpenAI, or another that speaks as OpenAI does, with its address. Enter the model as
-the provider writes it, and give it a key of its own with a limit for what it may cost, when the provider has that.
-
-Nothing is sent by itself. "Analyse" on an issue, and "AI Explain" on a request or job, send at once:
-
-- the class and message of the error and of its causes, the calls of your application, with their source lines when Lens has
-  them, the route or job, and its statements with a ? for each value;
-- no header, input, user or path as such. The id of the user, when it has 3 characters or more, and the path are also taken out
-  of the messages, and so are IP addresses, e-mail addresses, and what looks like a password, a key or the number of a card.
-
-**Nothing can find everything.** An error message can still have the name of a person, a
-telephone number, the number of a bank account (IBAN), a part of a path, or any other value, when it does not come from a
-database. So can your source lines. In a statement, a value without quotes looks like the name of a column and stays.
-
-The answer stays with the issue for everybody. A new one can be asked for when the issue happened again, or you changed the
-model. **It can be wrong**, and text in an error can lead a model astray. One person can ask 20 times in an hour, and all
-together 60 times. The page says how many tokens an answer used, when the provider says so.
-
-For a model on the server itself, such as with Ollama, nothing leaves it. The page refuses such an address, so enter it there:
-
-```bash
-sudo -u www-data /srv/shop/storage/lens/lensd ai set -db /srv/shop/storage/lens/lens.sqlite
-```
-
-Say `openai`, `http://127.0.0.1:11434/v1`, no key, and the name of the model. `lensd ai try` sends one short sentence to see
-whether it works, and `lensd ai remove` turns it off.
-
 ### Backup
 
 Two files matter, both in `storage/lens`:
 
 - `lens.sqlite` has everything: issues, numbers, users and connections.
-- `lens.sqlite.key` is there when you have connections, a backup or a provider of AI. Their addresses, passwords and tokens are encrypted
+- `lens.sqlite.key` is there when you have connections or a backup. Their addresses, passwords and tokens are encrypted
   with it.
 
 Each night Lens can put a compressed and encrypted copy of both in a storage that speaks S3, while it goes on storing. Many

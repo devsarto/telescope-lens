@@ -121,7 +121,7 @@ What the message says elsewhere is not a fact: no outcome, no user. Nor is what 
 
 What can be about a person, and is sent only because the application asked for it. An SDK sends none of it by default, except
 headers that say nothing about a person, and masks the secrets in it. The core shows it on the page of the message, and nowhere
-else: not in an issue, an alert, a task, or what an assistant or a provider of AI gets.
+else: not in an issue, an alert, a task, or what an assistant gets.
 
 The page has a place for these names. Others are kept, but not shown.
 

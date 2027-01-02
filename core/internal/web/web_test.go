@@ -19,7 +19,6 @@ import (
 	"lensd/internal/alert"
 	"lensd/internal/backup"
 	"lensd/internal/db"
-	"lensd/internal/explain"
 )
 
 const (
@@ -79,8 +78,7 @@ func newSite(t *testing.T) *site {
 	t.Cleanup(func() { reader.Close() })
 	log := &output{}
 	w := New(Settings{Inbox: "/srv/shop/inbox", AddUser: "lensd user -db /srv/lens.sqlite you@example.com",
-		Alerts: alert.Settings{Database: path, Kinds: testKinds}, Backups: backup.New(store, path, 0),
-		Explainer: explain.New(store, path, false, slog.New(slog.NewTextHandler(log, nil)))},
+		Alerts: alert.Settings{Database: path, Kinds: testKinds}, Backups: backup.New(store, path, 0)},
 		reader, store, slog.New(slog.NewTextHandler(log, nil)))
 	w.latestTime = time.Minute // a slow machine must not change what a page has
 	return &site{Web: w, t: t, log: log, store: store, routes: w.routes()}
@@ -205,7 +203,7 @@ func TestABodyWithoutEndIsNotRead(t *testing.T) {
 func TestOnlyTheLoginAndItsAssetsAreOpen(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /requests", "GET /requests/latest", "GET /requests/a1", "GET /jobs", "GET /nothing", "GET /login/x", "GET /connections", "GET /connections/add", "POST /connections/add?kind=chat", "GET /connections/abc", "POST /connections/abc", "POST /connections/abc/test", "GET /connections/abc/remove", "POST /connections/abc/remove", "GET /backup", "POST /backup/storage", "POST /backup/plan", "POST /backup/now", "POST /backup/go-on", "GET /ai", "POST /ai", "POST /ai/test", "POST /ai/remove", "DELETE /login", "GET /assets/", "GET /status"} {
+	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /requests", "GET /requests/latest", "GET /requests/a1", "GET /jobs", "GET /nothing", "GET /login/x", "GET /connections", "GET /connections/add", "POST /connections/add?kind=chat", "GET /connections/abc", "POST /connections/abc", "POST /connections/abc/test", "GET /connections/abc/remove", "POST /connections/abc/remove", "GET /backup", "POST /backup/storage", "POST /backup/plan", "POST /backup/now", "POST /backup/go-on", "DELETE /login", "GET /assets/", "GET /status"} {
 		method, path, _ := strings.Cut(request, " ")
 		if a := s.send(method, path, nil); a.StatusCode != http.StatusSeeOther || !strings.HasPrefix(a.Header.Get("Location"), "/login") {
 			t.Errorf("%s: %d to %q", request, a.StatusCode, a.Header.Get("Location"))
@@ -428,7 +426,7 @@ func TestOtherSitesCannotPost(t *testing.T) {
 		"another site":     {"Sec-Fetch-Site", "cross-site"},
 		"an older browser": {"Origin", "https://evil.example"},
 	} {
-		for _, path := range []string{"/logout", "/login", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/ai", "/ai/test", "/ai/remove", "/api/issues/1/status", "/api/issues/1/analyse", "/api/issues/1/ticket", "/api/batches/a1/ai-explain", "/api/issues/bulk"} {
+		for _, path := range []string{"/logout", "/login", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/api/issues/1/status", "/api/issues/1/ticket", "/api/issues/bulk"} {
 			a := s.send("POST", path, url.Values{}, func(r *http.Request) { r.Header.Set(header[0], header[1]) })
 			if a.StatusCode != 403 {
 				t.Errorf("%s, %s: %d", name, path, a.StatusCode)

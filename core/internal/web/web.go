@@ -14,7 +14,6 @@ import (
 	"lensd/internal/backup"
 	"lensd/internal/client"
 	"lensd/internal/deploy"
-	"lensd/internal/explain"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
 	"lensd/internal/schedule"
@@ -48,7 +47,6 @@ type Settings struct {
 	Alerts  alert.Settings
 	Backups *backup.Backups // the one that runs: it knows what is being made
 
-	Explainer *explain.Explainer // the one that runs: it asks what is begun here
 }
 
 type Web struct {
@@ -109,7 +107,6 @@ func (w *Web) routes() http.Handler {
 	w.addOldAddresses(routes)
 	w.addConnections(routes)
 	w.addBackup(routes)
-	w.addExplain(routes)
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(w.refuseForm))

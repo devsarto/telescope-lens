@@ -35,7 +35,7 @@ return [
 
     // What Lens sends says nothing about a person, as far as it can know. More of it helps to find a mistake, but can be personal, so
     // you choose it, with a comma between: "query_values,jobs", or "all". It is on the page of a request or job as long as
-    // that is kept, and never in an alert, in a task, or in what an assistant or a provider of AI gets. Passwords, tokens and
+    // that is kept, and never in an alert, in a task, or in what an assistant gets over MCP. Passwords, tokens and
     // cookies are masked in all of it, as far as their names or their shapes say what they are.
     //
     //   headers       all headers of a request and its answer, not only the harmless ones

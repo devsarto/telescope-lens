@@ -736,12 +736,6 @@
                                                         :title="`Charts and requests of ${timeline.route.method} ${timeline.route.route}`"
                                                         x-text="`${timeline.route.method} ${timeline.route.route} on Performance →`"></button>
                                                 </template>
-                                                <template x-if="aiExplainAvailable">
-                                                    <button class="ts-btn-sm ts-ai-explain-btn"
-                                                            @click="loadAiExplain()"
-                                                            :disabled="aiExplainLoading"
-                                                            x-text="aiExplainLoading ? '✨ analysing…' : '✨ AI Explain'"></button>
-                                                </template>
                                             </span>
                                         </div>
 
@@ -831,21 +825,6 @@
                                                         </div>
                                                         <button class="ts-perf-offender-jump" @click.stop="goToTimelineEntry(g.first_uuid)">go to timeline ↗</button>
                                                     </div>
-                                                </template>
-                                            </div>
-                                        </template>
-
-                                        <template x-if="aiExplain">
-                                            <div class="ts-perf-section ts-ai-explain-section">
-                                                <div class="ts-perf-section-title" style="display:flex;align-items:center;gap:.4rem">
-                                                    <span>✨ AI analysis</span>
-                                                    <button class="ts-btn-sm ts-ai-dismiss" @click="aiExplain = null">dismiss</button>
-                                                </div>
-                                                <template x-if="aiExplain.available">
-                                                    <div class="ts-ai-explain-body" x-html="renderMarkdown(aiExplain.explanation || '')"></div>
-                                                </template>
-                                                <template x-if="!aiExplain.available">
-                                                    <div class="ts-perf-issue-msg" x-text="aiExplain.reason || 'AI explain unavailable.'"></div>
                                                 </template>
                                             </div>
                                         </template>
@@ -1434,39 +1413,6 @@
 
                             <section class="ts-issue-section">
                                 <div class="ts-issue-section-head">
-                                    <h3 class="ts-detail-section-title" style="margin:0">AI root cause</h3>
-                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :aria-expanded="issueQuestion.id === selectedIssue.id"
-                                        @click="issueQuestion.id === selectedIssue.id ? issueQuestion = {} : loadQuestion()"
-                                        x-text="issueQuestion.id === selectedIssue.id ? 'Hide what is sent' : 'What is sent?'"></button>
-                                    <button type="button" class="ts-ai-explain-btn" :disabled="issueAnalysisLoading"
-                                        @click="analyseIssue()"
-                                        x-text="issueAnalysisLoading ? 'Analysing…' : (selectedIssue.ai_analysis ? 'Regenerate' : '✨ Analyse')"></button>
-                                </div>
-                                <template x-if="selectedIssue.ai_analysis">
-                                    <div>
-                                        <div class="ts-ai-explain-body ts-issue-analysis" x-html="renderMarkdown(selectedIssue.ai_analysis)"></div>
-                                        <div class="ts-issue-tile-sub" x-text="`Generated ${relativeTime(selectedIssue.ai_analysed_at)} from this issue's stack and source. Check it against the code before acting on it.`"></div>
-                                    </div>
-                                </template>
-                                <template x-if="!selectedIssue.ai_analysis && !issueAnalysisNote">
-                                    <div class="ts-issue-tile-sub">Sends the exception, stack, statements without their values and a few lines of source around the application frames to your configured LLM provider, with secrets and e-mail addresses masked.</div>
-                                </template>
-                                <div class="ts-issue-note" x-show="issueAnalysisNote" x-text="issueAnalysisNote"></div>
-                                <template x-if="issueQuestion.id === selectedIssue.id">
-                                    <div>
-                                        <div class="ts-issue-tile-sub" role="status" x-text="questionNote()"></div>
-                                        <template x-if="issueQuestion.text">
-                                            <div>
-                                                <pre class="ts-json" tabindex="0" style="white-space:pre-wrap;margin-top:.5rem" x-text="issueQuestion.instruction"></pre>
-                                                <pre class="ts-json" tabindex="0" style="white-space:pre-wrap;margin-top:.5rem" x-text="issueQuestion.text"></pre>
-                                            </div>
-                                        </template>
-                                    </div>
-                                </template>
-                            </section>
-
-                            <section class="ts-issue-section">
-                                <div class="ts-issue-section-head">
                                     <h3 class="ts-detail-section-title" style="margin:0">Failing test</h3>
                                     <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="issueTest.loading"
                                         x-show="issueTest.id !== selectedIssue.id || !issueTest.source"
@@ -1477,7 +1423,7 @@
                                 <template x-if="issueTest.id === selectedIssue.id && issueTest.source">
                                     <pre class="ts-issue-context ts-issue-test" x-text="issueTest.source"></pre>
                                 </template>
-                                <div class="ts-issue-tile-sub" x-show="issueTest.id !== selectedIssue.id || !issueTest.source">A Pest test that replays this issue's recorded request or command and fails while its exception is still reported. No AI; secrets are masked. Save it under tests/ and run it.</div>
+                                <div class="ts-issue-tile-sub" x-show="issueTest.id !== selectedIssue.id || !issueTest.source">A Pest test that replays this issue's recorded request or command and fails while its exception is still reported. Secrets are masked. Save it under tests/ and run it.</div>
                                 <div class="ts-issue-note" x-show="issueTest.id === selectedIssue.id && issueTest.error" x-text="issueTest.error"></div>
                             </section>
 

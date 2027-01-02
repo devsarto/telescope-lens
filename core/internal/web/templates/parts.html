@@ -41,5 +41,3 @@
 
 {{define "given up"}}{{if eq .GivenUp 1}} 1 alert was given up since this was added or changed, and is not sent any more.{{else if .GivenUp}} {{.GivenUp}} alerts were given up since this was added or changed, and are not sent any more.{{end}}{{end}}
 
-{{define "tokens"}}{{if or .In .Out}} It used {{number .In}} tokens for the question and {{number .Out}} for the answer.{{end}}{{end}}
-
