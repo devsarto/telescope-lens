@@ -5,6 +5,7 @@ namespace Lens\Laravel\Console;
 use Illuminate\Console\Command;
 use Lens\Commit;
 use Lens\Laravel\Browser\Settings;
+use Lens\Laravel\More;
 use Lens\Laravel\Program\Lensd;
 use Lens\Laravel\Program\Processes;
 use Lens\Laravel\Program\Release;
@@ -188,6 +189,10 @@ final class InstallCommand extends Command
     {
         if (! config('lens.enabled')) {
             $this->warn('Lens is off: the application records nothing. To turn it on, set LENS_ENABLED=true in .env.');
+        }
+        $unknown = array_diff((array) config('lens.send'), [...More::CHOICES, 'all']);
+        if ($unknown !== []) {
+            $this->warn('LENS_SEND has names that mean nothing to Lens: ' . implode(', ', $unknown) . '. It knows: ' . implode(', ', More::CHOICES) . ', all.');
         }
         if ($this->laravel->configurationIsCached()) {
             $this->line('The configuration is cached. After a change in .env run: php artisan config:cache');

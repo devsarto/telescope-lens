@@ -1,4 +1,12 @@
 [
+  {"text": "define('DB_PASSWORD', 'hunter2 x');", "masked": "define('DB_PASSWORD', '[redacted]');"},
+  {"text": "localStorage.setItem(\"accessToken\", \"abc\")", "masked": "localStorage.setItem(\"accessToken\", \"[redacted]\")"},
+  {"text": "config()->set('services.x.secret', 'hunter2')", "masked": "config()->set('services.x.secret', '[redacted]')"},
+  {"text": "Http::withToken('hunter2')->get()", "masked": "Http::withToken('[redacted]')->get()"},
+  {"text": "withBasicAuth('joe', 'hunter2')", "masked": "withBasicAuth('joe', '[redacted]')"},
+  {"text": "Http::withToken($token)", "masked": "Http::withToken($token)"},
+  {"text": "trans('passwords.user', 'de')", "masked": "trans('passwords.user', 'de')"},
+  {"text": "env('APP_NAME', 'Shop')", "masked": "env('APP_NAME', 'Shop')"},
   {"text": "sent to jane.doe+test@corp.example.co.uk.", "masked": "sent to [email]."},
   {"text": "para jané@exämple.com ok", "masked": "para [email] ok"},
   {"text": "/users/jane%40example.com/edit", "masked": "/users/[email]/edit"},

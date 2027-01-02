@@ -42,6 +42,9 @@
   back with and which ran before it, and gets the Git commands that show who last changed these lines, and what was there
   before. Issues from before this update do not have it.
 - [A guide](docs/server.md) for a laptop and a server.
+- Secrets that code gives to a function are masked too: `env('DB_PASSWORD', '…')`, `define(…)`, `withToken('…')`, `withBasicAuth(…)`.
+- `lens:install` tells names in `LENS_SEND` that do not exist.
+- The licences of everything that is in `lensd` are in it, at `/app/NOTICE.txt`.
 
 ### Removed
 

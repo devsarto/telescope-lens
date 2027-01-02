@@ -97,7 +97,7 @@ func (f Filter) where(without string) (condition string, values []any) {
 		}
 	}
 	add("status", "status = ?", string(f.Status))
-	add("environment", "environment = ?", f.Environment)
+	add("environment", "environment = ? COLLATE NOCASE", f.Environment) // Production and production are one, as in package deploy
 	add("level", "level = ?", f.Level)
 	add("source", "source = ?", f.Source)
 	if f.Assignee == None {

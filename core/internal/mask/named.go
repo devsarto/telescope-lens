@@ -40,6 +40,45 @@ func isColumn(value string) bool {
 	return found != nil && (found[1] < len(head) || len(head) == len(value))
 }
 
+// What is given to a function, in quotes: setItem('token', 'x'), withToken('x'), withBasicAuth('name', 'x').
+var (
+	argument  = regexp.MustCompile(`\(\s*["']([\w.-]{1,100})["']\s*,\s*` + inText)
+	setSecret = regexp.MustCompile(`(?i)\b(?:with|set)[a-z]{0,20}?(?:token|password|secret|(?:api|access|private)key)\(\s*` + inText)
+	basicAuth = regexp.MustCompile(`(?i)\bwith(?:basic|digest)auth\(\s*(?:"[^"]{0,200}"|'[^']{0,200}'|[^\s"',()]{1,200})\s*,\s*` + inText)
+)
+
+// inText is a text in quotes, of which the last quote can be cut off.
+const inText = `(?:"((?:[^"\\]|\\(?s:.))+)|'((?:[^'\\]|\\(?s:.))+))`
+
+func maskArguments(s string) string {
+	if !strings.Contains(s, "(") {
+		return s
+	}
+	for _, pattern := range []*regexp.Regexp{argument, setSecret, basicAuth} {
+		var out strings.Builder
+		done := 0
+		for _, at := range pattern.FindAllStringSubmatchIndex(s, -1) {
+			if pattern == argument {
+				name := s[at[2]:at[3]]
+				name = name[strings.LastIndexByte(name, '.')+1:]
+				if !isSecret(name, split(name)) {
+					continue
+				}
+			}
+			from, to := at[len(at)-4], at[len(at)-3]
+			if from < 0 {
+				from, to = at[len(at)-2], at[len(at)-1]
+			}
+			out.WriteString(s[done:from])
+			out.WriteString(masked)
+			done = to
+		}
+		out.WriteString(s[done:])
+		s = out.String()
+	}
+	return s
+}
+
 func maskNamed(s string) string {
 	var out strings.Builder
 	done := 0

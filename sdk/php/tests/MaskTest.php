@@ -60,6 +60,10 @@ final class MaskTest extends TestCase
             'JWT'                 => ['got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3 ok', 'got [jwt] ok'],
             'hash'                => ['id da39a3ee5e6b4b0d3255bfef95601890afd80709 expired', 'id [hex] expired'],
             'random token'        => ['/invite/Zk3j9xQp2LmN8vB5cR7tY1aWq0Es4Dfg/accept', '/invite/[redacted]/accept'],
+            'argument'            => ["define('DB_PASSWORD', 'hunter2 \\'x'); env( \"API_KEY\" , \"abc\" )", "define('DB_PASSWORD', '[redacted]'); env( \"API_KEY\" , \"[redacted]\" )"],
+            'setting by its path' => ["config()->set('services.x.secret', 'hunter2')", "config()->set('services.x.secret', '[redacted]')"],
+            'token of a client'   => ["Http::withToken('hunter2')->setApiKey( 'a b')", "Http::withToken('[redacted]')->setApiKey( '[redacted]')"],
+            'basic login'         => ["withBasicAuth('joe', 'hunter2') withBasicAuth(\$user, 'hunter2')", "withBasicAuth('joe', '[redacted]') withBasicAuth(\$user, '[redacted]')"],
             'card'                => ['card 4242 4242 4242 4242 declined', 'card [card] declined'],
             'card after a number' => ['order 12 4242-4242-4242-4242', 'order 12 [card]'],
             'card, no spaces'     => ['card 378282246310005', 'card [card]'],
@@ -91,6 +95,8 @@ final class MaskTest extends TestCase
             'bypass=always', 'compass: north', 'tokens=512', 'unexpected token "catch"', 'token === null',
             'Target class [App\\Http\\Controllers\\VeryLongNamedAdministrationOrdersController] does not exist.',
             'order 4242 4242 4242 4241', '',
+            'Http::withToken($token)->withBasicAuth($user, $password)', "env('DB_PASSWORD', '')", "env('APP_NAME', 'Shop')",
+            "trans('passwords.user', 'de')", "\$table->string('token', 64)", "\$request->cookie('language')",
             'run --password --force', 'run --password -v', 'run --no-interaction shop --passes three', 'a password -- the new one',
         ]);
     }
@@ -250,6 +256,7 @@ final class MaskTest extends TestCase
         $parts = ['--', '--a-', '--password ', '--password "', '--a', '{"', '{\\"', '"\\', 'password{"', 'password[0]', 'password[a', 'password=a.', '{', '[', '}', 'password{', 'password:{', 'password[', 'name', '"name":"a', '"name":"password","value', 'passwordA', 'pin-', 'mysql ', '-p', ' -pa-', '-u', '-u a', '-u a:',
             'a', '1', 'A1', 'a.', 'a@', 'a@a.', 'a%40', '1 ', '1-', '4242 ', '_a', 'sk_', 'sk-a', 'eyJ', 'eyJaaaaaaaa.', '://', '://a:', 'Bearer ',
             'password', 'password ', 'password=', 'password="', "password='", 'password\\', 'password=\\"', 'password"\'`]', 'token:', 'token::',
+            '(', '( ', "('", "('password'", "('password', '", "('a.", "withToken('", 'with', 'witha', "withBasicAuth('", 'withBasicAuth(a', 'withBasicAuth( ',
             '"', '\\', '\\"', ' ', "\n", '-', '-----', '-----BEGIN PRIVATE KEY-----', '-----BEGIN ', 'cookie', 'cookie: ', 'f', 'aB3', "\xC3\xA9", "\xFF"];
 
         return array_combine($parts, array_map(static fn (string $part): array => [$part], $parts));
