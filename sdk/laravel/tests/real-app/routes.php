@@ -54,7 +54,7 @@ Route::get('/lens/memory', function () {
 // A new application sends its mails to the log.
 Route::get('/lens/mails', function () {
     Cache::put('orders of jane@example.com', 2, 60);
-    Cache::many(['orders of jane@example.com', 'a-secret']);
+    Cache::many(['orders of jane@example.com', 'settings']);
     Cache::get('orders of jane@example.com');
     Mail::to('jane@example.com')->cc('boss@example.com')->send(new LensMail);
     Notification::send(User::factory()->count(3)->make(), new LensNotice);

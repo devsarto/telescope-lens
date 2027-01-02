@@ -114,7 +114,7 @@ final class LensServiceProvider extends ServiceProvider
         $this->app->singleton(Crons::class, static fn (): Crons => new Crons($recorder, (array) $config['ignore_commands']));
         $this->app->singleton(Mails::class, static fn (): Mails => new Mails($recorder));
         $this->app->singleton(Notifications::class, static fn (): Notifications => new Notifications($recorder));
-        $this->listen($recorder);
+        $this->listen($recorder, (bool) ($config['cache_keys'] ?? true));
         $this->callAfterResolving(Kernel::class, static function (object $kernel): void {
             if (method_exists($kernel, 'prependMiddleware')) {
                 $kernel->prependMiddleware(RecordRequest::class);
@@ -138,7 +138,7 @@ final class LensServiceProvider extends ServiceProvider
         }
     }
 
-    private function listen(Recorder $recorder): void
+    private function listen(Recorder $recorder, bool $keepsCacheKeys): void
     {
         // Nothing is returned: false would keep the event from the application's own listeners, and stop a worker.
         $on = function (string|array $event, Closure $do): void {
@@ -154,10 +154,15 @@ final class LensServiceProvider extends ServiceProvider
         $on(MessageSent::class, static fn (MessageSent $event) => app(Mails::class)->finish($event));
         $on(NotificationSending::class, static fn (NotificationSending $event) => app(Notifications::class)->start($event));
         $on([NotificationSent::class, NotificationFailed::class], static fn (object $event) => app(Notifications::class)->finish($event));
-        $cache = new CacheUse($recorder);
+        $cache = new CacheUse($recorder, $keepsCacheKeys);
         foreach (array_keys(CacheUse::FACTS) as $event) {
             $this->app['events']->listen($event, $cache->counter($event));
         }
+
+        $events = new Events($recorder);
+        $this->app['events']->listen('*', static function (string $name) use ($events): void {
+            $events->seen($name);
+        });
 
         $on(JobProcessing::class, static fn (JobProcessing $event) => app(Jobs::class)->start($event));
         $on(JobFailed::class, static fn (JobFailed $event) => app(Jobs::class)->failed($event));

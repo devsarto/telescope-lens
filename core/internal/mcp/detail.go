@@ -289,7 +289,7 @@ func frameLine(f event.Frame) own {
 	return own(line)
 }
 
-var knownSteps = []event.StepType{event.StepQuery, event.StepError, "log", "http", "mail", "notification"}
+var knownSteps = []event.StepType{event.StepQuery, event.StepError, "log", "http", "mail", "notification", "cache", "event"}
 
 // stepsTogether counts how often a statement ran one after the other, from a place on: a loop is one line.
 func stepsTogether(steps []event.Step, from int) int {
