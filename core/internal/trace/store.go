@@ -92,6 +92,7 @@ const (
 	selectSummaries = `SELECT id, time, message_id,
 			json_object('name', data->>'name', 'path', data->>'path', 'outcome', data->>'outcome', 'status', data->>'status', 'ms', data->>'ms',
 				'user', data->>'user', 'queries', (SELECT sum(value->>'n') FROM json_each(data, '$.queries')), 'errors', json_array_length(data, '$.errors'),
+				'memory_mb', iif(json_type(data, '$.facts.memory_mb') IN ('integer', 'real'), data->>'$.facts.memory_mb', 0),
 				'details_dropped', json(iif(data->>'details_dropped', 'true', 'false')))
 		FROM events WHERE id IN (SELECT value FROM json_each(?)) ORDER BY time DESC, id DESC`
 )
@@ -108,6 +109,7 @@ type Summary struct {
 	User      string        `json:"user"`
 	Queries   int64         `json:"queries"` // how many ran
 	Errors    int           `json:"errors"`
+	MemoryMB  float64       `json:"memory_mb"` // 0 when nobody measured it
 	// DetailsDropped says that there can have been more queries and errors: see event.Event.
 	DetailsDropped bool `json:"details_dropped"`
 }

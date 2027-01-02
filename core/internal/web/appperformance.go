@@ -157,16 +157,16 @@ func (w *Web) answerSeries(r *http.Request, _ visitor) (any, error) {
 }
 
 type requestAnswer struct {
-	Entry    string  `json:"uuid"`
-	Batch    string  `json:"batch_id"`
-	At       *string `json:"created_at"`
-	Method   string  `json:"method"`
-	Path     string  `json:"uri"`
-	Status   *int    `json:"status"`
-	Ms       float64 `json:"duration"`
-	MemoryMB *int    `json:"memory_mb"` // nobody measures it
-	User     *string `json:"user_id"`
-	Queries  int64   `json:"queries"`
+	Entry    string   `json:"uuid"`
+	Batch    string   `json:"batch_id"`
+	At       *string  `json:"created_at"`
+	Method   string   `json:"method"`
+	Path     string   `json:"uri"`
+	Status   *int     `json:"status"`
+	Ms       float64  `json:"duration"`
+	MemoryMB *float64 `json:"memory_mb"`
+	User     *string  `json:"user_id"`
+	Queries  int64    `json:"queries"`
 }
 
 func (w *Web) answerRequests(r *http.Request, _ visitor) (any, error) {
@@ -195,7 +195,7 @@ func (w *Web) answerRequests(r *http.Request, _ visitor) (any, error) {
 	for _, one := range found.List {
 		method, route := splitRoute(one.Name)
 		requests = append(requests, requestAnswer{Entry: one.MessageID, Batch: one.MessageID, At: isoTime(one.Time), Method: method, Path: cmp.Or(one.Path, route),
-			Status: orNil(one.Status), Ms: round(one.Ms, 10), User: orNil(one.User), Queries: one.Queries})
+			Status: orNil(one.Status), Ms: round(one.Ms, 10), User: orNil(one.User), Queries: one.Queries, MemoryMB: orNil(one.MemoryMB)})
 	}
 	return map[string]any{"requests": requests, "matched": found.Matched, "scanned_all": !found.Cut}, nil
 }

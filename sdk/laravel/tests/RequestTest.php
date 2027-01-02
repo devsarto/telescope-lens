@@ -35,7 +35,20 @@ final class RequestTest extends TestCase
         $this->get('/old');
         self::assertStringStartsWith(RedirectController::class, $this->message()['facts']['action']);
         $this->get('/closure')->assertOk();
-        self::assertArrayNotHasKey('facts', $this->message());
+        self::assertArrayNotHasKey('action', $this->message()['facts']);
+    }
+
+    public function test_each_request_has_its_own_peak_of_memory(): void
+    {
+        Route::get('/much', static fn (): int => strlen(str_repeat('x', 64 << 20)));
+        Route::get('/little', static fn (): string => 'ok');
+        $this->get('/much')->assertOk();
+        $much = $this->message()['facts']['memory_mb'];
+        $this->get('/little')->assertOk();
+        $little = $this->message()['facts']['memory_mb'];
+        self::assertGreaterThan(64, $much);
+        self::assertGreaterThan(0, $little);
+        self::assertLessThan($much - 32, $little);
     }
 
     public function test_a_request_is_one_message(): void

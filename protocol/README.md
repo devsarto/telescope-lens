@@ -98,7 +98,8 @@ process runs, which after a deploy can be older than what is on the disk.
 
 One flat object: `{"queue":"mails","attempt":2,"max_tries":3}`. The core needs none of the names, but counts jobs by those of a
 job: `queue`, `connection`, `attempt`, `wait_ms` (how long the first attempt was in the queue), `released` (`true`: it is tried
-again) and `timed_out` (`true`: it was stopped for its time). A request can have its `action`, the code that answers it. The core keeps the facts of a
+again) and `timed_out` (`true`: it was stopped for its time). A request can have its `action`, the code that
+answers it, and `memory_mb`, the most memory that the process had during it. The core keeps the facts of a
 request, a job, a command and a cron run, and its page lists them in this order, those of the cache together in one line.
 An `error` has no page of its own, so its facts are not kept.
 

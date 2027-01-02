@@ -20,6 +20,7 @@ final class Requests
     /** Set when the request is finished. */
     private ?float $ms = null;
     private int $status = 500;
+    private float $memoryMb = 0;
 
     /** @param list<string> $ignorePaths */
     public function __construct(private readonly Recorder $recorder, private readonly array $ignorePaths) {}
@@ -59,7 +60,7 @@ final class Requests
     /** @param ?Response $response null when an exception came through instead */
     public function finish(?Response $response): void
     {
-        $this->ms     = (microtime(true) - $this->work->startedAt) * 1000;
+        $this->measure();
         $this->status = $response?->getStatusCode() ?? 500;
 
         // For Laravel before 12.24, see dontReportWhen() in LensServiceProvider: here at least the one that ended the
@@ -71,20 +72,27 @@ final class Requests
         }
     }
 
+    private function measure(): void
+    {
+        $this->ms       = (microtime(true) - $this->work->startedAt) * 1000;
+        $this->memoryMb = round(memory_get_peak_usage(true) / 1024 / 1024, 1);
+    }
+
     /** After the response was sent. */
     public function flush(): void
     {
         if ($this->ms === null) {
             return;
         }
-        [$work, $request, $ms, $status] = [$this->work, $this->request, $this->ms, $this->status];
+        [$work, $request, $ms, $status, $memoryMb] = [$this->work, $this->request, $this->ms, $this->status, $this->memoryMb];
         // First, so that the next request starts empty whatever happens here.
         $this->work = $this->request = $this->ms = null;
         $this->recorder->end($work);
+        memory_reset_peak_usage();   // a process can serve many, and each has its own peak
 
         if (! $request->is(...$this->ignorePaths)) {
             $secrets = self::secrets($request);
-            $work->about['facts'] = ($work->about['facts'] ?? []) + self::action($request);
+            $work->about['facts'] = ($work->about['facts'] ?? []) + self::action($request) + ['memory_mb' => $memoryMb];
             $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status]
                 + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(), $secrets));
         }
@@ -98,7 +106,7 @@ final class Requests
             if ($this->request === null) {
                 $this->follow(Request::capture());
             }
-            $this->ms     = (microtime(true) - $this->work->startedAt) * 1000;
+            $this->measure();
             $this->status = http_response_code() ?: 500;
         }
         $this->flush();

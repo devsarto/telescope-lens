@@ -240,7 +240,7 @@ final class JobTest extends TestCase
         self::assertCount(1, $outer['queries']);
         self::assertSame([$request['trace'], $request['trace']], [$inner['trace'], $outer['trace']]);
         self::assertSame(['sync', 1], [$outer['facts']['connection'], $outer['facts']['attempt']]);
-        self::assertArrayNotHasKey('facts', $request);
+        self::assertSame(['memory_mb'], array_keys($request['facts']));
     }
 
     public function test_the_error_of_a_job_that_runs_at_once_is_the_requests(): void

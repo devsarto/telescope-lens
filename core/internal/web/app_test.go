@@ -70,7 +70,7 @@ func (s *site) aDay() {
 	failure := event.Error{Class: `App\NoStock`, Message: "no stock left", Frames: []event.Frame{{File: "app/Cart.php", Line: 12, Function: `App\Cart->add`, InApp: true, Code: "if (! $stock) {\n    throw new NoStock;", CodeFrom: 11}}}
 	zero := 0
 	s.put(event.Event{ID: fmt.Sprintf("%032x", 1), Kind: event.Request, Trace: trace, Time: began, Name: "POST /cart/{id}", Path: "/cart/7", Status: 500, Outcome: event.Failed, Ms: 120, User: "7", App: app,
-		Facts:   jsontext.Value(`{"action":"App\\CartController@add"}`),
+		Facts:   jsontext.Value(`{"action":"App\\CartController@add","memory_mb":22.5}`),
 		Input:   jsontext.Value(`{"amount":2}`),
 		Errors:  []event.Error{failure},
 		Queries: []event.Query{{SQL: "select * from stock where id = ?", N: 12, Ms: 24, File: "app/Cart.php", Line: 31, Connection: "mysql"}},
@@ -192,6 +192,16 @@ func TestReports(t *testing.T) {
 	wantAt(t, performance, "/cart/{id}", "routes", 0, "route")
 	wantAt(t, performance, 100, "routes", 0, "error_rate")
 	wantAt(t, s.ask("GET", "/performance/requests?method=POST&route=/cart/{id}", "", 200), 12, "requests", 0, "queries")
+	wantAt(t, s.ask("GET", "/performance/requests?method=POST&route=/cart/{id}", "", 200), 22.5, "requests", 0, "memory_mb")
+}
+
+func TestMemoryThatIsNoNumberBreaksNoPage(t *testing.T) {
+	s := loggedIn(t)
+	id := fmt.Sprintf("%032x", 78)
+	s.put(event.Event{ID: id, Kind: event.Request, Trace: strings.Repeat("c", 32), Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "GET /", Path: "/", Status: 200, Outcome: event.OK, Ms: 5,
+		Facts: jsontext.Value(`{"memory_mb":"much"}`)})
+	wantAt(t, s.ask("GET", "/performance/requests?method=GET&route=/", "", 200), nil, "requests", 0, "memory_mb")
+	wantAt(t, s.ask("GET", "/batches/"+id+"/explain", "", 200), nil, "peak_memory_kb")
 }
 
 // The texts are those of the SDK for Laravel, see its tests.
@@ -247,6 +257,7 @@ func TestEntries(t *testing.T) {
 		s.ask("GET", path+strings.Repeat("f", 32), "", 404)
 	}
 	wantAt(t, s.ask("GET", "/batches/"+request+"/explain", "", 200), 12, "performance", "total_queries")
+	wantAt(t, s.ask("GET", "/batches/"+request+"/explain", "", 200), 22.5*1024, "peak_memory_kb")
 
 	// One after another, each once.
 	seen, cursor := map[string]bool{}, ""
