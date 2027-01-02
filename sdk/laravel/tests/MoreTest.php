@@ -122,6 +122,98 @@ final class MoreTest extends TestCase
         self::assertArrayHasKey('more', $m);
     }
 
+    #[DataProvider('everything')]
+    public function test_secrets_that_have_their_name_somewhere_else(array $chosen): void
+    {
+        Http::fake(['*' => Http::response('ok', 200, ['Content-Type' => 'text/plain'])]);
+        Route::get('/login', static function (): string {
+            Http::attach('password', self::SECRET)->attach('who', 'jane-of-form')->post('https://api.example.com/a');
+            Http::asMultipart()->post('https://api.example.com/b', ['password' => self::SECRET, 'who' => 'jane-of-list']);
+
+            return 'ok';
+        });
+        $this->withServerVariables(['PHP_AUTH_USER' => 'jane', 'PHP_AUTH_PW' => self::SECRET, 'PHP_AUTH_DIGEST' => 'response="' . self::SECRET . '"'])->get('/login')->assertOk();
+        $text = json_encode($this->message(), JSON_UNESCAPED_SLASHES);
+        self::assertStringNotContainsString(self::SECRET, $text);
+        self::assertStringContainsString('jane-of-form', $text);
+        self::assertStringContainsString('jane-of-list', $text);
+    }
+
+    #[DataProvider('everything')]
+    public function test_the_answer_of_a_call_stays_as_the_application_got_it(array $chosen): void
+    {
+        $large = new class(\GuzzleHttp\Psr7\Utils::streamFor(str_repeat('a row; ', 50_000))) implements \Psr\Http\Message\StreamInterface
+        {
+            use \GuzzleHttp\Psr7\StreamDecoratorTrait;
+
+            public int $read = 0;
+            private \Psr\Http\Message\StreamInterface $stream;
+
+            public function read($length): string
+            {
+                $this->read += $length;
+
+                return $this->stream->read($length);
+            }
+
+            public function __toString(): string
+            {
+                throw new \LogicException('All of it was read: a download can be larger than the memory.');
+            }
+        };
+        Http::fake(['*/large' => static fn () => new \GuzzleHttp\Promise\FulfilledPromise(new \GuzzleHttp\Psr7\Response(200, ['Content-Type' => 'text/csv'], $large)),
+            '*' => Http::response('abc', 200, ['Content-Type' => 'text/plain'])]);
+        Route::get('/calls', static fn (): string => Http::get('https://api.example.com/a')->toPsrResponse()->getBody()->getContents()
+            . Http::get('https://api.example.com/large')->toPsrResponse()->getBody()->tell());
+        $this->get('/calls')->assertOk()->assertContent('abc0');
+        self::assertLessThan(150_000, $large->read);
+        $calls = array_values(array_filter($this->message()['timeline'], static fn (array $step): bool => $step['type'] === 'http'));
+        self::assertSame('abc', $calls[0]['more']['response']);
+        self::assertStringStartsWith('a row; a row; ', $calls[1]['more']['response'] ?? '');
+    }
+
+    #[DataProvider('everything')]
+    public function test_large_values_are_not_held_until_the_end(array $chosen): void
+    {
+        $held = null;
+        Route::get('/large-values', static function () use (&$held): string {
+            $before = memory_get_usage();
+            for ($i = 0; $i < 40; $i++) {
+                Cache::put('large', str_repeat("row {$i}; ", 150_000));
+                event(new Happened(str_repeat("row {$i}; ", 150_000), 'x'));
+            }
+            Cache::forget('large');
+            $held = memory_get_usage() - $before;
+
+            return 'ok';
+        });
+        $this->get('/large-values')->assertOk();
+        self::assertLessThan(8_000_000, $held);   // of 100 MB
+        self::assertNotEmpty(array_column($this->message()['timeline'], 'more'));   // the last ones have room
+    }
+
+    #[DataProvider('everything')]
+    public function test_the_password_of_redis_is_not_sent(array $chosen): void
+    {
+        $connection = new class extends \Illuminate\Redis\Connections\Connection
+        {
+            protected $name = 'default';
+
+            public function createSubscription($channels, \Closure $callback, $method = 'subscribe') {}
+        };
+        Route::get('/redis', static function () use ($connection): string {
+            foreach ([['auth', [self::SECRET]], ['config', ['set', 'requirepass', self::SECRET]], ['set', ['api_token', self::SECRET]], ['set', ['cart', 'jane-of-redis']]] as [$command, $parameters]) {
+                event(new \Illuminate\Redis\Events\CommandExecuted($command, $parameters, 0.1, $connection));
+            }
+
+            return 'ok';
+        });
+        $this->get('/redis')->assertOk();
+        $text = json_encode($this->message());
+        self::assertStringNotContainsString(self::SECRET, $text);
+        self::assertStringContainsString('jane-of-redis', $text);
+    }
+
     public static function everything(): array
     {
         return [[['all']]];
