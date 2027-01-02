@@ -6,7 +6,7 @@
     <meta name="lens-user" content="{{.User}}">
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" href="/assets/icon.svg?v={{.Version}}">
-    <title>Telescope Lens</title>
+    <title>Sarto Lens</title>
 
     <link rel="stylesheet" href="/app/page.css?v={{.Version}}">
     <script src="/app/page.js?v={{.Version}}" defer></script>
@@ -14,7 +14,7 @@
 </head>
 <body>
 
-<div class="ts-page" x-data="telescopeLensPage" :class="{ 'ts-dark': darkMode }">
+<div class="ts-page" x-data="sartoLensPage" :class="{ 'ts-dark': darkMode }">
 
     <header class="ts-app-header">
         <div class="ts-app-header-inner">
@@ -28,7 +28,7 @@
                 </span>
                 <span class="ts-brand-copy">
                     <span class="ts-brand-title">
-                        Telescope Lens
+                        Sarto Lens
                         <span class="ts-version-pill">v2.0</span>
                     </span>
                     <span class="ts-brand-subtitle">Errors, performance, search and tracing for your Laravel app</span>
@@ -1494,11 +1494,11 @@
                                                 </div>
                                                 <div class="ts-issue-event-msg" x-text="event.culprit || event.message"></div>
                                             </div>
-                                            <template x-if="event.in_telescope && event.batch_id">
+                                            <template x-if="event.is_kept && event.batch_id">
                                                 <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="openOccurrence(event)"
                                                     title="Open the full request / job timeline in Explore">Open batch</button>
                                             </template>
-                                            <template x-if="!event.in_telescope">
+                                            <template x-if="!event.is_kept">
                                                 <span class="ts-issue-pruned" title="Lens has pruned the entries of this occurrence">pruned</span>
                                             </template>
                                         </div>
@@ -1516,7 +1516,7 @@
                                 <template x-for="a in (selectedIssue.activity || [])" :key="a.id">
                                     <div class="ts-issue-activity" :class="{ comment: a.action === 'comment' }">
                                         <div class="ts-issue-activity-head">
-                                            <strong x-text="a.actor || 'Telescope Lens'"></strong>
+                                            <strong x-text="a.actor || 'Sarto Lens'"></strong>
                                             <span x-text="activityText(a)"></span>
                                             <span class="ts-issue-tile-sub" x-text="relativeTime(a.at)" :title="fullTime(a.at)"></span>
                                         </div>

@@ -42,7 +42,7 @@ test_link() { sed -n 's/^ *http[^ ]*\(\/lens-browser\/test?.*\)$/\1/p' "$work/ou
 
 "$here/../real-app/make.sh" "$laravel" "$app"
 "$root/release/build.sh" "$work/dist" > /dev/null
-cp "$work/dist/lensd.sums" "$app/vendor/devsarto/telescope-lens/sdk/laravel/lensd.sums"
+cp "$work/dist/lensd.sums" "$app/vendor/devsarto/sarto-lens/sdk/laravel/lensd.sums"
 cp "$here/browse.js" "$here/stored.php" "$here/package.json" "$here/package-lock.json" "$work"
 (cd "$work" && npm ci --ignore-scripts --no-audit --no-fund > /dev/null)
 cd "$app"
@@ -53,7 +53,7 @@ case "$(uname -m)" in x86_64) file=$(echo "$work"/dist/*amd64) ;; *) file=$(echo
 # The front end, as the guide says it for Vite. Vue is the application's own.
 npm install --no-audit --no-fund > /dev/null 2>&1
 npm install --no-audit --no-fund vue axios '@sentry/browser@^11.30' > /dev/null 2>&1
-{ echo "import '../../vendor/devsarto/telescope-lens/sdk/laravel/browser/lens.js';"; cat resources/js/app.js "$here/vue.js"; } > app.js
+{ echo "import '../../vendor/devsarto/sarto-lens/sdk/laravel/browser/lens.js';"; cat resources/js/app.js "$here/vue.js"; } > app.js
 mv app.js resources/js/app.js
 for version in 9 11; do   # of an application that uses Sentry already
     printf "import * as Sentry from 'sentry-%s';\nSentry.init({ dsn: location.origin.replace('//', '//0123@') + '/own/1' });\nwindow.ownSentry = Sentry;\n" "$version" > "$work/own-$version.js"

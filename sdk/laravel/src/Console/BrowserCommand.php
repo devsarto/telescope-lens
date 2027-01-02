@@ -172,7 +172,7 @@ final class BrowserCommand extends Command
         $this->line('In the <head> of a page, before other scripts, when its JavaScript is not built:');
         $this->line('  @lensBrowserScript');
         $this->line('When it is built, with Vite: run "npm install @sentry/browser@^11.30", write @lensBrowser in the <head>, and this as the first line of resources/js/app.js:');
-        $this->line("  import '../../vendor/devsarto/telescope-lens/sdk/laravel/browser/lens.js';");
+        $this->line("  import '../../vendor/devsarto/sarto-lens/sdk/laravel/browser/lens.js';");
         if ($settings->others() === []) {
             return;
         }

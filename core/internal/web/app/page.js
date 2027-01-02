@@ -45,7 +45,7 @@ function fmtMs(ms) {
 }
 /**
  * The bar of each timeline entry: its own measured duration against one common scale, drawn from
- * the left edge. Telescope stores times to the second, so there are no real start offsets to draw;
+ * the left edge. They are not placed by when each entry began;
  * the bars say how long each entry took, in the order entries are listed, and nothing about when.
  * No positions are inferred and no durations are added up.
  *
@@ -78,7 +78,7 @@ function lensTimelineBars(entries, primaryUuid, measuredMs) {
 
 
 document.addEventListener('alpine:init', () => {
-    Alpine.data('telescopeLensPage', () => ({
+    Alpine.data('sartoLensPage', () => ({
         // ─── State ────────────────────────────────────────
         query:        '',
         darkMode:     false,
@@ -1104,7 +1104,7 @@ document.addEventListener('alpine:init', () => {
                 .catch(() => { if (this.issueTest.id === id) this.issueTest = { id, source: '', error: 'Could not write the test.', loading: false }; });
         },
 
-        /** Jump from an occurrence to its full Telescope batch in the Explore view. */
+        /** Jump from an occurrence to its full batch in the Explore view. */
         openOccurrence(event) {
             if (!event.batch_id) return;
             this.view  = 'explore';
@@ -1828,7 +1828,7 @@ document.addEventListener('alpine:init', () => {
             this._pushUrl();
         },
 
-        /** `pending` is Telescope's word for a job that has not finished: queued, or queued again after a release. */
+        /** `pending` is a job that has not finished: queued, or queued again after a release. */
         jobOutcomeLabel(outcome) {
             return { processed: 'Done', failed: 'Failed', released: 'Released', timed_out: 'Timed out' }[outcome] || 'Queued';
         },
@@ -2230,7 +2230,6 @@ document.addEventListener('alpine:init', () => {
         // ─── Waterfall helpers ─────────────────────────────
         /**
          * Each entry's own measured duration on one scale (see js/waterfall): how long, never when.
-         * Telescope stores times to the second, so no start offsets are known or inferred.
          */
         wfBars() {
             const t = this.timeline;
@@ -2279,7 +2278,7 @@ document.addEventListener('alpine:init', () => {
             for (const e of entries) {
                 if (e.type !== 'query') continue;
                 if (!(e.duplicate_count > 1 || e.is_n_plus_one)) continue;
-                // Same key the server counts duplicates by: Telescope's query hash (SQL without bindings).
+                // Same key the server counts duplicates by: the hash of the SQL without bindings.
                 const key = (e.content && e.content.hash) || e.family_hash || ((e.content && (e.content.sql || e.content.query)) || e.uuid);
                 if (!groups.has(key)) {
                     groups.set(key, {
@@ -2384,8 +2383,7 @@ document.addEventListener('alpine:init', () => {
                 .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         },
         // ─── Helpers ───────────────────────────────────────
-        // A mail entry's addresses: Telescope writes each field as { address: name }; older
-        // shapes listed { address, name } or plain addresses. withNames gives "Name <address>".
+        // A mail entry's addresses: plain ones, { address: name } or a list of { address, name }. withNames gives "Name <address>".
         mailAddresses(field, withNames = false) {
             if (!field) return [];
             if (typeof field === 'string') return [field];
@@ -2658,11 +2656,6 @@ document.addEventListener('alpine:init', () => {
             return fmtMs(ms);
         },
 
-        /** The page shows everything itself: there is no other dashboard. */
-        telescopeDetailUrl() {
-            return null;
-        },
-
         typeColor(type) {
             return TYPE_COLORS[type] || '#9ca3af';
         },
@@ -2716,7 +2709,7 @@ document.addEventListener('alpine:init', () => {
 
         /**
          * Parse a raw PHP string trace (format: "#N /abs/path(line): Class->method()")
-         * into the same frame shape used by parsed Telescope stacks.
+         * into the same frame shape used by parsed stacks.
          * Skips pure Illuminate/Symfony frames; marks app code by /app/ not in /vendor/.
          */
         parseRawTrace(traceStr) {
@@ -2899,7 +2892,7 @@ document.addEventListener('alpine:init', () => {
                         { key: 'Tries',      val: c.tries },
                         { key: 'Timeout',    val: c.timeout },
                     ]);
-                    // Telescope writes the failure as { message, trace, line, line_preview }.
+                    // Why it failed: { class, message }.
                     if (c.exception) kv('Failure', [{ key: 'Error', val: c.exception.message ?? c.exception }]);
                     if (c.data) code('Data', c.data);
                     break;
