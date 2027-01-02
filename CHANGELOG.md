@@ -2,16 +2,15 @@
 
 ## [2.0.0] - 2027-01-02
 
-2.0 is written from scratch, and its name is Sarto Lens. 1.x was Telescope Lens. [The guide](docs/server.md) says how to install it.
+The first release of Sarto Lens. [The guide](docs/server.md) says how to install it.
 
 ### Added
 
 - The Laravel SDK records requests, errors, jobs, commands and scheduled tasks, on Laravel 11, 12 and 13.
 - Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
 - `lensd` stores them in a file of its own, and shows them on a dashboard with a login. It opens with
-  Explore, where each row says whether it failed and why. Issues, Releases, Performance, Jobs, HTTP, Queries and Alerts are
-  the screens of 1.x, in light and dark. Issues can be assigned, snoozed,
-  commented on, resolved for the next release, merged and split, and a button writes a failing Pest test.
+  Explore, where each row says whether it failed and why. The others are Issues, Releases, Performance, Jobs, HTTP, Queries
+  and Alerts, in light and dark. Issues can be assigned, snoozed, commented on, resolved for the next release, merged and split, and a button writes a failing Pest test.
 - The Laravel SDK sends the lines of source around an error, with secrets masked (`LENS_CODE=false` turns that off), the name
   of the server, the controller, how long a job waited, and whether it was released or timed out.
 - The dashboard has a page to set up alerts about new issues by Slack, mail or a webhook; `lensd connection` does too. With `LENS_WEB_URL` they have links.
@@ -41,16 +40,8 @@
   started with `--allow-resolve`. [The guide](docs/mcp.md).
 - Lens notes when each commit began to run in each environment. Your assistant can ask which commit an issue began or came
   back with and which ran before it, and gets the Git commands that show who last changed these lines, and what was there
-  before. Issues from before this update do not have it.
+  before.
 - [A guide](docs/server.md) for a laptop and a server.
 - Secrets that code gives to a function are masked too: `env('DB_PASSWORD', '…')`, `define(…)`, `withToken('…')`, `withBasicAuth(…)`.
 - `lens:install` tells names in `LENS_SEND` that do not exist.
 - The licences of everything that is in `lensd` are in it, at `/app/NOTICE.txt`.
-
-### Removed
-
-- All 1.x code. It stays on the [`1.x` branch](https://github.com/devsarto/sarto-lens/tree/1.x).
-
-## 1.x
-
-See the [1.x changelog](https://github.com/devsarto/sarto-lens/blob/1.x/CHANGELOG.md).

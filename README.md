@@ -31,13 +31,7 @@ Then open <http://127.0.0.1:4880>. It needs Linux on x86-64 or ARM64, PHP 8.2 or
 **[The guide](docs/server.md)** has the rest: a server behind nginx, deploys, backup, a week beside Telescope, and how to
 take it out again. The [changelog](CHANGELOG.md) shows what is new.
 
-2.0 is new: it is tested on every change, but few have used it for long on a real server. Try it beside what you have now.
-
-## From 1.x
-
-1.x was Telescope Lens, and needed Laravel Telescope. 2.0 is written from scratch, and there is no upgrade path: remove
-`devsarto/telescope-lens`, then install this. The old code is on the
-[`1.x` branch](https://github.com/devsarto/sarto-lens/tree/1.x).
+Sarto Lens is new: it is tested on every change, but few have used it for long on a real server. Try it beside what you have now.
 
 ## Security
 

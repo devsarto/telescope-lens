@@ -1,4 +1,4 @@
-# Running Sarto Lens 2.0
+# Running Sarto Lens
 
 This guide is for a PHP developer who looks after a small Linux server: first Sarto Lens, Lens for short, on a laptop, then on the server, a
 week beside Laravel Telescope, and how to take it out again.
