@@ -29,6 +29,7 @@ import (
 	"lensd/internal/connect/slack"
 	"lensd/internal/connect/webhook"
 	"lensd/internal/db"
+	"lensd/internal/deploy"
 	"lensd/internal/explain"
 	"lensd/internal/intake"
 	"lensd/internal/intake/httpin"
@@ -114,8 +115,9 @@ func run(s settings, log *slog.Logger) error {
 
 	telling := alert.Settings{Database: s.database, WebURL: s.webURL, Kinds: kinds(), Numbers: numbers, Reader: reader}
 	alerts := alert.New(store, log, telling)
-	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts)), metric.New(store)
-	pipe := pipeline.New(store, file, log, traces, issues, metrics)
+	deploys := deploy.New(store)
+	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts, deploys)), metric.New(store)
+	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys)
 	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
 	box := inbox.New(s.inbox, store, log)
 	maps := sourcemap.New(sourcemap.Beside(s.database), log)

@@ -446,3 +446,71 @@ func TestAssistantOfAnotherUser(t *testing.T) {
 	}
 	says(t, p, "list_issues", "{}", "run this as the user that lensd runs as", "belongs to the user 0")
 }
+
+// ran is a request in production, of a version, which fails in app/Pay.php or is well.
+func ran(n int, commit string, fails bool) string {
+	result := `"outcome":"ok","status":200`
+	if fails {
+		result = `"outcome":"failed","status":500,"errors":[{"class":"Declined","message":"no card","frames":[{"file":"app/Pay.php","line":12,"in_app":true}]}]`
+	}
+	return fmt.Sprintf(`{"v":1,"id":"%s","kind":"request","time":1,"app":{"release":"%s","environment":"production","sdk":{"name":"lens-test","version":"1"}},"name":"GET /pay","ms":1,%s}`, newID(0, n), commit, result)
+}
+
+func TestAssistantFindsTheCommit(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	one, two, three := strings.Repeat("1", 40), strings.Repeat("2", 40), strings.Repeat("3", 40)
+	storeAll(t, p, at(ran(1, one, false), 9*time.Hour), at(ran(2, one, false), 6*time.Hour), at(ran(3, two, false), 5*time.Hour), at(ran(4, two, true), 3*time.Hour))
+	between := func(good, bad string) string {
+		return "git log --left-right --date=iso --format='%m %h %an, %ad: %s' '" + good + "..." + bad + "'"
+	}
+	says(t, p, "find_commit", `{"issue":1}`, "It began at", "in environment «production», with commit "+two, "The error came 2 hours after that", "The version before it there was commit "+one,
+		"git blame -w -M -C --date=iso -L 10,14 '"+two+"' -- './app/Pay.php'", between(one, two), "!Not sure")
+	says(t, p, "get_issue", `{"id":1}`, "find_commit with issue: 1")
+	says(t, p, "find_commit", `{"run":"`+newID(0, 4)+`"}`, "It ran in environment «production» with commit "+two, "find_commit with issue: 1", between(one, two), "-- './app/Pay.php'")
+	says(t, p, "find_commit", `{"run":"`+newID(0, 3)+`"}`, "It has no error", "Find the code of «GET /pay» yourself", between(one, two), "!git blame -w")
+
+	if text, isError := askMCP(t, p, "set_issue_status", `{"id":1,"status":"resolved"}`, "-allow-resolve"); isError {
+		t.Fatal(text)
+	}
+	l := start(t, p)
+	if err := p.put(inboxFile, "\n"+at(ran(5, three, false), -time.Second)+"\n"+at(ran(6, three, true), -2*time.Second)+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	l.waitFor(t, status{Stored: 6})
+	l.stop(t)
+	says(t, p, "find_commit", `{"issue":1}`, "After it was resolved it came back at", "with commit "+three, "The version before it there was commit "+two, between(two, three), "can have had the error too")
+
+	// As an issue from before lensd noted this.
+	p.change(t, "DELETE FROM state WHERE key GLOB 'deploy.*'")
+	says(t, p, "find_commit", `{"issue":1}`, "With which version it began is not known", "git blame -w -M -C --date=iso -L 10,14 '"+three+"'", "!--left-right")
+}
+
+// The version that came back for a while is the one before, and not the one that began last.
+func TestAssistantAfterARollback(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	good, culprit, bad := strings.Repeat("1", 40), strings.Repeat("2", 40), strings.Repeat("3", 40)
+	minutes := func(n int) time.Duration { return time.Duration(n) * time.Minute }
+	storeAll(t, p, at(ran(1, good, false), minutes(120)), at(ran(2, culprit, false), minutes(110)), at(ran(3, culprit, false), minutes(90)),
+		at(ran(4, good, false), minutes(88)), at(ran(5, good, false), minutes(60)), at(ran(6, bad, true), minutes(50)))
+	says(t, p, "find_commit", `{"issue":1}`, "The version before it there was commit "+good, "'"+good+"..."+bad+"'", "!"+culprit+"...", "!can also have been")
+}
+
+// A stranger can name any file, commit and environment. Without a source map none of it is in a command but the commit.
+func TestAssistantAndTheFilesThatABrowserNames(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	b := startForBrowsers(t, p)
+	text := regexp.MustCompile(`"filename":"[^"]*"`).ReplaceAllString(recordedError(t), `"filename":"app/Secret.php"`)
+	text = strings.ReplaceAll(text, `"release":"1.4.0"`, `"release":"`+strings.Repeat("f", 40)+`"`)
+	if !strings.Contains(text, "app/Secret.php") {
+		t.Fatal("the recorded error has no file")
+	}
+	if status := b.post(t, withID(text, newID(0, 1))); status != 200 {
+		t.Fatalf("status %d", status)
+	}
+	b.waitFor(t, status{Stored: 1})
+	b.stop(t)
+	says(t, p, "find_commit", `{"issue":1}`, "No command for «app/Secret.php»", "anybody can send that", "Lens has noted no version in that environment", "!'./app/Secret.php'")
+}

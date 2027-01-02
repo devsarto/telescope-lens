@@ -37,7 +37,7 @@ func nightly(t *testing.T, plan Plan) *test {
 func (x *test) at(text string) {
 	x.Helper()
 	at := moment(x.T, text)
-	x.clock = func() time.Time { return at }
+	x.moment.Store(&at)
 }
 
 func (x *test) plan(plan Plan) {

@@ -86,7 +86,8 @@ type Frame struct {
 	OwnHost  bool   `json:"-"`         // the script came over HTTP from the host of the page
 }
 
-// NoMap is empty when a source map was used, or when nobody looked for one.
+// NoMap is empty when a source map was used, or when the place is not from a browser. Only then it is a file of the
+// application that one can rely on: strangers write the others.
 type NoMap string
 
 const (
@@ -94,6 +95,7 @@ const (
 	NoMapSurelyFits NoMap = "unsure" // there is one for a script with this name, which can be of another build
 	MapHasNoPlace   NoMap = "place"  // the map says nothing about this place
 	MapNotReadable  NoMap = "unreadable"
+	NotInAScript    NoMap = "page"    // a browser named something else, such as the page itself
 	MapEndsBefore   NoMap = "outside" // the script of the map has no such place, or the browser did not say which it is
 )
 

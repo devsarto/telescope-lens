@@ -95,9 +95,41 @@ nothing else wants, and aims to stay under 64 MB. It ends when the editor closes
 | `list_runs` | The latest or slowest requests, jobs, commands or cron runs, and those that failed |
 | `get_run` | One of these with its timeline, statements, input and errors, and what else the same action caused |
 | `top_costs` | Which routes, jobs, commands or SQL statements take the most time, run or fail most often, also one of them, or from one time to another: "is it slower since yesterday?" |
+| `find_commit` | Which commit likely caused an issue: the one it began or came back with, the one before it, and the Git commands that show who last changed the lines and what was there before |
 | `search` | A word in all of that, or an id of a request or a trace |
 
 An answer has at most 12,000 characters or so. It says what was left out, and how to ask for it. Times are in UTC.
+
+### From an error to the commit
+
+Ask "who broke this?" or "since which commit do we have this?". Lens does not run Git itself: it is often on a server, and
+your repository is where your assistant is. So `find_commit` answers with what Lens knows, and with the commands to run in
+the folder of the application. Shortened, for an issue after a deploy:
+
+```text
+It began at 2027-01-01 18:23:13 UTC in environment «production», with commit ba8bdd29….
+The first message of that version there is from 2027-01-01 18:20:09 UTC. The error came 3 minutes after that.
+The version before it there was commit 64c632bf…, from 2026-12-29 09:12:40 UTC to about 2027-01-01 18:20:02 UTC.
+2. Who last changed the lines, as of the commit that ran: commit, author and date of each. …
+   $ git blame -w -M -C --date=iso -L 7,11 'ba8bdd29…' -- './app/Price.php'
+3. What the newest three changes of these lines were: - is what was there before, + what came. …
+   $ git log -n 3 --date=iso --format='%h %an, %ad: %s' -L '7,11:./app/Price.php' 'ba8bdd29…'
+```
+
+The first ones show whether your repository has these commits, and all of the history: in a shallow clone `git blame` names
+the wrong person. The others show what changed in these files between the two versions, all commits between them, and which lock files changed.
+From that, your assistant can say: "likely `ba8bdd2` by Bob, of 1 January: it removed the check for zero".
+
+- **Likely, not proven.** Who last changed a line did not always cause the error: a caller, the data, a setting or a package
+  can have. The answer says so, and what makes it less sure: two versions that ran at once, a rollback, messages that came
+  late, a wrong clock.
+- When two versions can have been the last one before, such as two that ran minutes apart, it names both.
+- Lens takes a version as deployed from its first request, job, command or cron run on. It keeps the newest 50 changes of
+  each of 20 environments. A version that was away for less than an hour does not count as having come back.
+- An issue from before Lens noted this has no first version. With a release and no commit there are no commands.
+- For an error from a browser there are only commands for files that a [source map](server.md#source-maps-for-errors-from-browsers)
+  gave. Names of files and commits that could do something else in a shell are shown, and never put into a command.
+- It takes the id of a request or job too. Lens does not know since which version that is slow: `top_costs` compares two times.
 
 Some limits to know:
 
@@ -107,7 +139,8 @@ Some limits to know:
   `since 1h` it also lists an issue that was in production yesterday and on staging just now. `get_issue` has the
   environment of each error that is kept.
 - File paths are from the folder of the Laravel application. When that is a folder inside your Git repository, put its name
-  in front. Lens then does not find the commit by itself either.
+  in front; the commands of `find_commit` work as they are. Lens then does not find the commit by itself either: set
+  `LENS_RELEASE` to it in the deploy.
 - The commit is there when Lens knew it while the code ran: see [deploys](server.md#deploys).
 - There are no source lines for errors in PHP: your assistant has the files. The commit says which version of them ran.
 - `search` and the filter for a text look at the class, the message and the place of an issue, not at the error that
