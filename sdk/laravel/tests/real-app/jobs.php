@@ -42,6 +42,9 @@ $facts = static function (array $traces) use ($of): array {
     foreach ($traces as $messages) {
         $path = $of($messages, 'request')[0]['path'] ?? '';
         foreach ([...$of($messages, 'job'), ...$of($messages, 'command'), ...$of($messages, 'cron')] as $m) {
+            if (isset($m['facts']['wait_ms'])) {
+                $m['facts']['wait_ms'] = $m['facts']['wait_ms'] < 60_000 ? 'short' : 'long';
+            }
             $found[] = ($m['kind'] === 'job' ? basename($path) : $m['name']) . ' ' . json_encode($m['facts'] ?? null);
         }
     }
@@ -49,8 +52,8 @@ $facts = static function (array $traces) use ($of): array {
     return $found;
 };
 $expectedFacts = [
-    'done {"queue":"default","connection":"database","attempt":1,"max_tries":2}',
-    'flaky {"queue":"default","connection":"database","attempt":1,"max_tries":2}',
+    'done {"queue":"default","connection":"database","attempt":1,"max_tries":2,"wait_ms":"short"}',
+    'flaky {"queue":"default","connection":"database","attempt":1,"max_tries":2,"wait_ms":"short","released":true}',
     'flaky {"queue":"default","connection":"database","attempt":2,"max_tries":2}',
     'sync {"queue":"sync","connection":"sync","attempt":1,"max_tries":2}',
     'lens-good {"exit_code":0}',
