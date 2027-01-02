@@ -57,6 +57,7 @@ type entryRow struct {
 	Type      string         `json:"type"`
 	Content   map[string]any `json:"content"`
 	At        *string        `json:"created_at"`
+	Error     string         `json:"error,omitempty"` // the first one of a message
 	Stats     map[string]int `json:"batch_stats,omitempty"`
 	tags      []string
 	start     float64 // milliseconds since the message began
@@ -83,6 +84,9 @@ func rowOf(e event.Event) entryRow {
 	}
 	if len(e.Input) > 0 {
 		c["payload"] = e.Input
+	}
+	if i := slices.IndexFunc(e.Errors, func(err event.Error) bool { return !issue.IsOwnClass(err.Class) }); i >= 0 {
+		row.Error = shorten(shortClass(e.Errors[i].Class) + ": " + e.Errors[i].Message)
 	}
 	switch e.Kind {
 	case event.Request:

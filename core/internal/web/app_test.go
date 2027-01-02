@@ -353,6 +353,7 @@ func TestEntries(t *testing.T) {
 	list := s.ask("GET", "/entries?type=request", "", 200)
 	wantAt(t, list, 1, "total")
 	wantAt(t, list, "/cart/7", "entries", 0, "content", "uri")
+	wantAt(t, list, "NoStock: no stock left", "entries", 0, "error")
 	wantAt(t, list, "web-1", "entries", 0, "content", "hostname")
 	for path, want := range map[string]int{"/entries?q=NO+STOCK+LEFT&type=exception": 1, "/entries?type=log": 1, "/entries?type=client_request": 1, "/entries?type=job": 2, "/entries?type=request&status=404": 0} {
 		wantAt(t, s.ask("GET", path, "", 200), want, "total")

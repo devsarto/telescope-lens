@@ -35,13 +35,13 @@
             </a>
 
             <nav class="ts-view-switch" aria-label="Pages" x-show="issuesEnabled" x-cloak>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'explore' }" :aria-current="view === 'explore' ? 'page' : null" @click="setView('explore')">Explore</button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'overview' }" :aria-current="view === 'overview' ? 'page' : null" @click="setView('overview')">Overview</button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'issues' }" :aria-current="view === 'issues' ? 'page' : null" @click="setView('issues')">
                     Issues
                     <span class="ts-view-count" :class="{ zero: !issueCounts.unresolved }" x-text="compactNumber(issueCounts.unresolved || 0)"
                         :title="`${issueCounts.unresolved || 0} unresolved`"></span>
                 </button>
-                <button type="button" class="ts-view-btn" :class="{ active: view === 'explore' }" :aria-current="view === 'explore' ? 'page' : null" @click="setView('explore')">Explore</button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'releases' }" :aria-current="view === 'releases' ? 'page' : null" @click="setView('releases')">Releases</button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'performance' }" :aria-current="view === 'performance' ? 'page' : null" @click="setView('performance')">Performance</button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'jobs' }" :aria-current="view === 'jobs' ? 'page' : null" @click="setView('jobs')">
@@ -216,10 +216,11 @@
                                 <span class="ts-acc-title" x-text="entryTitle(entry)"></span>
                                 <span class="ts-acc-time" x-text="relativeTime(entry.created_at)"></span>
                             </div>
-                            <div class="ts-acc-sub" x-show="jobOutcome(entry) || batchCardSub(entry)">
-                                <span class="ts-outcome" x-show="jobOutcome(entry)" :class="jobOutcome(entry)?.key" x-text="jobOutcome(entry)?.label" style="margin-right: 6px"></span>
+                            <div class="ts-acc-sub" x-show="outcomePill(entry) || batchCardSub(entry)">
+                                <span class="ts-outcome" x-show="outcomePill(entry)" :class="outcomePill(entry)?.key" x-text="outcomePill(entry)?.label" style="margin-right: 6px"></span>
                                 <span x-text="batchCardSub(entry)"></span>
                             </div>
+                            <div class="ts-acc-sub ts-acc-error" x-show="entry.error" x-text="entry.error"></div>
                             <div class="ts-acc-chips" x-show="sortedBatchStats(entry.batch_stats || {}, entry.type).length > 0">
                                 <template x-for="[type, count] in sortedBatchStats(entry.batch_stats || {}, entry.type)" :key="type">
                                     <span class="ts-chip" :style="typeBadgeStyle(type)" x-text="chipLabel(type, count)"></span>

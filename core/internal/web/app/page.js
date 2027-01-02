@@ -479,13 +479,9 @@ document.addEventListener('alpine:init', () => {
 
         _restoreFromUrl() {
             const params = new URLSearchParams(window.location.search);
-            // No page named: the Overview, unless the link carries a search (an older Explore link).
-            const searched = params.has('q') || Object.keys(this.filters).some(k => params.has(k));
             const named    = params.get('view');
             const pages    = ['overview', 'issues', 'explore', 'releases', 'performance', ...this.reportViews];
-            this.view = !this.issuesEnabled ? 'explore'
-                : pages.includes(named) ? named
-                : searched ? 'explore' : 'overview';
+            this.view = this.issuesEnabled && pages.includes(named) ? named : 'explore';
             if (this.reportViews.includes(this.view)) {
                 const hours = parseInt(params.get('hours') || '', 10);
                 if (this.view in this.pageHours) this.pageHours[this.view] = [1, 24, 168, 720].includes(hours) ? hours : this.pageDefaultHours[this.view];
@@ -2278,12 +2274,16 @@ document.addEventListener('alpine:init', () => {
         },
 
         // ─── Batch card helpers ────────────────────────────────
-        /** A job row's outcome: of the attempt it stands for, or of the job. Null when not a job. */
-        jobOutcome(entry) {
-            if (entry.type !== 'job') return null;
+        /** What went wrong, as a pill. What is fine has none, so that the rest is seen. A job always says how it is. */
+        outcomePill(entry) {
             const c = entry.content || {};
-            const outcome = c.status;
-            return outcome ? { key: outcome === 'pending' ? 'queued' : outcome, label: this.jobOutcomeLabel(outcome) } : null;
+            switch (entry.type) {
+                case 'request':  return c.response_status >= 400 ? { key: c.response_status >= 500 ? 'failed' : 'released', label: c.response_status } : null;
+                case 'command':  return c.exit_code ? { key: 'failed', label: `exit ${c.exit_code}` } : null;
+                case 'schedule': return c.status === 'failed' ? { key: 'failed', label: 'Failed' } : null;
+                case 'job':      return c.status ? { key: c.status === 'pending' ? 'queued' : c.status, label: this.jobOutcomeLabel(c.status) } : null;
+                default:         return null;
+            }
         },
 
         batchCardSub(entry) {
@@ -2291,6 +2291,7 @@ document.addEventListener('alpine:init', () => {
             switch (entry.type) {
                 case 'request':
                     return [
+                        c.response_status < 400 ? c.response_status : null,
                         c.duration != null ? fmtMs(c.duration) : null,
                         c.controller_action || null,
                         c.ip_address || null,
@@ -2305,7 +2306,7 @@ document.addEventListener('alpine:init', () => {
                     ].filter(Boolean).join(' · ');
                 }
                 case 'command':
-                    return c.exit_code != null ? `exit: ${c.exit_code}` : '';
+                    return c.duration != null ? fmtMs(c.duration) : '';
                 case 'schedule':
                     return c.expression || '';
                 default:
