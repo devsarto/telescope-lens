@@ -120,7 +120,8 @@ func run(s settings, log *slog.Logger) error {
 	deploys := deploy.New(store)
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts, deploys)), metric.New(store)
 	issues.Count = countIn(metrics)
-	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys, schedule.New(store))
+	crons := schedule.New(store)
+	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys, crons)
 	cleaner := clean.New(store, file, log, s.keep, func(ctx context.Context, now time.Time) (bool, error) {
 		if err := issues.WakeRested(ctx, now); err != nil {
 			return false, err
@@ -145,6 +146,7 @@ func run(s settings, log *slog.Logger) error {
 	running.Go(func() { cleaner.Run(ctx) })
 	running.Go(func() { alerts.Run(ctx) })
 	running.Go(func() { backups.Run(ctx) })
+	running.Go(func() { crons.Watch(ctx, tellOfCrons(alerts), log) })
 	running.Go(func() { explainer.Run(ctx) })
 	running.Go(func() { maps.Run(ctx) })
 	running.Go(func() {

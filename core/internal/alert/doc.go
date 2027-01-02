@@ -44,7 +44,7 @@
 //   - It comes when no alert waits and it is not quiet. One that could not be sent is tried until the next day, and then its
 //     numbers are in the next one.
 //
-// A Message is about Lens itself, such as that no backup was made. Whoever has it to tell decides when (Tell), in a
+// A Message is about Lens itself, such as that no backup was made, or about the scheduled tasks. Whoever has it to tell decides when (Tell), in a
 // transaction of its own, and each connection for alerts gets it, whatever it chose about issues. Only quiet hours hold it
 // back. It waits in the same outbox, with room even when that is full, and is sent alone and before the issues. One about
 // the same replaces it. When it is over before the first one was sent, both go: nobody hears that something works again who

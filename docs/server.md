@@ -365,6 +365,10 @@ page:
   most often since the last one. It is about all environments. It goes by when an error arrived, also when it happened
   before that. In quiet hours the summary waits until they end.
 
+Each connection is also told when a scheduled task fails, when one did not start within five minutes of its time, and when
+all run again: once each, not after every run. Lens knows a task from its runs. So one that you take out of the schedule
+or give another time is told once as not started, and so is one that waits while the application is down for maintenance.
+
 When a mail server takes an alert for some of the addresses only, the page, the log and `connection try` say for which not.
 The others have it, so it is not sent again.
 

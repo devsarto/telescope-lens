@@ -21,6 +21,7 @@ import (
 	"lensd/internal/deploy"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
+	"lensd/internal/schedule"
 )
 
 // tellOf connects features that must not know each other.
@@ -61,6 +62,13 @@ func countIn(metrics *metric.Metrics) func(context.Context, *sql.Tx, []issue.Cou
 func tellOfBackups(alerts *alert.Alerts) func(context.Context, *sql.Tx, backup.News) error {
 	return func(ctx context.Context, tx *sql.Tx, n backup.News) error {
 		return alerts.Tell(ctx, tx, alert.Message{About: "backup", Good: n.Good, Again: n.Again, Title: n.Title, Text: n.Text, Reason: n.Reason})
+	}
+}
+
+// tellOfCrons gives what happens to the scheduled tasks to everybody who hears of issues.
+func tellOfCrons(alerts *alert.Alerts) schedule.Tell {
+	return func(ctx context.Context, tx *sql.Tx, n schedule.News) error {
+		return alerts.Tell(ctx, tx, alert.Message{About: "cron", Good: n.Good, Again: n.Again, Title: n.Title, Text: n.Text, Reason: n.Reason})
 	}
 }
 
