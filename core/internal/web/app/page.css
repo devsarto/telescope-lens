@@ -798,6 +798,11 @@
             text-overflow: ellipsis;
         }
         .ts-acc-sub.ts-acc-error { color: #b91c1c; }
+        .ts-entry-issue { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; width: 100%; text-align: left; cursor: pointer;
+            margin-top: 6px; padding: 8px 12px; border: 1px solid #fecaca; border-radius: 6px; background: #fef2f2; color: #991b1b; font: inherit; font-size: 0.8125rem; line-height: 1.45; }
+        .ts-entry-issue > span:first-child { overflow-wrap: anywhere; }
+        .ts-entry-issue .ts-link { flex-shrink: 0; }
+        .ts-dark .ts-entry-issue { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); color: #fca5a5; }
         .ts-acc-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
         .ts-chip {
             display: inline-flex;

@@ -282,6 +282,16 @@
                                     </div>
                                 </div>
                                 
+                                <div class="ts-entry-issues" x-show="entryIssues.length">
+                                    <div class="ts-detail-section-title">What went wrong</div>
+                                    <template x-for="i in entryIssues" :key="i.id">
+                                        <button type="button" class="ts-entry-issue" @click="openIssue(i.id)" title="Open the issue: how often, since when, who is affected, and the likely commit">
+                                            <span><b x-text="i.short_class"></b> <span x-text="i.message"></span></span>
+                                            <span class="ts-link">Open issue</span>
+                                        </button>
+                                    </template>
+                                </div>
+
                                 <template x-for="(section, si) in entryView(selectedEntry)" :key="si">
                                     <div>
                                         <template x-if="section.type === 'kv'">

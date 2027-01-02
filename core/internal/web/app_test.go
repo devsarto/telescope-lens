@@ -360,6 +360,10 @@ func TestEntries(t *testing.T) {
 	}
 	wantAt(t, s.ask("GET", "/entries/"+request, "", 200), 500, "entry", "content", "response_status")
 	wantAt(t, s.ask("GET", "/entries/"+request+":2", "", 200), "log", "entry", "type")
+	of := s.ask("GET", "/entries/"+request+":2/issues", "", 200) // also from a step of the request
+	wantAt(t, of, "NoStock", "issues", 0, "short_class")
+	wantAt(t, of, 1, "issues", 0, "id")
+	s.ask("GET", "/entries/none/issues", "", 404)
 	for _, id := range []string{"none", request + ":99", request + ":-1", request + ":x", strings.Repeat("f", 32)} {
 		s.ask("GET", "/entries/"+id, "", 404)
 	}

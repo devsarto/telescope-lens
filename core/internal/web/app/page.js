@@ -94,6 +94,7 @@ document.addEventListener('alpine:init', () => {
 
         // ─── Detail panel ──────────────────────────────────
         selectedEntry:       null,
+        entryIssues: [],   // the issues that the message of the selected entry is a part of
         detailTab:           'entry',
         batchTree:           null,
         batchTreeLoading:    false,
@@ -1983,7 +1984,12 @@ document.addEventListener('alpine:init', () => {
             this.expandedStacks       = [];
             this.entryStackExpanded   = true;
             this.showRawEntry         = false;
+            this.entryIssues          = [];
             this._showDetails();
+            fetch(`${LENS_PREFIX}/entries/${encodeURIComponent(entry.batch_id)}/issues`)
+                .then(r => r.ok ? r.json() : { issues: [] })
+                .then(d => { if (this.selectedEntry === entry || this.selectedEntry?.uuid === entry.uuid) this.entryIssues = d.issues; })
+                .catch(() => {});   // the entry itself is there all the same
         },
 
         // ─── Batch tree (right panel, All-entries view) ───
