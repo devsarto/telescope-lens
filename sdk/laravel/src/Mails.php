@@ -40,8 +40,8 @@ final class Mails
         $addresses = static fn (array $list): array => array_map(static fn (Address $one): string => $one->toString(), $list);
         $body      = $mail->getHtmlBody() ?? $mail->getTextBody();
 
-        return array_filter(['subject' => $mail->getSubject(), 'from' => $addresses($mail->getFrom()), 'to' => $addresses($mail->getTo()), 'cc' => $addresses($mail->getCc()),
-            'bcc' => $addresses($mail->getBcc()), 'html' => is_string($body) ? $body : null]);
+        return More::values(array_filter(['subject' => $mail->getSubject(), 'from' => $addresses($mail->getFrom()), 'to' => $addresses($mail->getTo()), 'cc' => $addresses($mail->getCc()),
+            'bcc' => $addresses($mail->getBcc()), 'html' => is_string($body) ? $body : null]));
     }
 
     /** Never its subject: that can hold somebody's name, which masking cannot know. */
