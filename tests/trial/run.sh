@@ -27,7 +27,7 @@ if test "$(nproc --all)" -ge 6; then ask_cpus=4,5; else ask_cpus=0,1; fi
 # No row in the database for each visitor: only the 15 queries of the page.
 sed -i 's/^APP_ENV=.*/APP_ENV=production/; s/^APP_DEBUG=.*/APP_DEBUG=false/; s/^SESSION_DRIVER=.*/SESSION_DRIVER=cookie/' "$work/with/.env"
 cp -r "$work/with" "$work/without"
-(cd "$work/without" && composer remove --quiet --no-interaction devsarto/telescope-lens)
+(cd "$work/without" && composer remove --quiet --no-interaction devsarto/sarto-lens)
 test ! -e "$work/without/vendor/devsarto"
 case "$(uname -m)" in x86_64) processor=amd64 ;; *) processor=arm64 ;; esac
 mkdir -p "$work/with/storage/lens"

@@ -141,7 +141,7 @@ func TestAnswersAboutIssues(t *testing.T) {
 	wantAt(t, one, `App\CartController@add`, "sample", "request", "action")
 	wantAt(t, one, "    throw new NoStock;", "sample", "line_preview", "12")
 	wantAt(t, one, "warning: low <b>stock</b>", "sample", "breadcrumbs", 2, "message")
-	wantAt(t, one, true, "events", 0, "in_telescope")
+	wantAt(t, one, true, "events", 0, "is_kept")
 
 	s.ask("POST", "/issues/1/status", `{"status":"resolved","in_next_release":true}`, 200)
 	one = s.ask("GET", "/issues/1", "", 200)

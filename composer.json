@@ -1,5 +1,5 @@
 {
-    "name": "devsarto/telescope-lens",
+    "name": "devsarto/sarto-lens",
     "description": "Error tracking and monitoring for Laravel, on your own server. Version 2.0 is in development.",
     "type": "library",
     "license": "MIT",
@@ -18,10 +18,10 @@
         "self-hosted",
         "debugging"
     ],
-    "homepage": "https://github.com/devsarto/telescope-lens",
+    "homepage": "https://github.com/devsarto/sarto-lens",
     "support": {
-        "issues": "https://github.com/devsarto/telescope-lens/issues",
-        "source": "https://github.com/devsarto/telescope-lens"
+        "issues": "https://github.com/devsarto/sarto-lens/issues",
+        "source": "https://github.com/devsarto/sarto-lens"
     },
     "require": {
         "php": "^8.2",

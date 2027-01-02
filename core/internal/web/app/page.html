@@ -1547,11 +1547,11 @@
                                                 </div>
                                                 <div class="ts-issue-event-msg" x-text="event.culprit || event.message"></div>
                                             </div>
-                                            <template x-if="event.in_telescope && event.batch_id">
+                                            <template x-if="event.is_kept && event.batch_id">
                                                 <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="openOccurrence(event)"
                                                     title="Open the full request / job timeline in Explore">Open batch</button>
                                             </template>
-                                            <template x-if="!event.in_telescope">
+                                            <template x-if="!event.is_kept">
                                                 <span class="ts-issue-pruned" title="Lens has pruned the entries of this occurrence">pruned</span>
                                             </template>
                                         </div>

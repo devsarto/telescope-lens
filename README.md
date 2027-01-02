@@ -12,8 +12,8 @@ The released 1.x versions have the name Telescope Lens, and still install:
 composer require devsarto/telescope-lens:^1.3
 ```
 
-See the [v1.3.0 documentation](https://github.com/devsarto/telescope-lens/tree/v1.3.0#readme). The code is on the
-[`1.x` branch](https://github.com/devsarto/telescope-lens/tree/1.x).
+See the [v1.3.0 documentation](https://github.com/devsarto/sarto-lens/tree/v1.3.0#readme). The code is on the
+[`1.x` branch](https://github.com/devsarto/sarto-lens/tree/1.x).
 
 **Limit who can open the dashboard.** In v1.3.0, with no `allowed_emails` and no `viewTelescope` gate, any
 signed-in user can open it in every environment not named `production`. Publish the config with
@@ -21,7 +21,7 @@ signed-in user can open it in every environment not named `production`. Publish 
 `config/telescope-lens.php`.
 
 v1.3.0 has other known problems that are fixed only on the `1.x` branch: see
-[its changelog](https://github.com/devsarto/telescope-lens/blob/1.x/CHANGELOG.md).
+[its changelog](https://github.com/devsarto/sarto-lens/blob/1.x/CHANGELOG.md).
 
 ## Sarto Lens 2.0
 

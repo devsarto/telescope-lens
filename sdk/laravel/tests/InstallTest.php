@@ -188,7 +188,7 @@ final class InstallTest extends TestCase
     {
         $release = Release::for('Linux', 'x86_64', Release::SUMS);
         self::assertSame((new ReflectionClass(Recorder::class))->getConstant('SDK')['version'], $release->version);
-        self::assertSame("https://github.com/devsarto/telescope-lens/releases/download/v{$release->version}/{$release->file}", $release->address());
+        self::assertSame("https://github.com/devsarto/sarto-lens/releases/download/v{$release->version}/{$release->file}", $release->address());
     }
 
     public function test_lensd_gets_the_settings(): void

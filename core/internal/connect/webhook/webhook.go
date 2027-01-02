@@ -14,7 +14,7 @@ func Kind() alert.Kind {
 		Title: "Webhook",
 		Help: "This is for a program of your own, or a chat that reads messages as Slack does: " +
 			"enter the address where it takes them, and it gets each alert as JSON.",
-		Link:    "https://github.com/devsarto/telescope-lens/blob/main/core/internal/connect/webhook/doc.go",
+		Link:    "https://github.com/devsarto/sarto-lens/blob/main/core/internal/connect/webhook/doc.go",
 		Fields:  []alert.Field{{Name: "address", Label: "Address of the webhook", Secret: true, Target: true}},
 		Check:   func(settings map[string]string) error { return connect.CheckAddress(settings["address"]) },
 		Connect: func(settings map[string]string, near bool) alert.Channel { return webhook{settings["address"], near} },

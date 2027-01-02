@@ -11,10 +11,10 @@ composer create-project --quiet --no-interaction --no-progress --prefer-dist "la
 cd "$app"
 php artisan config:cache > /dev/null
 cp bootstrap/cache/config.php storage/config-before-the-install.php
-composer config repositories.lens "{\"type\":\"path\",\"url\":\"$root\",\"options\":{\"symlink\":false,\"versions\":{\"devsarto/telescope-lens\":\"2.0.x-dev\"}}}"
-composer require --quiet --no-interaction --no-progress "devsarto/telescope-lens:2.0.x-dev"
+composer config repositories.lens "{\"type\":\"path\",\"url\":\"$root\",\"options\":{\"symlink\":false,\"versions\":{\"devsarto/sarto-lens\":\"2.0.x-dev\"}}}"
+composer require --quiet --no-interaction --no-progress "devsarto/sarto-lens:2.0.x-dev"
 php artisan --version
-test ! -e vendor/devsarto/telescope-lens/core || { echo "The core is in the download"; exit 1; }
+test ! -e vendor/devsarto/sarto-lens/core || { echo "The core is in the download"; exit 1; }
 
 cp "$here/routes.php" routes/web.php
 cp "$here/LensTask.php" "$here/LensMail.php" "$here/LensNotice.php" app/

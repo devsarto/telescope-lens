@@ -14,7 +14,7 @@ final class Release
 {
     public const SUMS = __DIR__ . '/../../lensd.sums';
 
-    private const ADDRESS = 'https://github.com/devsarto/telescope-lens/releases/download/v%s/%s';
+    private const ADDRESS = 'https://github.com/devsarto/sarto-lens/releases/download/v%s/%s';
 
     /** What lensd takes on the disk, and a little more. */
     private const NEEDED_MB = 15;
@@ -40,7 +40,7 @@ final class Release
             return null;
         }
         if (preg_match("/^([0-9a-f]{64})  (lensd-(\S+)-linux-{$processor})$/m", (string) file_get_contents($sums), $found) !== 1) {
-            throw new RuntimeException("{$sums} is damaged. Install the package again: composer reinstall devsarto/telescope-lens");
+            throw new RuntimeException("{$sums} is damaged. Install the package again: composer reinstall devsarto/sarto-lens");
         }
 
         return new self($found[2], $found[3], $found[1]);

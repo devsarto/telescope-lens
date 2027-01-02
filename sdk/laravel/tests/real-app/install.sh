@@ -38,7 +38,7 @@ request() { curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$po
 
 # The package has the sums of the last release. This application gets those of what is built here.
 "$root/release/build.sh" "$work/dist" > /dev/null
-cp "$work/dist/lensd.sums" "$app/vendor/devsarto/telescope-lens/sdk/laravel/lensd.sums"
+cp "$work/dist/lensd.sums" "$app/vendor/devsarto/sarto-lens/sdk/laravel/lensd.sums"
 php -S "127.0.0.1:$((port + 1))" -t "$work/dist" > /dev/null 2>&1 &
 downloads=$!
 case "$(uname -m)" in x86_64) file=$(basename "$work"/dist/*amd64) ;; *) file=$(basename "$work"/dist/*arm64) ;; esac

@@ -1815,7 +1815,7 @@
             .ts-issues-toolbar .ts-search-wrap { flex: 1 1 100%; }
         }
         /* Keep the page inside the viewport at tablet widths (wide toolbars used to stretch it). */
-        html { min-width: 0 !important; }   /* the bundled Telescope stylesheet sets a 1140px minimum */
+        html { min-width: 0 !important; }   /* the bundled stylesheet sets a 1140px minimum */
         .ts-page { max-width: 100vw; }
         .ts-page-body, .ts-main, .ts-view, .ts-panels { min-width: 0; }
         @media (max-width: 1024px) {

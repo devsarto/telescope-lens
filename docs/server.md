@@ -33,8 +33,8 @@ Any Go from 1.21 should do, because it fetches the version that the build needs.
 Beside your application:
 
 ```bash
-git clone https://github.com/devsarto/telescope-lens.git
-telescope-lens/release/build.sh lens-build
+git clone https://github.com/devsarto/sarto-lens.git
+sarto-lens/release/build.sh lens-build
 ```
 
 `lens-build` now has `lensd` for both processors, and `lensd.sums`. `lens:install` checks the program with those sums.
@@ -46,16 +46,16 @@ same package, and `composer install` on the server needs nothing else. In the fo
 
 ```bash
 mkdir -p packages/lens
-git -C ../telescope-lens archive HEAD | tar -x -C packages/lens
+git -C ../sarto-lens archive HEAD | tar -x -C packages/lens
 cp ../lens-build/lensd.sums packages/lens/sdk/laravel/lensd.sums
-composer config repositories.lens '{"type":"path","url":"packages/lens","options":{"symlink":false,"versions":{"devsarto/telescope-lens":"2.0.x-dev"}}}'
-composer require devsarto/telescope-lens:2.0.x-dev
+composer config repositories.lens '{"type":"path","url":"packages/lens","options":{"symlink":false,"versions":{"devsarto/sarto-lens":"2.0.x-dev"}}}'
+composer require devsarto/sarto-lens:2.0.x-dev
 ```
 
 The third line matters: without it `lens:install` refuses the program that you built.
 
-For a newer version later, run `git -C ../telescope-lens pull`, build again and delete `packages/lens`. Then run the
-first three lines above again, `composer reinstall devsarto/telescope-lens`, and `lens:install` as below. `composer
+For a newer version later, run `git -C ../sarto-lens pull`, build again and delete `packages/lens`. Then run the
+first three lines above again, `composer reinstall devsarto/sarto-lens`, and `lens:install` as below. `composer
 update` and `composer install` do not see that the copy has changed: a deploy that keeps its `vendor` folder needs the
 `reinstall` too.
 
@@ -657,7 +657,7 @@ sudo systemctl disable --now lens-shop &&
 sudo rm /etc/systemd/system/lens-shop.service &&
 sudo systemctl daemon-reload &&
 cd /srv/shop &&
-composer remove devsarto/telescope-lens &&
+composer remove devsarto/sarto-lens &&
 composer config --unset repositories.lens &&
 composer update --lock &&
 rm -r packages/lens &&

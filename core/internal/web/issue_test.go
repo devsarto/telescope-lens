@@ -91,7 +91,7 @@ func TestWhatIsMissingCostsNoPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	one := s.ask("GET", s.address(`App\PaymentDeclined`), "", 200)
-	wantAt(t, one, false, "events", 0, "in_telescope")
+	wantAt(t, one, false, "events", 0, "is_kept")
 	wantAt(t, one, "app/Gateway.php", "sample", "frames", 0, "file")
 	wantAt(t, one, "Nothing else that is kept has the same trace.", "related", "note")
 

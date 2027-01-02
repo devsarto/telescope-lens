@@ -310,7 +310,7 @@ type occurrenceAnswer struct {
 	Culprit    *string           `json:"culprit"`
 	Message    string            `json:"message"`
 	OccurredAt *string           `json:"occurred_at"`
-	IsKept     bool              `json:"in_telescope"`
+	IsKept     bool              `json:"is_kept"`
 }
 
 type entryAnswer struct {

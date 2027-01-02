@@ -63,7 +63,7 @@ write this in the `<head>` of your layout, before `@vite`,
 and this as the **first** line of `resources/js/app.js`, so that it also sees errors of what is imported after it:
 
 ```js
-import '../../vendor/devsarto/telescope-lens/sdk/laravel/browser/lens.js';
+import '../../vendor/devsarto/sarto-lens/sdk/laravel/browser/lens.js';
 ```
 
 Build again with `npm run build`. Nothing of your server is in the built files: the values come with each page, so the
