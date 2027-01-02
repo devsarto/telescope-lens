@@ -21,6 +21,7 @@ const (
 	maxFrames      = 100
 	maxFile        = 1000
 	maxFunction    = 300
+	maxCode        = 4000
 	maxQueries     = 200
 	maxSQL         = 2000
 	maxSteps       = 500

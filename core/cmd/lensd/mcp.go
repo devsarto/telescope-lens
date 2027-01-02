@@ -22,6 +22,9 @@ import (
 	"lensd/internal/trace"
 )
 
+// byAssistant is who changed an issue, in its activity.
+const byAssistant = "mcp"
+
 const (
 	// lookTime is for a search without an index, and searchTime for each of the many that "search" does.
 	lookTime   = 2 * time.Second
@@ -479,9 +482,9 @@ func (r reading) setStatus(ctx context.Context, id int64, resolved bool) error {
 	defer store.Close()
 	issues := issue.New(store, nil)
 	if resolved {
-		err = issues.Resolve(ctx, id, time.Now())
+		err = issues.Resolve(ctx, id, byAssistant, false, time.Now())
 	} else {
-		err = issues.Reopen(ctx, id)
+		err = issues.Reopen(ctx, id, byAssistant, time.Now())
 	}
 	if errors.Is(err, issue.ErrNotFound) {
 		return mcp.Problem(fmt.Sprintf("There is no issue %d.", id))

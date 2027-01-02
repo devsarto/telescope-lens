@@ -117,6 +117,7 @@ func run(s settings, log *slog.Logger) error {
 	alerts := alert.New(store, log, telling)
 	deploys := deploy.New(store)
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts, deploys)), metric.New(store)
+	issues.Count = countIn(metrics)
 	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys)
 	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
 	box := inbox.New(s.inbox, store, log)

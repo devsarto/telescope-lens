@@ -49,7 +49,7 @@ func (s *site) resolveAll(at time.Time) {
 		s.t.Fatal(err)
 	}
 	for _, one := range list {
-		if err := issue.New(s.store, nil).Resolve(s.t.Context(), one.ID, at); err != nil {
+		if err := issue.New(s.store, nil).Resolve(s.t.Context(), one.ID, "", false, at); err != nil {
 			s.t.Fatal(err)
 		}
 	}

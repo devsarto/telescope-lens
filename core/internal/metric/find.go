@@ -46,7 +46,7 @@ func (m *Metrics) Find(ctx context.Context, kind string, words db.Words, within 
 		if sums[one.Name] == nil {
 			sums[one.Name] = &Numbers{}
 		}
-		sums[one.Name].add(one.Numbers)
+		sums[one.Name].Add(one.Numbers)
 	}
 	for name, sum := range sums {
 		f.List = append(f.List, Named{name, *sum})

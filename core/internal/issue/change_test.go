@@ -40,7 +40,7 @@ func TestChangeSince(t *testing.T) {
 	happens("flood", 1000, 80) // 50 are kept
 	happens("late", 1, 1)
 	happens("rare", 2, 2)
-	if err := i.Resolve(t.Context(), 1, time.UnixMilli(start+9000)); err != nil {
+	if err := i.Resolve(t.Context(), 1, "", false, time.UnixMilli(start+9000)); err != nil {
 		t.Fatal(err)
 	}
 	before = changes(before, "3 new, 4 open, flood 80, steady 20, rare 2")

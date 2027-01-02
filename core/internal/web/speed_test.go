@@ -68,8 +68,8 @@ func fill(t *testing.T, store *sql.DB, routes, requests int, now time.Time) {
 	const hour = int64(time.Hour / time.Millisecond)
 	first := now.UnixMilli() - now.UnixMilli()%hour
 	exec(`WITH hours (h) AS (VALUES (0) UNION ALL SELECT h + 1 FROM hours WHERE h < 30 * 24), names (n) AS (VALUES (0) UNION ALL SELECT n + 1 FROM names WHERE n < ? - 1)
-		INSERT INTO metrics SELECT 'request', ? - h * 3600000, 'GET /route' || n || '/{id}', 20 + n, n % 3, (20 + n) * (5 + h % 7), 50 + h % 90 FROM hours, names`, routes, first)
-	exec("INSERT INTO metrics VALUES ('request', ?, 'rare', 1, 0, 5, 5)", first-40*hour)
+		INSERT INTO metrics SELECT 'request', ? - h * 3600000, 'GET /route' || n || '/{id}', 20 + n, n % 3, (20 + n) * (5 + h % 7), 50 + h % 90, n, x'280329041E02' FROM hours, names`, routes, first)
+	exec("INSERT INTO metrics VALUES ('request', ?, 'rare', 1, 0, 5, 5, 0, x'')", first-40*hour)
 
 	e := event.Event{Kind: event.Request, Outcome: event.OK, App: event.App{Release: "1.4.0", Environment: "production", SDK: event.SDK{Name: "lens-laravel", Version: "2"}}, Input: []byte(`{"coupon":"SPRING"}`)}
 	for n := range 15 {

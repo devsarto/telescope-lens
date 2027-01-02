@@ -154,7 +154,7 @@ func TestNewAndResolvedIssuesAreSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := issue.New(store, nil).Resolve(t.Context(), h.notices()[0].Issues[0].ID, time.Now()); err != nil {
+	if err := issue.New(store, nil).Resolve(t.Context(), h.notices()[0].Issues[0].ID, "", false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond) // it counts as coming back only when it began later

@@ -78,12 +78,14 @@ type Frame struct {
 	Function string `json:"function"`
 	InApp    bool   `json:"in_app"`
 
-	// What lensd adds to a place in a script of a browser: see the package sourcemap. Parse drops what a message has here.
-	Code     string `json:"code"`      // the lines around Line, with a newline between them
-	CodeFrom int    `json:"code_from"` // the number of the first
-	NoMap    NoMap  `json:"no_map"`    // why this is still a place in the script, and not in its source
-	DebugID  string `json:"-"`         // of the script, when the browser knows it
-	OwnHost  bool   `json:"-"`         // the script came over HTTP from the host of the page
+	// Code is the lines around Line, with a newline between them, and CodeFrom the number of the first. The SDK sends them for
+	// the first place in the application; for a script of a browser lensd adds them: see the package sourcemap.
+	Code     string `json:"code"`
+	CodeFrom int    `json:"code_from"`
+	// The rest is only what lensd knows. Parse drops what a message has there.
+	NoMap   NoMap  `json:"no_map"` // why this is still a place in the script, and not in its source
+	DebugID string `json:"-"`      // of the script, when the browser knows it
+	OwnHost bool   `json:"-"`      // the script came over HTTP from the host of the page
 }
 
 // NoMap is empty when a source map was used, or when the place is not from a browser. Only then it is a file of the

@@ -31,7 +31,7 @@ func TestTellsWhatIsNewOrCameBack(t *testing.T) {
 	}
 	resolve := func(id, at int64) {
 		t.Helper()
-		if err := i.Resolve(t.Context(), id, time.UnixMilli(start+at)); err != nil {
+		if err := i.Resolve(t.Context(), id, "", false, time.UnixMilli(start+at)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestTellsOfAMixedIssue(t *testing.T) {
 	if len(told) != maxAtSpot+1 || !told[maxAtSpot].Issue.Mixed {
 		t.Fatalf("told %d times, want %d, the mixed one last", len(told), maxAtSpot+1)
 	}
-	if err := i.Resolve(t.Context(), told[maxAtSpot].Issue.ID, time.UnixMilli(start+100)); err != nil {
+	if err := i.Resolve(t.Context(), told[maxAtSpot].Issue.ID, "", false, time.UnixMilli(start+100)); err != nil {
 		t.Fatal(err)
 	}
 	told = nil
@@ -144,11 +144,11 @@ func TestTellsOfAnotherEnvironmentOnce(t *testing.T) {
 	happens("", "production", "staging", "PRODUCTION")
 	happens(` after ["staging" "production"] back=false`, "")
 	happens("", "")
-	if err := i.Resolve(t.Context(), 1, time.UnixMilli(start+at)); err != nil {
+	if err := i.Resolve(t.Context(), 1, "", false, time.UnixMilli(start+at)); err != nil {
 		t.Fatal(err)
 	}
 	happens(`production after [] back=true`, "production")
-	if err := i.Resolve(t.Context(), 1, time.UnixMilli(start+at)); err != nil {
+	if err := i.Resolve(t.Context(), 1, "", false, time.UnixMilli(start+at)); err != nil {
 		t.Fatal(err)
 	}
 	happens(`qa after [] back=true`, "qa")
@@ -170,8 +170,8 @@ func TestTellsWhereAnIssueComesBack(t *testing.T) {
 		in   []string // where it happens then, or "late " and where: it began before the issue was resolved
 		want string
 	}
-	resolve := func(i *Issues) error { return i.Resolve(t.Context(), 1, time.UnixMilli(start+1000)) }
-	reopen := func(i *Issues) error { return i.Reopen(t.Context(), 1) }
+	resolve := func(i *Issues) error { return i.Resolve(t.Context(), 1, "", false, time.UnixMilli(start+1000)) }
+	reopen := func(i *Issues) error { return i.Reopen(t.Context(), 1, "", time.Now()) }
 	old := func(i *Issues) error { // from before the environments were noted
 		_, err := i.db.Exec("UPDATE issues SET environments = NULL")
 		return err
@@ -226,7 +226,7 @@ func TestTellsWhereAnIssueComesBack(t *testing.T) {
 			{what: "new", in: []string{"staging"}, want: "staging after [] back=false"},
 			{what: "back", do: resolve, in: []string{"staging"}, want: "staging after [] back=true"},
 			{what: "known", do: func(i *Issues) error {
-				return errors.Join(i.Resolve(t.Context(), 1, time.UnixMilli(start+2500)), reopen(i))
+				return errors.Join(i.Resolve(t.Context(), 1, "", false, time.UnixMilli(start+2500)), reopen(i))
 			}, in: []string{"staging"}},
 			{what: "reached", in: []string{"production"}, want: `production after ["staging"] back=true`},
 		},

@@ -154,7 +154,7 @@ func fillMillion(t *testing.T, p place) {
 				'queries', json('[{"sql":"select * from orders where id = ? and deleted_at is null limit 1","n":3,"ms":1.4},{"sql":"select * from users where id = ? limit 1","n":1,"ms":0.4}]'),
 				'timeline', json('[{"type":"query","at":1.5,"ms":0.4,"ref":1},{"type":"query","at":2.5,"ms":1.4,"ref":0},{"type":"log","at":9,"text":"info: done"}]')) FROM n`, []any{1_000_000, now, now}},
 		{`WITH RECURSIVE h (h) AS (VALUES (0) UNION ALL SELECT h + 1 FROM h WHERE h < 720), n (n) AS (VALUES (0) UNION ALL SELECT n + 1 FROM n WHERE n < 199)
-			INSERT INTO metrics SELECT kind, ? - h * 3600000, name || n, 20 + n, n % 3, (20 + n) * (5 + h % 7), 50 + h % 90 FROM h, n, (SELECT 'request' AS kind, 'GET /route' AS name UNION ALL SELECT 'query', 'select * from table')`, []any{now - now%3_600_000}},
+			INSERT INTO metrics SELECT kind, ? - h * 3600000, name || n, 20 + n, n % 3, (20 + n) * (5 + h % 7), 50 + h % 90, n, x'280329041E02' FROM h, n, (SELECT 'request' AS kind, 'GET /route' AS name UNION ALL SELECT 'query', 'select * from table')`, []any{now - now%3_600_000}},
 	} {
 		if _, err := store.Exec(fill.query, fill.values...); err != nil {
 			t.Fatal(err)

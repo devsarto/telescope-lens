@@ -100,9 +100,7 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("GET /login", w.showLogin)
 	routes.HandleFunc("POST /login", w.login)
 	routes.HandleFunc("POST /logout", w.logout)
-	routes.HandleFunc("GET /{$}", func(rw http.ResponseWriter, r *http.Request) {
-		http.Redirect(rw, r, "/issues", http.StatusSeeOther)
-	})
+	w.addApp(routes)
 	routes.HandleFunc("GET /issues", w.page(w.listIssues))
 	routes.HandleFunc("GET /issues/{id}", w.page(w.showIssue))
 	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))
