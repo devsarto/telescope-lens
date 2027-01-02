@@ -95,6 +95,8 @@ document.addEventListener('alpine:init', () => {
         searchToken:  0,
         _typesToken:  0,
         types:        [],
+        typesCut:     false,  // counted only as far as the server looked
+        lookedUntil:  null,   // nothing was found back to this time; older ones were not looked at
 
         filters: {
             type:           '',
@@ -274,6 +276,7 @@ document.addEventListener('alpine:init', () => {
                 .then(r => r.json())
                 .then(d => {
                     if (token !== this._typesToken) return;
+                    this.typesCut = !!d.cut;
                     const fromDb = d.types || [];
                     // The selected type stays in the menu at 0, or the select would show "All"
                     // while the list is still filtered by it.
@@ -454,6 +457,9 @@ document.addEventListener('alpine:init', () => {
             // _batch_cursor is the min sequence across all index entries of shown batches
             // (server sets it on the last entry to prevent duplicate batches on load-more)
             this.lastSequence = last ? (last._batch_cursor ?? last.sequence) : null;
+            // Nothing found as far as the server looked: it says where to go on.
+            if (responseData?.cursor) this.lastSequence = responseData.cursor;
+            this.lookedUntil = this.entries.length ? null : (responseData?.looked_until || null);
             if (!this.lastSequence) this.hasMore = false;
         },
 

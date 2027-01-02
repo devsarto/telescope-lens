@@ -51,10 +51,10 @@ type timing struct {
 }
 
 func newTiming(n metric.Numbers, hours float64) timing {
-	t := timing{Count: n.Count, Errors: n.Failed, Max: whole(n.MaxMs), Queries: n.Queries, P50: whole(n.Percentile(0.5)), P95: whole(n.Percentile(0.95)), P99: whole(n.Percentile(0.99))}
+	t := timing{Count: n.Count, Errors: n.Failed, Max: whole(n.MaxMs), Queries: n.Extra, P50: whole(n.Percentile(0.5)), P95: whole(n.Percentile(0.95)), P99: whole(n.Percentile(0.99))}
 	if n.Count > 0 {
 		t.ErrorRate, t.RPM = round(float64(n.Failed)/float64(n.Count)*100, 100), round(float64(n.Count)/(hours*60), 100)
-		t.Avg, t.QueriesPerRequest = whole(n.TotalMs/float64(n.Count)), round(float64(n.Queries)/float64(n.Count), 10)
+		t.Avg, t.QueriesPerRequest = whole(n.TotalMs/float64(n.Count)), round(float64(n.Extra)/float64(n.Count), 10)
 	}
 	return t
 }
@@ -99,12 +99,9 @@ func splitRoute(name string) (method, route string) {
 	return "", name
 }
 
-func (w *Web) answerPerformance(r *http.Request, _ visitor) (any, error) {
-	ctx, now, hours, sort := r.Context(), time.Now(), wholeOf(r, "hours", 24, 1, maxHours), r.URL.Query().Get("sort")
+// routesOf returns every route of a period, the busiest first, and all together.
+func (w *Web) routesOf(ctx context.Context, now time.Time, hours int) ([]routeAnswer, totalAnswer, error) {
 	names, err := w.metrics.Names(ctx, string(event.Request), since(now, hours), now.Add(time.Hour), metric.ByCount, math.MaxInt)
-	if err != nil {
-		return nil, err
-	}
 	var all metric.Numbers
 	routes := []routeAnswer{}
 	for _, n := range names.List {
@@ -113,10 +110,18 @@ func (w *Web) answerPerformance(r *http.Request, _ visitor) (any, error) {
 		one.Method, one.Route = splitRoute(n.Name)
 		routes = append(routes, one)
 	}
+	return routes, totalAnswer{newTiming(all, float64(hours)), len(routes)}, err
+}
+
+func (w *Web) answerPerformance(r *http.Request, _ visitor) (any, error) {
+	now, hours, sort := time.Now(), wholeOf(r, "hours", 24, 1, maxHours), r.URL.Query().Get("sort")
+	routes, all, err := w.routesOf(r.Context(), now, hours)
+	if err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(routes, func(a, b routeAnswer) int { return cmp.Compare(b.by(sort), a.by(sort)) })
 	crons, err := w.crons(r, now)
-	return map[string]any{"enabled": true, "hours": hours, "routes": routes[:min(maxRoutes, len(routes))],
-		"summary": totalAnswer{newTiming(all, float64(hours)), len(routes)}, "cron": crons}, err
+	return map[string]any{"enabled": true, "hours": hours, "routes": routes[:min(maxRoutes, len(routes))], "summary": all, "cron": crons}, err
 }
 
 type pointAnswer struct {

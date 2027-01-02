@@ -30,8 +30,10 @@ type Numbers struct {
 	Failed  int64
 	TotalMs float64
 	MaxMs   float64
-	Queries int64 // that the runs made
-	Times   Times
+	// Extra depends on the kind: how many statements the runs made, or of a statement in how many pieces of work it ran. For
+	// those of parts.go see there.
+	Extra int64
+	Times Times
 }
 
 // Add puts the numbers of other runs to these.
@@ -40,7 +42,7 @@ func (n *Numbers) Add(more Numbers) {
 	n.Failed += more.Failed
 	n.TotalMs += more.TotalMs
 	n.MaxMs = max(n.MaxMs, more.MaxMs)
-	n.Queries += more.Queries
+	n.Extra += more.Extra
 	n.Times.add(&more.Times)
 }
 
@@ -87,17 +89,23 @@ func sum(batch []event.Event, daysUntil int64) map[key]*Numbers {
 		if hour < daysUntil {
 			hour = dayOf(hour)
 		}
+		inHour := func(kind, name string, n Numbers) { add(kind, hour, name, n) }
 		if e.Kind != event.Failure && e.Outcome != event.Skipped {
 			run := Numbers{Count: 1, TotalMs: e.Ms, MaxMs: e.Ms}
 			if e.Outcome == event.Failed {
 				run.Failed = 1
 			}
 			for _, query := range e.Queries {
-				run.Queries += int64(query.N)
+				run.Extra += int64(query.N)
 			}
 			run.Times.count(e.Ms, 1)
 			add(string(e.Kind), hour, e.Name, run)
+			if e.Kind == event.Job {
+				countAttempt(e, inHour)
+			}
 		}
+		countCalls(e, inHour)
+		countSteps(e, inHour)
 		slowest := slowestRuns(e)
 		for q, query := range e.Queries {
 			add(Query, hour, query.SQL, statement(query, slowest[q]))
@@ -106,9 +114,13 @@ func sum(batch []event.Event, daysUntil int64) map[key]*Numbers {
 	return sums
 }
 
-// statement knows the longest run and the time of all: the others share what is left.
+// statement knows the longest run and the time of all: the others share what is left. One that ran very often in one piece of
+// work counts as Failed: it should have been a single statement.
 func statement(query event.Query, slowest float64) Numbers {
-	n := Numbers{Count: int64(query.N), TotalMs: query.Ms, MaxMs: slowest}
+	n := Numbers{Count: int64(query.N), TotalMs: query.Ms, MaxMs: slowest, Extra: 1}
+	if query.N >= repeated {
+		n.Failed = 1
+	}
 	n.Times.count(slowest, 1)
 	if others := n.Count - 1; others > 0 {
 		n.Times.count(max(0, query.Ms-slowest)/float64(others), others)

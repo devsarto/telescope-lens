@@ -48,6 +48,7 @@ func TestHoursToDays(t *testing.T) {
 	compare(t, store, before...)
 
 	want := []string{
+		"attempt -12 GET /a\x1f\x1f: 1 0 2 2",
 		"job -12 GET /a: 1 0 2 2",
 		"request -12 GET /a: 3 1 60 30",
 		"request -12 GET /b: 1 0 1 1",
@@ -62,8 +63,8 @@ func TestHoursToDays(t *testing.T) {
 	// A message that comes this late is counted in the day.
 	process(t, m, run(event.Request, "GET /a", begin+9*hour, 99, event.OK), run(event.Request, "GET /c", begin+9*hour, 1, event.OK))
 	allToDays(t, m, midnight.Add(24*time.Hour+keepHours))
-	want[1] = "request -12 GET /a: 4 1 159 99"
-	compare(t, store, slices.Insert(want, 3, "request -12 GET /c: 1 0 1 1")...)
+	want[2] = "request -12 GET /a: 4 1 159 99"
+	compare(t, store, slices.Insert(want, 4, "request -12 GET /c: 1 0 1 1")...)
 }
 
 func TestEveryKindBecomesDays(t *testing.T) {
@@ -74,7 +75,7 @@ func TestEveryKindBecomesDays(t *testing.T) {
 	e.Timeline = []event.Step{{Type: event.StepQuery, Ref: &first, Ms: 1}}
 	process(t, m, e, run(event.Job, "a", 2*hour, 1, event.OK), run(event.Command, "a", 3*hour, 1, event.OK), run(event.Cron, "a", 4*hour, 1, event.OK))
 	allToDays(t, m, noon.Add(2*keepHours))
-	compare(t, store, "command -12 a: 1 0 1 1", "cron -12 a: 1 0 1 1", "job -12 a: 1 0 1 1", "query -12 a: 1 0 1 1", "request -12 a: 1 0 1 1")
+	compare(t, store, "attempt -12 a\x1f\x1f: 1 0 1 1", "command -12 a: 1 0 1 1", "cron -12 a: 1 0 1 1", "job -12 a: 1 0 1 1", "query -12 a: 1 0 1 1", "request -12 a: 1 0 1 1", "step -12 query: 1 0 0 0")
 }
 
 // At every step, and in any range of whole days or of hours that are still apart, the numbers are the same.

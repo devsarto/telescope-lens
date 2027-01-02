@@ -27,7 +27,7 @@ const issueColumns = `id, mixed, class, message, place, status, regressed, count
 // regressed then: it can be another error. Its environments begin again, so that it is news in each of them once more.
 // One that was resolved for the next release stays so in the release that had it.
 const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, environments = '[]',
-		regressed_at = iif(mixed, regressed_at, ?), regressions = regressions + NOT mixed
+		regressed_at = iif(mixed, regressed_at, ?), regressed_in = iif(mixed, regressed_in, ?), regressions = regressions + NOT mixed
 	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ? AND NOT (next_release AND resolved_in = ?)`
 
 // In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer. The
@@ -71,7 +71,7 @@ type saved struct {
 func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 	last := g.last()
 	e := last.errors[0]
-	result, err := tx.ExecContext(ctx, openAgain, last.in.Time, g.fingerprint, last.in.Time, last.in.App.Release)
+	result, err := tx.ExecContext(ctx, openAgain, last.in.Time, last.in.App.Release, g.fingerprint, last.in.Time, last.in.App.Release)
 	if err != nil {
 		return s, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
 	}

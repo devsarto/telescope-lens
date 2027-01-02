@@ -19,9 +19,13 @@ type Filter struct {
 	Environment string
 	Level       string
 	Source      string
-	Assignee    string // None for those that nobody has
-	Handled     string // yes or no
-	Tag         string // one of Tags and its value, such as release:2.4.1: an occurrence that is kept has it
+	Assignee    string    // None for those that nobody has
+	Handled     string    // yes or no
+	FirstIn     string    // the release it was new in
+	LastIn      string    // the release it happened in last
+	BackIn      string    // the release it came back in
+	New, Back   time.Time // it was new, or came back, since then
+	Tag         string    // one of Tags and its value, such as release:2.4.1: an occurrence that is kept has it
 }
 
 // None is the assignee of an issue that nobody has.
@@ -75,6 +79,15 @@ func (f Filter) where(without string) (condition string, values []any) {
 		terms = append(terms, "(assignee = '' OR 'assignee' = '"+without+"')")
 	} else {
 		add("assignee", "assignee = ?", f.Assignee)
+	}
+	add("first_release", "first_release = ?", f.FirstIn)
+	add("last_release", "last_release = ?", f.LastIn)
+	add("regressed_in", "regressed_in = ?", f.BackIn)
+	if !f.New.IsZero() {
+		terms, values = append(terms, "first_seen >= ?"), append(values, f.New.UnixMilli())
+	}
+	if !f.Back.IsZero() {
+		terms, values = append(terms, "regressed_at >= ?"), append(values, f.Back.UnixMilli())
 	}
 	if f.Handled == "yes" || f.Handled == "no" {
 		terms, values = append(terms, "handled = ?"), append(values, f.Handled == "yes")

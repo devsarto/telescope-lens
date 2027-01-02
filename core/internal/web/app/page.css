@@ -2031,7 +2031,7 @@
         @media (prefers-reduced-motion: reduce) { .ts-skel span, .ts-pg-refresh.busy svg { animation: none; } }
 
         /* ─── Summary bar: each figure sorts the table by it ─── */
-        .ts-pg-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--ts-border, #e2e8f0);
+        .ts-pg-summary { flex-shrink: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--ts-border, #e2e8f0);
             border-radius: 8px; background: var(--ts-bg, #fff); overflow: hidden; }
         .ts-pg-stat { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; cursor: pointer;
             border-right: 1px solid var(--ts-border, #e2e8f0); position: relative; }

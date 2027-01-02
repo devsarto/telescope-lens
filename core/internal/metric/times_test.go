@@ -13,7 +13,7 @@ import (
 func plain(list []Named) []Named {
 	list = slices.Clone(list)
 	for i := range list {
-		list[i].Queries, list[i].Times = 0, Times{}
+		list[i].Extra, list[i].Times = 0, Times{}
 	}
 	return list
 }
@@ -84,8 +84,8 @@ func TestTimesAndQueriesAddUp(t *testing.T) {
 			t.Fatal(names, err)
 		}
 		n := names.List[0]
-		if n.Queries != 8 || n.Percentile(0.5) > 12 || n.Percentile(0.99) < 800 {
-			t.Errorf("%s: got %d queries, %.0f and %.0f ms", when, n.Queries, n.Percentile(0.5), n.Percentile(0.99))
+		if n.Extra != 8 || n.Percentile(0.5) > 12 || n.Percentile(0.99) < 800 {
+			t.Errorf("%s: got %d queries, %.0f and %.0f ms", when, n.Extra, n.Percentile(0.5), n.Percentile(0.99))
 		}
 	}
 	check("as hours")

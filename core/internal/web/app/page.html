@@ -104,7 +104,7 @@
                     <select class="ts-filter-select" x-model="filters.type" @change="onTypeChange()">
                         <option value="">All</option>
                         <template x-for="t in types" :key="t.type">
-                            <option :value="t.type" x-text="`${t.type} (${t.count})`"></option>
+                            <option :value="t.type" x-text="`${t.type} (${t.count}${typesCut ? '+' : ''})`"></option>
                         </template>
                     </select>
                 </div>
@@ -219,7 +219,7 @@
                     <template x-if="!loading && !searchError && entries.length === 0">
                         <div class="ts-empty" style="display:flex;flex-direction:column;align-items:center;gap:.5rem;padding:2rem">
                             <svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="opacity:.35"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
-                            <span class="ts-empty-text" x-text="hasActiveSearch() ? 'Nothing matches this search and these filters.' : 'No entries recorded yet.'"></span>
+                            <span class="ts-empty-text" x-text="lookedUntil ? `Nothing found back to ${new Date(lookedUntil).toLocaleString()}. Load more to look further back.` : hasActiveSearch() ? 'Nothing matches this search and these filters.' : 'No entries recorded yet.'"></span>
                             <button class="ts-btn ts-btn-muted ts-btn-sm" x-show="hasActiveSearch()" @click="resetAll()" style="margin-top:.25rem">Clear search &amp; filters</button>
                         </div>
                     </template>

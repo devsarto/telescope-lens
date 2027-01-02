@@ -34,6 +34,8 @@ func (w *Web) addApp(routes *http.ServeMux) {
 	routes.HandleFunc("GET /app/{file}", serveApp)
 	w.addIssueAnswers(routes)
 	w.addPerformanceAnswers(routes)
+	w.addReportAnswers(routes)
+	w.addEntryAnswers(routes)
 	routes.HandleFunc(apiPath+"/", w.answer(func(*http.Request, visitor) (any, error) { return nil, errNoPage }))
 }
 

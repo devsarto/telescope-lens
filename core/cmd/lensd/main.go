@@ -119,7 +119,7 @@ func run(s settings, log *slog.Logger) error {
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts, deploys)), metric.New(store)
 	issues.Count = countIn(metrics)
 	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys)
-	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
+	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues, alerts)
 	box := inbox.New(s.inbox, store, log)
 	maps := sourcemap.New(sourcemap.Beside(s.database), log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: readMapped(maps), WhenSkipped: sentry.StopSending}, store, log)

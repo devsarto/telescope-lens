@@ -88,6 +88,7 @@ func TestCountsEachKindAndName(t *testing.T) {
 		{Kind: event.Failure, Name: "/page", Time: noon.UnixMilli()},
 	}
 	want := []string{
+		"attempt 0 GET /a\x1f\x1f: 1 0 2 2",
 		"command 0 clean: 1 1 3 3",
 		"cron -1 clean: 1 0 4 4",
 		"job 0 GET /a: 1 0 2 2",
@@ -119,7 +120,8 @@ func TestStatements(t *testing.T) {
 	}
 	background := event.Event{Kind: event.Failure, Time: noon.UnixMilli(), Queries: []event.Query{{SQL: "select 1", N: 1, Ms: 3}}}
 	process(t, m, e, background)
-	compare(t, store, "query 0 select 1: 5 0 11 5", "query 0 select 2: 2 0 6 3", "request 0 GET /a: 1 1 50 50")
+	compare(t, store, "query 0 select 1: 5 0 11 5", "query 0 select 2: 2 0 6 3", "request 0 GET /a: 1 1 50 50",
+		"step 0 log: 1 0 0 0", "step 0 query: 3 0 0 0")
 }
 
 func TestTooManyNames(t *testing.T) {
@@ -136,6 +138,7 @@ func TestTooManyNames(t *testing.T) {
 	)
 	process(t, m, run(event.Request, "f", 0, 1, event.OK), run(event.Request, "c", 0, 1, event.OK))
 	compare(t, store,
+		"attempt 0 e\x1f\x1f: 1 0 1 1",
 		"job 0 e: 1 0 1 1",
 		"request 0 (other): 3 1 10 7",
 		"request 0 a: 2 0 2 1",

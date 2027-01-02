@@ -127,12 +127,18 @@ func (a *Alerts) send(ctx context.Context, now time.Time, c stored, p *progress)
 	}
 	switch {
 	case err == nil, isPartly(err):
-		return a.sent(ctx, now, c, p, func(ctx context.Context) error { return a.remove(ctx, c, notes, sentCount) }, err)
+		return a.sent(ctx, now, c, p, func(ctx context.Context) error {
+			return a.remove(ctx, c, notes, sentCount, sentOf(c, notes, err)...)
+		}, err)
 	case ctx.Err() != nil:
 		return nil // lensd stops: this says nothing about the service
 	}
+	var noted []Sent
+	if p.failures == 0 {
+		noted = sentOf(c, notes, err)
+	}
 	hopeless := a.failed(now, c, p, notes, err)
-	return errors.Join(a.giveUp(ctx, c, hopeless), a.keepResult(ctx, c, err, len(hopeless)))
+	return errors.Join(a.giveUp(ctx, c, hopeless), a.keepResult(ctx, c, err, len(hopeless), noted...))
 }
 
 // sent is for what the service took. partly is nil when everybody got it.
@@ -150,12 +156,15 @@ func isPartly(err error) bool {
 }
 
 // keepResult keeps for people how sending ended. It goes on when lensd stops, as settled does.
-func (a *Alerts) keepResult(ctx context.Context, c stored, failure error, givenUp int) error {
+func (a *Alerts) keepResult(ctx context.Context, c stored, failure error, givenUp int, noted ...Sent) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	a.turn.Lock()
 	defer a.turn.Unlock()
 	return inTransaction(ctx, a.db, func(tx *sql.Tx) error {
+		if err := storeSent(ctx, tx, time.Now(), noted); err != nil {
+			return err
+		}
 		return changeResult(ctx, tx, c, func(r result) result { return r.then(time.Now(), failure, givenUp) })
 	})
 }
@@ -184,10 +193,10 @@ func (a *Alerts) waiting(ctx context.Context, c stored) ([]note, error) {
 	return readOutbox(ctx, a.db, c.ID)
 }
 
-func (a *Alerts) remove(ctx context.Context, c stored, notes []note, count string) error {
+func (a *Alerts) remove(ctx context.Context, c stored, notes []note, count string, noted ...Sent) error {
 	a.turn.Lock()
 	defer a.turn.Unlock()
-	return remove(ctx, a.db, c.ID, notes, count)
+	return remove(ctx, a.db, c.ID, notes, count, noted)
 }
 
 // settled goes on when lensd stops, so that the notice is not sent again after a restart.
