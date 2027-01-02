@@ -156,7 +156,7 @@ func backupNow(ctx context.Context, backups *backup.Backups, _ *os.File, out io.
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Made %s: %s, of a database of %s. It took %v, and %v of that to read the database.\n", made.Name, megabytes(made.Size), megabytes(made.Database),
+	fmt.Fprintf(out, "Made %s: %s, of a database of %s. It took %v, and %v of that to read the database.\n", made.Name, size(made.Size), size(made.Database),
 		time.Since(began).Round(100*time.Millisecond), made.Reading.Round(100*time.Millisecond))
 	if made.Deleted > 0 {
 		fmt.Fprintf(out, "Deleted %d old, so that there are not more than were chosen.\n", made.Deleted)
@@ -167,7 +167,13 @@ func backupNow(ctx context.Context, backups *backup.Backups, _ *os.File, out io.
 	return nil
 }
 
-func megabytes(bytes int64) string { return fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20)) }
+// size is that of a file, as the dashboard writes it.
+func size(bytes int64) string {
+	if bytes < 1<<20 {
+		return fmt.Sprintf("%d KB", (bytes+1023)>>10)
+	}
+	return fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
+}
 
 func listBackups(ctx context.Context, backups *backup.Backups, _ *os.File, out io.Writer) error {
 	ctx, stop := untilStopped(ctx)
@@ -184,7 +190,7 @@ func writeCopies(out io.Writer, copies []backup.Copy) error {
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "NAME\tMADE\tSIZE")
 	for i := len(copies) - 1; i >= 0; i-- {
-		fmt.Fprintf(table, "%s\t%s\t%s\n", copies[i].Name, copies[i].Time.Format("2006-01-02 15:04 UTC"), megabytes(copies[i].Size))
+		fmt.Fprintf(table, "%s\t%s\t%s\n", copies[i].Name, copies[i].Time.Format("2006-01-02 15:04 UTC"), size(copies[i].Size))
 	}
 	return table.Flush()
 }
