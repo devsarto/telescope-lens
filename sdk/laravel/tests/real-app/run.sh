@@ -51,6 +51,14 @@ test ! -e storage/lens/inbox/dropped
 "$root/sdk/php/tests/parse-with-core.sh" "$app/$inbox" 14
 "$here/commit.sh" "$app" "$port"
 
+# PHP itself must live through errors. It died about once in 20 of them, with its JIT on, as it is on GitHub's machines.
+for n in $(seq 100); do
+    for path in /lens/error /lens/sql /lens/issue/wrapped/77; do
+        curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:$port$path" || { echo "PHP did not answer $path, round $n"; tail -n 5 "$work/server.log"; exit 1; }
+    done
+done
+echo 'ok    PHP lives after 300 errors'
+
 # Each error twice, with another value, and all of them from one function.
 rm "$inbox"
 for what in $(php "$here/issues.php"); do
