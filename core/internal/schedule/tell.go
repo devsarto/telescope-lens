@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -83,8 +84,11 @@ func (s *Schedule) check(ctx context.Context, now time.Time, tell Tell) error {
 	defer tx.Rollback() // does nothing after Commit
 	switch {
 	case isNew[failing] || isNew[missed]:
-		err = tell(ctx, tx, News{Again: len(before) > 0, Title: titleOf(isNew), Reason: list(wrong),
-			Text: "Does the scheduler still run on the server? A task that was taken out of the schedule or got another time, and one that waits for the end of maintenance, look as if they did not start."})
+		text := "You hear of it once, and again when all tasks are well."
+		if slices.Contains(slices.Collect(maps.Values(after)), missed) {
+			text = "Does the scheduler still run on the server? A task that was taken out of the schedule or got another time, and one that waits for the end of maintenance, look as if they did not start."
+		}
+		err = tell(ctx, tx, News{Again: len(before) > 0, Title: titleOf(isNew), Reason: list(wrong), Text: text})
 	case len(after) == 0 && isWell: // and not only gone from the schedule
 		err = tell(ctx, tx, News{Good: true, Title: "The scheduled tasks run again", Text: "None of them fails, and each has started when it had to."})
 	}

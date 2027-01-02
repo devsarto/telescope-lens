@@ -52,6 +52,9 @@ func TestATaskThatFailsIsToldOnce(t *testing.T) {
 	if got := h.check(t, s, time.Hour); got != "A scheduled task failed (good false, again false) backup failed: broke after 1h0m0s." {
 		t.Error(got)
 	}
+	if len(h.news) != 1 || !strings.Contains(h.news[0].Text, "once") || strings.Contains(h.news[0].Text, "scheduler") {
+		t.Errorf("it says %+v", h.news)
+	}
 	process(run("backup", 2*time.Hour, event.Failed))
 	if got := h.check(t, s, 2*time.Hour); got != "" {
 		t.Errorf("told again: %s", got)
