@@ -1284,9 +1284,9 @@
                                 <template x-if="selectedIssue.external_url">
                                     <a class="ts-btn ts-btn-muted ts-btn-sm" :href="selectedIssue.external_url" target="_blank" rel="noopener">Open ticket ↗</a>
                                 </template>
-                                <template x-for="target in (selectedIssue.trackers || [])" :key="target">
-                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="issueBusy" @click="createTicket(target)"
-                                        x-text="target === 'jira' ? 'Create Jira ticket' : 'Create GitHub issue'"></button>
+                                <template x-for="target in (selectedIssue.trackers || [])" :key="target.id">
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="issueBusy" @click="createTicket(target.id)"
+                                        x-text="target.label"></button>
                                 </template>
                             </div>
 
@@ -1467,7 +1467,7 @@
                                 <div class="ts-issue-section-head">
                                     <h3 class="ts-detail-section-title" style="margin:0">AI root cause</h3>
                                     <button type="button" class="ts-ai-explain-btn" :disabled="issueAnalysisLoading"
-                                        @click="analyseIssue(!!selectedIssue.ai_analysis)"
+                                        @click="analyseIssue()"
                                         x-text="issueAnalysisLoading ? 'Analysing…' : (selectedIssue.ai_analysis ? 'Regenerate' : '✨ Analyse')"></button>
                                 </div>
                                 <template x-if="selectedIssue.ai_analysis">
@@ -1591,8 +1591,8 @@
                 <template x-if="pages.releases.data">
                     <div style="display: contents">
                         <div class="ts-pg-note" x-show="!pages.releases.data.releases.length">
-                            No release reported yet. Lens reads it from <code>TELESCOPE_LENS_RELEASE</code>, or from the git commit it runs on;
-                            <code>php artisan telescope-lens:release</code> in your deploy script marks when one was deployed.
+                            No release reported yet. Lens reads it from <code>LENS_RELEASE</code>, or from the git commit it runs on.
+                            A release counts as deployed from its first request, job or command on.
                         </div>
 
                         <div class="ts-perf-table-wrap" x-show="pages.releases.data.releases.length" :class="{ 'ts-stale': pages.releases.status === 'refreshing' }">
@@ -1891,8 +1891,7 @@
 
                 <h3 class="ts-perf-h">Scheduled tasks</h3>
                 <div class="ts-perf-empty" x-show="!perfLoading && perf.cron.length === 0" x-cloak>
-                    No scheduled task has run yet. Tasks appear here after their first run, or after
-                    <code>telescope-lens:alerts:evaluate</code> has seen the schedule.
+                    No scheduled task has run yet. Tasks appear here after their first run.
                 </div>
                 <div class="ts-perf-table-wrap" x-show="perf.cron.length > 0" x-cloak>
                     <table class="ts-perf-table">

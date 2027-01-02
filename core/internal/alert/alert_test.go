@@ -403,7 +403,7 @@ func TestLinksToTheDashboard(t *testing.T) {
 	x := setUp(t)
 	x.note(7, 7)
 	x.after(0)
-	if got := x.service.got[0]; got.Link != "https://lens.test/issues" || got.Issues[0].Link != "https://lens.test/issues/7" {
+	if got := x.service.got[0]; got.Link != "https://lens.test/?view=issues" || got.Issues[0].Link != "https://lens.test/?view=issues&issue=7" {
 		t.Errorf("got %+v", got)
 	}
 	x.settings.WebURL = ""

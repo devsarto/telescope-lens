@@ -17,11 +17,14 @@ const (
 	keyTry      = "explain.try"
 	keyAsked    = "explain.asked"
 	keyIssue    = "explain.issue."
+	keyRun      = "explain.run." // and the id of its message
 
 	upsert = "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value"
 
 	deleteLeft = "DELETE FROM state WHERE key > 'explain.issue.' AND key < 'explain.issue/' " + // / comes after .
 		"AND CAST(substr(key, 15) AS INTEGER) NOT IN (SELECT id FROM issues)"
+	deleteLeftRuns = "DELETE FROM state WHERE key > 'explain.run.' AND key < 'explain.run/' " +
+		"AND NOT EXISTS (SELECT 1 FROM events WHERE message_id = substr(state.key, 13))"
 )
 
 // stored is a row about an issue, or about the test. A new question leaves the answer before it until it has its own.

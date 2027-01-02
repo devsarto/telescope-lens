@@ -293,7 +293,7 @@ func TestPageOfARequest(t *testing.T) {
 	s.wantTexts(issue[1], `<dd class="code"><a href="/requests/a1"><bdi>GET /orders/{id}`)
 	s.wantTexts("/requests/a1", `<a href="/jobs/job"><bdi class="code">SendMail`, `href="/requests/latest?name=GET`)
 	s.wantTexts(s.address("TypeError"), `On the server: <a href="/requests/a1">`, `<a href="/jobs/job">`)
-	s.wantTexts("/jobs/job", "App\\PaymentDeclined", `aria-current="page">Jobs`)
+	s.wantTexts("/jobs/job", "App\\PaymentDeclined")
 
 	for _, path := range []string{"/requests/x", "/jobs/a1", "/requests/job", "/requests/b1"} {
 		if a := s.get(path); a.StatusCode != 404 {
@@ -321,14 +321,11 @@ func TestErrorsOfARequestThatTheirIssueDoesNotKeep(t *testing.T) {
 
 func TestEveryKindHasItsPages(t *testing.T) {
 	s := loggedIn(t)
-	s.wantTexts("/issues", `href="/requests">Requests`)
-	s.wantNo("/issues", "Jobs", "Commands", "Cron")
+	s.wantTexts(connectionsPath, `class="logo" href="/"`, `href="/?view=overview">Overview`, `href="/?view=issues">Issues`, `href="/?view=explore">Explore`,
+		`href="/?view=performance">Performance`, `href="/?view=jobs">Jobs`, `href="/backup">Backup`, `href="/ai">AI`, `href="/connections" aria-current="page">`)
 	s.work("job", event.Job, "App\\Jobs\\SendMail", time.Minute, failed)
-	s.wantTexts("/issues", `href="/jobs">Jobs`)
-	s.wantNo("/issues", "Commands", "Cron")
 	s.work("command", event.Command, "orders:clean", time.Minute, nil)
 	s.work("cron", event.Cron, "orders:clean", time.Minute, func(e *event.Event) { e.Outcome, e.Ms = event.Skipped, 0 }) // it has no numbers
-	s.wantTexts("/issues", `href="/commands">Commands`, `href="/cron">Cron`)
 
 	s.wantWords("/jobs", "1 job, 1 failed", "By job", `App\Jobs\SendMail 1 1 3 s 3 s 3 s`)
 	s.wantWords("/jobs/latest", `App\Jobs\SendMail failed 3 s`)

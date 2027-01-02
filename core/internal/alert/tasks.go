@@ -142,7 +142,7 @@ func (a *Alerts) MakeTask(ctx context.Context, connection string, t Task, again 
 		return err
 	}
 	t.Issue, t.Mark = t.Issue.shortened(), row.Mark
-	t.Issue.Link = a.link(fmt.Sprint("/", t.Issue.ID))
+	t.Issue.Link = a.link(t.Issue.ID)
 	link, failure := a.askForTask(ctx, c, t, before, time.UnixMilli(row.Since))
 	switch {
 	case failure == nil:

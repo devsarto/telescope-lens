@@ -83,7 +83,7 @@ func TestOneSummaryADay(t *testing.T) {
 		x.summaries()
 		x.workers = map[string]*worker{} // lensd starts again
 		x.at("2027-01-05", "09:00")
-		if n := x.service.got[0]; n.Link != "https://lens.test/issues" || len(n.Issues) != 4 || n.Issues[0].Count != 1 || n.Issues[0].Link != fmt.Sprint("https://lens.test/issues/", n.Issues[0].ID) {
+		if n := x.service.got[0]; n.Link != "https://lens.test/?view=issues" || len(n.Issues) != 4 || n.Issues[0].Count != 1 || n.Issues[0].Link != fmt.Sprint("https://lens.test/?view=issues&issue=", n.Issues[0].ID) {
 			t.Errorf("got %+v", n)
 		}
 		x.summaries("4 Jan 12:00: 3 1 12")

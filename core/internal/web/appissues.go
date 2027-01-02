@@ -271,9 +271,9 @@ type issueDetail struct {
 	HourlyFrom  *string                `json:"hourly_from"`
 	Daily       []dayAnswer            `json:"daily"`
 	Events      []occurrenceAnswer     `json:"events"`
-	Trackers    []string               `json:"trackers"`
+	Trackers    []trackerAnswer        `json:"trackers"`
 	Activity    []entryAnswer          `json:"activity"`
-	Merged      []any                  `json:"merged"`
+	Merged      []foldAnswer           `json:"merged"`
 }
 
 type tagAnswer struct {
@@ -327,7 +327,18 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 	if err != nil {
 		return d, err
 	}
-	d.issueAnswer, d.Activity, d.Trackers, d.Merged = newIssueAnswer(one), newEntries(one.Activity()), []string{}, []any{}
+	d.issueAnswer, d.Activity = newIssueAnswer(one), newEntries(one.Activity())
+	if d.Trackers, d.ExternalURL, err = w.trackersOf(ctx, id); err != nil {
+		return d, err
+	}
+	if d.Merged, err = w.foldsOf(ctx, id); err != nil {
+		return d, err
+	}
+	x, err := w.settings.Explainer.Of(ctx, w.reader, id, one.LastSeen)
+	if err != nil {
+		return d, err
+	}
+	d.Analysis, d.AnalysedAt, d.HasAnalysis = orNil(x.Text), isoTime(x.Asked), x.Text != ""
 	if d.Hourly, d.Daily, err = w.timesOf(ctx, id, now); err != nil {
 		return d, err
 	}

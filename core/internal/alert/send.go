@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -224,9 +223,9 @@ func (a *Alerts) notice(notes []note) Notice {
 		return Notice{Message: &m}
 	}
 	listed := min(len(notes), maxListed)
-	n := Notice{More: len(notes) - listed, Link: a.link("")}
+	n := Notice{More: len(notes) - listed, Link: a.link(0)}
 	for _, note := range notes[:listed] {
-		note.Issue.Link = a.link(fmt.Sprint("/", note.Issue.ID))
+		note.Issue.Link = a.link(note.Issue.ID)
 		n.Issues = append(n.Issues, note.Issue)
 	}
 	return n

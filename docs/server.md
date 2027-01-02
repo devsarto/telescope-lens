@@ -561,6 +561,9 @@ Two things to know when you compare them:
 - While Telescope is on, its own statements are among the queries of each request in Lens, and need time there.
 - Telescope keeps what you let it keep, Lens 48 hours, and the numbers after that.
 
+With each error go 20 lines of your source, around the place in your code where it happened. Passwords, keys and e-mail
+addresses in them are masked as in any text. `LENS_CODE=false` in `.env` leaves the lines out.
+
 **What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
 commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, and
 how often the cache was used; what belongs together by its trace; the numbers of each route and job; search; alerts.

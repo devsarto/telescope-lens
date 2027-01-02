@@ -50,8 +50,11 @@ final class Commands
     /** Its arguments and options, without the ones that are not used. */
     private static function given(InputInterface $input): array
     {
-        $given = $input->getArguments() + $input->getOptions();
+        $given = $input->getArguments();
         unset($given['command']);
+        foreach ($input->getOptions() as $name => $value) {
+            $given["--{$name}"] = $value;
+        }
 
         // Artisan::call() gives the name of the command a second time, under a number.
         return array_filter($given, static fn (mixed $value, string|int $name): bool => is_string($name) && $value !== null && $value !== false && $value !== [], ARRAY_FILTER_USE_BOTH);

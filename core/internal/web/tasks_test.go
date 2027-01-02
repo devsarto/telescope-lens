@@ -71,7 +71,7 @@ func TestCreateATask(t *testing.T) {
 	}
 	got := b.made[0].Issue
 	if got.Class != `App\PaymentDeclined` || got.Message != "The card was declined" || got.Place != "app/Gateway.php:88" || got.Environment != "production" ||
-		got.Release != "1.4.0" || got.Count != 1 || got.Link != "https://lens.example.com"+issue || b.made[0].LastSeen.UnixMilli() != began.UnixMilli() || got.FirstSeen.UnixMilli() != began.UnixMilli() {
+		got.Release != "1.4.0" || got.Count != 1 || got.Link != "https://lens.example.com/?view=issues&issue="+strings.TrimPrefix(issue, "/issues/") || b.made[0].LastSeen.UnixMilli() != began.UnixMilli() || got.FirstSeen.UnixMilli() != began.UnixMilli() {
 		t.Errorf("got %+v", b.made[0])
 	}
 	s.login() // for everybody

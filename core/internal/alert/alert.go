@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -182,12 +183,16 @@ func (a *Alerts) Tell(ctx context.Context, tx *sql.Tx, m Message) error {
 	return nil
 }
 
-// link is a page below the list of issues, or the list itself.
-func (a *Alerts) link(below string) string {
+// link is the page of an issue, or the list of them for 0.
+func (a *Alerts) link(issue int64) string {
 	if a.settings.WebURL == "" {
 		return ""
 	}
-	return a.settings.WebURL + "/issues" + below
+	link := a.settings.WebURL + "/?view=issues"
+	if issue != 0 {
+		link += fmt.Sprint("&issue=", issue)
+	}
+	return link
 }
 
 func (i Issue) shortened() Issue {

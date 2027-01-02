@@ -167,7 +167,7 @@ func TestNewAndResolvedIssuesAreSent(t *testing.T) {
 	if first := got[0].Issues[0]; first.Environment != "production" || first.Release != "1.4.2" {
 		t.Errorf("got %+v", first)
 	}
-	if first := got[0].Issues[0]; first.Link != fmt.Sprint("https://lens.test/issues/", first.ID) {
+	if first := got[0].Issues[0]; first.Link != fmt.Sprint("https://lens.test/?view=issues&issue=", first.ID) {
 		t.Errorf("got %+v", first)
 	}
 	l.checkNoSecret(t)

@@ -266,7 +266,7 @@ func TestLogin(t *testing.T) {
 	}
 
 	a := s.tryLogin(" Jane@Example.com ", password) // as a phone writes it
-	if a.StatusCode != http.StatusSeeOther || a.Header.Get("Location") != "/issues" || len(a.Cookies()) != 1 {
+	if a.StatusCode != http.StatusSeeOther || a.Header.Get("Location") != "/" || len(a.Cookies()) != 1 {
 		t.Fatalf("got %d to %q", a.StatusCode, a.Header.Get("Location"))
 	}
 	s.cookie = a.Cookies()[0]
@@ -466,9 +466,9 @@ func TestPagesAreLimited(t *testing.T) {
 
 func TestAfterLoginOnlyOurOwnPages(t *testing.T) {
 	for next, want := range map[string]string{
-		"/issues?status=resolved": "/issues?status=resolved", "/issues/12": "/issues/12", "": "/issues", "issues": "/issues",
-		"https://evil.example": "/issues", "//evil.example": "/issues", `/\evil.example`: "/issues", `\\evil.example`: "/issues",
-		"/\t/evil.example": "/issues", "javascript:alert(1)": "/issues", "https:/issues": "/issues",
+		"/issues?status=resolved": "/issues?status=resolved", "/issues/12": "/issues/12", "": "/", "issues": "/", "/?view=issues&issue=7": "/?view=issues&issue=7",
+		"https://evil.example": "/", "//evil.example": "/", `/\evil.example`: "/", `\\evil.example`: "/",
+		"/\t/evil.example": "/", "javascript:alert(1)": "/", "https:/issues": "/",
 	} {
 		if got := ownPath(next); got != want {
 			t.Errorf("%q leads to %q", next, got)

@@ -33,6 +33,7 @@ func (w *Web) addApp(routes *http.ServeMux) {
 	routes.HandleFunc("GET /{$}", w.forUser(w.showApp))
 	routes.HandleFunc("GET /app/{file}", serveApp)
 	w.addIssueAnswers(routes)
+	w.addActions(routes)
 	w.addPerformanceAnswers(routes)
 	w.addReportAnswers(routes)
 	w.addEntryAnswers(routes)

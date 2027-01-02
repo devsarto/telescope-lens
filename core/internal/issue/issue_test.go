@@ -627,9 +627,12 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectOccurrence:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)",
 		selectByTrace:     "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		countByTrace:      "CO-ROUTINE (subquery-1)\nSEARCH events USING INDEX events_trace (trace=?)\nSCAN (subquery-1)",
-		selectOfError:     "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING INDEX events_message (message_id=?)\nUSE TEMP B-TREE FOR ORDER BY",
-		openAgain:         "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
-		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
+		selectOfError: "MULTI-INDEX OR\nINDEX 1\nSEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
+			"INDEX 2\nSCALAR SUBQUERY 2\nSEARCH state USING PRIMARY KEY (key=?)\nSEARCH issues USING INTEGER PRIMARY KEY (rowid=?)\n" +
+			"CORRELATED SCALAR SUBQUERY 1\nSEARCH events USING INDEX events_message (message_id=?)\nUSE TEMP B-TREE FOR ORDER BY",
+		selectTarget:    "SEARCH state USING PRIMARY KEY (key=?)\nSEARCH issues USING INTEGER PRIMARY KEY (rowid=?)",
+		openAgain:       "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
+		deleteOverLimit: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +
 			"SEARCH newer EXISTS USING COVERING INDEX events_issue (issue_id=? AND time>?)",
 	} {

@@ -240,9 +240,9 @@ func (a *Alerts) madeUp(c stored) Notice {
 	if end := c.rules.quietTime().end(time.Now()); !end.IsZero() {
 		message += fmt.Sprintf(". Quiet hours are on until %s, and only a test comes now", end.Format(clockLayout))
 	}
-	return Notice{Link: a.link(""), Issues: []Issue{{
+	return Notice{Link: a.link(0), Issues: []Issue{{
 		Class: "LensTest", Message: message, Place: "app/Example.php:1",
-		FirstSeen: time.Now().UTC().Truncate(time.Second), Count: 1, Link: a.link(""),
+		FirstSeen: time.Now().UTC().Truncate(time.Second), Count: 1, Link: a.link(0),
 	}}}
 }
 

@@ -956,7 +956,7 @@ document.addEventListener('alpine:init', () => {
                 this.issueMergeIds = '';
                 this._applyIssue(d, id);
                 this.issues = this.issues.filter(i => !ids.includes(i.id));
-                this.issueNotice = `Merged ${d.merged} issue${d.merged === 1 ? '' : 's'} into this one.`;
+                this.issueNotice = `Merged ${d.merged_count} issue${d.merged_count === 1 ? '' : 's'} into this one.`;
                 this._refreshActivity(id);
             });
         },
@@ -965,11 +965,15 @@ document.addEventListener('alpine:init', () => {
             this._issueAction('/unmerge', { fingerprint }, (d, id) => this._applyIssue(d, id));
         },
 
-        createTicket(target) {
-            this._issueAction('/ticket', { target }, (d, id) => {
-                this.selectedIssue = { ...this.selectedIssue, external_url: d.url };
+        createTicket(target, again = false) {
+            this._issueAction('/ticket', { target, again }, (d, id) => {
+                if (d.unsure) {
+                    if (confirm(`${d.unsure}\n\nMake one more all the same?`)) this.createTicket(target, true);
+                    return;
+                }
+                this.selectedIssue = { ...this.selectedIssue, external_url: d.url, trackers: this.selectedIssue.trackers.filter(t => t.id !== target) };
                 this._refreshActivity(id);
-                window.open(d.url, '_blank', 'noopener');
+                if (d.url) window.open(d.url, '_blank', 'noopener');
             });
         },
 
@@ -1017,7 +1021,7 @@ document.addEventListener('alpine:init', () => {
                 case 'regressed':  return `came back${d.release ? ' in ' + d.release : ''}`;
                 case 'merged':     return `merged in ${d.from} (${d.occurrences} occurrences)`;
                 case 'unmerged':   return `split off ${d.from}`;
-                case 'linked':     return `opened a ${d.target === 'jira' ? 'Jira ticket' : 'GitHub issue'}`;
+                case 'linked':     return `made a task in ${d.target}`;
                 case 'ticket_comment': return `noted the return on the ${d.target === 'jira' ? 'Jira ticket' : 'GitHub issue'}`;
                 default:           return a.action;
             }
@@ -1040,14 +1044,25 @@ document.addEventListener('alpine:init', () => {
             return ms < 1000 ? `-${ms}ms` : `-${(ms / 1000).toFixed(1)}s`;
         },
 
-        analyseIssue(refresh = false) {
+        /** Asks the assistant, and then looks every two seconds whether it has answered. */
+        async _untilAnswered(path) {
+            let r = await this._post(path);
+            let d = await r.json();
+            while (r.ok && d.waiting) {
+                await new Promise(done => setTimeout(done, 2000));
+                r = await fetch(`${LENS_PREFIX}${path}`, { headers: { Accept: 'application/json' } });
+                d = await r.json();
+            }
+            return { ok: r.ok, d };
+        },
+
+        analyseIssue() {
             if (!this.selectedIssue || this.issueAnalysisLoading) return;
             const id = this.selectedIssue.id;
             this.issueAnalysisLoading = true;
             this.issueAnalysisNote    = '';
 
-            this._post(`/issues/${id}/analyse${refresh ? '?refresh=1' : ''}`)
-                .then(r => r.json().then(d => ({ ok: r.ok, d })))
+            this._untilAnswered(`/issues/${id}/analyse`)
                 .then(({ ok, d }) => {
                     this.issueAnalysisLoading = false;
                     if (this.selectedIssue?.id !== id) return;
@@ -2331,22 +2346,11 @@ document.addEventListener('alpine:init', () => {
             if (!batchId) return;
             this.aiExplainLoading = true;
             this.aiExplain = null;
-            const url = `${LENS_PREFIX}/batches/${encodeURIComponent(batchId)}/ai-explain`;
-            fetch(url, {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
-                },
-                credentials: 'same-origin',
+            this._untilAnswered(`/batches/${encodeURIComponent(batchId)}/ai-explain`)
+            .then(({ ok, d }) => {
+                if (this.timeline?.batch_id !== batchId) return;
+                this.aiExplain = ok ? d : { available: false, reason: d.error || 'The assistant did not answer.' };
             })
-            .then(r => {
-                if (r.status === 429) { this.aiExplain = { available: false, reason: 'Rate limit exceeded — try again in a minute.' }; return null; }
-                if (!r.ok)            { this.aiExplain = { available: false, reason: `Server returned ${r.status}.` }; return null; }
-                return r.json();
-            })
-            .then(data => { if (data) this.aiExplain = data; })
             .catch(err => { this.aiExplain = { available: false, reason: `Network error: ${err && err.message || err}` }; })
             .finally(() => { this.aiExplainLoading = false; });
         },

@@ -8,7 +8,11 @@
 
 - The Laravel SDK records requests, errors, jobs, commands and scheduled tasks, on Laravel 11, 12 and 13.
 - Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
-- `lensd` stores them in a file of its own, and shows them on a dashboard with a login and search.
+- `lensd` stores them in a file of its own, and shows them on a dashboard with a login. It has the screens of 1.x: Overview,
+  Issues, Explore, Releases, Performance, Jobs, HTTP, Queries and Alerts, in light and dark. Issues can be assigned, snoozed,
+  commented on, resolved for the next release, merged and split, and a button writes a failing Pest test.
+- The Laravel SDK sends the lines of source around an error, with secrets masked (`LENS_CODE=false` turns that off), the name
+  of the server, the controller, how long a job waited, and whether it was released or timed out.
 - The dashboard has a page to set up alerts about new issues by Slack, mail or a webhook; `lensd connection` does too. With `LENS_WEB_URL` they have links.
 - Each connection can hear of new issues, of those that came back or of both, from chosen environments, and have quiet
   hours and a daily summary. An issue that began or came back on staging is told when it reaches a chosen environment
@@ -17,7 +21,7 @@
   takes its place.
 - A button on the page of an issue asks a provider of AI for an explanation: Anthropic, OpenAI, or another that speaks as OpenAI
   does, such as Ollama on your own server. It is off until you enter one on the page "AI" or with `lensd ai set`, nothing is
-  sent by itself, and the page shows what is sent.
+  sent by itself, and the page says what is sent.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and

@@ -34,6 +34,14 @@ func (m marks) with(user string) (all marks, added bool) {
 	return m[:min(len(m), maxMarks)], true
 }
 
+// and is the users of two issues. The lowest marks of both are among the lowest of each.
+func (m marks) and(more marks) marks {
+	all := slices.Concat(m, more)
+	slices.Sort(all)
+	all = slices.Compact(all)
+	return all[:min(len(all), maxMarks)]
+}
+
 func (m marks) count() int64 {
 	if len(m) < maxMarks {
 		return int64(len(m))

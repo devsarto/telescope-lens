@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -80,9 +81,13 @@ type Web struct {
 
 // New makes the dashboard. Pages are read through reader. writer is for users, sessions and what somebody changes.
 func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
+	changes := issue.New(writer, nil)
+	changes.Merged = func(ctx context.Context, tx *sql.Tx, from, into int64) error {
+		return metric.Merge(ctx, tx, metric.Issue, strconv.FormatInt(from, 10), strconv.FormatInt(into, 10))
+	}
 	return &Web{
 		settings: settings, reader: reader, writer: writer, log: log,
-		deploys: deploy.New(reader), issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: issue.New(writer, nil),
+		deploys: deploy.New(reader), issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: changes,
 		alerts: alert.New(reader, log, settings.Alerts), setUp: alert.New(writer, log, settings.Alerts),
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),

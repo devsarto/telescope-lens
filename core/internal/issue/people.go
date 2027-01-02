@@ -23,7 +23,7 @@ const (
 type Entry struct {
 	ID     int64          `json:"id"` // counts up within the issue
 	Actor  string         `json:"actor"`
-	Action string         `json:"action"` // comment, assigned, unassigned, resolved, ignored, reopened, regressed, snoozed, unsnoozed
+	Action string         `json:"action"` // comment, assigned, unassigned, resolved, ignored, reopened, regressed, snoozed, unsnoozed, merged, unmerged
 	Body   string         `json:"body"`
 	Data   map[string]any `json:"data"`
 	At     int64          `json:"at"` // unix milliseconds
@@ -162,6 +162,13 @@ func (i *Issues) Assign(ctx context.Context, id int64, by, to string, at time.Ti
 	})
 }
 
+// Link notes that somebody had a task made for it at another service.
+func (i *Issues) Link(ctx context.Context, id int64, by, service, address string, at time.Time) error {
+	return i.edit(ctx, id, at, func(*Issue) Entry {
+		return Entry{Actor: by, Action: "linked", Data: map[string]any{"target": service, "url": address}}
+	})
+}
+
 // Comment adds what somebody wrote.
 func (i *Issues) Comment(ctx context.Context, id int64, by, text string, at time.Time) error {
 	return i.edit(ctx, id, at, func(*Issue) Entry {
@@ -185,6 +192,9 @@ func (i *Issues) Delete(ctx context.Context, id int64) error {
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM events WHERE issue_id = ?", id); err != nil {
 		return fmt.Errorf("delete the occurrences of issue %d: %w", id, err)
+	}
+	if _, err := tx.ExecContext(ctx, deleteFolds, id); err != nil {
+		return fmt.Errorf("delete what was folded into issue %d: %w", id, err)
 	}
 	return tx.Commit()
 }

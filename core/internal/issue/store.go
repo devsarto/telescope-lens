@@ -49,15 +49,14 @@ const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, messag
 		last_seen  = max(last_seen, excluded.last_seen)
 	RETURNING ` + issueColumns + ", environments"
 
-// selectRoom is true when the issue is there already, or can be added.
-const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
-	OR (SELECT count(*) FROM issues WHERE spot = ?) < ?`
+// selectRoom says whether the issue is there already, and whether its spot has room for one more.
+const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?), (SELECT count(*) FROM issues WHERE spot = ?) < ?`
 
-func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error) {
-	if err := tx.QueryRowContext(ctx, selectRoom, g.fingerprint, g.spot, maxAtSpot).Scan(&ok); err != nil {
-		return false, fmt.Errorf("look for the issue of message %s: %w", g.last().in.ID, err)
+func roomFor(ctx context.Context, tx *sql.Tx, g *issueGroup) (isThere, hasRoom bool, err error) {
+	if err := tx.QueryRowContext(ctx, selectRoom, g.fingerprint, g.spot, maxAtSpot).Scan(&isThere, &hasRoom); err != nil {
+		return false, false, fmt.Errorf("look for the issue of message %s: %w", g.last().in.ID, err)
 	}
-	return ok, nil
+	return isThere, hasRoom, nil
 }
 
 // saved is an issue after a batch was added to it.
@@ -416,7 +415,7 @@ func (i *Issues) CountByTrace(ctx context.Context, trace string, atMost int) (n 
 // selectOfError prefers the error's own issue: the mixed one of its spot takes only what had no room. The id of the
 // occurrence is 0 when that is not kept any more.
 const selectOfError = `SELECT id, coalesce((SELECT events.id FROM events WHERE message_id = ? AND +issue_id = issues.id LIMIT 1), 0)
-	FROM issues WHERE fingerprint IN (?, ?) ORDER BY mixed LIMIT 1`
+	FROM issues WHERE fingerprint IN (?, ?) OR id = (SELECT value->>'issue' FROM state WHERE key = ?) ORDER BY mixed LIMIT 1`
 
 // Member is an error of a message, with those that led to it, and where it was counted.
 type Member struct {
@@ -431,7 +430,7 @@ func (i *Issues) OfMessage(ctx context.Context, e event.Event) ([]Member, error)
 	for _, h := range happenings(&e) {
 		m := Member{Errors: h.errors}
 		print, spot := fingerprint(h.errors[0], withoutValues(h.errors[0].Message))
-		err := i.db.QueryRowContext(ctx, selectOfError, e.ID, print, restOf(spot)).Scan(&m.IssueID, &m.Occurrence)
+		err := i.db.QueryRowContext(ctx, selectOfError, e.ID, print, restOf(spot), keyFolded+print).Scan(&m.IssueID, &m.Occurrence)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("look for the issues of message %s: %w", e.ID, err)
 		}

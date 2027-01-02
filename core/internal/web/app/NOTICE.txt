@@ -1,0 +1,5 @@
+The page uses these works of others:
+
+Alpine.js 3, https://alpinejs.dev, MIT License, Copyright Caleb Porzio and contributors
+Bootstrap 4.6.2, https://getbootstrap.com, MIT License, Copyright 2011-2022 The Bootstrap Authors and Twitter, Inc. (styles in page.css)
+Figtree, https://github.com/erikdkennedy/figtree, SIL Open Font License 1.1, Copyright The Figtree Project Authors

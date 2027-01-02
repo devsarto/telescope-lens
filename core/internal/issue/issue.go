@@ -120,6 +120,8 @@ type Issues struct {
 	tell Tell
 	// Count hears of each error that is stored, inside that transaction. Nil when nobody counts them by the hour.
 	Count func(ctx context.Context, tx *sql.Tx, list []Counted) error
+	// Merged hears, inside the transaction, that an issue is gone because it became part of another one. Nil as above.
+	Merged func(ctx context.Context, tx *sql.Tx, from, into int64) error
 }
 
 // New takes who wants to hear about news: nil when nobody does.
@@ -269,9 +271,16 @@ func group(batch []event.Event) []*issueGroup {
 // stayWithinLimit turns a new issue of a function that has its number into the one for the rest: some values
 // in a message cannot be recognised, and would make an issue each.
 func (g *issueGroup) stayWithinLimit(ctx context.Context, tx *sql.Tx) error {
-	ok, err := hasRoom(ctx, tx, g)
-	if err == nil && !ok {
+	isThere, hasRoom, err := roomFor(ctx, tx, g)
+	if err != nil || isThere {
+		return err
+	}
+	if found, err := g.follow(ctx, tx); err != nil || found {
+		return err
+	}
+	if !hasRoom {
 		g.fingerprint, g.mixed = restOf(g.spot), true
+		_, err = g.follow(ctx, tx)
 	}
 	return err
 }

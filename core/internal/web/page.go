@@ -151,18 +151,15 @@ func (w *Web) forUser(answer func(rw http.ResponseWriter, r *http.Request, who v
 		}
 		if user == "" {
 			to := "/login"
-			if r.Method == http.MethodGet && r.URL.RequestURI() != "/issues" {
+			if r.Method == http.MethodGet && r.URL.RequestURI() != "/" {
 				to += "?next=" + url.QueryEscape(r.URL.RequestURI())
 			}
 			http.Redirect(rw, r, to, http.StatusSeeOther)
 			return
 		}
 		w.loaded.Take(session, time.Now()) // only here, so that made-up sessions fill no memory
-		who := visitor{User: user}
-		if who.Menu, err = w.menu(ctx); err == nil {
-			err = answer(rw, r.WithContext(ctx), who)
-		}
-		if err != nil {
+		who := visitor{User: user, Menu: menu}
+		if err = answer(rw, r.WithContext(ctx), who); err != nil {
 			w.fail(rw, who, err)
 		}
 	}

@@ -119,7 +119,24 @@ func (e *Explainer) Tried(ctx context.Context, from db.Querier) (Explanation, er
 	return e.explanation(row, provider{}, 0), err
 }
 
+// OfRun is the explanation of a request, a job or another piece of work, by the id of its message.
+func (e *Explainer) OfRun(ctx context.Context, from db.Querier, message string) (Explanation, error) {
+	row, err := readRow(ctx, from, keyRun+message)
+	if err != nil {
+		return Explanation{}, err
+	}
+	p, _, err := readProvider(ctx, from)
+	return e.explanation(row, p, 0), err
+}
+
 func issueKey(id int64) string { return fmt.Sprint(keyIssue, id) }
+
+func (w Wanted) key() string {
+	if w.Run != "" {
+		return keyRun + w.Run
+	}
+	return issueKey(w.Issue)
+}
 
 func (e *Explainer) explanation(row stored, now provider, lastSeen int64) (x Explanation) {
 	if a := row.Answer; a != nil {
@@ -155,6 +172,7 @@ func (e *Explainer) Sign(s Settings, q Question) string {
 // Wanted is a question that somebody has seen and wants to send.
 type Wanted struct {
 	Issue    int64
+	Run      string // the id of a message, when it is not about an issue
 	Who      string
 	Question Question
 	Sign     string
@@ -165,12 +183,14 @@ type Wanted struct {
 // Ask has a question asked, and does not wait for the answer. It does nothing when one is on its way, or is there and not
 // old: who pressed the button at the same time sees the same answer.
 func (e *Explainer) Ask(ctx context.Context, w Wanted) error {
-	return e.begin(ctx, job{key: issueKey(w.Issue), question: w.Question, about: about{Error: unixMilli(w.Error), LastSeen: w.LastSeen.UnixMilli()}}, w.Who, func(tx *sql.Tx, p provider) error {
+	return e.begin(ctx, job{key: w.key(), question: w.Question, about: about{Error: unixMilli(w.Error), LastSeen: unixMilli(w.LastSeen)}}, w.Who, func(tx *sql.Tx, p provider) error {
 		if w.Question.Text == "" || w.Question.sign(p) != w.Sign {
 			return ErrChanged
 		}
-		if _, err := tx.ExecContext(ctx, deleteLeft); err != nil {
-			return fmt.Errorf("delete the explanations of issues that are gone: %w", err)
+		for _, left := range []string{deleteLeft, deleteLeftRuns} {
+			if _, err := tx.ExecContext(ctx, left); err != nil {
+				return fmt.Errorf("delete the explanations of what is gone: %w", err)
+			}
 		}
 		if p.Used {
 			return nil
