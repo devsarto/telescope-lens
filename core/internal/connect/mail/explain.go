@@ -10,6 +10,7 @@ import (
 	"net/textproto"
 	"regexp"
 	"strconv"
+	"syscall"
 
 	"lensd/internal/alert"
 )
@@ -39,10 +40,10 @@ func explain(ctx context.Context, to string, err error) error {
 		return errors.New("the certificate of the mail server is not valid: it is for another name, too old, or from somebody this machine does not trust")
 	case errors.As(err, &noTLS):
 		return errors.New("the mail server does not begin with TLS on this port: is it one for starttls?")
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
+		return fmt.Errorf("the mail server ended the connection after %s", to)
 	case errors.As(err, &network):
 		return fmt.Errorf("the mail server cannot be reached: %w", network.Err) // such as connection refused
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return fmt.Errorf("the mail server ended the connection after %s", to)
 	}
 	return fmt.Errorf("the mail server did not give a proper answer to %s", to)
 }
