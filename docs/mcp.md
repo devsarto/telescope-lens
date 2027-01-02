@@ -150,8 +150,8 @@ Some limits to know:
 
 Lens has no search with a language model of its own: your assistant asks these tools in your words.
 
-What the MCP server of Lens 1.x had and this one has not: writing a failing test, the status "ignored", and filters by HTTP
-method, tag or the e-mail of a user.
+It does not write a failing test, which a button on the page of an issue does, and has no filters by HTTP method, tag or the
+e-mail of a user.
 
 ## Let it resolve issues
 
