@@ -285,8 +285,8 @@ final class Message
     /** @param int $skipped how many queries before the first one that is sent */
     private function timeline(array $steps, int $skipped, int $queries, int $errors): array
     {
-        $left = self::MAX_MASKED;
-        $leftForNotifications = self::MAX_MASKED;   // one stands for many receivers, and long log lines after it must not push it out
+        // One notification stands for many receivers, and long log lines after it must not push it out. Nor do many events push out the log.
+        $left = ['notification' => self::MAX_MASKED, 'event' => self::MAX_MASKED, 'cache' => self::MAX_MASKED, 'other' => self::MAX_MASKED];
         $kept = [];
         foreach (array_reverse($this->last($steps, self::MAX_STEPS)) as $step) {
             $step  = $this->arrayOf($step);
@@ -299,7 +299,7 @@ final class Message
                 $entry['ref'] = (int) $this->number($step, 'ref', -1, self::MAX_COUNT, -1) - ($type === 'query' ? $skipped : 0);
                 $isUsable     = $entry['ref'] >= 0 && $entry['ref'] < ($type === 'query' ? $queries : $errors);
             } else {
-                $text     = $type === 'notification' ? $this->masked($step, 'text', 1000, $leftForNotifications) : $this->masked($step, 'text', 1000, $left);
+                $text     = $this->masked($step, 'text', 1000, $left[isset($left[$type]) ? $type : 'other']);
                 $isUsable = $type !== '' && $text !== null;
                 $entry   += (string) $text === '' ? [] : ['text' => $text];
             }

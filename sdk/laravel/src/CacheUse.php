@@ -13,7 +13,8 @@ use Illuminate\Foundation\CacheBasedMaintenanceMode;
 use Illuminate\Session\CacheBasedSessionHandler;
 
 /**
- * Counts how the application and its packages use the cache. Only numbers are kept: a key often holds an id or a token.
+ * How the application and its packages use the cache: how often in all, and the last keys. A value is never kept, and a key
+ * is masked as any text, because it can hold an address or a token.
  * A page can read hundreds of keys, so this is not run through Recorder::safely(): nothing in it can throw.
  */
 final class CacheUse
@@ -21,11 +22,15 @@ final class CacheUse
     /** The events that are counted, and the name of the fact for each. */
     public const FACTS = [CacheHit::class => 'cache_hits', CacheMissed::class => 'cache_misses', KeyWritten::class => 'cache_writes', KeyForgotten::class => 'cache_deletes'];
 
+    private const STEPS = [CacheHit::class => 'hit ', CacheMissed::class => 'missed ', KeyWritten::class => 'set ', KeyForgotten::class => 'forget '];
+
     /** Laravel's own use is not counted. Its locks, as those of the scheduler, have no events. */
     private const NOT_COUNTED = [CacheBasedSessionHandler::class => true, RateLimiter::class => true, CacheBasedMaintenanceMode::class => true];
 
     /** To see who asks takes longer than to count. Laravel reads its keys before the application does, so it is asked of the first reads only. */
     private const READS_LOOKED_AT = 20;
+
+    private const MAX_KEY = 300;   // bytes
 
     /** From here to who called the cache: two of Lens, 3 or 4 of the dispatcher, 2 or 3 of the cache. */
     private const FRAMES = 10;
@@ -33,15 +38,17 @@ final class CacheUse
     /** Cache::flexible() keeps a second key, with the time, beside each of the application's. */
     private const SECOND_KEY = 'illuminate:cache:flexible:created:';
 
-    public function __construct(private readonly Recorder $recorder) {}
+    /** @param bool $keepsKeys false: only the numbers */
+    public function __construct(private readonly Recorder $recorder, private readonly bool $keepsKeys = true) {}
 
     /** All in one function: with 500 reads each further call is felt. */
     public function counter(string $event): Closure
     {
         $fact   = self::FACTS[$event];
+        $step   = self::STEPS[$event];
         $isRead = $event === CacheHit::class || $event === CacheMissed::class;
 
-        return function (CacheEvent $event) use ($fact, $isRead): void {
+        return function (CacheEvent $event) use ($fact, $step, $isRead): void {
             $work = $this->recorder->innermost();
             $key  = is_string($event->key) ? $event->key : '';
             if ($work === null || isset($work->keysOfLaravel[$key]) || str_starts_with($key, self::SECOND_KEY)) {
@@ -55,6 +62,9 @@ final class CacheUse
                 return;
             }
             $work->totals[$fact]++;
+            if ($this->keepsKeys) {
+                $work->frequent('cache', $step . substr($key, 0, self::MAX_KEY));
+            }
         };
     }
 }

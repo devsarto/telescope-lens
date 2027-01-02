@@ -199,6 +199,26 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 		}
 	case "cache": // such as: hit settings:shop
 		c["type"], c["key"], _ = strings.Cut(step.Text, " ")
+	case "event": // such as: App\Events\OrderPaid to App\Listeners\Notify@handle (queued), Closure
+		name, rest, _ := strings.Cut(step.Text, " to ")
+		c["name"] = name
+		if rest != "" {
+			listeners := []map[string]any{}
+			for one := range strings.SplitSeq(rest, ", ") {
+				listener, isQueued := strings.CutSuffix(one, " (queued)")
+				listeners = append(listeners, map[string]any{"name": listener, "queued": isQueued})
+			}
+			c["listeners"] = listeners
+		}
+	case "notification": // such as: App\Notifications\Paid via mail to 3 receivers (1 failed)
+		name, rest, _ := strings.Cut(step.Text, " via ")
+		c["notification"] = name
+		if channel, receivers, ok := strings.Cut(rest, " to "); ok {
+			c["channel"], c["notifiable"] = channel, receivers
+		}
+		if step.Ms > 0 {
+			c["duration"] = round(step.Ms, 10)
+		}
 	case "mail":
 		c["mailable"], c["duration"] = step.Text, round(step.Ms, 10)
 	case "job", "command", "schedule":
