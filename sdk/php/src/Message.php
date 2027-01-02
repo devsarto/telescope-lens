@@ -14,6 +14,10 @@ final class Message
 {
     private const MAX_LINE    = 1024 * 1024;
     private const MAX_INPUT   = 16 * 1024;
+    private const MAX_MORE    = 64 * 1024;
+    private const MAX_MORE_OF_STEP  = 16 * 1024;
+    private const MAX_MORE_OF_STEPS = 128 * 1024;   // together
+    private const ADDRESSES   = ['from' => 0, 'to' => 0, 'cc' => 0, 'bcc' => 0];
     /** Longer lists are cut. */
     public const MAX_ERRORS  = 10;
     public const MAX_FRAMES  = 100;
@@ -45,11 +49,11 @@ final class Message
      *     kind: 'request'|'job'|'command'|'cron'|'error',
      *     app: array{sdk: array{name: string, version: string}, release?: ?string, commit?: ?string, environment?: ?string, host?: ?string, language?: ?string, framework?: ?string},
      *     time?: int, trace?: ?string, name?: string, path?: ?string, outcome?: 'ok'|'failed'|'skipped',
-     *     status?: int, ms?: float, user?: string|int|null, input?: array,
+     *     status?: int, ms?: float, user?: string|int|null, input?: array, more?: array,
      *     facts?: array<string, string|int|float|bool|null>,
      *     errors?: list<array{class: string, message?: string, frames?: list<array{file?: ?string, line?: ?int, column?: ?int, function?: ?string, in_app?: bool, code?: string, code_from?: int}>, cause?: bool}>,
      *     queries?: list<array{sql: string, n: int, ms?: float, file?: ?string, line?: ?int, connection?: ?string}>,
-     *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string}>,
+     *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string, more?: array}>,
      *     details_dropped?: bool
      * } $data
      * @return ?string null when there is nothing to send: an unknown kind or `error`, without errors
@@ -93,6 +97,7 @@ final class Message
             ...($kind === 'error' ? [] : $this->result($kind, $data, self::hasFailure($errors))),
             'user'     => self::user($this->text($data, 'user')),
             'input'    => self::input($this->list($data, 'input')),
+            'more'     => self::more($this->list($data, 'more'), self::MAX_MORE),
             'facts'    => $this->facts($this->list($data, 'facts')),
             'errors'   => $errors,
             'queries'  => $queries,
@@ -106,7 +111,7 @@ final class Message
     private static function fit(array $message): string
     {
         $line = json_encode($message, self::JSON);
-        foreach (['timeline', 'queries', 'input'] as $detail) {
+        foreach (['more', 'timeline', 'queries', 'input'] as $detail) {
             if (strlen($line) > self::MAX_LINE && isset($message[$detail])) {
                 unset($message[$detail]);
                 $message['details_dropped'] = true;
@@ -120,6 +125,27 @@ final class Message
         }
 
         return $line;
+    }
+
+    /** @param int $left how much there is room for in all steps. The last ones get it, nearest to an error */
+    private function moreOfStep(string $type, array $more, int &$left): array
+    {
+        if ($more === []) {
+            return [];
+        }
+        // Who sends the addresses of a mail has chosen that, and masked they say nothing.
+        $addresses = $type === 'mail' ? array_map(static fn (mixed $list): array => array_map(static fn (mixed $one): string => Utf8::cut((string) $one, 200), array_slice((array) $list, 0, 10)), array_intersect_key($more, self::ADDRESSES)) : [];
+        $kept      = self::more(array_diff_key($more, $addresses), self::MAX_MORE_OF_STEP - ($addresses === [] ? 0 : 9 * 1024));
+        $kept      = (object) ($addresses + (array) $kept);
+        $length    = strlen(json_encode($kept, self::JSON));
+        if ($length > min($left, self::MAX_MORE_OF_STEP)) {
+            $this->dropped = true;
+
+            return [];
+        }
+        $left -= $length;
+
+        return (array) $kept === [] ? [] : ['more' => $kept];
     }
 
     private function time(array $data): int
@@ -193,10 +219,21 @@ final class Message
 
     private static function input(array $input): ?object
     {
+        return self::fitting($input, self::MAX_INPUT, 1000);
+    }
+
+    /** What the application has chosen to send besides, which can be personal. Secrets are masked in it as everywhere. */
+    private static function more(array $more, int $limit): ?object
+    {
+        return self::fitting($more, $limit, $limit);
+    }
+
+    private static function fitting(array $values, int $limit, int $text): ?object
+    {
         // Escaping can make text up to 6 times as long, so what is kept is only known to fit afterwards.
-        for ($bytes = 14_000; $input !== [] && $bytes > 1000; $bytes = intdiv($bytes, 2)) {
-            $kept = (object) Mask::input($input, $bytes);   // an object, also when it was sent as a list
-            if (strlen(json_encode($kept, self::JSON)) <= self::MAX_INPUT) {
+        for ($bytes = intdiv($limit * 7, 8); $values !== [] && $bytes > intdiv($limit, 16); $bytes = intdiv($bytes, 2)) {
+            $kept = (object) Mask::input($values, $bytes, $text);   // an object, also when it was sent as a list
+            if (strlen(json_encode($kept, self::JSON)) <= $limit) {
                 return $kept;
             }
         }
@@ -303,6 +340,7 @@ final class Message
     {
         // One notification stands for many receivers, and long log lines after it must not push it out. Nor do many events push out the log.
         $left = ['notification' => self::MAX_MASKED, 'event' => self::MAX_MASKED, 'cache' => self::MAX_MASKED, 'other' => self::MAX_MASKED];
+        $more = self::MAX_MORE_OF_STEPS;
         $kept = [];
         foreach (array_reverse($this->last($steps, self::MAX_STEPS)) as $step) {
             $step  = $this->arrayOf($step);
@@ -320,7 +358,7 @@ final class Message
                 $entry   += (string) $text === '' ? [] : ['text' => $text];
             }
             if ($isUsable) {
-                $kept[] = $entry;
+                $kept[] = $entry + $this->moreOfStep($type, $this->list($step, 'more'), $more);
             } else {
                 $this->dropped = true;
             }

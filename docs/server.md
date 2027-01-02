@@ -589,6 +589,31 @@ is a secret, but does not look like one, is not recognised. `LENS_CACHE_KEYS=fal
 Redis. The values in the
 cache are never sent.
 
+**To see more, choose it.** What Lens sends says nothing about a person, as far as it can know: of a header only the harmless ones,
+of a statement, the cache, a mail, an event or a job never the values. When you need them to find a mistake, name them in `.env`:
+
+```ini
+LENS_SEND=query_values,jobs
+```
+
+| Name | What is sent besides |
+|---|---|
+| `headers` | all headers of a request and its answer |
+| `ip` | the address of the visitor |
+| `session` | what is in the session |
+| `responses` | what was answered, when it is JSON or text |
+| `query_values` | the values in statements, except in one that has a column such as `password` or `token` |
+| `cache_values` | the values in the cache, and what was sent to Redis |
+| `mails` | subject, addresses and text |
+| `events`, `jobs` | what an event carries, and what a job was made with |
+| `models` | what was written in the columns of a model, without its hidden ones |
+| `calls` | headers and bodies of calls to other services |
+
+`LENS_SEND=all` is all of them, which is meant for your laptop. They are on the page of a request or job for as long as
+that is kept, 48 hours by default, and nowhere else: not in an issue, an alert, a task, or what your assistant gets over MCP.
+Passwords, tokens, cookies and keys are masked in all of it, by their names and shapes: a secret that looks like any other word,
+in a field with another name, is not recognised.
+
 An issue says how many people it hits, also when they are not signed in. For each of those a request has a hash of the IP
 address made with your `APP_KEY`, never the address. `LENS_COUNT_GUESTS=false` leaves it out. Of the browser only the family
 is sent, such as Firefox on Linux.
@@ -598,9 +623,8 @@ commands and scheduled tasks with their queries, log messages, calls to other se
 last 50 events with their listeners, the last 50 changed models with the names of the columns, what the last 50 gates answered,
 the last 50 commands for Redis with their keys, how often the cache was used and the last 50 keys; what belongs together by its trace; the numbers of each route and job; search; alerts.
 
-**What Telescope has and Lens does not:** the values in queries, the text of mails, the values in the cache, what an event carries,
-headers, sessions and answers, views and dumps. If you need one of these each
-day, keep Telescope on your laptop.
+**What Telescope has and Lens does not:** views and dumps. The values in queries and in the cache, the text of mails, what an event
+carries, headers, sessions and answers are there when you choose them in `LENS_SEND`.
 
 After the week, first turn Telescope off and work without it for some days. It needs `config:cache` again when you use
 that:

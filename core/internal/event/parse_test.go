@@ -38,7 +38,7 @@ func TestValidExamples(t *testing.T) {
 		if e, err := Parse(line); err != nil {
 			t.Errorf("%s: %v", name, err)
 		} else if e.DetailsDropped && name != "details-dropped" {
-			t.Errorf("%s: details were dropped: %v", name, firstError(e.validateDetails(), e.validateInput()))
+			t.Errorf("%s: details were dropped: %v", name, firstError(e.validateDetails(), validateObject("input", e.Input, maxInput)))
 		}
 		if strings.Count(string(line), "\n") != 1 {
 			t.Errorf("%s: must be one line", name)
@@ -154,7 +154,7 @@ func TestRepairedExamples(t *testing.T) {
 			return err
 		}
 		_, wrongFacts := ReadFacts(e.Facts)
-		return firstError(e.validateDetails(), e.validateInput(), e.validateCause(), wrongFacts)
+		return firstError(e.validateDetails(), validateObject("input", e.Input, maxInput), e.validateCause(), wrongFacts)
 	})
 
 	for name, line := range readExamples(t, "repaired") {
@@ -358,8 +358,27 @@ func FuzzParse(f *testing.F) {
 			return
 		}
 		_, wrongFacts := ReadFacts(e.Facts)
-		if err := firstError(e.validate(), e.validateDetails(), e.validateInput(), e.validateCause(), wrongFacts); err != nil {
+		if err := firstError(e.validate(), e.validateDetails(), validateObject("input", e.Input, maxInput), e.validateCause(), wrongFacts); err != nil {
 			t.Errorf("Parse returned an event that is not valid: %v", err)
 		}
 	})
+}
+
+func TestMoreIsDroppedByItself(t *testing.T) {
+	const start = `{"v":1,"id":"0123456789abcdef0123456789abcdef","kind":"command","time":1790000000000,"app":{"sdk":{"name":"a","version":"1"}},"name":"a","outcome":"ok","ms":1,`
+	deep := strings.Repeat(`{"a":`, 21) + "1" + strings.Repeat("}", 21)
+	for more, isKept := range map[string]bool{`{"a":1}`: true, `[1]`: false, `"a"`: false, deep: false, `{"a":"` + strings.Repeat("a", maxMoreOfStep) + `"}`: false} {
+		e, err := Parse([]byte(start + `"timeline":[{"type":"log","text":"b","more":` + more + `}]}`))
+		if err != nil || len(e.Timeline) != 1 || (e.Timeline[0].More != nil) != isKept || e.DetailsDropped == isKept {
+			t.Errorf("step with %.40s: %v, %d steps, dropped %v", more, err, len(e.Timeline), e.DetailsDropped)
+		}
+		e, err = Parse([]byte(start + `"more":` + more + `}`))
+		if isWide := len(more) > maxMoreOfStep; err != nil || (e.More != nil) != (isKept || isWide) {
+			t.Errorf("message with %.40s: %v, %v", more, err, e.DetailsDropped)
+		}
+	}
+	e, err := Parse([]byte(start + `"more":null}`))
+	if err != nil || e.More != nil || e.DetailsDropped {
+		t.Errorf("null: %v %s %v", err, e.More, e.DetailsDropped)
+	}
 }

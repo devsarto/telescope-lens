@@ -244,6 +244,33 @@ func TestWhyAJobFailedAndWhoGotAMail(t *testing.T) {
 	}
 }
 
+// What an application chose to send besides is on the page of its message, and nowhere else.
+func TestWhatTheApplicationChoseToSend(t *testing.T) {
+	s := loggedIn(t)
+	id := fmt.Sprintf("%032x", 94)
+	s.put(event.Event{ID: id, Kind: event.Request, Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "GET /a", Status: 500, Outcome: event.Failed,
+		Errors:  []event.Error{{Class: "Broken", Message: "broke"}},
+		Queries: []event.Query{{SQL: "select ?", N: 1}},
+		More:    jsontext.Value(`{"headers":{"accept":"*/*"},"ip_address":"203.0.113.7","response":"<b>private-answer</b>","uri":"/other"}`),
+		Timeline: []event.Step{{Type: "query", Ref: new(int), More: jsontext.Value(`{"bindings":["private-value"],"sql":"drop"}`)},
+			{Type: "redis", Text: "set stock:7", More: jsontext.Value(`{"parameters":["stock:7","private-value"]}`)}}})
+	one := s.ask("GET", "/entries/"+id, "", 200)
+	wantAt(t, one, "*/*", "entry", "content", "headers", "accept")
+	wantAt(t, one, "203.0.113.7", "entry", "content", "ip_address")
+	wantAt(t, one, "<b>private-answer</b>", "entry", "content", "response")
+	wantAt(t, one, "/a", "entry", "content", "uri") // only what the page has a place for
+	query := s.ask("GET", "/entries/"+id+":0", "", 200)
+	wantAt(t, query, "private-value", "entry", "content", "bindings", 0)
+	wantAt(t, query, "select ?", "entry", "content", "sql")
+	wantAt(t, s.ask("GET", "/entries/"+id+":1", "", 200), "set", "entry", "content", "command")
+	for _, path := range []string{"/issues/1", "/issues/1/analyse/question"} {
+		answer := fmt.Sprint(s.ask("GET", path, "", 200))
+		if strings.Contains(answer, "private-") || strings.Contains(answer, "203.0.113.7") {
+			t.Errorf("%s has what was only for the page of the request", path)
+		}
+	}
+}
+
 func TestModelsGatesAndRedis(t *testing.T) {
 	s := loggedIn(t)
 	id := fmt.Sprintf("%032x", 93)

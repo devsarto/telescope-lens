@@ -21,6 +21,7 @@ final class Requests
     private ?float $ms = null;
     private int $status = 500;
     private float $memoryMb = 0;
+    private ?Response $response = null;
 
     /** @param list<string> $ignorePaths */
     public function __construct(private readonly Recorder $recorder, private readonly array $ignorePaths, private readonly bool $countGuests = true) {}
@@ -62,6 +63,7 @@ final class Requests
     {
         $this->measure();
         $this->status = $response?->getStatusCode() ?? 500;
+        $this->response = $response;
 
         // For Laravel before 12.24, see dontReportWhen() in LensServiceProvider: here at least the one that ended the
         // request. A later Laravel has shown it already, unless the application silenced it.
@@ -84,9 +86,9 @@ final class Requests
         if ($this->ms === null) {
             return;
         }
-        [$work, $request, $ms, $status, $memoryMb] = [$this->work, $this->request, $this->ms, $this->status, $this->memoryMb];
+        [$work, $request, $ms, $status, $memoryMb, $response] = [$this->work, $this->request, $this->ms, $this->status, $this->memoryMb, $this->response];
         // First, so that the next request starts empty whatever happens here.
-        $this->work = $this->request = $this->ms = null;
+        $this->work = $this->request = $this->ms = $this->response = null;
         $this->recorder->end($work);
         memory_reset_peak_usage();   // a process can serve many, and each has its own peak
 
@@ -95,7 +97,7 @@ final class Requests
             $work->about['facts'] = ($work->about['facts'] ?? []) + self::action($request) + ['memory_mb' => $memoryMb]
                 + UserAgent::facts($request->userAgent());
             $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status]
-                + ['user' => self::user() ?? ($this->countGuests ? self::guest($request) : null)] + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(), $secrets));
+                + ['user' => self::user() ?? ($this->countGuests ? self::guest($request) : null)] + self::describe($request, $secrets) + self::withoutSecrets($work->toArray() + ['more' => $this->recorder->more->ofRequest($request, $response)], $secrets));
         }
     }
 
@@ -162,10 +164,24 @@ final class Requests
                 if (isset($entry[$text])) {
                     $work[$list][$i][$text] = str_replace($secrets, Mask::MASKED, $entry[$text]);
                 }
+                if (($entry['more'] ?? []) !== []) {
+                    $work[$list][$i]['more'] = self::without($secrets, $entry['more']);
+                }
             }
         }
 
+        $work['more'] = self::without($secrets, $work['more']);
+
         return $work;
+    }
+
+    private static function without(array $secrets, array $values): array
+    {
+        array_walk_recursive($values, static function (mixed &$value) use ($secrets): void {
+            $value = is_string($value) ? str_replace($secrets, Mask::MASKED, $value) : $value;
+        });
+
+        return $values;
     }
 
     /** The id the caller sent, so that a browser error and its request belong together. */

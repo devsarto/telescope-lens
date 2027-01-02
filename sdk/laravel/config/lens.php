@@ -33,6 +33,24 @@ return [
     // them are masked as in any text. Turn this off when your keys have something else in them that nobody should read.
     'cache_keys' => env('LENS_CACHE_KEYS', true),
 
+    // What Lens sends says nothing about a person, as far as it can know. More of it helps to find a mistake, but can be personal, so
+    // you choose it, with a comma between: "query_values,jobs", or "all". It is on the page of a request or job as long as
+    // that is kept, and never in an alert, in a task, or in what an assistant or a provider of AI gets. Passwords, tokens and
+    // cookies are masked in all of it, as far as their names or their shapes say what they are.
+    //
+    //   headers       all headers of a request and its answer, not only the harmless ones
+    //   ip            the address of the visitor
+    //   session       what is in the session
+    //   responses     what was answered, when it is JSON or text
+    //   query_values  the values in statements
+    //   cache_values  the values in the cache, and what was sent to Redis
+    //   mails         subject, addresses and text
+    //   events        what an event carries
+    //   jobs          what a job was made with
+    //   models        what was written in the columns of a model
+    //   calls         headers and bodies of calls to other services
+    'send' => array_filter(array_map('trim', explode(',', (string) env('LENS_SEND')))),
+
     // Visitors who are not signed in count as people that an error hits. What is sent for each is a hash of the IP address
     // with your APP_KEY, never the address.
     'count_guests' => env('LENS_COUNT_GUESTS', true),

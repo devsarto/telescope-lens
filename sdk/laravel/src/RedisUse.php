@@ -6,7 +6,7 @@ use Illuminate\Cache\RedisStore;
 use Illuminate\Queue\RedisQueue;
 use Illuminate\Redis\Events\CommandExecuted;
 
-/** The commands that the application sends to Redis, each with its key and never with a value. */
+/** The commands that the application sends to Redis, each with its key. A value is sent only by choice. */
 final class RedisUse
 {
     /** The uses of the cache and the queue have steps of their own. */
@@ -36,7 +36,8 @@ final class RedisUse
             return;
         }
         $keys = $this->keepsKeys && ! in_array($command, self::WITHOUT_KEY, true) ? self::keys($event->parameters[0] ?? null) : '';
-        $work->frequent('redis', substr(rtrim("{$command} {$keys}"), 0, self::MAX_TEXT), (float) $event->time);
+        $work->frequent('redis', substr(rtrim("{$command} {$keys}"), 0, self::MAX_TEXT), (float) $event->time,
+            $this->recorder->more->has('cache_values') ? ['parameters' => More::ofValue($keys, $event->parameters)['value']] : []);
     }
 
     /** Of MGET and DEL they are a list. MSET has them before the values. */

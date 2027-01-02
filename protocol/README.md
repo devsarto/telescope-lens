@@ -23,10 +23,11 @@ All lengths are in bytes of UTF-8 text, before JSON escaping. Never cut inside a
 A message can keep to every limit below and still be longer than 1 MiB. The SDK then leaves out, in
 this order, until it fits:
 
-1. `timeline`
-2. `queries`
-3. `input`
-4. the `errors` after the first
+1. `more` of the message
+2. `timeline`
+3. `queries`
+4. `input`
+5. the `errors` after the first
 
 It sets `details_dropped` to `true` when it did any of these. What is left always fits: one error with
 every value at its limit and every character escaped is under 1 MiB.
@@ -66,6 +67,7 @@ Some mistakes make the message unreadable, and still refuse all of it, in these 
 | `ms` | number | yes, except for `error` | 0 to 31,536,000,000 (a year) | How long it took, in milliseconds |
 | `user` | string | no | 200 | Id of the signed-in user. For somebody who is not signed in `guest:` and something that is the same for all requests of that visitor, but is not the address |
 | `input` | object | no | 16,384 as JSON, as it is written in the message, and 20 levels deep: `{"a":{"b":1}}` has 2 | What was sent to the application, already masked. Leave it out when empty: an empty list `[]` is not an object |
+| `more` | object | no | 65,536 as JSON, and 20 levels deep | What the application chose to send besides. See below |
 | `facts` | object | no | 20 facts | A few more things that are known of the work, see below |
 | `errors` | list | for `error`, at least one | 10 | See below |
 | `queries` | list | no | 200 | See below |
@@ -114,6 +116,26 @@ An `error` has no page of its own, so its facts are not kept.
 What the message says elsewhere is not a fact: no outcome, no user. Nor is what happened during the work: that belongs in
 `timeline`. What can happen hundreds of times and says little each time is a number here too: `cache_hits`. Then
 `timeline` has only the last of them, and that alone does not set `details_dropped`.
+
+## `more`
+
+What can be about a person, and is sent only because the application asked for it. An SDK sends none of it by default, except
+headers that say nothing about a person, and masks the secrets in it. The core shows it on the page of the message, and nowhere
+else: not in an issue, an alert, a task, or what an assistant or a provider of AI gets.
+
+The page has a place for these names. Others are kept, but not shown.
+
+| In | Names |
+|---|---|
+| the message | `headers`, `ip_address`, `session`, `response_headers`, `response` |
+| a step `query` | `bindings`, a list |
+| `cache` and `redis` | `value`; `parameters`, a list |
+| `event` and `job` | `payload`; `data` |
+| `model` | `changes`: the columns and what was written |
+| `mail` | `subject`, `from`, `to`, `cc`, `bcc`, `html` |
+| `http` | `request_headers`, `payload`, `response_headers`, `response` |
+
+What is too large or too deep is dropped by itself, with `details_dropped`: the step stays.
 
 ## `errors`
 
@@ -168,6 +190,8 @@ What happened during the work, in order.
 | `ref` | integer | for `query` and `error` | a place in the list | Which entry of `queries` or `errors` this is. The first is 0 |
 | `text` | string | no | 1,000 | What to show for the other types: `warning: stock is low`, `GET https://api.example.com/rates 200`, `hit settings:shop`, `App\Events\OrderPaid to App\Listeners\Notify@handle (queued)`, `App\Notifications\Paid via mail to 3 receivers`, `App\Jobs\SendInvoice, queued on mails`, `updated App\Models\Order 7 (status, total)`, `denied update on App\Models\Order 7`, `get stock:7` |
 
+A step can have `more`, an object of at most 16,384 bytes as JSON.
+
 `ref` keeps messages small: a statement that ran 50 times is written once.
 
 ## Examples
@@ -183,5 +207,5 @@ message, as it would be in the inbox.
 the core what a browser sends, which nobody masked before. They follow the same rules; where the core differs
 on purpose, `core` has its result and `why` the reason. A new rule needs an example here, and code in both.
 
-Two things have no file, because they would be very large. A test makes them itself: a line of 1 MiB
-and one byte more, and one error with every value at its limit and escaped.
+Some things have no file, because they would be very large. A test makes them itself: a line of 1 MiB
+and one byte more, one error with every value at its limit and escaped, and `more` over its limit.

@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"math"
@@ -125,6 +127,7 @@ func rowOf(e event.Event) entryRow {
 		}
 		row.tags = append(row.tags, name+":"+value)
 	}
+	addMore(c, e.More)
 	if user := signedIn(e.User); user != "" {
 		c["user"] = map[string]string{"id": user}
 		row.tags = append(row.tags, "Auth:"+user)
@@ -134,6 +137,25 @@ func rowOf(e event.Event) entryRow {
 	set("release", e.App.Release, e.App.Release != "")
 	row.tags = append(row.tags, "environment:"+e.App.Environment, "release:"+e.App.Release)
 	return row
+}
+
+// known are the names that the page has a place for in what an application chose to send besides.
+var known = []string{"headers", "ip_address", "session", "response_headers", "response", "bindings", "request_headers", "payload", "value", "parameters",
+	"subject", "from", "to", "cc", "bcc", "html", "data", "changes"}
+
+func addMore(c map[string]any, more jsontext.Value) {
+	var all map[string]jsontext.Value
+	if len(more) == 0 || json.Unmarshal(more, &all) != nil {
+		return
+	}
+	for _, name := range known {
+		if value, ok := all[name]; ok {
+			c[name] = value
+		}
+	}
+	if command, ok := c["command"].(string); ok && all["parameters"].Kind() == '[' {
+		c["command"], _, _ = strings.Cut(command, " ") // its keys are among the parameters
+	}
 }
 
 // memoryOf is in MB, and 0 when nobody measured it.
@@ -177,6 +199,7 @@ func entriesOf(at trace.Position, e *event.Event) []entryRow {
 			row.tags = append(row.tags, "Auth:"+user)
 		}
 		fillStep(&row, e, step)
+		addMore(row.Content, step.More)
 		rows = append(rows, row)
 	}
 	return rows
