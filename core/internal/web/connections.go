@@ -28,6 +28,9 @@ func (w *Web) addConnections(routes *http.ServeMux) {
 	routes.HandleFunc("POST "+connectionsPath+"/{id}/remove", w.change(w.removeConnection))
 }
 
+// fact is one line about a connection.
+type fact struct{ Name, Value string }
+
 // connection is one as the pages show it.
 type connection struct {
 	alert.Connection

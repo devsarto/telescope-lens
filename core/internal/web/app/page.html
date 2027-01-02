@@ -1111,6 +1111,7 @@
                             <div x-show="issueStatus === 'unresolved' && !issueQuery" style="font-weight:600;margin-bottom:.25rem">No open issues</div>
                             <div x-text="issueQuery ? 'No issues match this search.' : (issueStatus === 'unresolved'
                                 ? 'Exceptions recorded by Lens will be grouped here.' : 'Nothing here yet.')"></div>
+                            <div x-show="issuesInbox && !issueQuery" style="margin-top:.5rem">Lens has nothing from your application at the moment. Install the Lens package in it, let it write to <code class="ts-md-code" x-text="issuesInbox"></code>, open any page of it and reload this one.</div>
                         </div>
                     </template>
 
@@ -1371,6 +1372,7 @@
                                     <tr x-show="selectedIssue.file"><td class="ts-kv-key" x-text="issueThrownInVendor() ? 'In your code' : 'Thrown at'"></td><td class="ts-kv-val ts-issue-mono" x-text="issueLocation(selectedIssue)"></td></tr>
                                     <tr x-show="issueThrownInVendor()"><td class="ts-kv-key">Thrown at</td><td class="ts-kv-val ts-issue-mono" x-text="issueThrowSite()"></td></tr>
                                     <tr x-show="selectedIssue.sample?.user_id"><td class="ts-kv-key">User</td><td class="ts-kv-val" x-text="String(selectedIssue.sample?.user_id).startsWith('guest:') ? 'A guest (identified by a hash of their IP address)' : `id ${selectedIssue.sample?.user_id}`"></td></tr>
+                                    <tr x-show="selectedIssue.sample?.commit"><td class="ts-kv-key">Commit</td><td class="ts-kv-val ts-issue-mono" x-text="selectedIssue.sample?.commit"></td></tr>
                                     <tr x-show="selectedIssue.sample?.hostname"><td class="ts-kv-key">Host</td><td class="ts-kv-val" x-text="selectedIssue.sample?.hostname"></td></tr>
                                     <tr><td class="ts-kv-key">When</td><td class="ts-kv-val" x-text="fullTime(selectedIssue.last_seen_at)"></td></tr>
                                 </table>
@@ -1436,7 +1438,7 @@
                                 <div>
                                     <template x-for="(link, i) in (selectedIssue.related?.links || [])" :key="i">
                                         <button type="button" class="ts-issue-tag-row" @click="openRelated(link)">
-                                            <span class="ts-issue-tag-value" x-text="[link.in_browser ? 'Browser' : null, link.title, link.text].filter(Boolean).join(' · ')"></span>
+                                            <span class="ts-issue-tag-value" x-text="[link.in_browser ? 'Browser' : null, link.title, link.text, link.while].filter(Boolean).join(' · ')"></span>
                                             <span class="ts-issue-tag-share" x-text="(link.is_behind ? 'likely behind it · ' : '') + link.when"></span>
                                         </button>
                                     </template>
@@ -1487,6 +1489,9 @@
                             <section class="ts-issue-section">
                                 <div class="ts-issue-section-head">
                                     <h3 class="ts-detail-section-title" style="margin:0">AI root cause</h3>
+                                    <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :aria-expanded="issueQuestion.id === selectedIssue.id"
+                                        @click="issueQuestion.id === selectedIssue.id ? issueQuestion = {} : loadQuestion()"
+                                        x-text="issueQuestion.id === selectedIssue.id ? 'Hide what is sent' : 'What is sent?'"></button>
                                     <button type="button" class="ts-ai-explain-btn" :disabled="issueAnalysisLoading"
                                         @click="analyseIssue()"
                                         x-text="issueAnalysisLoading ? 'Analysing…' : (selectedIssue.ai_analysis ? 'Regenerate' : '✨ Analyse')"></button>
@@ -1501,6 +1506,17 @@
                                     <div class="ts-issue-tile-sub">Sends the exception, stack, statements without their values and a few lines of source around the application frames to your configured LLM provider, with secrets and e-mail addresses masked.</div>
                                 </template>
                                 <div class="ts-issue-note" x-show="issueAnalysisNote" x-text="issueAnalysisNote"></div>
+                                <template x-if="issueQuestion.id === selectedIssue.id">
+                                    <div>
+                                        <div class="ts-issue-tile-sub" role="status" x-text="questionNote()"></div>
+                                        <template x-if="issueQuestion.text">
+                                            <div>
+                                                <pre class="ts-json" tabindex="0" style="white-space:pre-wrap;margin-top:.5rem" x-text="issueQuestion.instruction"></pre>
+                                                <pre class="ts-json" tabindex="0" style="white-space:pre-wrap;margin-top:.5rem" x-text="issueQuestion.text"></pre>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
                             </section>
 
                             <section class="ts-issue-section">

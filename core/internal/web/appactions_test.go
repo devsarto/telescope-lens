@@ -141,6 +141,7 @@ func TestWhatElseHasTheTrace(t *testing.T) {
 		t.Fatalf("%v", links)
 	}
 	wantAt(t, links[0], "bad", "batch_id")
+	wantAt(t, links[0], "POST /pay", "while")
 	wantAt(t, links[0], true, "is_behind") // it failed, which says more than the later one
 	wantAt(t, links[1], "good", "batch_id")
 	wantAt(t, links[1], false, "is_behind")
@@ -150,19 +151,6 @@ func TestWhatElseHasTheTrace(t *testing.T) {
 	wantAt(t, server, true, "related", "links", 0, "in_browser")
 	wantAt(t, server, "TypeError", "related", "links", 0, "title")
 	wantAt(t, server, false, "related", "links", 0, "is_behind")
-}
-
-func TestTheHintAboutSourceMaps(t *testing.T) {
-	for reason, want := range map[event.NoMap]string{event.NoMapThere: "run \"lensd maps\" after each build", event.MapHasNoPlace: "its source map says nothing about it", "": ""} {
-		s := loggedIn(t)
-		e := browserError()
-		e.Errors[0].Frames[0].NoMap = reason
-		s.put(e)
-		hint := fmt.Sprint(at(t, s.ask("GET", s.address("TypeError"), "", 200), "sample", "frames_hint"))
-		if !strings.Contains(hint, want) || want == "" && hint != "" {
-			t.Errorf("%q: %s", reason, hint)
-		}
-	}
 }
 
 func TestMergeAndSplitOnThePage(t *testing.T) {

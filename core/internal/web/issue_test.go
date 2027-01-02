@@ -2,8 +2,6 @@ package web
 
 import (
 	"fmt"
-	"html"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -60,180 +58,73 @@ func (s *site) address(class string) string {
 	return ""
 }
 
-var (
-	tags   = regexp.MustCompile(`<[^>]*>`)
-	spaces = regexp.MustCompile(`\s+`)
-)
-
-// words is the text of a page as somebody reads it.
-func words(page string) string {
-	return spaces.ReplaceAllString(html.UnescapeString(tags.ReplaceAllString(page, " ")), " ")
-}
-
-func (s *site) wantWords(path string, want ...string) {
-	s.t.Helper()
-	a := s.get(path)
-	page := words(a.text)
-	if a.StatusCode != 200 {
-		s.t.Errorf("%s: %d", path, a.StatusCode)
-	}
-	for _, text := range want {
-		if !strings.Contains(page, text) {
-			s.t.Errorf("%s: no %q in\n%s", path, text, page)
-		}
-	}
-}
-
 func TestIssueOfARequest(t *testing.T) {
 	s := loggedIn(t)
-	s.put(failedRequest())
-	s.put(browserError())
-	s.wantWords(s.address(`App\PaymentDeclined`),
-		"The card was declined", "1 time", "The only error that is kept",
-		"Gateway::charge app/Gateway.php:88", "2 calls outside your code", "Checkout::pay", "Caused by TimeoutError", "no answer", "fsockopen part of the language",
-		"Request GET /orders/{id}", "Path /orders/7", "Status 500", "Took 84 ms", "User 42", "Release 1.4.0", "Environment production", `"card": "[redacted]"`,
-		"3.1 ms query select * from orders where id = ? 0.42 ms", "log warning: stock is low", `70 ms error App\PaymentDeclined: The card was declined`, "GET https://api.example.com/rates 200",
-		"17 in 1.03 s", "select * from items where order_id = ? repeated 15 2 ms 30 ms", "select sleep(1) slow 1 1 s",
-		"In the browser TypeError total is undefined 2 s after")
-}
-
-func TestIssueOfABrowser(t *testing.T) {
-	s := loggedIn(t)
-	s.put(failedRequest())
-	s.put(browserError())
-	path := s.address("TypeError")
-	s.wantWords(path, "total is undefined", "Calls in the browser", "pay https://shop.example.com/app.js:1:900", "Path /checkout", "In a visitor's browser",
-		"-1.5 s click button#pay", `On the server App\PaymentDeclined The card was declined 2 s before`,
-		"On the server: GET /orders/{id}", "500 after 84 ms", "warning: stock is low", "select sleep(1)")
-	// The two issues lead to each other.
-	for _, class := range []string{"TypeError", `App\PaymentDeclined`} {
-		found := regexp.MustCompile(`<span class="what"><a href="([^"]*)"`).FindStringSubmatch(s.get(s.address(class)).text)
-		if found == nil {
-			t.Fatalf("%s has no link", class)
-		}
-		if a := s.get(html.UnescapeString(found[1])); a.StatusCode != 200 || strings.HasPrefix(found[1], s.address(class)+"?") {
-			t.Errorf("%s leads to %s: %d", class, found[1], a.StatusCode)
-		}
+	e := failedRequest()
+	e.App.Commit = strings.Repeat("ab", 20)
+	s.put(e)
+	one := s.ask("GET", s.address(`App\PaymentDeclined`), "", 200)
+	for _, want := range []struct {
+		value any
+		path  []any
+	}{
+		{"The card was declined", []any{"message"}}, {1, []any{"occurrences"}}, {"GET /orders/{id}", []any{"culprit"}}, {"1.4.0", []any{"last_release"}}, {e.App.Commit, []any{"sample", "commit"}}, {"production", []any{"environment"}},
+		{"app/Gateway.php", []any{"sample", "frames", 0, "file"}}, {88, []any{"sample", "frames", 0, "line"}}, {"Gateway@charge", []any{"sample", "frames", 0, "symbol"}},
+		{true, []any{"sample", "frames", 3, "in_app"}}, {false, []any{"sample", "frames", 1, "in_app"}}, {4, []any{"sample", "frames_total"}},
+		{"TimeoutError", []any{"sample", "chain", 0, "class"}}, {"no answer", []any{"sample", "chain", 0, "message"}},
+		{500, []any{"sample", "request", "status"}}, {"42", []any{"sample", "user_id"}},
+		{"select * from orders where id = ?", []any{"sample", "breadcrumbs", 0, "message"}}, {0.4, []any{"sample", "breadcrumbs", 0, "data", "ms"}},
+		{"warning: stock is low", []any{"sample", "breadcrumbs", 1, "message"}}, {"PaymentDeclined: The card was declined", []any{"sample", "breadcrumbs", 2, "message"}},
+	} {
+		wantAt(t, one, want.value, want.path...)
+	}
+	if crumbs := at(t, one, "sample", "breadcrumbs").([]any); len(crumbs) != 3 {
+		t.Errorf("what came after the error is among what led to it: %v", crumbs)
 	}
 }
 
-// The request went well: there is no error to link, but its timeline helps.
-func TestBrowserErrorAfterAGoodRequest(t *testing.T) {
-	s := loggedIn(t)
-	request := failedRequest()
-	request.Errors, request.Outcome, request.Status = nil, event.OK, 200
-	request.Timeline = request.Timeline[:2]
-	s.put(request)
-	s.put(browserError())
-	s.wantWords(s.address("TypeError"), "On the server GET /orders/{id} 200 after 84 ms", "On the server: GET /orders/{id}", "warning: stock is low")
-}
-
-func TestWhatIsMissingIsSaid(t *testing.T) {
+// The page of an issue comes whatever was deleted or never sent.
+func TestWhatIsMissingCostsNoPage(t *testing.T) {
 	s := loggedIn(t)
 	s.put(failedRequest())
 	if _, err := s.store.Exec("DELETE FROM events WHERE kind = 'request'"); err != nil {
 		t.Fatal(err)
 	}
-	s.wantWords(s.address(`App\PaymentDeclined`), "The request itself was deleted", "Request GET /orders/{id}", "deleted with the message", "Nothing else that is kept has the same trace")
+	one := s.ask("GET", s.address(`App\PaymentDeclined`), "", 200)
+	wantAt(t, one, false, "events", 0, "in_telescope")
+	wantAt(t, one, "app/Gateway.php", "sample", "frames", 0, "file")
+	wantAt(t, one, "Nothing else that is kept has the same trace.", "related", "note")
 
-	bare := event.Event{ID: "c", Kind: event.Failure, Time: time.Now().UnixMilli(), Errors: []event.Error{{Class: "Bare"}}}
-	s.put(bare)
-	s.wantWords(s.address("Bare"), "It has no message", "It came without its calls", "Outside a request", "came without a trace", "Nothing was recorded")
-
-	dropped := failedRequest()
-	dropped.ID, dropped.Errors[0].Class, dropped.DetailsDropped = "d", "Dropped", true
-	dropped.Timeline, dropped.Queries, dropped.Input = nil, nil, nil
-	s.put(dropped)
-	s.wantWords(s.address("Dropped"), "left out, because the message was too large", "It can have been too large")
+	s.put(event.Event{ID: "c", Kind: event.Failure, Time: time.Now().UnixMilli(), Errors: []event.Error{{Class: "Bare"}}})
+	bare := s.ask("GET", s.address("Bare"), "", 200)
+	wantAt(t, bare, 0, "sample", "frames_total")
+	wantAt(t, bare, "It came without a trace, so nothing else can be linked to it.", "related", "note")
 
 	if _, err := s.store.Exec("DELETE FROM events"); err != nil {
 		t.Fatal(err)
 	}
-	s.wantWords(s.address("Bare"), "No single error of this issue is kept")
-}
-
-func TestOlderAndNewer(t *testing.T) {
-	s := loggedIn(t)
-	for n := range 3 {
-		s.happen("Failure", fmt.Sprintf("try %d", n), time.Duration(10-n)*time.Minute)
-	}
-	path := s.address("Failure")
-	beside := func(rel string) string {
-		found := regexp.MustCompile(`href="([^"]*)" rel="` + rel + `"`).FindStringSubmatch(s.get(path).text)
-		if found == nil {
-			return ""
-		}
-		return html.UnescapeString(found[1])
-	}
-	for _, text := range []string{"try 2", "try 1", "try 0"} {
-		s.wantWords(path, text)
-		if older := beside("next"); older != "" {
-			path = older
-		} else if text != "try 0" {
-			t.Fatalf("nothing older than %q", text)
-		}
-	}
-	if newer := beside("prev"); newer == "" {
-		t.Error("nothing newer than the oldest")
-	} else {
-		s.wantWords(newer, "try 1", "Number 2 of the 3 errors")
-	}
-	for _, bad := range []string{"/issues/0", "/issues/x", "/issues/99999999999999999999", s.address("Failure") + "?error=9999", s.address("Failure") + "?error=x"} {
-		if a := s.get(bad); a.StatusCode != 404 {
-			t.Errorf("%s: %d", bad, a.StatusCode)
-		}
+	gone := s.ask("GET", s.address("Bare"), "", 200)
+	wantAt(t, gone, nil, "sample")
+	wantAt(t, gone, 1, "occurrences")
+	for _, bad := range []string{"0", "x", "-1", "99999999999999999999"} {
+		s.ask("GET", "/issues/"+bad, "", 404)
 	}
 }
 
-func TestResolveAndOpenAgain(t *testing.T) {
+// It should not be possible, but one bad row must not cost the page.
+func TestAnOccurrenceWithoutErrors(t *testing.T) {
 	s := loggedIn(t)
-	s.happen("Failure", "", time.Minute)
-	path := s.address("Failure")
-	press := func(what string) {
-		t.Helper()
-		if a := s.send("POST", path+what, url.Values{}); a.StatusCode != 303 || a.Header.Get("Location") != path {
-			t.Errorf("%s: %d to %q", what, a.StatusCode, a.Header.Get("Location"))
-		}
+	s.put(failedRequest())
+	s.put(browserError())
+	if _, err := s.store.Exec("UPDATE events SET data = json_remove(data, '$.errors') WHERE kind = 'occurrence'"); err != nil {
+		t.Fatal(err)
 	}
-	press("/resolve")
-	s.wantWords(path, "Status Resolved", "Open again")
-	press("/reopen")
-	s.wantWords(path, "Status Open", "Resolve")
-	if a := s.send("POST", "/issues/999/resolve", url.Values{}); a.StatusCode != 404 {
-		t.Errorf("another issue: %d", a.StatusCode)
-	}
-	if a := s.get(path + "/resolve"); a.StatusCode != 404 {
-		t.Errorf("a link can resolve: %d", a.StatusCode)
-	}
-	s.cookie = nil
-	s.wantOut(s.send("POST", path+"/resolve", url.Values{}))
-	s.login()
-	s.wantWords(path, "Status Open")
-}
-
-func TestHostileIssue(t *testing.T) {
-	s := loggedIn(t)
-	hostile := "</pre></details><script>alert(1)</script>\"'\x00\u202e{{.}}"
-	e := failedRequest()
-	e.Name, e.Path, e.User, e.App.Release, e.App.Environment, e.App.SDK.Name = hostile, hostile, hostile, hostile, hostile, hostile
-	e.Input = []byte(`{"</pre><script>alert(1)</script>":"\u202e"}`)
-	e.Errors[0] = event.Error{Class: hostile, Message: hostile, Frames: []event.Frame{{File: hostile, Function: hostile, InApp: true}}}
-	e.Queries[0].SQL = hostile
-	e.Timeline[1] = event.Step{Type: event.StepType(hostile), Text: hostile}
-	s.put(e)
-	b := browserError()
-	b.Errors[0].Message = hostile
-	s.put(b)
-	for _, class := range []string{hostile, "TypeError"} {
-		page := s.get(s.address(class)).text
-		if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Count(page, "<details") != strings.Count(page, "</details>") || strings.Count(page, "<pre") != strings.Count(page, "</pre>") {
-			t.Errorf("not escaped:\n%s", page)
-		}
-	}
+	wantAt(t, s.ask("GET", s.address(`App\PaymentDeclined`), "", 200), 0, "sample", "frames_total")
+	wantAt(t, s.ask("GET", s.address("TypeError"), "", 200), "(no name)", "related", "links", 0, "title")
 }
 
 // The examples of the message format are all that an SDK may send.
-func TestEveryExampleHasAPage(t *testing.T) {
+func TestEveryExampleHasItsPages(t *testing.T) {
 	s := loggedIn(t)
 	paths, err := filepath.Glob("../../../protocol/valid/*.json")
 	if err != nil || len(paths) == 0 {
@@ -249,68 +140,77 @@ func TestEveryExampleHasAPage(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.put(e)
+		if typesOfKinds[e.Kind] != "" {
+			wantAt(t, s.ask("GET", "/entries/"+e.ID, "", 200), typesOfKinds[e.Kind], "entry", "type")
+			s.ask("GET", "/sequence?batch_id="+e.ID, "", 200)
+		}
 	}
 	list, err := s.issues.List(t.Context(), issue.Open, issue.Position{}, 100)
 	if err != nil || len(list) < 3 {
 		t.Fatalf("%d issues %v", len(list), err)
 	}
 	for _, one := range list {
-		s.wantWords(fmt.Sprintf("/issues/%d", one.ID), "Calls", "What happened")
+		s.ask("GET", fmt.Sprintf("/issues/%d", one.ID), "", 200)
 	}
 }
 
-func TestLongListsAreFolded(t *testing.T) {
+// What an application sends comes as it is, in an answer that no browser takes for a page.
+func TestHostileText(t *testing.T) {
 	s := loggedIn(t)
+	hostile := "</pre></details><script>alert(1)</script>\"'\x00\u202e{{.}}"
 	e := failedRequest()
-	e.Errors[0].Frames, e.Queries, e.Timeline = nil, nil, nil
-	for n := range 100 {
-		e.Errors[0].Frames = append(e.Errors[0].Frames, event.Frame{File: fmt.Sprint("f", n), InApp: true})
-		e.Queries = append(e.Queries, event.Query{SQL: strings.Repeat("é", 200), N: 1})
-		e.Timeline = append(e.Timeline, event.Step{Type: event.StepQuery, At: float64(n), Ref: ref(n)})
-	}
-	e.Timeline = append(e.Timeline, event.Step{Type: event.StepError, At: 100, Ref: ref(0)})
-	for n := range 30 {
-		e.Timeline = append(e.Timeline, event.Step{Type: "log", At: float64(101 + n), Text: "after"})
-	}
+	e.ID = fmt.Sprintf("%032x", 5)
+	e.Name, e.Path, e.User, e.App.Release, e.App.Environment, e.App.SDK.Name = hostile, hostile, hostile, hostile, hostile, hostile
+	e.Input = []byte(`{"</pre><script>alert(1)</script>":"\u202e"}`)
+	e.Errors[0] = event.Error{Class: hostile, Message: hostile, Frames: []event.Frame{{File: hostile, Function: hostile, InApp: true}}}
+	e.Queries[0].SQL = hostile
+	e.Timeline[1] = event.Step{Type: event.StepType(hostile), Text: hostile}
 	s.put(e)
-	s.wantWords(s.address(`App\PaymentDeclined`), "Show 70 more", "Show 60 earlier", "Show 21 later", "Show 85 more")
-}
-
-// A page that stays open has one trace for all it does: the request just before the error is the one that matters.
-func TestTheNearestRequestIsShown(t *testing.T) {
-	s := loggedIn(t)
-	b := browserError()
-	for n := range 40 {
-		e := failedRequest()
-		e.ID, e.Name, e.Time = fmt.Sprint(n), fmt.Sprintf("GET /page%d", n), b.Time+int64(n-30)*1000-500
-		s.put(e)
-	}
-	s.put(b)
-	s.wantWords(s.address("TypeError"), "On the server: GET /page30")
-	if page := s.get(s.address("TypeError")).text; strings.Count(page, `class="where"`) != linkedAtMost {
-		t.Errorf("%d links", strings.Count(page, `class="where"`))
+	wantAt(t, s.ask("GET", s.address(hostile), "", 200), hostile, "message")
+	wantAt(t, s.ask("GET", "/entries?type=request", "", 200), hostile, "entries", 0, "content", "uri")
+	for _, path := range []string{s.address(hostile), "/issues", "/entries", "/entries/" + e.ID, "/overview", "/queries", "/performance", "/releases", "/sequence?batch_id=" + e.ID} {
+		a := s.get(apiPath + path)
+		if a.StatusCode != 200 || !strings.HasPrefix(a.Header.Get("Content-Type"), "application/json") || a.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: %d as %q", path, a.StatusCode, a.Header.Get("Content-Type"))
+		}
 	}
 }
 
-func TestAStatementInALoopIsOneStep(t *testing.T) {
-	queries := []event.Query{{SQL: "a", N: 7, Ms: 7}, {SQL: "b", N: 2, Ms: 2}}
-	var steps []event.Step
-	for _, which := range []int{0, 1, 0, 0, 0, 0, 0, 0, 1} {
-		steps = append(steps, event.Step{Type: event.StepQuery, Ms: 1, Ref: ref(which)})
+// The page's own markup comes from two places, and both take the markup out of what they get. Alpine would run what it
+// finds in an attribute, whatever the Content-Security-Policy says.
+func TestThePageInsertsNoMarkupOfOthers(t *testing.T) {
+	page, err := appFiles.ReadFile("app/page.html")
+	if err != nil {
+		t.Fatal(err)
 	}
-	var got string
-	for _, s := range newActivity("", nil, queries, steps, false, event.Error{}).Steps {
-		got += fmt.Sprintf("%s %d %s %v, ", s.Text, s.Times, s.Took, s.InLoop)
+	for _, found := range regexp.MustCompile(`x-html="([^"]*)"`).FindAllSubmatch(page, -1) {
+		if text := string(found[1]); text != "row.main" && !strings.HasPrefix(text, "renderMarkdown(") {
+			t.Errorf("x-html has %s", text)
+		}
 	}
-	if want := "a 1 1 ms false, b 1 1 ms false, a 6 6 ms true, b 1 1 ms false, "; got != want {
-		t.Errorf("got %s", got)
+	script, err := appFiles.ReadFile("app/page.js")
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestTook(t *testing.T) {
-	for ms, want := range map[float64]string{0: "0 ms", 0.426: "0.43 ms", 84.21: "84 ms", 1030: "1.03 s", 59_990: "59.99 s", 3_723_000: "1h2m3s"} {
-		if got := took(ms); got != want {
-			t.Errorf("%v: %s, want %s", ms, got, want)
+	rows := regexp.MustCompile("main: `([^`]*)`").FindAllSubmatch(script, -1)
+	if len(rows) == 0 {
+		t.Error("no row.main: this test looks in the wrong place")
+	}
+	for _, row := range rows {
+		if strings.Count(string(row[1]), "${") != strings.Count(string(row[1]), "${this.escapeHtml(") {
+			t.Errorf("not escaped: %s", row[1])
+		}
+	}
+	for _, function := range []string{"renderMarkdown(src)", "inlineMd(s)"} {
+		_, body, _ := strings.Cut(string(script), "        "+function+" {")
+		body, _, _ = strings.Cut(body, "\n        },")
+		if !strings.Contains(body, "replace(/</g, '&lt;')") {
+			t.Errorf("%s does not escape", function)
+		}
+		for _, put := range regexp.MustCompile(`\$\{([^}]*)\}`).FindAllStringSubmatch(body, -1) {
+			if !strings.HasPrefix(put[1], "esc(") && !strings.HasPrefix(put[1], "this.inlineMd(") && put[1] != "lvl + 3" {
+				t.Errorf("%s puts in %s", function, put[1])
+			}
 		}
 	}
 }
@@ -325,23 +225,28 @@ func request(id, name string, from time.Duration, outcome event.Outcome) event.E
 	return e
 }
 
+// A page that stays open has one trace for all it does: the request just before the error is the one that matters.
 func TestTheRequestBehindABrowserError(t *testing.T) {
 	another := browserError()
 	another.ID, another.Time, another.Errors[0].Class = "b2", another.Time-500, "RangeError"
-	var later []event.Event // nearer than any before it
+	var later, many []event.Event // later ones are nearer than any before it
 	for n := range linkedAtMost + 1 {
 		later = append(later, request(fmt.Sprint("later", n), "GET /later", time.Duration(n+1)*time.Millisecond, event.Failed))
+	}
+	for n := range 40 {
+		many = append(many, request(fmt.Sprint("many", n), "GET /page", time.Duration(n-30)*time.Second-500*time.Millisecond, event.Failed))
 	}
 	for name, test := range map[string]struct {
 		others []event.Event
 		want   string // empty: no request at all
 	}{
-		"a good one is nearer than one that failed long ago": {[]event.Event{request("a", "GET /old", -8*time.Hour, event.Failed), request("b", "POST /pay", -2*time.Second, event.OK)}, "POST /pay The request with the same trace, started 2 s before: 200 after"},
-		"one that failed shortly before":                     {[]event.Event{request("a", "GET /failed", -50*time.Second, event.Failed), request("b", "GET /good", -time.Second, event.OK)}, "GET /failed The request with the same trace, started 50 s before: 500 after"},
-		"one that failed over a minute before":               {[]event.Event{request("a", "GET /failed", -61*time.Second, event.Failed), request("b", "GET /good", -time.Second, event.OK)}, "GET /good The request with the same trace, started 1 s before"},
-		"only an old one":                                    {[]event.Event{request("a", "GET /old", -8*time.Hour, event.OK)}, "GET /old The request with the same trace, started 8h0m0s before"},
-		"later ones, however many and near":                  {append(later, request("a", "GET /before", -5*time.Second, event.OK)), "GET /before The request with the same trace, started 5 s before"},
+		"a good one is nearer than one that failed long ago": {[]event.Event{request("a", "GET /old", -8*time.Hour, event.Failed), request("b", "POST /pay", -2*time.Second, event.OK)}, "b"},
+		"one that failed shortly before":                     {[]event.Event{request("a", "GET /failed", -50*time.Second, event.Failed), request("b", "GET /good", -time.Second, event.OK)}, "a"},
+		"one that failed over a minute before":               {[]event.Event{request("a", "GET /failed", -61*time.Second, event.Failed), request("b", "GET /good", -time.Second, event.OK)}, "b"},
+		"only an old one":                                    {[]event.Event{request("a", "GET /old", -8*time.Hour, event.OK)}, "a"},
+		"later ones, however many and near":                  {append(later, request("a", "GET /before", -5*time.Second, event.OK)), "a"},
 		"only later ones":                                    {later, ""},
+		"many, before and after":                             {many, "many30"},
 		"another error in the browser":                       {[]event.Event{another}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -350,47 +255,39 @@ func TestTheRequestBehindABrowserError(t *testing.T) {
 				s.put(e)
 			}
 			s.put(browserError())
-			path := s.address("TypeError")
-			if test.want != "" {
-				s.wantWords(path, "On the server: "+test.want)
-			} else if page := words(s.get(path).text); strings.Contains(page, "On the server: ") {
-				t.Errorf("a request:\n%s", page)
+			links := at(t, s.ask("GET", s.address("TypeError"), "", 200), "related", "links").([]any)
+			if len(links) > 2*linkedAtMost+2 {
+				t.Errorf("%d links", len(links))
+			}
+			got := ""
+			for _, l := range links {
+				if at(t, l, "is_behind") == true {
+					got += fmt.Sprint(at(t, l, "batch_id"))
+				}
+			}
+			if got != test.want {
+				t.Errorf("%q is behind it, want %q, of %v", got, test.want, links)
 			}
 		})
 	}
 }
 
-func TestACutListIsSaid(t *testing.T) {
-	s := loggedIn(t)
-	const steps, queries = "so steps can be missing here", "the application can have run more, and these numbers are only of what is here"
-	e := failedRequest()
-	s.put(e)
-	path := s.address(`App\PaymentDeclined`)
-	if page := words(s.get(path).text); strings.Contains(page, steps) || strings.Contains(page, queries) {
-		t.Errorf("a whole message is called cut:\n%s", page)
-	}
-	e.ID, e.DetailsDropped, e.Time = "cut", true, e.Time+1
-	s.put(e)
-	s.wantWords(path, steps, queries)
-	e.ID, e.Time, e.Timeline, e.Queries = "nothing left", e.Time+1, nil, nil
-	s.put(e)
-	s.wantWords(path, "This was left out", "Queries None is stored")
-}
-
 func TestLinksThatAreLeftOutAreCounted(t *testing.T) {
 	s := loggedIn(t)
+	note := func() string { return fmt.Sprint(at(t, s.ask("GET", s.address("Error0"), "", 200), "related", "note")) }
 	for n := range linkedAtMost + 4 {
 		e := failedRequest()
-		e.ID, e.Time = fmt.Sprint(n), e.Time+int64(n)
+		e.ID, e.Time = fmt.Sprint(n), e.Time-int64(n)
 		e.Errors[0].Class = fmt.Sprint("Error", n)
+		e.Queries, e.Timeline = nil, nil
 		s.put(e)
-		if n == linkedAtMost-2 {
-			if page := words(s.get(s.address("Error0")).text); strings.Contains(page, "not shown") || strings.Contains(page, "looked at") {
-				t.Errorf("nothing is left out yet:\n%s", page)
-			}
+		if n == linkedAtMost-2 && note() != "" {
+			t.Errorf("nothing is left out yet: %s", note())
 		}
 	}
-	s.wantWords(s.address("Error0"), "Errors of this trace that are not shown: 3.", "only the 10 nearest in time are looked at")
+	if got := note(); got != "Errors of this trace that are not shown: 3. Of its requests and jobs, only the 10 nearest in time are looked at." {
+		t.Errorf("got %s", got)
+	}
 }
 
 func TestIsBrowserSDK(t *testing.T) {
@@ -404,15 +301,10 @@ func TestIsBrowserSDK(t *testing.T) {
 			t.Errorf("%q: %v", name, got)
 		}
 	}
-	s := loggedIn(t)
-	e := browserError()
-	e.App.SDK.Name, e.Errors[0].Frames = "sentry.javascript.react", nil
-	s.put(e)
-	s.wantWords(s.address("TypeError"), "Calls in the browser It came without its calls", "In a visitor's browser")
 }
 
-// Two functions threw the same class with the same message: each issue marks its own.
-func TestTheRightErrorIsMarked(t *testing.T) {
+// Two functions threw the same class with the same message: what led to each ends at its own.
+func TestWhatLedToTheRightError(t *testing.T) {
 	s := loggedIn(t)
 	e := failedRequest()
 	e.Errors = []event.Error{
@@ -425,40 +317,12 @@ func TestTheRightErrorIsMarked(t *testing.T) {
 	if err != nil || len(list) != 2 {
 		t.Fatalf("%d issues %v", len(list), err)
 	}
-	marked := regexp.MustCompile(`aria-current="true">\s*<span class="at">([^<]*)<`)
 	for _, one := range list {
-		want := map[string]string{"app/A.php:1": "1 ms", "app/B.php:2": "2 ms"}[one.Place]
-		if got := marked.FindAllStringSubmatch(s.get(fmt.Sprintf("/issues/%d", one.ID)).text, -1); len(got) != 1 || got[0][1] != want {
-			t.Errorf("%s: marked %q, want the one at %s", one.Place, got, want)
+		want := map[string]int{"app/A.php:1": 1, "app/B.php:2": 2}[one.Place]
+		if crumbs := at(t, s.ask("GET", fmt.Sprintf("/issues/%d", one.ID), "", 200), "sample", "breadcrumbs").([]any); len(crumbs) != want {
+			t.Errorf("%s: %d steps, want %d", one.Place, len(crumbs), want)
 		}
 	}
-}
-
-func TestQueriesOfAnActivity(t *testing.T) {
-	queries := []event.Query{{SQL: "quick", N: 1, Ms: 1}, {SQL: "slow", N: 1, Ms: slowFrom}, {SQL: "often", N: repeatedFrom, Ms: slowFrom * repeatedFrom * 0.99}, {SQL: "nearly", N: repeatedFrom - 1, Ms: 2}}
-	var steps []event.Step
-	for n := range queries {
-		steps = append(steps, event.Step{Type: event.StepQuery, Ref: ref(n)})
-	}
-	a := newActivity("q-", nil, queries, steps, false, event.Error{})
-	var got []string
-	ids := map[string]string{}
-	for _, q := range a.Queries {
-		got = append(got, fmt.Sprintf("%s slow=%v repeated=%v", q.SQL, q.Slow, q.Repeated))
-		ids["#"+q.ID] = q.SQL
-	}
-	want := "often slow=false repeated=true, slow slow=true repeated=false, nearly slow=false repeated=false, quick slow=false repeated=false"
-	if strings.Join(got, ", ") != want {
-		t.Errorf("got  %s\nwant %s", strings.Join(got, ", "), want)
-	}
-	for _, s := range a.Steps {
-		if ids[s.Query] != s.Text {
-			t.Errorf("the step %q leads to %q", s.Text, ids[s.Query])
-		}
-	}
-	s := loggedIn(t)
-	s.put(failedRequest())
-	s.wantTexts(s.address(`App\PaymentDeclined`), `<a href="#query-0"><bdi>select * from orders`, `<tr id="query-0">`)
 }
 
 // An error that happened before its issue was resolved, and arrives after that, does not open it again.
@@ -466,22 +330,11 @@ func TestResolvedNow(t *testing.T) {
 	s := loggedIn(t)
 	s.happen("Failure", "", 2*time.Minute)
 	path := s.address("Failure")
-	s.send("POST", path+"/resolve", url.Values{})
+	s.ask("POST", path+"/status", `{"status":"resolved"}`, 200)
 	s.happen("Failure", "", time.Minute)
-	s.wantWords(path, "Status Resolved", "2 times")
-}
-
-// It should not be possible, but one bad row must not cost the page.
-func TestAnOccurrenceWithoutErrors(t *testing.T) {
-	s := loggedIn(t)
-	s.put(failedRequest())
-	s.put(browserError())
-	request, browser := s.address(`App\PaymentDeclined`), s.address("TypeError")
-	if _, err := s.store.Exec("UPDATE events SET data = json_remove(data, '$.errors') WHERE kind = 'occurrence'"); err != nil {
-		t.Fatal(err)
-	}
-	s.wantWords(request, "It came without its calls", "(no name)")
-	s.wantWords(browser, "It came without its calls", "(no name)", "On the server: GET /orders/{id}")
+	one := s.ask("GET", path, "", 200)
+	wantAt(t, one, "resolved", "status")
+	wantAt(t, one, 2, "occurrences")
 }
 
 // With a source map the page shows the lines around the place, and nothing is said about maps.
@@ -489,13 +342,13 @@ func TestPlaceFromASourceMap(t *testing.T) {
 	s := loggedIn(t)
 	e := browserError()
 	e.Errors[0].Frames = []event.Frame{{File: "node_modules/table/index.js", Line: 3, Column: 1, Function: "sort"},
-		{File: "resources/js/checkout.ts", Line: 9, Column: 12, Function: "pay", InApp: true, CodeFrom: 8, Code: "\tpay(order) {\n\t\treturn \"</pre><script>\" + order.total;\n\t}"}}
+		{File: "resources/js/checkout.ts", Line: 9, Column: 12, Function: "pay", InApp: true, CodeFrom: 8, Code: "\tpay(order) {\n\t\treturn order.total;\n\t}"}}
 	s.put(e)
-	s.wantWords(s.address("TypeError"), "1 call outside your code", `pay resources/js/checkout.ts:9:12 8 pay(order) { 9 return "</pre><script>" + order.total; 10 }`)
-	page := s.get(s.address("TypeError")).text
-	if strings.Contains(page, "<script>") || !strings.Contains(page, `<span class="this"><span class="number">9</span>`) || strings.Contains(page, "source map") {
-		t.Errorf("the page:\n%s", page)
-	}
+	one := s.ask("GET", s.address("TypeError"), "", 200)
+	wantAt(t, one, "resources/js/checkout.ts", "sample", "frames", 1, "file")
+	wantAt(t, one, "pay", "sample", "frames", 1, "symbol")
+	wantAt(t, one, "\t\treturn order.total;", "sample", "line_preview", "9")
+	wantAt(t, one, "", "sample", "frames_hint")
 }
 
 func TestWhyAPlaceIsNotFromASourceMap(t *testing.T) {
@@ -511,9 +364,17 @@ func TestWhyAPlaceIsNotFromASourceMap(t *testing.T) {
 		e := browserError()
 		e.Errors[0].Frames[0].NoMap = reason
 		s.put(e)
-		s.wantWords(s.address("TypeError"), "pay https://shop.example.com/app.js:1:900", want)
-		if page := s.get(s.address("TypeError")).text; strings.Contains(page, "This is the place in the script") != (reason != "") {
-			t.Errorf("%q: the page:\n%s", reason, page)
+		hint := fmt.Sprint(at(t, s.ask("GET", s.address("TypeError"), "", 200), "sample", "frames_hint"))
+		if !strings.Contains(hint, want) || strings.Contains(hint, "This is the place in the script") != (reason != "") {
+			t.Errorf("%q: %s", reason, hint)
+		}
+	}
+}
+
+func TestTook(t *testing.T) {
+	for ms, want := range map[float64]string{0: "0 ms", 0.426: "0.43 ms", 84.21: "84 ms", 1030: "1.03 s", 59_990: "59.99 s", 3_723_000: "1h2m3s"} {
+		if got := took(ms); got != want {
+			t.Errorf("%v: %s, want %s", ms, got, want)
 		}
 	}
 }

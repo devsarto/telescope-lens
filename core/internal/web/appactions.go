@@ -23,6 +23,7 @@ import (
 func (w *Web) addActions(routes *http.ServeMux) {
 	const one = apiPath + "/issues/{id}"
 	routes.HandleFunc("GET "+one+"/analyse", w.answer(w.answerAnalysis))
+	routes.HandleFunc("GET "+one+"/analyse/question", w.answer(w.answerQuestion))
 	routes.HandleFunc("POST "+one+"/analyse", w.answer(w.analyseIssue))
 	routes.HandleFunc("GET "+apiPath+"/batches/{id}/ai-explain", w.answer(w.answerRunAnalysis))
 	routes.HandleFunc("POST "+apiPath+"/batches/{id}/ai-explain", w.answer(w.analyseRun))
@@ -80,25 +81,52 @@ func (w *Web) answerAnalysis(r *http.Request, _ visitor) (any, error) {
 	return newAnalysis(x), err
 }
 
-func (w *Web) analyseIssue(r *http.Request, who visitor) (any, error) {
-	shown, err := w.showIssue(r)
+// questionAnswer is what the button sends, word for word. It is empty when there is nothing to ask.
+type questionAnswer struct {
+	To          string `json:"to"`
+	Model       string `json:"model"`
+	Instruction string `json:"instruction"`
+	Text        string `json:"text"`
+	Sign        string `json:"sign"`
+}
+
+func (w *Web) answerQuestion(r *http.Request, _ visitor) (any, error) {
+	id, err := issueID(r)
 	if err != nil {
 		return nil, err
 	}
-	p := shown.Data.(issuePage)
-	if p.Explain.Settings.Problem != "" {
-		return analysisAnswer{Reason: orNil(p.Explain.Settings.Problem)}, nil
+	a, err := w.askingOf(r.Context(), id)
+	if err != nil || a.Question.Text == "" {
+		return questionAnswer{}, err
 	}
-	if p.Explain.Question.Text != "" { // or a new answer would say the same
-		wanted := explain.Wanted{Issue: p.Issue.ID, Who: who.User, Question: p.Explain.Question, Sign: p.Explain.Sign, LastSeen: p.Issue.LastSeen}
-		if p.Error != nil {
-			wanted.Error = p.Error.Time
-		}
-		if err := w.settings.Explainer.Ask(r.Context(), wanted); err != nil {
+	return questionAnswer{To: a.Settings.To, Model: a.Settings.Model, Instruction: a.Question.Instruction, Text: a.Question.Text, Sign: a.Sign}, nil
+}
+
+// analyseIssue sends nothing when it is not what somebody has looked at, which the sign tells.
+func (w *Web) analyseIssue(r *http.Request, who visitor) (any, error) {
+	var sent struct {
+		Sign string `json:"sign"` // empty: nobody has looked
+	}
+	if err := bodyOf(r, &sent); err != nil {
+		return nil, err
+	}
+	id, err := issueID(r)
+	if err != nil {
+		return nil, err
+	}
+	a, err := w.askingOf(r.Context(), id)
+	switch {
+	case err != nil:
+		return nil, err
+	case !a.Settings.IsSet:
+		return unavailable(explain.ErrOff)
+	case a.Settings.Problem != "":
+		return analysisAnswer{Reason: orNil(a.Settings.Problem)}, nil
+	case a.Question.Text != "": // or a new answer would say the same
+		if err := w.settings.Explainer.Ask(r.Context(), explain.Wanted{Issue: id, Who: who.User, Question: a.Question,
+			Sign: cmp.Or(sent.Sign, a.Sign), LastSeen: a.Issue.LastSeen, Error: a.Error}); err != nil {
 			return unavailable(err)
 		}
-	} else if !p.Explain.Settings.IsSet {
-		return unavailable(explain.ErrOff)
 	}
 	return w.answerAnalysis(r, who)
 }
@@ -222,7 +250,7 @@ func noteOn(t issueTask) string {
 	return ""
 }
 
-// makeTicket waits for the service, as makeTask does. When nobody knows whether the service has made one, a person decides.
+// makeTicket waits for the service, and no writing waits for it. When nobody knows whether the service has made one, a person decides.
 func (w *Web) makeTicket(r *http.Request, who visitor) (any, error) {
 	var sent struct {
 		Target string `json:"target"`
@@ -242,15 +270,17 @@ func (w *Web) makeTicket(r *http.Request, who visitor) (any, error) {
 	if wait := take(w.tasks, w.allTasks, sessionOf(r)); wait > 0 {
 		return nil, wrong(fmt.Sprintf("That were many tasks in a short time. Try again in %d s.", int(wait/time.Second)+1))
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), w.testTimeout)
+	waits, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), w.testTimeout)
 	defer cancel()
-	err = w.setUp.MakeTask(ctx, sent.Target, task, sent.Again)
+	err = w.setUp.MakeTask(waits, sent.Target, task, sent.Again)
 	if errors.Is(err, alert.ErrNoConnection) {
 		return nil, wrong("This connection is not there any more.")
 	}
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := limited(r) // the service can have used up all of the other time
+	defer cancel()
 	tasks, err := w.setUp.Tasks(ctx, id)
 	if err != nil {
 		return nil, err

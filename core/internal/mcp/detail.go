@@ -120,7 +120,11 @@ func (q questions) getRun(ctx context.Context, a *answer, args runArgs) error {
 		a.say("Fact %s: %s", f.Name, f.Value)
 	}
 	for _, one := range d.Errors {
-		if first := one.In.Errors[0]; one.IssueID == 0 {
+		first := event.Error{}
+		if len(one.In.Errors) > 0 {
+			first = one.In.Errors[0]
+		}
+		if one.IssueID == 0 {
 			a.say("Error %s has no issue.", first.Class)
 		} else {
 			a.say("Error %s is of issue #%d.", first.Class, one.IssueID)

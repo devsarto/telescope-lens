@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -105,19 +105,17 @@ func TestATaskInJira(t *testing.T) {
 	if page := read(t, answer, err); !strings.Contains(page, "no task was created") {
 		t.Errorf("the check:\n%s", page)
 	}
-	answer, err = browser.Get(address + "/issues")
-	issue := regexp.MustCompile(`/issues/\d+`).FindString(read(t, answer, err))
-	press := func(form url.Values, want string) {
+	press := func(again bool, want string) {
 		t.Helper()
-		answer, err := browser.PostForm(address+issue+"/tasks/"+id, form)
+		answer, err := browser.Post(address+"/api/issues/1/ticket", "application/json", strings.NewReader(fmt.Sprintf(`{"target":%q,"again":%v}`, id, again)))
 		if page := read(t, answer, err); !strings.Contains(page, want) || strings.Contains(page, "secret-path") {
 			t.Errorf("%q is not on the page, or a secret is:\n%s", want, page)
 		}
 	}
-	press(nil, "It is not known whether a task was created")
-	press(nil, "It is not known whether a task was created")
-	press(url.Values{"again": {"yes"}}, site+"/browse/SHOP-1")
-	if got := tasks(); len(got) != 1 || !strings.Contains(got[0], "https://lens.test/?view=issues&issue="+strings.TrimPrefix(issue, "/issues/")) || !strings.Contains(got[0], "First") {
+	press(false, "Nobody knows whether")
+	press(false, "Nobody knows whether")
+	press(true, site+"/browse/SHOP-1")
+	if got := tasks(); len(got) != 1 || !strings.Contains(got[0], "https://lens.test/?view=issues&issue=1") || !strings.Contains(got[0], "First") {
 		t.Errorf("got %q", got)
 	}
 	l.waitForPage(t, "alerts_waiting", 0.0)
@@ -125,8 +123,8 @@ func TestATaskInJira(t *testing.T) {
 	l.stop(t)
 
 	l, address, browser = begin()
-	answer, err = browser.Get(address + issue)
-	if page := read(t, answer, err); !strings.Contains(page, site+"/browse/SHOP-1") || strings.Contains(page, "Create a task") {
+	answer, err = browser.Get(address + "/api/issues/1")
+	if page := read(t, answer, err); !strings.Contains(page, site+"/browse/SHOP-1") || !strings.Contains(page, `"trackers":[]`) {
 		t.Errorf("after a restart:\n%s", page)
 	}
 	l.stop(t)

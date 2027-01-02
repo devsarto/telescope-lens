@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,8 +15,6 @@ import (
 	"lensd/internal/explain"
 	"lensd/internal/intake/sentry"
 )
-
-var signField = regexp.MustCompile(`name="(sign|error)" value="([^"]+)"`)
 
 // A person sets up a model on the server with the command, presses the button on the page of an issue, and reads the
 // answer. lensd is stopped while the next one is asked, and the page says that it is lost.
@@ -80,22 +77,19 @@ func TestExplainFromTheCommandToThePage(t *testing.T) {
 	post("/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
 	press := func(issue string) {
 		t.Helper()
-		form := url.Values{}
-		for _, field := range signField.FindAllStringSubmatch(get(issue), -1) {
-			form.Set(field[1], field[2])
-		}
-		post(issue+"/explain", form)
+		answer, err := browser.Post(address+issue+"/analyse", "application/json", strings.NewReader("{}"))
+		read(t, answer, err)
 	}
 	p.putError(t, newID(0, 0), "First")
-	waitFor(t, func() bool { return strings.Contains(get("/issues/1"), "<button>Explain</button>") })
-	press("/issues/1")
-	waitFor(t, func() bool { return strings.Contains(get("/issues/1"), "An &lt;b&gt;answer&lt;/b&gt;.</blockquote>") })
+	waitFor(t, func() bool { return strings.Contains(get("/api/issues/1/analyse/question"), `"model":"model-1"`) })
+	press("/api/issues/1")
+	waitFor(t, func() bool { return strings.Contains(get("/api/issues/1"), `"ai_analysis":"An <b>answer</b>."`) })
 
 	p.putError(t, newID(0, 1), "Slow")
-	waitFor(t, func() bool { return strings.Contains(get("/issues/2"), "<button>Explain</button>") })
-	press("/issues/2")
+	waitFor(t, func() bool { return strings.Contains(get("/api/issues/2/analyse/question"), `"model":"model-1"`) })
+	press("/api/issues/2")
 	<-begun
-	if !strings.Contains(get("/issues/2"), "This page does not wait") {
+	if !strings.Contains(get("/api/issues/2/analyse"), `"waiting":true`) {
 		t.Error("the page does not say that it was asked")
 	}
 	before := asked.Load()
@@ -106,10 +100,10 @@ func TestExplainFromTheCommandToThePage(t *testing.T) {
 
 	l, address, browser = startWithDashboard(t, p)
 	post("/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
-	if page := get("/issues/2"); !strings.Contains(page, "Lens was stopped before the answer came.") || !strings.Contains(page, "<button>Explain</button>") {
+	if page := get("/api/issues/2/analyse"); !strings.Contains(page, "Lens was stopped before the answer came") || !strings.Contains(get("/api/issues/2/analyse/question"), `"model":"model-1"`) {
 		t.Errorf("after the restart:\n%s", page)
 	}
-	if page := get("/issues/1"); !strings.Contains(page, "answer&lt;/b&gt;.</blockquote>") || asked.Load() != before {
+	if page := get("/api/issues/1"); !strings.Contains(page, `"ai_analysis":"An <b>answer</b>."`) || asked.Load() != before {
 		t.Errorf("asked %d times, not %d:\n%s", asked.Load(), before, page)
 	}
 	ai(true, "the key is deleted", "", "remove")
