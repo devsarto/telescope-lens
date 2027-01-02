@@ -88,7 +88,7 @@ func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 	}
 	row := tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
 		len(g.happenings), g.first().in.Time, last.in.Time, string(these),
-		levelOf(e), last.in.Name, last.in.Kind, last.in.Outcome == event.OK, last.in.App.Environment, last.in.App.Release, g.first().in.App.Release)
+		levelOf(e), last.in.Name, last.source(), last.in.Outcome == event.OK || last.slow != "", last.in.App.Environment, last.in.App.Release, g.first().in.App.Release)
 	var noted sql.NullString
 	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted)...) })
 	if err != nil {
@@ -185,10 +185,11 @@ const (
 	occurrenceFields  = "SELECT id, issue_id, message_id, coalesce(trace, ''), time, data FROM events "
 	selectOccurrences = occurrenceFields + "WHERE issue_id = ? ORDER BY time DESC, id DESC"
 	selectOccurrence  = occurrenceFields + "WHERE id = ? AND issue_id = ?"
+	isError           = "(SELECT source FROM issues WHERE issues.id = issue_id) IS NOT 'performance'"
 	// The + keeps SQLite away from the index on kind and time, which has far more rows than one trace.
-	selectByTrace   = occurrenceFields + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +kind = 'occurrence' ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
+	selectByTrace   = occurrenceFields + "WHERE id IN (SELECT id FROM events WHERE trace = ? AND +kind = 'occurrence' AND " + isError + " ORDER BY abs(time - ?) LIMIT ?) ORDER BY time, id"
 	selectByMessage = occurrenceFields + "WHERE message_id = ? AND +issue_id IS NOT NULL ORDER BY id"
-	countByTrace    = "SELECT count(*) FROM (SELECT 1 FROM events WHERE trace = ? AND +kind = 'occurrence' LIMIT ?)"
+	countByTrace    = "SELECT count(*) FROM (SELECT 1 FROM events WHERE trace = ? AND +kind = 'occurrence' AND " + isError + " LIMIT ?)"
 	selectKept      = "SELECT id FROM events WHERE issue_id = ? ORDER BY time DESC, id DESC LIMIT ?"
 )
 
@@ -216,6 +217,9 @@ func timeOf(milliseconds int64) (t time.Time) {
 
 // levelOf goes by the classes that PHP and Symfony give to what ends the process.
 func levelOf(e event.Error) string {
+	if strings.HasPrefix(e.Class, classPrefix) {
+		return "warning"
+	}
 	if strings.HasSuffix(e.Class, "FatalError") || strings.HasSuffix(e.Class, "OutOfMemoryError") || strings.HasSuffix(e.Class, "ParseError") {
 		return "fatal"
 	}
@@ -398,7 +402,7 @@ func (i *Issues) Occurrence(ctx context.Context, issue, id int64) (Occurrence, e
 	return o, nil
 }
 
-// ByTrace returns the occurrences of one trace, of any issue, in the order they happened. When there are more than
+// ByTrace returns the errors of one trace, of any issue, in the order they happened. What was only slow is none. When there are more than
 // limit, those nearest to a time: a page that stays open has one trace for all it does.
 func (i *Issues) ByTrace(ctx context.Context, trace string, near time.Time, limit int) ([]Occurrence, error) {
 	list, err := db.ReadAll(ctx, i.db, scanOccurrences, selectByTrace, trace, near.UnixMilli(), limit)
@@ -417,7 +421,7 @@ func (i *Issues) ByMessage(ctx context.Context, message string) ([]Occurrence, e
 	return list, nil
 }
 
-// CountByTrace says how many occurrences a trace has. It does not count further than atMost.
+// CountByTrace says how many a trace has of what ByTrace returns. It does not count further than atMost.
 func (i *Issues) CountByTrace(ctx context.Context, trace string, atMost int) (n int, err error) {
 	if err := i.db.QueryRowContext(ctx, countByTrace, trace, atMost).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count the occurrences of trace %s: %w", trace, err)

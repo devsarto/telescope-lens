@@ -15,6 +15,10 @@
 //
 // An error that led to another one is no issue of its own. It is kept with the error it led to.
 //
+// A request can also make issues about time, under the rules of slowness: it took 3 seconds or more, a statement took 1
+// second or more, or it read 10 times or more with the same statement. They are grouped by the request, by the statement, and by both.
+// Nobody is told of them, and their source is Performance.
+//
 // What a change of this rule costs, once people use it: an error whose fingerprint changes starts as a new
 // issue that counts from 1. The old issue stays as it was and is never counted again, and an error that was
 // resolved comes back as a new one, not as a regression.

@@ -144,7 +144,7 @@ func checkNumbers(t *testing.T, p place, all []written, otherIssues int64) {
 	check("mixed issues", 1, "SELECT count(*) FROM issues WHERE mixed")
 	check("routes", causes, "SELECT count(DISTINCT key) FROM metrics WHERE kind = 'request'")
 	for i := range 15 {
-		check(fmt.Sprintf("statement %d", i), int64(i+1)*total, "SELECT sum(count) FROM metrics WHERE kind = 'query' AND instr(key, ?) > 0", fmt.Sprintf("orders_%d where", i))
+		check(fmt.Sprintf("statement %d", i), int64(i+1)*total, "SELECT sum(count) FROM metrics WHERE kind = 'query' AND instr(key, ?) > 0", fmt.Sprintf("orders_%d set", i))
 	}
 }
 
