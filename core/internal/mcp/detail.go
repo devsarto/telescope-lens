@@ -366,7 +366,11 @@ func statementLines(e event.Event, limit int) []own {
 	slices.SortStableFunc(queries, func(a, b event.Query) int { return cmp.Compare(b.Ms, a.Ms) })
 	var list []own
 	for _, q := range queries {
-		list = append(list, own(fmt.Sprintf("%s: %s, %s in all", recorded(q.SQL, limit), times(int64(q.N)), took(q.Ms))))
+		line := fmt.Sprintf("%s: %s, %s in all", recorded(q.SQL, limit), times(int64(q.N)), took(q.Ms))
+		if q.File != "" {
+			line += fmt.Sprintf(", run at %s", recorded(q.Place(), 300))
+		}
+		list = append(list, own(line))
 	}
 	return list
 }

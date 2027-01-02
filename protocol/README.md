@@ -147,6 +147,9 @@ One entry for each different statement, not for each time it ran.
 | `sql` | string | yes | 2,000 | The statement with placeholders, never with values |
 | `n` | integer | yes | 1 to 1,000,000,000 | Times it ran |
 | `ms` | number | no | 0 to 31,536,000,000 | Total time of all runs. Left out: 0 |
+| `file` | string | no | 1,000 | Where the application's own code ran it, from its folder on: `app/Models/Order.php`. When it ran in more than one place, one of them |
+| `line` | integer | no | 0 to 1,000,000,000 | In `file`. Left out: not known |
+| `connection` | string | no | 200 | The name the application has for the database |
 
 ## `timeline`
 

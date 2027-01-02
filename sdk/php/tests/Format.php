@@ -94,7 +94,8 @@ final class Format
         Assert::assertLessThanOrEqual(200, count($m['queries'] ?? []));
         foreach ($m['queries'] ?? [] as $query) {
             Assert::assertArrayHasKey('sql', $query);
-            self::texts($query, ['sql' => 2000]);
+            self::texts($query, ['sql' => 2000, 'file' => 1000, 'connection' => 200]);
+            self::number($query['line'] ?? 0, 0, 1_000_000_000);
             self::number($query['n'], 1, 1_000_000_000);
             self::number($query['ms'] ?? 0, 0, self::MS);
         }

@@ -111,6 +111,31 @@ final class Errors
         return count($lines) > $line - $from ? ['code' => implode("\n", $lines), 'code_from' => $from] : [];
     }
 
+    /**
+     * The place in the application's own code that led to here. What comes before the first code of others is Lens itself,
+     * which can lie in the application's folder too.
+     *
+     * @param list<array> $calls of debug_backtrace
+     * @return array{}|array{file: string, line: ?int}
+     */
+    public function caller(array $calls): array
+    {
+        $isPastLens = false;
+        foreach ($calls as $call) {
+            $place = $this->place($call);
+            if ($place === []) {
+                continue;
+            }
+            if ($isPastLens && $place['in_app']) {
+                // The line in a view is one of the compiled file.
+                return ['file' => $place['file'], 'line' => str_ends_with($place['file'], '.blade.php') ? null : $place['line']];
+            }
+            $isPastLens = $isPastLens || ! $place['in_app'];
+        }
+
+        return [];
+    }
+
     private function place(array $place): array
     {
         if (! isset($place['file'])) {

@@ -97,10 +97,10 @@ func TestWhatTheNumbersCoverIsSaid(t *testing.T) {
 	s.wantNo("/requests?last=week", "only a whole day")
 
 	if _, err := s.store.Exec(`WITH n (i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 230)
-		INSERT INTO metrics SELECT 'request', ?, 'GET /' || i, 1, 0, 1000 + i, 1, 0, x'' FROM n`, time.Now().Truncate(time.Hour).UnixMilli()); err != nil {
+		INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times) SELECT 'request', ?, 'GET /' || i, 1, 0, 1000 + i, 1, 0, x'' FROM n`, time.Now().Truncate(time.Hour).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.store.Exec("INSERT INTO metrics VALUES ('request', ?, ?, 7, 0, 9999, 1, 0, x'')", time.Now().Truncate(time.Hour).UnixMilli(), metric.Rest); err != nil {
+	if _, err := s.store.Exec("INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times) VALUES ('request', ?, ?, 7, 0, 9999, 1, 0, x'')", time.Now().Truncate(time.Hour).UnixMilli(), metric.Rest); err != nil {
 		t.Fatal(err)
 	}
 	s.wantWords("/requests", "237 requests", "Only the first 200 of 231 are here", "(other) There were too many different names")
