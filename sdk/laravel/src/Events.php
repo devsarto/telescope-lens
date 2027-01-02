@@ -4,10 +4,12 @@ namespace Lens\Laravel;
 
 use Closure;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Events\Dispatcher;
 
 /**
  * The events of the application and its packages, each with the listeners it went to. What an event carries is not kept.
+ * Those of Eloquent are changes of models, see Models.
  *
  * It listens to everything, because nobody knows the names before. So it is asked for each row that Eloquent reads too, and
  * is not run through Recorder::safely(): for those nothing in it can throw.
@@ -22,10 +24,15 @@ final class Events
 
     public function __construct(private readonly Recorder $recorder) {}
 
-    public function seen(string $name): void
+    public function seen(string $name, array $payload = []): void
     {
         $work = $this->recorder->innermost();
-        if ($work !== null && preg_match(self::NOT_KEPT, $name) === 0) {
+        if ($work === null) {
+            return;
+        }
+        if (($payload[0] ?? null) instanceof Model && preg_match(Models::CHANGES, $name, $change) === 1) {
+            Recorder::safely(static fn () => $work->frequent('model', Models::change($change[1], $payload[0])));
+        } elseif (preg_match(self::NOT_KEPT, $name) === 0) {
             Recorder::safely(static fn () => $work->frequent('event', substr($name, 0, self::MAX_NAME) . self::listeners($name)));
         }
     }

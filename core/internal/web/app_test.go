@@ -244,6 +244,43 @@ func TestWhyAJobFailedAndWhoGotAMail(t *testing.T) {
 	}
 }
 
+func TestModelsGatesAndRedis(t *testing.T) {
+	s := loggedIn(t)
+	id := fmt.Sprintf("%032x", 93)
+	s.put(event.Event{ID: id, Kind: event.Request, Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "GET /a", Status: 403, Outcome: event.OK, Timeline: []event.Step{
+		{Type: "model", Text: `updated App\Models\Order 7 (status, total)`}, {Type: "model", Text: `created App\Models\Order`},
+		{Type: "gate", Text: `denied update on App\Models\Order 7, string`}, {Type: "gate", Text: "allowed see"},
+		{Type: "redis", Text: "get stock:7", Ms: 0.25}}})
+	for step, want := range []map[string]any{
+		{"action": "updated", "model": `App\Models\Order:7`, "changes": `["status","total"]`},
+		{"action": "created", "model": `App\Models\Order`},
+		{"result": "denied", "ability": "update", "arguments": `["App\\Models\\Order 7","string"]`},
+		{"result": "allowed", "ability": "see"},
+		{"command": "get stock:7", "time": 0.25},
+	} {
+		entry := s.ask("GET", fmt.Sprint("/entries/", id, ":", step), "", 200)
+		content := at(t, entry, "entry", "content").(map[string]any)
+		for name, value := range want {
+			got := content[name]
+			if list, ok := got.([]any); ok {
+				text, _ := json.Marshal(list)
+				got = string(text)
+			}
+			if fmt.Sprint(got) != fmt.Sprint(value) {
+				t.Errorf("step %d: %s is %v, want %v", step, name, got, value)
+			}
+		}
+		if _, has := content["changes"]; has && step == 1 || content["arguments"] != nil && step == 3 {
+			t.Errorf("step %d has %v", step, content)
+		}
+	}
+	for kind, n := range map[string]int{"model": 2, "gate": 2, "redis": 1} {
+		if list := at(t, s.ask("GET", "/entries?type="+kind, "", 200), "entries").([]any); len(list) != n {
+			t.Errorf("%s: %d entries", kind, len(list))
+		}
+	}
+}
+
 func TestMemoryThatIsNoNumberBreaksNoPage(t *testing.T) {
 	s := loggedIn(t)
 	id := fmt.Sprintf("%032x", 78)
