@@ -32,6 +32,9 @@ final class Message
 
     private bool $dropped = false;
 
+    /** A line in the log that is an error has this before its level as its class. It does not mean that the work failed. */
+    public const LOGGED = 'log.';
+
     private function __construct() {}
 
     /**
@@ -87,7 +90,7 @@ final class Message
             'app'      => $this->app($this->list($data, 'app')),
             'name'     => Mask::name($this->text($data, 'name'), 200) ?: ($kind === 'error' ? null : '(no name)'),
             'path'     => Mask::text(self::withoutQuery($this->text($data, 'path')), 1000),
-            ...($kind === 'error' ? [] : $this->result($kind, $data, $errors !== [])),
+            ...($kind === 'error' ? [] : $this->result($kind, $data, self::hasFailure($errors))),
             'user'     => self::user($this->text($data, 'user')),
             'input'    => self::input($this->list($data, 'input')),
             'facts'    => $this->facts($this->list($data, 'facts')),
@@ -173,6 +176,17 @@ final class Message
         }
 
         return $result;
+    }
+
+    private static function hasFailure(array $errors): bool
+    {
+        foreach ($errors as $error) {
+            if (! str_starts_with($error['class'], self::LOGGED)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function input(array $input): ?object

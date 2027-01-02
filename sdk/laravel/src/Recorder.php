@@ -34,7 +34,7 @@ final class Recorder
     /** And the one with a file that such a program makes when it told an error: see Crons. */
     public const TOLD = 'LENS_TOLD';
 
-    private const FRAMES = 60;   // how far back the place of a statement is looked for
+    private const FRAMES = 60;   // how far back the place of a statement or a log line is looked for
 
     /** @var list<Work> what is running, the innermost last. Empty: nothing is kept */
     private array $running = [];
@@ -44,8 +44,11 @@ final class Recorder
 
     private int $process;
 
-    /** @param array{release?: ?string, commit?: ?string} $version of the application, as it was when this process started */
-    public function __construct(private readonly Inbox $inbox, private readonly Errors $errors, private readonly array $version = [])
+    /**
+     * @param array{release?: ?string, commit?: ?string} $version of the application, as it was when this process started
+     * @param array<string> $logLevels of the lines in the log that are errors
+     */
+    public function __construct(private readonly Inbox $inbox, private readonly Errors $errors, private readonly array $version = [], private readonly array $logLevels = [])
     {
         $this->process = getmypid();
     }
@@ -191,9 +194,29 @@ final class Recorder
         }
         // Laravel logs what it reports: that one is in the timeline as an error.
         $e = $event->context['exception'] ?? null;
-        if (! ($e instanceof Throwable && $this->errors->knows($e))) {
-            $this->innermost()?->step('log', $event->level . ': ' . $event->message);
+        if ($e instanceof Throwable && $this->errors->knows($e)) {
+            return;
         }
+        $work = $this->innermost();
+        $work?->step('log', $event->level . ': ' . $event->message);
+        if ($e instanceof Throwable || ! in_array(strtolower($event->level), $this->logLevels, true)) {
+            return;
+        }
+        $line = fn (): array => $this->errors->logged($event->level, $event->message, debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, self::FRAMES));
+        if ($work === null || ($work->about['kind'] ?? null) === 'command') {
+            $this->leaveParent();
+            $this->putAlone([$line()], false);
+        } else {
+            $work->logged($event->level . ': ' . $event->message, $line);
+        }
+    }
+
+    /** An error with a message of its own: nothing runs, or a command, which can go on for days. */
+    private function putAlone(array $errors, bool $isCut): void
+    {
+        $alone = new Work(['kind' => 'error', 'trace' => $this->knownTrace(), 'timeline' => []], microtime(true));
+        $alone->errors($errors, $isCut);
+        $this->put($alone->toArray());
     }
 
     public function http(ResponseReceived|ConnectionFailed $event): void
@@ -230,9 +253,7 @@ final class Recorder
         }
         // After a fatal error the command is over too.
         if ($work === null || ($kind === 'command' && $work !== $this->failed && ! $e instanceof FatalError)) {
-            $alone = new Work(['kind' => 'error', 'trace' => $this->knownTrace(), 'timeline' => []], microtime(true));
-            $alone->errors(...$read);
-            $this->put($alone->toArray());
+            $this->putAlone(...$read);
         } else {
             $work->errors(...$read);
             $this->settle();

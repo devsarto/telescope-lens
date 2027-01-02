@@ -88,7 +88,7 @@ func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 	}
 	row := tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
 		len(g.happenings), g.first().in.Time, last.in.Time, string(these),
-		levelOf(e), last.in.Name, last.source(), last.in.Outcome == event.OK || last.slow != "", last.in.App.Environment, last.in.App.Release, g.first().in.App.Release)
+		levelOf(e), last.in.Name, last.source(), last.isHandled(), last.in.App.Environment, last.in.App.Release, g.first().in.App.Release)
 	var noted sql.NullString
 	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted)...) })
 	if err != nil {
@@ -215,8 +215,13 @@ func timeOf(milliseconds int64) (t time.Time) {
 	return t
 }
 
-// levelOf goes by the classes that PHP and Symfony give to what ends the process.
+var logLevels = []string{"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"}
+
+// levelOf goes by the classes that PHP and Symfony give to what ends the process. A line in the log has its own level.
 func levelOf(e event.Error) string {
+	if level, ok := strings.CutPrefix(e.Class, classLogged); ok && slices.Contains(logLevels, level) {
+		return level
+	}
 	if strings.HasPrefix(e.Class, classPrefix) {
 		return "warning"
 	}

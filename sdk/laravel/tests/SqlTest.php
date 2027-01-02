@@ -124,7 +124,7 @@ final class SqlTest extends TestCase
         self::assertStringNotContainsString('$2y', $line);
 
         $m = $this->message();
-        self::assertSame(['Illuminate\\Database\\UniqueConstraintViolationException', 'RuntimeException'], array_column($m['errors'], 'class'));
+        self::assertSame(['Illuminate\\Database\\UniqueConstraintViolationException', 'RuntimeException', 'log.error'], array_column($m['errors'], 'class'));
         self::assertSame('SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: users.email (SQL: insert into "users" ("email", "password") values (?, ...))', $m['errors'][0]['message']);
     }
 }

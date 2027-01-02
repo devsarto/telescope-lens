@@ -325,6 +325,30 @@ func TestWhatLedToTheRightError(t *testing.T) {
 	}
 }
 
+// A line in the log is an issue by its wording, with its own level, and what came after it did not lead to it.
+func TestALineInTheLog(t *testing.T) {
+	s := loggedIn(t)
+	for n, order := range []string{"4812", "77"} {
+		s.work(fmt.Sprintf("%032x", n+1), event.Request, "POST /pay", time.Duration(2-n)*time.Minute, func(e *event.Event) {
+			e.Outcome, e.Status, e.App.SDK.Name = event.Failed, 500, "lens-laravel"
+			e.Errors = []event.Error{{Class: "log.critical", Message: "Order " + order + " failed", Frames: []event.Frame{{File: "app/Pay.php", Line: 7, InApp: true}}}}
+			e.Timeline = []event.Step{{Type: "log", Text: "info: begins"}, {Type: "log", Text: "critical: Order " + order + " failed"}, {Type: "log", Text: "info: goes on"}}
+		})
+	}
+	list := s.ask("GET", "/issues?status=unresolved&type=log", "", 200)
+	wantAt(t, list, 1, "total")
+	for name, want := range map[string]any{"type": "log", "level": "critical", "handled": true, "occurrences": 2, "short_class": "critical", "exception_class": "log.critical", "file": "app/Pay.php", "message": "Order 77 failed"} {
+		wantAt(t, list, want, "issues", 0, name)
+	}
+	one := s.ask("GET", s.address("log.critical"), "", 200)
+	if crumbs := at(t, one, "sample", "breadcrumbs").([]any); len(crumbs) != 2 {
+		t.Errorf("%v", crumbs)
+	}
+	if source := fmt.Sprint(at(t, s.ask("GET", s.address("log.critical")+"/test", "", 200), "source")); !strings.Contains(source, "nothing throws") || strings.Contains(source, "assertNotReported") {
+		t.Error(source)
+	}
+}
+
 // An error that happened before its issue was resolved, and arrives after that, does not open it again.
 func TestResolvedNow(t *testing.T) {
 	s := loggedIn(t)

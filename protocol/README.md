@@ -115,7 +115,7 @@ What the message says elsewhere is not a fact: no outcome, no user. Nor is what 
 
 | Field | Type | Required | Limit | Meaning |
 |---|---|---|---|---|
-| `class` | string | yes | 300 | Type of the error |
+| `class` | string | yes | 300 | Type of the error. `log.` and a level, such as `log.error`, is a line that the application wrote to its log: an issue too, but never why the work failed. Send those after the other errors |
 | `message` | string | no | 2,000 | |
 | `frames` | list | no | 100 | The call stack. The first frame is where the error was thrown, the last is the outermost caller |
 | `cause` | boolean | no | | `true` when this error led to the one before it in the list, such as a lost connection that was caught and thrown again as another error. Both are then shown as one problem. Never on the first error |
