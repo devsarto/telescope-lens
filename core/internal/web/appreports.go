@@ -16,11 +16,9 @@ import (
 	"lensd/internal/trace"
 )
 
-// The answers for the overview, the jobs, the calls to other services, the statements, the releases and the alerts.
+// The answers for the jobs, the calls to other services, the statements, the releases and the alerts.
 
 const (
-	maxGroup    = 5 // rows of each kind of problem on the overview
-	slowRoute   = 3000
 	maxPatterns = 100
 	maxReleases = 50
 	maxSent     = 200
@@ -29,7 +27,6 @@ const (
 )
 
 func (w *Web) addReportAnswers(routes *http.ServeMux) {
-	routes.HandleFunc("GET "+apiPath+"/overview", w.answer(w.answerOverview))
 	routes.HandleFunc("GET "+apiPath+"/badges", w.answer(w.answerBadges))
 	routes.HandleFunc("GET "+apiPath+"/jobs", w.answer(w.answerJobs))
 	routes.HandleFunc("GET "+apiPath+"/jobs/runs", w.answer(w.answerJobRuns))
@@ -515,103 +512,17 @@ func (w *Web) answerBadges(r *http.Request, _ visitor) (any, error) {
 		}
 	}
 	failed, err := w.failedAlerts(r.Context(), now, 24)
-	return map[string]int{"jobs": failing, "alerts": len(failed)}, err
-}
-
-// group is one kind of problem on the overview.
-type group struct {
-	Count int `json:"count"`
-	Rows  any `json:"rows"`
-}
-
-// groupOf shows the first of a list, and says how many there are.
-func groupOf[T any](list []T) group {
-	return group{Count: len(list), Rows: list[:min(maxGroup, len(list))]}
-}
-
-func filtered[T any](list []T, keep func(T) bool) (kept []T) {
-	for _, one := range list {
-		if keep(one) {
-			kept = append(kept, one)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := w.schedule.Tasks(r.Context(), now)
+	wrong := 0
+	for _, t := range tasks {
+		if t.FailedRuns > 0 || !t.Missed.IsZero() {
+			wrong++
 		}
 	}
-	return kept
-}
-
-func (w *Web) answerOverview(r *http.Request, _ visitor) (any, error) {
-	ctx, now, hours := r.Context(), time.Now(), wholeOf(r, "hours", 24, 1, maxHours)
-	attention := map[string]group{}
-	add := func(name string, g group) {
-		if g.Count > 0 {
-			attention[name] = g
-		}
-	}
-	from := now.Add(-time.Duration(hours) * time.Hour)
-	for name, f := range map[string]issue.Filter{"new_issues": {Status: issue.Open, New: from}, "regressed_issues": {Status: issue.Open, Back: from}} {
-		list, all, err := w.issues.Page(ctx, f, issue.ByCount, 0, maxGroup)
-		if err != nil {
-			return nil, err
-		}
-		rows := []map[string]any{}
-		for _, one := range list {
-			at := one.FirstSeen
-			if name == "regressed_issues" {
-				at = one.RegressedAt
-			}
-			rows = append(rows, map[string]any{"id": one.ID, "short_class": shortClass(one.Class), "message": shorten(messageOf(one)), "level": one.Level, "culprit": one.Culprit,
-				"occurrences": one.Count, "users": one.Users, "at": isoTime(at)})
-		}
-		add(name, group{Count: all, Rows: rows})
-	}
-	jobs, allJobs, err := w.jobs(ctx, now, hours)
-	if err != nil {
-		return nil, err
-	}
-	add("failing_jobs", groupOf(filtered(jobs, func(j jobAnswer) bool { return j.Failed > 0 || j.TimedOut > 0 })))
-	crons, err := w.crons(r, now)
-	if err != nil {
-		return nil, err
-	}
-	add("scheduled_tasks", groupOf(filtered(crons, func(c cronAnswer) bool { return c.State != "ok" })))
-	routes, allRoutes, err := w.routesOf(ctx, now, hours)
-	if err != nil {
-		return nil, err
-	}
-	failing := filtered(routes, func(a routeAnswer) bool { return a.Errors > 0 })
-	slices.SortStableFunc(failing, func(a, b routeAnswer) int {
-		return cmp.Or(cmp.Compare(b.ErrorRate, a.ErrorRate), cmp.Compare(b.Count, a.Count))
-	})
-	add("failing_routes", groupOf(failing))
-	slow := filtered(routes, func(a routeAnswer) bool { return a.P95 >= slowRoute })
-	slices.SortStableFunc(slow, func(a, b routeAnswer) int { return cmp.Compare(b.P95, a.P95) })
-	add("slow_routes", groupOf(slow))
-	hosts, _, err := w.hosts(ctx, now, hours)
-	if err != nil {
-		return nil, err
-	}
-	add("failing_hosts", groupOf(filtered(hosts, func(h hostAnswer) bool { return h.Failed > 0 })))
-	failed, err := w.failedAlerts(ctx, now, hours)
-	if err != nil {
-		return nil, err
-	}
-	add("failed_alerts", groupOf(failed))
-
-	releases, err := w.releases(ctx, 1)
-	if err != nil {
-		return nil, err
-	}
-	var release *releaseAnswer
-	if len(releases) > 0 {
-		release = &releases[0]
-	}
-	_, happened, err := w.sumUp(ctx, metric.Issue, now, hours)
-	if err != nil {
-		return nil, err
-	}
-	byStatus, err := w.issues.CountBy(ctx, issue.Filter{}, "status")
-	return map[string]any{"hours": hours, "performance": true, "attention": attention, "release": release, "health": map[string]any{
-		"requests": allRoutes.Count, "request_errors": allRoutes.ErrorRate, "request_p95": allRoutes.P95, "job_attempts": allJobs.Attempts, "job_failures": allJobs.FailureRate,
-		"issue_events": happened.Count, "open_issues": byStatus[string(issue.Open)]}}, err
+	return map[string]int{"jobs": failing, "alerts": len(failed), "tasks": wrong}, err
 }
 
 func entryOf(e event.Event) *entryRow {

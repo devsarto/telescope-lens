@@ -94,6 +94,7 @@ document.addEventListener('alpine:init', () => {
 
         // ─── Detail panel ──────────────────────────────────
         selectedEntry:       null,
+        entryIssues: [],   // the issues that the message of the selected entry is a part of
         detailTab:           'entry',
         batchTree:           null,
         batchTreeLoading:    false,
@@ -348,6 +349,8 @@ document.addEventListener('alpine:init', () => {
                     this.entries    = d.entries || [];
                     this.loading    = false;
                     this._updatePagination(d);
+                    // Who opened one run wants to see it, not a list with one row.
+                    if (this.filters.batch_id && this.entries.length === 1 && !this.hasMore) this.selectEntry(this.entries[0]);
                     this._openPendingTimeline(token);
                 })
                 .catch(message => {
@@ -479,13 +482,9 @@ document.addEventListener('alpine:init', () => {
 
         _restoreFromUrl() {
             const params = new URLSearchParams(window.location.search);
-            // No page named: the Overview, unless the link carries a search (an older Explore link).
-            const searched = params.has('q') || Object.keys(this.filters).some(k => params.has(k));
             const named    = params.get('view');
-            const pages    = ['overview', 'issues', 'explore', 'releases', 'performance', ...this.reportViews];
-            this.view = !this.issuesEnabled ? 'explore'
-                : pages.includes(named) ? named
-                : searched ? 'explore' : 'overview';
+            const pages    = ['issues', 'explore', 'releases', 'performance', ...this.reportViews];
+            this.view = this.issuesEnabled && pages.includes(named) ? named : 'explore';
             if (this.reportViews.includes(this.view)) {
                 const hours = parseInt(params.get('hours') || '', 10);
                 if (this.view in this.pageHours) this.pageHours[this.view] = [1, 24, 168, 720].includes(hours) ? hours : this.pageDefaultHours[this.view];
@@ -952,6 +951,7 @@ document.addEventListener('alpine:init', () => {
                 this.issuesTotal   = Math.max(0, this.issuesTotal - 1);
                 this.selectedIssue = null;
                 this.issueCounts   = d.counts || this.issueCounts;
+                this._pushUrl();   // the address named it
             }, 'DELETE');
         },
 
@@ -1052,11 +1052,16 @@ document.addEventListener('alpine:init', () => {
 
         /** Jump from an occurrence to its full batch in the Explore view. */
         openOccurrence(event) {
-            if (!event.batch_id) return;
+            if (event.batch_id) this._openBatch(event.batch_id);
+        },
+
+        /** Only this batch in Explore, as a new step: Back returns to where it was opened. */
+        _openBatch(id) {
             this.view  = 'explore';
             this.query = '';
             for (const k of Object.keys(this.filters)) this.filters[k] = '';
-            this.filters.batch_id = event.batch_id;
+            this.filters.batch_id = id;
+            this._pushUrl(true);
             this.search();
         },
 
@@ -1257,7 +1262,7 @@ document.addEventListener('alpine:init', () => {
             this.loadPerfSeries();
             this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
             if (this.perfRoute) this.loadPerfRequests();
-            this._pushUrl();
+            this._pushUrl(true);
         },
 
         // ─── The requests behind a route's numbers ─────────
@@ -1312,11 +1317,7 @@ document.addEventListener('alpine:init', () => {
         /** Open the request in Explore, on its timeline. */
         openPerfRequest(r) {
             if (!r || !r.batch_id) return;
-            this.view  = 'explore';
-            this.query = '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = '';
-            this.filters.batch_id = r.batch_id;
-            this.search();
+            this._openBatch(r.batch_id);
             this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
         },
 
@@ -1447,26 +1448,25 @@ document.addEventListener('alpine:init', () => {
             this.setView('issues');
             this.loadIssues();
         },
-        // ─── Report pages: Overview, Releases, Jobs, Outbound HTTP, Queries, Alerts ─────────
+        // ─── Report pages: Releases, Jobs, Outbound HTTP, Queries, Alerts ─────────
         // One shape for all: `pages[name]` holds what was loaded and in which state, the head
         // sets its period, the summary figures sort its table, its rows open in place, and a
         // row's evidence opens in Explore with a way back (exploreContext).
-        reportViews: ['overview', 'releases', 'jobs', 'http', 'queries', 'alerts'],
+        reportViews: ['releases', 'jobs', 'http', 'queries', 'alerts'],
         pages: {
-            overview: { status: 'idle', error: '', updatedAt: null, data: null },
             releases: { status: 'idle', error: '', updatedAt: null, data: null },
             jobs:     { status: 'idle', error: '', updatedAt: null, data: null },
             http:     { status: 'idle', error: '', updatedAt: null, data: null },
             queries:  { status: 'idle', error: '', updatedAt: null, data: null },
             alerts:   { status: 'idle', error: '', updatedAt: null, data: null },
         },
-        pageHours:     { overview: 24, jobs: 24, http: 24, queries: 24, alerts: 168 },
-        pageDefaultHours: { overview: 24, jobs: 24, http: 24, queries: 24, alerts: 168 },
+        pageHours:     { jobs: 24, http: 24, queries: 24, alerts: 168 },
+        pageDefaultHours: { jobs: 24, http: 24, queries: 24, alerts: 168 },
         // [column, 'desc' | 'asc'] per sortable table
         pageSort:      { jobs: ['attention', 'desc'], http: ['failed', 'desc'], queries: ['total_ms', 'desc'] },
         pageDefaultSort: { jobs: 'attention', http: 'failed', queries: 'total_ms' },
         alertsFailedOnly: false,
-        badges:        { jobs: 0, alerts: 0 },
+        badges:        { jobs: 0, alerts: 0, tasks: 0 },
         exploreContext: null,   // { label, detail, back, saved: { query, filters }, applied }
         _pageRequests: {},
 
@@ -1475,7 +1475,6 @@ document.addEventListener('alpine:init', () => {
             // The server cuts a long list to its first rows, so it has to know the order asked for.
             const [sort, dir] = this.pageSort[name] || [];
             return {
-                overview: `/overview?hours=${h}`,
                 releases: '/releases',
                 jobs:     `/jobs?hours=${h}`,
                 http:     `/http?hours=${h}`,
@@ -1811,78 +1810,8 @@ document.addEventListener('alpine:init', () => {
                 entry:  r.entry,
             });
         },
-        // ─── Overview, Releases, Outbound HTTP, Queries, Alerts ─────────────
+        // ─── Releases, Outbound HTTP, Queries, Alerts ───────────────────────
         // Their numbers load through loadPage(); here is what each row says and opens.
-
-        /** What needs attention, one group per kind of problem, each row opening its evidence. */
-        overviewGroups() {
-            const a = this.pages.overview.data?.attention || {};
-            const groups = [];
-            const add = (key, title, tone, more, rows) => a[key] && groups.push({ key, title, tone, count: a[key].count, more, rows: a[key].rows.map(rows) });
-
-            add('new_issues', 'New issues', 'danger', ['Issues', () => this.setView('issues')], (i) => ({
-                main: `<b>${this.escapeHtml(i.short_class)}</b> ${this.escapeHtml(i.message)}`,
-                sub: [i.culprit, `first seen ${this.relativeTime(i.at)}`].filter(Boolean).join(' · '),
-                fig: this.plural(i.occurrences, 'event'), danger: true, open: () => this.openIssue(i.id),
-            }));
-            add('regressed_issues', 'Came back after being resolved', 'danger', ['Issues', () => this.setView('issues')], (i) => ({
-                main: `<b>${this.escapeHtml(i.short_class)}</b> ${this.escapeHtml(i.message)}`,
-                sub: [i.culprit, `back ${this.relativeTime(i.at)}`].filter(Boolean).join(' · '),
-                fig: this.plural(i.occurrences, 'event'), danger: true, open: () => this.openIssue(i.id),
-            }));
-            add('failing_jobs', 'Jobs failing', 'danger', ['Jobs', () => this.setView('jobs')], (j) => ({
-                main: `<b>${this.escapeHtml(this.shortClass(j.name))}</b>`,
-                sub: [j.connection === 'sync' ? 'sync' : `${j.connection} · ${j.queue}`, j.timed_out ? `${j.timed_out} timed out` : '', j.last_failed_at ? `last failed ${this.hourLabel(j.last_failed_at)}` : ''].filter(Boolean).join(' · '),
-                fig: j.failed ? `${j.failed} failed · ${this.pct(j.failure_rate)}` : `${j.timed_out} timed out`, danger: true, open: () => this.openJob(j),
-            }));
-            add('scheduled_tasks', 'Scheduled tasks failing or not running', 'danger', ['Performance', () => this.setView('performance')], (t) => ({
-                main: `<b>${this.escapeHtml(t.label)}</b>`,
-                sub: [t.expression, t.last_error].filter(Boolean).join(' · '),
-                fig: t.state === 'missed' ? 'did not run' : `failed ${t.failures_in_row}× in a row`, danger: true, open: () => this.setView('performance'),
-            }));
-            add('failing_routes', 'Routes answering 5xx', 'danger', ['Performance', () => this.setView('performance')], (r) => ({
-                main: `<b>${this.escapeHtml(r.method)}</b> ${this.escapeHtml(r.route)}`,
-                sub: `${this.plural(r.count, 'request')} · p95 ${this.perfMs(r.p95)}`,
-                fig: `${this.pct(r.error_rate)} errors`, danger: true, open: () => this.openPerfRoute(r),
-            }));
-            add('slow_routes', 'Routes slower than the slow-request threshold', 'warn', ['Performance', () => this.setView('performance')], (r) => ({
-                main: `<b>${this.escapeHtml(r.method)}</b> ${this.escapeHtml(r.route)}`,
-                sub: `${this.plural(r.count, 'request')} · slowest ${this.perfMs(r.max_ms)}`,
-                fig: `p95 ${this.perfMs(r.p95)}`, open: () => this.openPerfRoute(r),
-            }));
-            add('failing_hosts', 'Outgoing calls failing', 'danger', ['Outbound HTTP', () => this.setView('http')], (h) => ({
-                main: `<b>${this.escapeHtml(h.host)}</b>`,
-                sub: `${this.plural(h.calls, 'call')}${h.last_failed_at ? ` · last failed ${this.hourLabel(h.last_failed_at)}` : ''}`,
-                fig: `${h.failed} failed · ${this.pct(h.failure_rate)}`, danger: true, open: () => this.openHostCalls(h, 'overview'),
-            }));
-            add('failed_alerts', 'Alerts that did not get through', 'danger', ['Alerts', () => this.openFailedAlerts()], (s) => ({
-                main: `<b>${this.escapeHtml(s.channel)}</b> ${this.escapeHtml(s.headline)}`,
-                sub: s.error || '',
-                fig: this.relativeTime(s.sent_at), danger: true, open: () => this.openFailedAlerts(),
-            }));
-            return groups;
-        },
-
-        overviewHeadline() {
-            const n = this.overviewGroups().reduce((sum, g) => sum + g.count, 0);
-            const period = { 1: 'the last hour', 24: 'the last 24 hours', 168: 'the last 7 days' }[this.pageHours.overview] || 'this period';
-            return n ? `${this.plural(n, 'thing needs', 'things need')} attention in ${period}` : `Nothing needs attention in ${period}`;
-        },
-
-        escapeHtml(text) {
-            return String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        },
-
-        openJob(j) {
-            this.jobsSelected = { name: j.name, connection: j.connection, queue: j.queue };
-            this.jobRuns = { items: [], jobs: 0, loading: false, error: '' };
-            this.setView('jobs');
-        },
-
-        openFailedAlerts() {
-            this.alertsFailedOnly = true;
-            this.setView('alerts');
-        },
 
         // ─── Releases ─────────────────────────────────────
         releaseOpen:   null,   // "app|environment|version" of the open release
@@ -1918,11 +1847,6 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        openRelease(r) {
-            this.releaseOpen = this.releaseKey(r);
-            this.setView('releases');
-        },
-
         // ─── Outbound HTTP and Queries: a row opens its entries in Explore ──
         httpColumns: [
             ['calls',          'Calls',       'Outgoing calls in the period',                         false],
@@ -1934,11 +1858,11 @@ document.addEventListener('alpine:init', () => {
             ['max_ms',         'Slowest',     'The slowest answer',                                   true],
         ],
 
-        openHostCalls(h, back = 'http') {
+        openHostCalls(h) {
             this.openInExplore({
                 label:   `Calls to ${h.host}`,
                 detail:  `${this.plural(h.calls, 'call')} · ${h.failed} failed`,
-                back,
+                back:    'http',
                 filters: { type: 'client_request', tag: `host:${h.host}` },
             });
         },
@@ -1987,7 +1911,12 @@ document.addEventListener('alpine:init', () => {
             this.expandedStacks       = [];
             this.entryStackExpanded   = true;
             this.showRawEntry         = false;
+            this.entryIssues          = [];
             this._showDetails();
+            fetch(`${LENS_PREFIX}/entries/${encodeURIComponent(entry.batch_id)}/issues`)
+                .then(r => r.ok ? r.json() : { issues: [] })
+                .then(d => { if (this.selectedEntry === entry || this.selectedEntry?.uuid === entry.uuid) this.entryIssues = d.issues; })
+                .catch(() => {});   // the entry itself is there all the same
         },
 
         // ─── Batch tree (right panel, All-entries view) ───
@@ -2278,12 +2207,16 @@ document.addEventListener('alpine:init', () => {
         },
 
         // ─── Batch card helpers ────────────────────────────────
-        /** A job row's outcome: of the attempt it stands for, or of the job. Null when not a job. */
-        jobOutcome(entry) {
-            if (entry.type !== 'job') return null;
+        /** What went wrong, as a pill. What is fine has none, so that the rest is seen. A job always says how it is. */
+        outcomePill(entry) {
             const c = entry.content || {};
-            const outcome = c.status;
-            return outcome ? { key: outcome === 'pending' ? 'queued' : outcome, label: this.jobOutcomeLabel(outcome) } : null;
+            switch (entry.type) {
+                case 'request':  return c.response_status >= 400 ? { key: c.response_status >= 500 ? 'failed' : 'released', label: c.response_status } : null;
+                case 'command':  return c.exit_code ? { key: 'failed', label: `exit ${c.exit_code}` } : null;
+                case 'schedule': return c.status === 'failed' ? { key: 'failed', label: 'Failed' } : null;
+                case 'job':      return c.status ? { key: c.status === 'pending' ? 'queued' : c.status, label: this.jobOutcomeLabel(c.status) } : null;
+                default:         return null;
+            }
         },
 
         batchCardSub(entry) {
@@ -2291,6 +2224,7 @@ document.addEventListener('alpine:init', () => {
             switch (entry.type) {
                 case 'request':
                     return [
+                        c.response_status < 400 ? c.response_status : null,
                         c.duration != null ? fmtMs(c.duration) : null,
                         c.controller_action || null,
                         c.ip_address || null,
@@ -2305,7 +2239,7 @@ document.addEventListener('alpine:init', () => {
                     ].filter(Boolean).join(' · ');
                 }
                 case 'command':
-                    return c.exit_code != null ? `exit: ${c.exit_code}` : '';
+                    return c.duration != null ? fmtMs(c.duration) : '';
                 case 'schedule':
                     return c.expression || '';
                 default:

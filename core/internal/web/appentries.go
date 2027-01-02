@@ -38,6 +38,7 @@ const (
 func (w *Web) addEntryAnswers(routes *http.ServeMux) {
 	routes.HandleFunc("GET "+apiPath+"/entries", w.answer(w.answerEntries))
 	routes.HandleFunc("GET "+apiPath+"/entries/{id}", w.answer(w.answerEntry))
+	routes.HandleFunc("GET "+apiPath+"/entries/{id}/issues", w.answer(w.answerEntryIssues))
 	routes.HandleFunc("GET "+apiPath+"/types", w.answer(w.answerTypes))
 	routes.HandleFunc("GET "+apiPath+"/batch-tree", w.answer(w.answerTree))
 	routes.HandleFunc("GET "+apiPath+"/sequence", w.answer(w.answerSequence))
@@ -57,6 +58,7 @@ type entryRow struct {
 	Type      string         `json:"type"`
 	Content   map[string]any `json:"content"`
 	At        *string        `json:"created_at"`
+	Error     string         `json:"error,omitempty"` // the first one of a message
 	Stats     map[string]int `json:"batch_stats,omitempty"`
 	tags      []string
 	start     float64 // milliseconds since the message began
@@ -83,6 +85,9 @@ func rowOf(e event.Event) entryRow {
 	}
 	if len(e.Input) > 0 {
 		c["payload"] = e.Input
+	}
+	if i := slices.IndexFunc(e.Errors, func(err event.Error) bool { return !issue.IsOwnClass(err.Class) }); i >= 0 {
+		row.Error = shorten(shortClass(e.Errors[i].Class) + ": " + e.Errors[i].Message)
 	}
 	switch e.Kind {
 	case event.Request:
@@ -551,6 +556,34 @@ func (w *Web) answerEntry(r *http.Request, _ visitor) (any, error) {
 		}
 	}
 	return nil, errNoPage
+}
+
+type entryIssueAnswer struct {
+	ID      int64  `json:"id"`
+	Class   string `json:"short_class"`
+	Message string `json:"message"`
+}
+
+// answerEntryIssues says which issues the whole message is a part of, whichever of its entries is asked for.
+func (w *Web) answerEntryIssues(r *http.Request, _ visitor) (any, error) {
+	batch, _, _ := strings.Cut(r.PathValue("id"), ":")
+	e, err := w.message(r.Context(), batch)
+	if err != nil {
+		return nil, err
+	}
+	members, err := w.issues.OfMessage(r.Context(), e)
+	if err != nil {
+		return nil, err
+	}
+	issues := []entryIssueAnswer{}
+	for _, m := range members {
+		if m.IssueID == 0 || slices.ContainsFunc(issues, func(a entryIssueAnswer) bool { return a.ID == m.IssueID }) {
+			continue
+		}
+		first := issue.Issue{Class: m.Errors[0].Class, Message: m.Errors[0].Message}
+		issues = append(issues, entryIssueAnswer{m.IssueID, shortClass(first.Class), shorten(messageOf(first))})
+	}
+	return map[string]any{"issues": issues}, nil
 }
 
 // statementOf finds the statement that a hash stands for. It is empty when nobody knows it any more.

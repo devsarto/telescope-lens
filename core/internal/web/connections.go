@@ -89,9 +89,12 @@ func (w *Web) listConnections(r *http.Request) (view, error) {
 	if err != nil {
 		return view{}, err
 	}
-	var shown []connection
+	shown := struct {
+		Services   []connection
+		Repository string
+	}{Repository: w.settings.Repository.String()}
 	for _, c := range all {
-		shown = append(shown, w.newConnection(c))
+		shown.Services = append(shown.Services, w.newConnection(c))
 	}
 	return view{Template: "connections.html", Title: "Connections", Section: connectionsPath, Data: shown}, nil
 }

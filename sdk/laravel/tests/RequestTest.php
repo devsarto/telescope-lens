@@ -115,7 +115,7 @@ final class RequestTest extends TestCase
         self::assertLessThan(5000, $m['ms']);
         self::assertSame(['coupon' => 'SPRING', 'password' => '[redacted]', 'page' => '2'], $m['input']);
         self::assertSame(['environment' => 'testing', 'host' => gethostname(), 'language' => 'PHP ' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
-            'framework' => 'Laravel ' . implode('.', array_slice(explode('.', app()->version()), 0, 2)), 'sdk' => ['name' => 'lens-laravel', 'version' => '2.0.0-dev']], $m['app']);
+            'framework' => 'Laravel ' . implode('.', array_slice(explode('.', app()->version()), 0, 2)), 'sdk' => ['name' => 'lens-laravel', 'version' => '2.0.0']], $m['app']);
         self::assertStringStartsWith('guest:', $m['user']);
         self::assertArrayNotHasKey('errors', $m);
         self::assertArrayNotHasKey('details_dropped', $m);

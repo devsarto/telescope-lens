@@ -12,6 +12,7 @@ import (
 	netmail "net/mail"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -259,6 +260,16 @@ func TestAnswers(t *testing.T) {
 		if err == nil || errors.Is(err, alert.ErrRefused) != test.refused || !strings.Contains(err.Error(), test.want) ||
 			strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "c2VjcmV0") {
 			t.Errorf("%s %s: got %v", test.at, test.answer, err)
+		}
+	}
+}
+
+// A server that closes before it has read everything resets the connection. It was reached, whatever that error looks like.
+func TestServerThatHangsUp(t *testing.T) {
+	for _, reason := range []error{io.EOF, syscall.ECONNRESET, syscall.EPIPE} {
+		err := explain(t.Context(), "every receiver", &net.OpError{Op: "read", Net: "tcp", Err: reason})
+		if errors.Is(err, alert.ErrRefused) || !strings.Contains(err.Error(), "ended the connection after every receiver") {
+			t.Errorf("%v: got %v", reason, err)
 		}
 	}
 }

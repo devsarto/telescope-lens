@@ -1,12 +1,12 @@
 {{define "content"}}
 <div class="head">
   <h1>Connections</h1>
-  {{if .Data}}<a class="button" href="/connections/add">Add a connection</a>{{end}}
+  {{if .Data.Services}}<a class="button" href="/connections/add">Add a connection</a>{{end}}
 </div>
-{{if .Data}}
+{{if .Data.Services}}
 <p class="plain">Each of these is told about issues, unless it is for tasks. Open one to choose which, and when.</p>
 <ul class="connections">
-  {{range .Data}}<li>
+  {{range .Data.Services}}<li>
     <h2><a href="{{.Address}}"><bdi>{{.Name}}</bdi></a> <span class="mark">{{.Service.Title}}{{if .Service.MakesTasks}}, tasks{{end}}</span></h2>
     {{if and .Service.Fields (not .Service.MakesTasks)}}<p>{{.Hears}}</p>{{end}}
     {{template "connection state" .}}
@@ -25,4 +25,12 @@
   <p><a class="button main" href="/connections/add">Add a connection</a></p>
 </div>
 {{end}}
+<section class="repository">
+  <h2>Your code on GitHub, GitLab or Bitbucket</h2>
+  {{with .Data.Repository}}<p>Linked to <a href="{{.}}" target="_blank" rel="noopener noreferrer">{{.}}</a>. The page of an issue has a part "Likely commit": the commit it began with, what changed since the version before, and who last changed the lines it came from.</p>
+  <p class="plain">These are only links, which you open with your own login. Lens sends nothing there and needs no token.</p>
+  {{else}}<p>Not linked. With a link the page of an issue leads to the commit it began with, to what changed, and to who last changed its lines. Lens needs no token for that.</p>
+  <p>It finds the repository by itself when the folder of your application has its <code>.git</code>. If not, add this to <code>.env</code>, then run <code>php artisan lens:install</code>:</p>
+  <pre><code>LENS_REPOSITORY=https://github.com/acme/shop</code></pre>{{end}}
+</section>
 {{end}}

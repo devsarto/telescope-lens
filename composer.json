@@ -1,6 +1,6 @@
 {
     "name": "devsarto/sarto-lens",
-    "description": "Error tracking and monitoring for Laravel, on your own server. Version 2.0 is in development.",
+    "description": "Error tracking and monitoring for Laravel, on your own server.",
     "type": "library",
     "license": "MIT",
     "authors": [

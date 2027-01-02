@@ -196,6 +196,9 @@ final class BrowserTest extends TestCase
             [['browser_origins' => 'https://*.example.com'], [], 'LENS_BROWSER_ORIGINS'],
             [['browser_apis' => '/api'], [], 'LENS_BROWSER_APIS'],
             [['browser_address' => '4890'], [], 'LENS_BROWSER_ADDRESS'],
+            [['web_address' => '127.0.0.1:4890'], [], '4890 is that of LENS_WEB_ADDRESS. Set another one, such as LENS_BROWSER_ADDRESS=127.0.0.1:4891.'],
+            [['browser_address' => '0.0.0.0:4880'], [], 'that of LENS_WEB_ADDRESS'],
+            [['port' => 4890], [], 'that of LENS_PORT'],
         ];
     }
 

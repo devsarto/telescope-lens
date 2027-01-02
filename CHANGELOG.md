@@ -1,15 +1,16 @@
 # Changelog
 
-## [Unreleased] - 2.0
+## [2.0.0] - 2027-01-02
 
-2.0 is written from scratch, and its name is Sarto Lens. 1.x was Telescope Lens. It has no release yet; [the guide](docs/server.md) says how to try it.
+2.0 is written from scratch, and its name is Sarto Lens. 1.x was Telescope Lens. [The guide](docs/server.md) says how to install it.
 
 ### Added
 
 - The Laravel SDK records requests, errors, jobs, commands and scheduled tasks, on Laravel 11, 12 and 13.
 - Sent mails and notifications are in the timeline, and how often the cache was used is among the facts.
-- `lensd` stores them in a file of its own, and shows them on a dashboard with a login. It has the screens of 1.x: Overview,
-  Issues, Explore, Releases, Performance, Jobs, HTTP, Queries and Alerts, in light and dark. Issues can be assigned, snoozed,
+- `lensd` stores them in a file of its own, and shows them on a dashboard with a login. It opens with
+  Explore, where each row says whether it failed and why. Issues, Releases, Performance, Jobs, HTTP, Queries and Alerts are
+  the screens of 1.x, in light and dark. Issues can be assigned, snoozed,
   commented on, resolved for the next release, merged and split, and a button writes a failing Pest test.
 - The Laravel SDK sends the lines of source around an error, with secrets masked (`LENS_CODE=false` turns that off), the name
   of the server, the controller, how long a job waited, and whether it was released or timed out.

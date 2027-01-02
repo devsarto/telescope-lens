@@ -17,7 +17,7 @@ final class Release
     private const ADDRESS = 'https://github.com/devsarto/sarto-lens/releases/download/v%s/%s';
 
     /** What lensd takes on the disk, and a little more. */
-    private const NEEDED_MB = 15;
+    private const NEEDED_MB = 25;
 
     /** A download that was killed leaves its file. After this no download still writes to it. */
     private const OLD = 3600;

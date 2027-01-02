@@ -35,15 +35,17 @@
             </a>
 
             <nav class="ts-view-switch" aria-label="Pages" x-show="issuesEnabled" x-cloak>
-                <button type="button" class="ts-view-btn" :class="{ active: view === 'overview' }" :aria-current="view === 'overview' ? 'page' : null" @click="setView('overview')">Overview</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'explore' }" :aria-current="view === 'explore' ? 'page' : null" @click="setView('explore')">Explore</button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'issues' }" :aria-current="view === 'issues' ? 'page' : null" @click="setView('issues')">
                     Issues
                     <span class="ts-view-count" :class="{ zero: !issueCounts.unresolved }" x-text="compactNumber(issueCounts.unresolved || 0)"
                         :title="`${issueCounts.unresolved || 0} unresolved`"></span>
                 </button>
-                <button type="button" class="ts-view-btn" :class="{ active: view === 'explore' }" :aria-current="view === 'explore' ? 'page' : null" @click="setView('explore')">Explore</button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'releases' }" :aria-current="view === 'releases' ? 'page' : null" @click="setView('releases')">Releases</button>
-                <button type="button" class="ts-view-btn" :class="{ active: view === 'performance' }" :aria-current="view === 'performance' ? 'page' : null" @click="setView('performance')">Performance</button>
+                <button type="button" class="ts-view-btn" :class="{ active: view === 'performance' }" :aria-current="view === 'performance' ? 'page' : null" @click="setView('performance')">
+                    Performance
+                    <span class="ts-view-count" x-show="badges.tasks" x-text="badges.tasks" :title="`${plural(badges.tasks, 'scheduled task')} failed or did not run. They are at the end of this page.`"></span>
+                </button>
                 <button type="button" class="ts-view-btn" :class="{ active: view === 'jobs' }" :aria-current="view === 'jobs' ? 'page' : null" @click="setView('jobs')">
                     Jobs
                     <span class="ts-view-count" x-show="badges.jobs" x-text="badges.jobs" :title="`${badges.jobs} job classes failed in the last 24 hours`"></span>
@@ -216,10 +218,11 @@
                                 <span class="ts-acc-title" x-text="entryTitle(entry)"></span>
                                 <span class="ts-acc-time" x-text="relativeTime(entry.created_at)"></span>
                             </div>
-                            <div class="ts-acc-sub" x-show="jobOutcome(entry) || batchCardSub(entry)">
-                                <span class="ts-outcome" x-show="jobOutcome(entry)" :class="jobOutcome(entry)?.key" x-text="jobOutcome(entry)?.label" style="margin-right: 6px"></span>
+                            <div class="ts-acc-sub" x-show="outcomePill(entry) || batchCardSub(entry)">
+                                <span class="ts-outcome" x-show="outcomePill(entry)" :class="outcomePill(entry)?.key" x-text="outcomePill(entry)?.label" style="margin-right: 6px"></span>
                                 <span x-text="batchCardSub(entry)"></span>
                             </div>
+                            <div class="ts-acc-sub ts-acc-error" x-show="entry.error" x-text="entry.error"></div>
                             <div class="ts-acc-chips" x-show="sortedBatchStats(entry.batch_stats || {}, entry.type).length > 0">
                                 <template x-for="[type, count] in sortedBatchStats(entry.batch_stats || {}, entry.type)" :key="type">
                                     <span class="ts-chip" :style="typeBadgeStyle(type)" x-text="chipLabel(type, count)"></span>
@@ -281,6 +284,16 @@
                                     </div>
                                 </div>
                                 
+                                <div class="ts-entry-issues" x-show="entryIssues.length">
+                                    <div class="ts-detail-section-title">What went wrong</div>
+                                    <template x-for="i in entryIssues" :key="i.id">
+                                        <button type="button" class="ts-entry-issue" @click="openIssue(i.id)" title="Open the issue: how often, since when, who is affected, and the likely commit">
+                                            <span><b x-text="i.short_class"></b> <span x-text="i.message"></span></span>
+                                            <span class="ts-link">Open issue</span>
+                                        </button>
+                                    </template>
+                                </div>
+
                                 <template x-for="(section, si) in entryView(selectedEntry)" :key="si">
                                     <div>
                                         <template x-if="section.type === 'kv'">
@@ -810,93 +823,6 @@
             </div>
         </div>
 
-        <section class="ts-view ts-pg" x-show="view === 'overview'" x-cloak>
-            <header class="ts-pg-head">
-    <div class="ts-pg-title">
-        <h2>Overview</h2>
-        <p>What needs attention: new and returning issues, failing jobs and tasks, failing routes and calls. What is fine stays off this page.</p>
-    </div>
-    <div class="ts-pg-tools">
-                    <div class="ts-seg" role="group" aria-label="Period">
-                                    <button type="button" class="ts-seg-btn" :class="{ active: pageHours.overview === 1 }"
-                        :aria-pressed="pageHours.overview === 1" @click="setPeriod('overview', 1)">1 hour</button>
-                                    <button type="button" class="ts-seg-btn" :class="{ active: pageHours.overview === 24 }"
-                        :aria-pressed="pageHours.overview === 24" @click="setPeriod('overview', 24)">24 hours</button>
-                                    <button type="button" class="ts-seg-btn" :class="{ active: pageHours.overview === 168 }"
-                        :aria-pressed="pageHours.overview === 168" @click="setPeriod('overview', 168)">7 days</button>
-                            </div>
-                <span class="ts-pg-updated" aria-live="polite" x-text="pageUpdated('overview')"></span>
-        <button type="button" class="ts-pg-refresh" :class="{ busy: pageBusy('overview') }" :disabled="pageBusy('overview')"
-            @click="loadPage('overview')" title="This page does not refresh by itself">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Refresh
-        </button>
-    </div>
-</header>
-
-            <div class="ts-pg-body">
-                <div class="ts-ov">
-                    <div class="ts-skel" x-show="pages.overview.status === 'loading'" aria-label="Loading" role="status">
-    <span></span><span></span><span></span><span></span>
-</div>
-<div class="ts-pg-note error" role="alert" x-show="pages.overview.status === 'error'" x-cloak>
-    <span x-text="`Couldn't load this page (${pages.overview.error}).` + (pages.overview.data ? ' What is shown is from the last load.' : '')"></span>
-    <button type="button" @click="loadPage('overview')">Try again</button>
-</div>
-
-                    <template x-if="pages.overview.data">
-                        <div style="display: flex; flex-direction: column; gap: 16px" :class="{ 'ts-stale': pages.overview.status === 'refreshing' }">
-                            <div class="ts-ov-status" :class="{ quiet: !overviewGroups().length }">
-                                <h3 x-text="overviewHeadline()"></h3>
-                            </div>
-
-                            <div class="ts-attn" x-show="overviewGroups().length">
-                                <template x-for="g in overviewGroups()" :key="g.key">
-                                    <section class="ts-attn-group" :class="g.tone" :aria-label="g.title">
-                                        <div class="ts-attn-head">
-                                            <h4 x-text="g.title"></h4>
-                                            <span class="ts-attn-count" x-text="compactNumber(g.count)"></span>
-                                            <button type="button" class="ts-link" @click="g.more[1]()" x-text="g.count > g.rows.length ? `All ${compactNumber(g.count)} on ${g.more[0]}` : `Open ${g.more[0]}`"></button>
-                                        </div>
-                                        <template x-for="(row, i) in g.rows" :key="g.key + i">
-                                            <button type="button" class="ts-attn-row" data-nav-row @click="row.open()">
-                                                <span class="ts-attn-main" x-html="row.main"></span>
-                                                <span class="ts-attn-fig" :class="{ danger: row.danger }" x-text="row.fig"></span>
-                                                <span class="ts-attn-sub" x-show="row.sub" x-text="row.sub"></span>
-                                            </button>
-                                        </template>
-                                    </section>
-                                </template>
-                            </div>
-
-                            <template x-if="pages.overview.data.release">
-                                <div style="display: contents">
-                                    <h3 class="ts-ov-section-title">Latest release</h3>
-                                    <div class="ts-ov-release">
-                                        <strong x-text="pages.overview.data.release.version"></strong>
-                                        <span class="ts-pg-meta" x-text="[pages.overview.data.release.environment, `first seen ${relativeTime(pages.overview.data.release.first_seen_at)}`].filter(Boolean).join(' · ')"></span>
-                                        <span x-text="`${plural(pages.overview.data.release.new_issues, 'new issue')} · ${plural(pages.overview.data.release.open_issues, 'open issue')} last seen in it`"></span>
-                                        <button type="button" class="ts-link" style="margin-left: auto" @click="openRelease(pages.overview.data.release)">See its issues</button>
-                                    </div>
-                                </div>
-                            </template>
-
-                            <template x-if="pages.overview.data.health">
-                                <div class="ts-ov-health" aria-label="Health in this period">
-                                    <span x-show="pages.overview.data.health.requests != null">Requests <b x-text="compactNumber(pages.overview.data.health.requests || 0)"></b></span>
-                                    <span x-show="pages.overview.data.health.requests">5xx <b x-text="pct(pages.overview.data.health.request_errors)"></b></span>
-                                    <span x-show="pages.overview.data.health.requests">p95 <b x-text="perfMs(pages.overview.data.health.request_p95)"></b></span>
-                                    <span x-show="pages.overview.data.health.job_attempts != null">Job attempts <b x-text="compactNumber(pages.overview.data.health.job_attempts || 0)"></b></span>
-                                    <span x-show="pages.overview.data.health.job_attempts">Jobs failed <b x-text="pct(pages.overview.data.health.job_failures)"></b></span>
-                                    <span>Exceptions <b x-text="compactNumber(pages.overview.data.health.issue_events || 0)"></b></span>
-                                    <span>Open issues <b x-text="compactNumber(pages.overview.data.health.open_issues || 0)"></b></span>
-                                </div>
-                            </template>
-                        </div>
-                    </template>
-                </div>
-            </div>
-        </section>
         <div class="ts-view" x-show="view === 'issues'" x-cloak>
 
             <div class="ts-toolbar ts-issues-toolbar">
@@ -2249,7 +2175,7 @@
             <header class="ts-pg-head">
     <div class="ts-pg-title">
         <h2>Alerts</h2>
-        <p>Every alert and notice Lens sent: to which channel, why, and whether it got there.</p>
+        <p>The messages Lens sent to you: where to, why, and whether they got there. <a class="ts-issue-link" href="/connections">Choose who is told, and when</a></p>
     </div>
     <div class="ts-pg-tools">
                     <div class="ts-seg" role="group" aria-label="Period">
@@ -2301,7 +2227,7 @@
                         </div>
 
                         <p class="ts-pg-empty" x-show="!pages.alerts.data.sent.length"
-                            x-text="alertsFailedOnly ? 'Every alert in this period got through.' : 'No alert was sent in this period.'"></p>
+                            x-text="alertsFailedOnly ? 'Every alert in this period got through.' : 'No alert was sent in this period. Lens writes to Slack, mail or a webhook when an issue is new or comes back, once you add one under Connections.'"></p>
 
                         <div class="ts-perf-table-wrap" x-show="pages.alerts.data.sent.length" :class="{ 'ts-stale': pages.alerts.status === 'refreshing' }">
                             <table class="ts-perf-table ts-pg-table">

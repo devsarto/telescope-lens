@@ -16,6 +16,5 @@ working days.
 
 ## Supported versions
 
-2.0 is in development and has no release yet. The released versions are 1.x; their code is on the
-[`1.x` branch](https://github.com/devsarto/sarto-lens/tree/1.x).
-No further 1.x release is planned.
+2.x gets security fixes. 1.x, which was Telescope Lens, gets none: its code is on the
+[`1.x` branch](https://github.com/devsarto/sarto-lens/tree/1.x), and no further release of it is planned.

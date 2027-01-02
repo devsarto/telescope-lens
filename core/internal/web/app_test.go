@@ -87,7 +87,7 @@ func (s *site) aDay() {
 func TestAnswersNeedALogin(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, path := range []string{"/issues", "/issues/1", "/overview", "/entries", "/sequence?batch_id=1", "/alerts", "/nothing"} {
+	for _, path := range []string{"/issues", "/issues/1", "/badges", "/entries", "/sequence?batch_id=1", "/alerts", "/nothing"} {
 		s.ask("GET", path, "", 401)
 	}
 	s.ask("POST", "/issues/1/status", `{"status":"resolved"}`, 401)
@@ -165,7 +165,7 @@ func TestAnswersAboutIssues(t *testing.T) {
 
 func TestReports(t *testing.T) {
 	s := loggedIn(t)
-	for _, path := range []string{"/overview", "/badges", "/jobs", "/http", "/queries", "/releases", "/alerts", "/performance", "/entries", "/types", "/issues/overview"} {
+	for _, path := range []string{"/badges", "/jobs", "/http", "/queries", "/releases", "/alerts", "/performance", "/entries", "/types", "/issues/overview"} {
 		s.ask("GET", path, "", 200) // with nothing in it
 	}
 	s.aDay()
@@ -353,12 +353,17 @@ func TestEntries(t *testing.T) {
 	list := s.ask("GET", "/entries?type=request", "", 200)
 	wantAt(t, list, 1, "total")
 	wantAt(t, list, "/cart/7", "entries", 0, "content", "uri")
+	wantAt(t, list, "NoStock: no stock left", "entries", 0, "error")
 	wantAt(t, list, "web-1", "entries", 0, "content", "hostname")
 	for path, want := range map[string]int{"/entries?q=NO+STOCK+LEFT&type=exception": 1, "/entries?type=log": 1, "/entries?type=client_request": 1, "/entries?type=job": 2, "/entries?type=request&status=404": 0} {
 		wantAt(t, s.ask("GET", path, "", 200), want, "total")
 	}
 	wantAt(t, s.ask("GET", "/entries/"+request, "", 200), 500, "entry", "content", "response_status")
 	wantAt(t, s.ask("GET", "/entries/"+request+":2", "", 200), "log", "entry", "type")
+	of := s.ask("GET", "/entries/"+request+":2/issues", "", 200) // also from a step of the request
+	wantAt(t, of, "NoStock", "issues", 0, "short_class")
+	wantAt(t, of, 1, "issues", 0, "id")
+	s.ask("GET", "/entries/none/issues", "", 404)
 	for _, id := range []string{"none", request + ":99", request + ":-1", request + ":x", strings.Repeat("f", 32)} {
 		s.ask("GET", "/entries/"+id, "", 404)
 	}
@@ -432,7 +437,7 @@ func TestScheduledTasks(t *testing.T) {
 		wantAt(t, tasks, want, "cron", 0, name)
 	}
 	wantAt(t, tasks, "ok", "cron", 1, "state")
-	wantAt(t, s.ask("GET", "/overview", "", 200), "backup:run", "attention", "scheduled_tasks", "rows", 0, "label")
+	wantAt(t, s.ask("GET", "/badges", "", 200), 1, "tasks")
 }
 
 func TestTheNameOfSomethingSlowIsSaidOnce(t *testing.T) {

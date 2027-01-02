@@ -76,7 +76,7 @@ func checkOwner(database string) error {
 
 func sayTaken(out io.Writer, t sourcemap.Taken) {
 	if t.Scripts > 0 {
-		fmt.Fprintf(out, "Took the maps of %s: %s. %d of them were there already.\n", scripts(t.Scripts), megabytes(t.Size), t.Known)
+		fmt.Fprintf(out, "Took the maps of %s: %s. %d of them were there already.\n", scripts(t.Scripts), size(t.Size), t.Known)
 	}
 	sayList(out, t.Skipped, "These maps cannot be used")
 	sayList(out, t.Without, "No map for")

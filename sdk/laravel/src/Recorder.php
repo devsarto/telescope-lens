@@ -26,7 +26,7 @@ use Throwable;
  */
 final class Recorder
 {
-    private const SDK = ['name' => 'lens-laravel', 'version' => '2.0.0-dev'];
+    private const SDK = ['name' => 'lens-laravel', 'version' => '2.0.0'];
 
     /** The environment variable that hands the trace to a command that is started as a program of its own. */
     public const TRACE = 'LENS_TRACE';

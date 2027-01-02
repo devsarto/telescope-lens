@@ -54,6 +54,12 @@ final class Settings
         if (preg_match('~^(\[[\da-f:.]+]|[a-z\d._-]+):\d{1,5}$~Di', $this->address()) !== 1) {
             return "LENS_BROWSER_ADDRESS is \"{$this->address()}\". It must be an address and a port, such as 127.0.0.1:4891.";
         }
+        $port = self::port($this->address());
+        foreach (['LENS_WEB_ADDRESS' => (string) ($this->lens['web_address'] ?? '') ?: ':4880', 'LENS_PORT' => ':' . (($this->lens['port'] ?? '') ?: 4870)] as $name => $address) {
+            if (self::port($address) === $port) {
+                return "They need a port of their own, and {$port} is that of {$name}. Set another one, such as LENS_BROWSER_ADDRESS=127.0.0.1:" . ($port + 1) . '.';
+            }
+        }
 
         return null;
     }
@@ -62,6 +68,11 @@ final class Settings
     public function key(): string
     {
         return substr(hash_hmac('sha256', 'the public key of lens for browsers', (string) $this->app['key']), 0, 32);
+    }
+
+    private static function port(string $address): int
+    {
+        return (int) substr((string) strrchr($address, ':'), 1);
     }
 
     public function address(): string
