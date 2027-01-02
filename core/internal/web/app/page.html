@@ -1284,11 +1284,18 @@
                                 <template x-if="selectedIssue.external_url">
                                     <a class="ts-btn ts-btn-muted ts-btn-sm" :href="selectedIssue.external_url" target="_blank" rel="noopener">Open ticket ↗</a>
                                 </template>
+                                <template x-for="ticket in (selectedIssue.more_tickets || [])" :key="ticket.url">
+                                    <a class="ts-btn ts-btn-muted ts-btn-sm" :href="ticket.url" target="_blank" rel="noopener" x-text="ticket.label + ' ↗'"></a>
+                                </template>
                                 <template x-for="target in (selectedIssue.trackers || [])" :key="target.id">
                                     <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" :disabled="issueBusy" @click="createTicket(target.id)"
                                         x-text="target.label"></button>
                                 </template>
                             </div>
+
+                            <template x-for="(note, i) in (selectedIssue.ticket_notes || [])" :key="i">
+                                <div class="ts-issue-note" x-text="note"></div>
+                            </template>
 
                             <div class="ts-issue-note" x-show="selectedIssue.snoozed" x-cloak x-text="snoozeText(selectedIssue.snoozed)"></div>
 
@@ -1424,6 +1431,19 @@
                                 </div>
                             </section>
 
+                            <section class="ts-issue-section" x-show="(selectedIssue.related?.links || []).length > 0">
+                                <h3 class="ts-detail-section-title">Same trace <span class="ts-issue-tile-sub">what else belongs to the latest occurrence</span></h3>
+                                <div>
+                                    <template x-for="(link, i) in (selectedIssue.related?.links || [])" :key="i">
+                                        <button type="button" class="ts-issue-tag-row" @click="openRelated(link)">
+                                            <span class="ts-issue-tag-value" x-text="[link.in_browser ? 'Browser' : null, link.title, link.text].filter(Boolean).join(' · ')"></span>
+                                            <span class="ts-issue-tag-share" x-text="(link.is_behind ? 'likely behind it · ' : '') + link.when"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                                <div class="ts-issue-tile-sub" x-show="selectedIssue.related?.note" x-text="selectedIssue.related?.note"></div>
+                            </section>
+
                             <section class="ts-issue-section" x-show="selectedIssue.sample?.context">
                                 <h3 class="ts-detail-section-title">Context</h3>
                                 <pre class="ts-issue-context" x-text="JSON.stringify(selectedIssue.sample?.context, null, 2)"></pre>
@@ -1435,6 +1455,7 @@
                                     <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="issueStackOpen = !issueStackOpen"
                                         x-text="issueStackOpen ? 'Application frames only' : `All ${selectedIssue.sample?.frames_total || selectedIssue.sample?.frames?.length} frames`"></button>
                                 </div>
+                                <div class="ts-issue-note" x-show="selectedIssue.sample?.frames_hint" x-text="selectedIssue.sample?.frames_hint"></div>
                                 <div class="ts-stack-wrap">
                                     <template x-for="(frame, idx) in issueVisibleFrames()" :key="idx">
                                         <div class="ts-stack-frame" :class="frame.in_app ? 'app' : 'vendor'">

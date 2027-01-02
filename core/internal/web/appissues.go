@@ -272,6 +272,9 @@ type issueDetail struct {
 	Daily       []dayAnswer            `json:"daily"`
 	Events      []occurrenceAnswer     `json:"events"`
 	Trackers    []trackerAnswer        `json:"trackers"`
+	Tickets     []ticketAnswer         `json:"more_tickets"` // beside the newest, which is ExternalURL
+	TicketNotes []string               `json:"ticket_notes"` // where it is not known, or no task was made
+	Related     *relatedAnswer         `json:"related"`
 	Activity    []entryAnswer          `json:"activity"`
 	Merged      []foldAnswer           `json:"merged"`
 }
@@ -328,7 +331,7 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 		return d, err
 	}
 	d.issueAnswer, d.Activity = newIssueAnswer(one), newEntries(one.Activity())
-	if d.Trackers, d.ExternalURL, err = w.trackersOf(ctx, id); err != nil {
+	if err = w.addTickets(ctx, &d); err != nil {
 		return d, err
 	}
 	if d.Merged, err = w.foldsOf(ctx, id); err != nil {
@@ -363,9 +366,16 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 	}
 	if len(kept) > 0 {
 		d.LastBatch, d.LastEntry = orNil(kept[0].MessageID), orNil(kept[0].MessageID)
-		d.Sample, err = w.sampleOf(ctx, kept[0], here[kept[0].MessageID])
+		if d.Sample, err = w.sampleOf(ctx, kept[0], here[kept[0].MessageID]); err != nil {
+			return d, err
+		}
+		related, err := w.relatedTo(ctx, kept[0])
+		if err != nil {
+			return d, err
+		}
+		d.Related = &related
 	}
-	return d, err
+	return d, nil
 }
 
 // timesOf is how often an issue happened in each of the last hours and days.
@@ -419,6 +429,7 @@ func tagsOf(kept []issue.Occurrence) map[string][]tagAnswer {
 type sampleAnswer struct {
 	Frames      []frameAnswer     `json:"frames"`
 	FramesTotal int               `json:"frames_total"`
+	Hint        string            `json:"frames_hint"` // why they are not those of the sources, or nothing
 	Chain       []chainAnswer     `json:"chain"`
 	Code        map[string]string `json:"line_preview"` // by the number of the line
 	Context     map[string]string `json:"context"`
@@ -465,6 +476,9 @@ func (w *Web) sampleOf(ctx context.Context, o issue.Occurrence, isHere bool) (*s
 	}
 	first := o.Errors[0]
 	s := &sampleAnswer{FramesTotal: len(first.Frames), User: orNil(o.User), Code: map[string]string{}, Crumbs: crumbsOf(e, first)}
+	if isBrowser(&o) {
+		s.Hint = whyMinified(o.Errors)
+	}
 	for _, f := range first.Frames {
 		s.Frames = append(s.Frames, frameAnswer{File: cmp.Or(f.File, "(built into PHP)"), Line: orNil(f.Line), Symbol: symbolOf(f.Function), InApp: f.InApp})
 		if len(s.Code) == 0 && f.Code != "" {

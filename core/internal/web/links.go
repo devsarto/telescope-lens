@@ -29,6 +29,8 @@ type sameTrace struct {
 // link is another error, or a request, job, command or cron run without one.
 type link struct {
 	InBrowser bool
+	Issue     int64  // of an error
+	Message   string // where the error happened, or the work itself
 	Address   string // of its issue, or its own page
 	Title     string
 	Text      string
@@ -61,7 +63,7 @@ func (w *Web) sameTrace(ctx context.Context, trace string, at time.Time, isShown
 	for _, e := range messages {
 		if !hasError[e.ID] && !isShown(nil, e.ID) {
 			began := time.UnixMilli(e.Time)
-			s.Links = append(s.Links, link{Address: pageOf(e), Title: e.Name, Text: result(e), Time: began, When: between(at, began)})
+			s.Links = append(s.Links, link{Message: e.ID, Address: pageOf(e), Title: e.Name, Text: result(e), Time: began, When: between(at, began)})
 		}
 	}
 	if len(s.Links) == 0 {
@@ -72,8 +74,50 @@ func (w *Web) sameTrace(ctx context.Context, trace string, at time.Time, isShown
 }
 
 func errorLink(o issue.Occurrence, at time.Time) link {
-	return link{InBrowser: isBrowser(&o), Address: errorAddress(o.IssueID, o.ID), Title: cmp.Or(firstError(o.Errors).Class, "(no name)"),
+	return link{InBrowser: isBrowser(&o), Issue: o.IssueID, Message: o.MessageID, Address: errorAddress(o.IssueID, o.ID), Title: cmp.Or(firstError(o.Errors).Class, "(no name)"),
 		Text: firstError(o.Errors).Message, Time: o.Time, When: between(at, o.Time)}
+}
+
+// relatedAnswer is what else has the trace of an error, for the page of its issue.
+type relatedAnswer struct {
+	Links []relatedLink `json:"links"`
+	Note  string        `json:"note"`
+}
+
+type relatedLink struct {
+	Title     string  `json:"title"`
+	Text      string  `json:"text"`
+	When      string  `json:"when"`
+	InBrowser bool    `json:"in_browser"`
+	Issue     *int64  `json:"issue_id"` // null: it is work without an error
+	Batch     *string `json:"batch_id"`
+	IsBehind  bool    `json:"is_behind"` // for an error in a browser: the request that says most about it
+}
+
+// relatedTo leaves out the work the error happened in: the page leads there already.
+func (w *Web) relatedTo(ctx context.Context, o issue.Occurrence) (a relatedAnswer, err error) {
+	found, err := w.sameTrace(ctx, o.Trace, o.Time, func(other *issue.Occurrence, message string) bool {
+		return other != nil && other.ID == o.ID || other == nil && message == o.MessageID
+	})
+	if err != nil {
+		return a, err
+	}
+	behind := ""
+	if o.Kind == event.Failure && o.Trace != "" {
+		e, err := w.requestBehind(ctx, &o)
+		if err != nil {
+			return a, err
+		}
+		if e != nil {
+			behind = e.ID
+		}
+	}
+	a.Links, a.Note = []relatedLink{}, cmp.Or(found.None, found.More)
+	for _, l := range found.Links {
+		a.Links = append(a.Links, relatedLink{Title: l.Title, Text: l.Text, When: l.When, InBrowser: l.InBrowser, Issue: orNil(l.Issue), Batch: orNil(l.Message),
+			IsBehind: behind != "" && l.Message == behind})
+	}
+	return a, nil
 }
 
 // moreOfTrace says what a page leaves out.

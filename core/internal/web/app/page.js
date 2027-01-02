@@ -968,7 +968,7 @@ document.addEventListener('alpine:init', () => {
         createTicket(target, again = false) {
             this._issueAction('/ticket', { target, again }, (d, id) => {
                 if (d.unsure) {
-                    if (confirm(`${d.unsure}\n\nMake one more all the same?`)) this.createTicket(target, true);
+                    if (confirm(`${d.unsure}\n\nLook for it there now, and create one only when there is none?`)) this.createTicket(target, true);
                     return;
                 }
                 this.selectedIssue = { ...this.selectedIssue, external_url: d.url, trackers: this.selectedIssue.trackers.filter(t => t.id !== target) };
@@ -1100,6 +1100,12 @@ document.addEventListener('alpine:init', () => {
             for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
             this.filters.batch_id = event.batch_id;
             this.search();
+        },
+
+        /** Another error of the same trace opens its issue, work without one opens in Explore. */
+        openRelated(link) {
+            if (link.issue_id) this.openIssue(link.issue_id);
+            else this.openOccurrence(link);
         },
 
         // ─── Issue presentation helpers ────────────────────
