@@ -58,7 +58,7 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 		t.Errorf("without a database: %v %s", err, out)
 	}
 	l, root, browser := startWithDashboard(t, p)
-	address := root + "/issues"
+	address := root + "/api/issues"
 	get := func() string {
 		t.Helper()
 		answer, err := browser.Get(address)
@@ -66,10 +66,11 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 	}
 	login := func(password string) string {
 		t.Helper()
-		answer, err := browser.PostForm(root+"/login", url.Values{"email": {"jane@example.com"}, "password": {password}, "next": {"/issues"}})
+		answer, err := browser.PostForm(root+"/login", url.Values{"email": {"jane@example.com"}, "password": {password}, "next": {"/api/issues"}})
 		return read(t, answer, err)
 	}
-	if page := get(); !strings.Contains(page, "lensd user you@example.com") || strings.Contains(page, p.inbox) || strings.Contains(page, p.database) {
+	answer, err := browser.Get(root + "/")
+	if page := read(t, answer, err); !strings.Contains(page, "lensd user you@example.com") || strings.Contains(page, p.inbox) || strings.Contains(page, p.database) {
 		t.Errorf("it does not say how to add a user:\n%s", page)
 	}
 	l.waitForLog(t, "user -db "+p.database+" you@example.com")
@@ -83,13 +84,13 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 	if out, err := lensdUser(password+"\n", "-db", p.database, "jane@example.com"); err != nil || !strings.Contains(out, "can log in now") {
 		t.Fatalf("%v %s", err, out)
 	}
-	if page := login(password); !strings.Contains(page, "No errors, and no recent messages") || !strings.Contains(page, p.inbox) {
+	if page := login(password); !strings.Contains(page, `"total":0`) || !strings.Contains(page, p.inbox) {
 		t.Errorf("after the login:\n%s", page)
 	}
 	if out, err := lensdUser("another horse 2", "-db", p.database, "jane@example.com"); err != nil || !strings.Contains(out, "was changed") {
 		t.Errorf("%v %s", err, out)
 	}
-	if page := get(); !strings.Contains(page, "Log in to Lens") {
+	if page := get(); !strings.Contains(page, "Log in first.") {
 		t.Errorf("still logged in after another password:\n%s", page)
 	}
 	login("another horse 2")
@@ -127,7 +128,7 @@ func TestStoresWhilePagesAreRead(t *testing.T) {
 					return
 				default:
 				}
-				answer, err := browser.Get(address + "/issues")
+				answer, err := browser.Get(address + "/api/issues")
 				if err == nil {
 					_, _ = io.Copy(io.Discard, answer.Body)
 					answer.Body.Close()

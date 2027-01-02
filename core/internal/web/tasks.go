@@ -3,11 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
-	"fmt"
-	"net/http"
 	"path"
-	"strconv"
-	"time"
 
 	"lensd/internal/alert"
 	"lensd/internal/issue"
@@ -37,41 +33,6 @@ func (w *Web) tasksOf(ctx context.Context, issue int64) ([]issueTask, error) {
 		shown = append(shown, one)
 	}
 	return shown, nil
-}
-
-// makeTask waits for the service as testConnection does. How it ended is on the page of the issue, for everybody, so
-// loading that again does not press the button again.
-func (w *Web) makeTask(rw http.ResponseWriter, r *http.Request, who visitor) error {
-	if err := readForm(r); err != nil {
-		return errNoPage // our own form is never that large
-	}
-	id, err := issueID(r)
-	if err != nil {
-		return err
-	}
-	task, err := w.newTask(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	if wait := take(w.tasks, w.allTasks, sessionOf(r)); wait > 0 {
-		v, err := w.showIssue(r)
-		if err != nil {
-			return err
-		}
-		p := v.Data.(issuePage)
-		p.TaskLater = true
-		v.Data = p
-		rw.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		w.show(rw, http.StatusTooManyRequests, who, v)
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), w.testTimeout)
-	defer cancel()
-	if err := w.setUp.MakeTask(ctx, r.PathValue("connection"), task, r.PostFormValue("again") != ""); err != nil {
-		return err
-	}
-	http.Redirect(rw, r, fmt.Sprintf("/issues/%d", id), http.StatusSeeOther)
-	return nil
 }
 
 // newTask has the environment and the release of the newest error that is kept.

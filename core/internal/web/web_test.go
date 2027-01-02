@@ -158,7 +158,7 @@ func (s *site) wantOut(a answer) {
 
 func (s *site) wantIn() {
 	s.t.Helper()
-	if a := s.get("/issues"); a.StatusCode != 200 || !strings.Contains(a.text, email) {
+	if a := s.get(connectionsPath); a.StatusCode != 200 || !strings.Contains(a.text, email) {
 		s.t.Errorf("not logged in: %d", a.StatusCode)
 	}
 }
@@ -197,7 +197,7 @@ func TestABodyWithoutEndIsNotRead(t *testing.T) {
 	try("GET", "/login")
 	try("POST", "/login")
 	s.login()
-	for _, path := range []string{"/issues", "/requests", "/requests/latest", "/login", "/connections/add"} {
+	for _, path := range []string{"/", "/api/issues", "/api/entries", "/login", "/connections/add"} {
 		try("GET", path)
 	}
 }
@@ -205,7 +205,7 @@ func TestABodyWithoutEndIsNotRead(t *testing.T) {
 func TestOnlyTheLoginAndItsAssetsAreOpen(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /requests", "GET /requests/latest", "GET /requests/a1", "GET /jobs", "GET /nothing", "GET /login/x", "GET /connections", "GET /connections/add", "POST /connections/add?kind=chat", "GET /connections/abc", "POST /connections/abc", "POST /connections/abc/test", "GET /connections/abc/remove", "POST /connections/abc/remove", "GET /backup", "POST /backup/storage", "POST /backup/plan", "POST /backup/now", "POST /backup/go-on", "GET /ai", "POST /ai", "POST /ai/test", "POST /ai/remove", "POST /issues/1/explain", "DELETE /login", "GET /assets/", "GET /status"} {
+	for _, request := range []string{"GET /issues", "GET /issues?status=resolved", "HEAD /issues", "POST /issues", "GET /issues/1", "GET /requests", "GET /requests/latest", "GET /requests/a1", "GET /jobs", "GET /nothing", "GET /login/x", "GET /connections", "GET /connections/add", "POST /connections/add?kind=chat", "GET /connections/abc", "POST /connections/abc", "POST /connections/abc/test", "GET /connections/abc/remove", "POST /connections/abc/remove", "GET /backup", "POST /backup/storage", "POST /backup/plan", "POST /backup/now", "POST /backup/go-on", "GET /ai", "POST /ai", "POST /ai/test", "POST /ai/remove", "DELETE /login", "GET /assets/", "GET /status"} {
 		method, path, _ := strings.Cut(request, " ")
 		if a := s.send(method, path, nil); a.StatusCode != http.StatusSeeOther || !strings.HasPrefix(a.Header.Get("Location"), "/login") {
 			t.Errorf("%s: %d to %q", request, a.StatusCode, a.Header.Get("Location"))
@@ -216,7 +216,7 @@ func TestOnlyTheLoginAndItsAssetsAreOpen(t *testing.T) {
 			t.Errorf("%s: %d", path, a.StatusCode)
 		}
 	}
-	for _, path := range []string{"/assets/..%2ftemplates%2fissues.html", "/assets/web.go"} {
+	for _, path := range []string{"/assets/..%2ftemplates%2fai.html", "/assets/web.go"} {
 		if a := s.get(path); a.StatusCode < 400 {
 			t.Errorf("%s: %d", path, a.StatusCode)
 		}
@@ -230,7 +230,7 @@ func TestOnlyTheLoginAndItsAssetsAreOpen(t *testing.T) {
 func TestHeaders(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, path := range []string{"/login", "/issues", "/nothing", "/assets/lens.css"} {
+	for _, path := range []string{"/login", "/connections", "/nothing", "/assets/lens.css"} {
 		h := s.get(path).Header
 		policy := h.Get("Content-Security-Policy")
 		for _, part := range []string{"default-src 'none'", "style-src 'self'", "frame-ancestors 'none'", "form-action 'self'"} {
@@ -342,7 +342,7 @@ func TestNewPasswordEndsTheSessions(t *testing.T) {
 	s.cookie = jane
 	s.wantOut(s.get("/issues"))
 	s.cookie = john
-	if a := s.get("/issues"); a.StatusCode != 200 {
+	if a := s.get(connectionsPath); a.StatusCode != 200 {
 		t.Errorf("another user was logged out: %d", a.StatusCode)
 	}
 	if a := s.tryLogin(email, password); a.StatusCode != 403 {
@@ -428,7 +428,7 @@ func TestOtherSitesCannotPost(t *testing.T) {
 		"another site":     {"Sec-Fetch-Site", "cross-site"},
 		"an older browser": {"Origin", "https://evil.example"},
 	} {
-		for _, path := range []string{"/logout", "/login", "/issues/1/resolve", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/ai", "/ai/test", "/ai/remove", "/issues/1/explain", "/api/issues/1/status", "/api/issues/bulk"} {
+		for _, path := range []string{"/logout", "/login", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/ai", "/ai/test", "/ai/remove", "/api/issues/1/status", "/api/issues/1/analyse", "/api/issues/1/ticket", "/api/batches/a1/ai-explain", "/api/issues/bulk"} {
 			a := s.send("POST", path, url.Values{}, func(r *http.Request) { r.Header.Set(header[0], header[1]) })
 			if a.StatusCode != 403 {
 				t.Errorf("%s, %s: %d", name, path, a.StatusCode)
@@ -449,7 +449,7 @@ func TestPagesAreLimited(t *testing.T) {
 	for range 2 {
 		s.wantIn()
 	}
-	a := s.get("/issues")
+	a := s.get(connectionsPath)
 	if a.StatusCode != 429 || a.Header.Get("Retry-After") == "" || !strings.Contains(a.text, "Too many pages") {
 		t.Errorf("got %d %v %s", a.StatusCode, a.Header, a.text)
 	}
@@ -462,7 +462,7 @@ func TestPagesAreLimited(t *testing.T) {
 	for _, cookie := range []*http.Cookie{nil, {Name: cookieName, Value: "made up"}} {
 		s.cookie = cookie
 		for range 4 {
-			s.wantOut(s.get("/issues"))
+			s.wantOut(s.get(connectionsPath))
 		}
 	}
 }
@@ -492,13 +492,13 @@ func TestErrorsHaveAPage(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
 	s.login()
-	for _, path := range []string{"/nothing", "/issues?status=closed", "/issues?after=x", "/issues?after=1-", "/issues/1", "/connections/abc", "/connections/abc/remove", "/connections/add?kind=fax", "/requests?last=year", "/requests?by=name", "/requests/latest?only=good", "/requests/latest?after=x"} {
+	for _, path := range []string{"/nothing", "/issues/x", "/connections/abc", "/connections/abc/remove", "/connections/add?kind=fax"} {
 		if a := s.get(path); a.StatusCode != 404 || !strings.Contains(a.text, "Page not found") {
 			t.Errorf("%s: %d", path, a.StatusCode)
 		}
 	}
 	s.reader.Close()
-	if a := s.get("/issues"); a.StatusCode != 500 || strings.Contains(a.text, "sql") {
+	if a := s.get(connectionsPath); a.StatusCode != 500 || strings.Contains(a.text, "sql") {
 		t.Errorf("without a database: %d\n%s", a.StatusCode, a.text)
 	}
 	s.wantLog("the dashboard cannot use the database", "sql: database is closed")
@@ -507,11 +507,11 @@ func TestErrorsHaveAPage(t *testing.T) {
 func TestAPageThatCannotBeMadeIsLogged(t *testing.T) {
 	s := newSite(t)
 	a := httptest.NewRecorder()
-	s.show(a, http.StatusOK, visitor{}, view{Template: "issues.html", Data: "not what it needs"})
+	s.show(a, http.StatusOK, visitor{}, view{Template: "connections.html", Data: "not what it needs"})
 	if a.Code != 500 || strings.Contains(a.Body.String(), "<") {
 		t.Errorf("got %d %s", a.Code, a.Body)
 	}
-	s.wantLog("cannot make a page", "page=issues.html")
+	s.wantLog("cannot make a page", "page=connections.html")
 }
 
 // A handler that panics ends only its own request, and the log says where.
@@ -595,18 +595,6 @@ func TestText(t *testing.T) {
 	for n, want := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567", -123456: "-123,456"} {
 		if got := number(n); got != want {
 			t.Errorf("got %s, want %s", got, want)
-		}
-	}
-	for name, want := range map[string]parts{
-		`App\Models\User`: {`App\Models\`, "User"}, "java.io.IOException": {"java.io.", "IOException"}, "TypeError": {"", "TypeError"}, "": {}, "a.": {"", "a."},
-	} {
-		if got := splitClass(name); got != want {
-			t.Errorf("class %q: %+v", name, got)
-		}
-	}
-	for name, want := range map[string]parts{"src/Cart.php:12": {"src/", "Cart.php:12"}, "Cart.php:12": {"", "Cart.php:12"}, "https://a.example/": {"", "https://a.example/"}} {
-		if got := splitPlace(name); got != want {
-			t.Errorf("place %q: %+v", name, got)
 		}
 	}
 	if got := fmt.Sprint(exact(now)); got != "1 Jan 2027, 12:00:00 UTC" {

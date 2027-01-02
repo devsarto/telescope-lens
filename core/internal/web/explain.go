@@ -10,6 +10,8 @@ import (
 
 	"lensd/internal/event"
 	"lensd/internal/explain"
+	"lensd/internal/issue"
+	"lensd/internal/trace"
 )
 
 const aiPath = "/ai"
@@ -21,72 +23,53 @@ func (w *Web) addExplain(routes *http.ServeMux) {
 	routes.HandleFunc("POST "+aiPath+"/remove", w.change(func(r *http.Request) (string, error) {
 		return aiPath, w.settings.Explainer.Remove(r.Context())
 	}))
-	routes.HandleFunc("POST /issues/{id}/explain", w.forUser(w.explainIssue))
 }
 
-// explainPart is the explanation of an issue on its page, and what would be sent for a new one.
-type explainPart struct {
-	explain.Explanation
+// asking is what would be sent for a new explanation of an issue.
+type asking struct {
+	Issue    issue.Issue
 	Settings explain.Settings
 	Question explain.Question // empty when none can be asked
 	Sign     string
-	ErrorID  int64  // the id of the error that Question is about; 0 when none is kept
-	NotSent  string // why nothing was sent just now
+	Error    time.Time // when the error that it is about happened; zero when none is kept
 }
 
-// explainPart needs the error of the page and what it happened in.
-func (w *Web) explainPart(ctx context.Context, p *issuePage) (part explainPart, err error) {
+// askingOf takes the newest error, and the queries of what it happened in.
+func (w *Web) askingOf(ctx context.Context, id int64) (a asking, err error) {
 	e := w.settings.Explainer
-	if part.Settings, err = e.Look(ctx, w.reader); err != nil {
-		return part, err
+	if a.Issue, err = w.issues.Get(ctx, id); err != nil {
+		return a, err
 	}
-	if part.Explanation, err = e.Of(ctx, w.reader, p.Issue.ID, p.Issue.LastSeen); err != nil {
-		return part, err
+	if a.Settings, err = e.Look(ctx, w.reader); err != nil {
+		return a, err
 	}
-	if !part.Settings.IsSet || part.Settings.Problem != "" || !part.MayAsk() {
-		return part, nil
+	known, err := e.Of(ctx, w.reader, id, a.Issue.LastSeen)
+	if err != nil || !a.Settings.IsSet || a.Settings.Problem != "" || !known.MayAsk() {
+		return a, err
 	}
-	about := explain.About{Errors: []event.Error{{Class: p.Issue.Class, Message: p.Issue.Message}}}
-	if o := p.Error; o != nil {
-		part.ErrorID = o.ID
-		about = explain.About{Kind: o.Kind, InBrowser: p.InBrowser, Name: o.Name, Path: o.Path, User: o.User, Errors: o.Errors, Queries: p.Queries}
-	}
-	part.Question = explain.NewQuestion(about)
-	part.Sign = e.Sign(part.Settings, part.Question)
-	return part, nil
-}
-
-// explainIssue only begins. What came of it is on the page of the issue, for everybody.
-func (w *Web) explainIssue(rw http.ResponseWriter, r *http.Request, who visitor) error {
-	if err := readForm(r); err != nil {
-		return errNoPage // our own form is never that large
-	}
-	v, err := w.showIssue(r)
-	if errors.Is(err, errNoPage) && r.Form.Has("error") { // that error was deleted since the page was made: what would be sent is another one
-		r.Form.Del("error")
-		v, err = w.showIssue(r)
-	}
+	about := explain.About{Errors: []event.Error{{Class: a.Issue.Class, Message: a.Issue.Message}}}
+	kept, err := w.issues.Kept(ctx, id)
 	if err != nil {
-		return err
+		return a, err
 	}
-	p := v.Data.(issuePage)
-	wanted := explain.Wanted{Issue: p.Issue.ID, Who: who.User, Question: p.Explain.Question, Sign: r.PostFormValue("sign"), LastSeen: p.Issue.LastSeen}
-	if p.Error != nil {
-		wanted.Error = p.Error.Time
+	if len(kept) > 0 {
+		o, err := w.issues.Occurrence(ctx, id, kept[0])
+		if err != nil {
+			return a, err
+		}
+		about = explain.About{Kind: o.Kind, InBrowser: isBrowser(&o), Name: o.Name, Path: o.Path, User: o.User, Errors: o.Errors, Queries: o.Queries}
+		if o.Kind != event.Failure {
+			message, err := w.message(ctx, o.MessageID)
+			if err != nil && !errors.Is(err, trace.ErrNotFound) {
+				return a, err
+			}
+			about.Queries = message.Queries
+		}
+		a.Error = o.Time
 	}
-	err = w.settings.Explainer.Ask(r.Context(), wanted)
-	status, reason, err := notSent(rw, err)
-	if err != nil {
-		return err
-	}
-	if reason == "" {
-		http.Redirect(rw, r, fmt.Sprintf("/issues/%d", p.Issue.ID), http.StatusSeeOther)
-		return nil
-	}
-	p.Explain.NotSent = reason
-	v.Data = p
-	w.show(rw, status, who, v)
-	return nil
+	a.Question = explain.NewQuestion(about)
+	a.Sign = e.Sign(a.Settings, a.Question)
+	return a, nil
 }
 
 // notSent says why a question was not begun, when a person can do something about it. Other errors come back.
@@ -101,7 +84,7 @@ func notSent(rw http.ResponseWriter, err error) (status int, reason string, othe
 		rw.Header().Set("Retry-After", "30")
 		return http.StatusTooManyRequests, "Lens waits for some other answers already. Try again in a minute", nil
 	case errors.Is(err, explain.ErrChanged):
-		return http.StatusConflict, "what would be sent, or to whom, has changed since this page was loaded. Look at it below, then press the button again", nil
+		return http.StatusConflict, "what would be sent, or to whom, has changed since it was shown. Look at it below, then press the button again", nil
 	case errors.Is(err, explain.ErrOff):
 		return http.StatusConflict, "no provider is set up any more", nil
 	case errors.As(err, &wrong):

@@ -152,19 +152,6 @@ func TestWhatElseHasTheTrace(t *testing.T) {
 	wantAt(t, server, false, "related", "links", 0, "is_behind")
 }
 
-func TestTheHintAboutSourceMaps(t *testing.T) {
-	for reason, want := range map[event.NoMap]string{event.NoMapThere: "run \"lensd maps\" after each build", event.MapHasNoPlace: "its source map says nothing about it", "": ""} {
-		s := loggedIn(t)
-		e := browserError()
-		e.Errors[0].Frames[0].NoMap = reason
-		s.put(e)
-		hint := fmt.Sprint(at(t, s.ask("GET", s.address("TypeError"), "", 200), "sample", "frames_hint"))
-		if !strings.Contains(hint, want) || want == "" && hint != "" {
-			t.Errorf("%q: %s", reason, hint)
-		}
-	}
-}
-
 func TestMergeAndSplitOnThePage(t *testing.T) {
 	s := loggedIn(t)
 	s.aDay()

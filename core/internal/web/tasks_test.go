@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	"time"
 
 	"lensd/internal/alert"
-	"lensd/internal/event"
 )
 
 // board is a service for tasks. The test says what comes back.
@@ -56,19 +56,33 @@ func withBoard(t *testing.T) (s *site, b *board, connection, issue string) {
 	return s, b, connection, s.address(`App\PaymentDeclined`)
 }
 
-func (s *site) press(connection, issue string, form url.Values) answer {
+// press the button for a task, and get what the page is told.
+func (s *site) press(connection, issue string, again bool, want int) string {
 	s.t.Helper()
-	return s.send("POST", issue+"/tasks/"+strings.TrimPrefix(connection, "/connections/"), form)
+	got := s.ask("POST", issue+"/ticket", fmt.Sprintf(`{"target":%q,"again":%v}`, strings.TrimPrefix(connection, "/connections/"), again), want)
+	return fmt.Sprint(got)
+}
+
+// notes are what the page of an issue says about its tasks.
+func (s *site) notes(issue string) string {
+	s.t.Helper()
+	return fmt.Sprint(at(s.t, s.ask("GET", issue, "", 200), "ticket_notes"))
+}
+
+func (s *site) wantNote(issue string, texts ...string) {
+	s.t.Helper()
+	got := s.notes(issue)
+	for _, text := range texts {
+		if !strings.Contains(got, text) {
+			s.t.Errorf("%q is not in %s", text, got)
+		}
+	}
 }
 
 func TestCreateATask(t *testing.T) {
 	s, b, connection, issue := withBoard(t)
-	page := s.get(issue)
-	s.want(page, 200, "Create a task in <bdi>Board (Team)</bdi></button>")
-	a := s.press(connection, issue, url.Values{})
-	if s.want(a, 303); a.Header.Get("Location") != issue {
-		t.Errorf("leads to %q", a.Header.Get("Location"))
-	}
+	wantAt(t, s.ask("GET", issue, "", 200), "Create a task in Board (Team)", "trackers", 0, "label")
+	s.press(connection, issue, false, 200)
 	got := b.made[0].Issue
 	if got.Class != `App\PaymentDeclined` || got.Message != "The card was declined" || got.Place != "app/Gateway.php:88" || got.Environment != "production" ||
 		got.Release != "1.4.0" || got.Count != 1 || got.Link != "https://lens.example.com/?view=issues&issue="+strings.TrimPrefix(issue, "/issues/") || b.made[0].LastSeen.UnixMilli() != began.UnixMilli() || got.FirstSeen.UnixMilli() != began.UnixMilli() {
@@ -76,16 +90,16 @@ func TestCreateATask(t *testing.T) {
 	}
 	s.login() // for everybody
 	s.routes = s.Web.routes()
-	page = s.get(issue)
-	s.want(page, 200, `<a href="https://board.example/browse/SHOP-12" target="_blank" rel="noopener noreferrer">SHOP-12 (opens a new page)</a>`)
-	s.has(page, "!Create a task")
-	s.want(s.press(connection, issue, url.Values{"again": {"yes"}}), 303)
+	one := s.ask("GET", issue, "", 200)
+	wantAt(t, one, b.link, "external_url")
+	wantAt(t, one, "[]", "trackers")
+	s.press(connection, issue, true, 200)
 	if len(b.made) != 1 {
 		t.Errorf("made %d", len(b.made))
 	}
 	s.want(s.get(connection+"/remove"), 200, "the issues keep the links")
 	s.want(s.send("POST", connection+"/remove", url.Values{}), 303)
-	s.want(s.get(issue), 200, "SHOP-12 (opens a new page)")
+	wantAt(t, s.ask("GET", issue, "", 200), b.link, "external_url")
 }
 
 func TestWithoutAConnectionForTasks(t *testing.T) {
@@ -93,69 +107,63 @@ func TestWithoutAConnectionForTasks(t *testing.T) {
 	to := s.add("mail", mailForm)
 	s.put(failedRequest())
 	issue := s.address(`App\PaymentDeclined`)
-	s.has(s.get(issue), "!class=\"tasks\"", "!Create a task")
+	wantAt(t, s.ask("GET", issue, "", 200), "[]", "trackers")
 	for _, other := range []string{to, "/connections/none"} {
-		s.want(s.press(other, issue, url.Values{}), 404)
+		s.press(other, issue, false, 422)
 	}
 }
 
 func TestATaskThatWasRefused(t *testing.T) {
 	s, b, connection, issue := withBoard(t)
-	b.err = &alert.NotDoneError{Err: errors.New(`board answered 400: <b>Team</b> is required`)}
-	s.want(s.press(connection, issue, url.Values{}), 303)
-	page := s.get(issue)
-	s.want(page, 200, "No task was created in <bdi>Board (Team)</bdi>.</b> Board answered 400: &lt;b&gt;Team&lt;/b&gt; is required.", "Create a task in")
-	s.has(page, "!name=\"again\"")
+	b.err = &alert.NotDoneError{Err: errors.New("board answered 400: Team is required")}
+	if got := s.press(connection, issue, false, 422); !strings.Contains(got, "Team is required") {
+		t.Error(got)
+	}
+	s.wantNote(issue, "No task was created in Board (Team). Board answered 400: Team is required.")
 	b.err = nil
-	s.want(s.press(connection, issue, url.Values{}), 303)
-	s.has(s.get(issue), "SHOP-12", "!is required")
+	s.press(connection, issue, false, 200)
+	if got := s.notes(issue); got != "[]" {
+		t.Errorf("still %s", got)
+	}
 }
 
 func TestTheAnswerGotLost(t *testing.T) {
 	s, b, connection, issue := withBoard(t)
 	b.err = errors.New("board did not answer in time")
-	s.want(s.press(connection, issue, url.Values{}), 303)
-	page := s.get(issue)
-	s.want(page, 200, "It is not known whether a task was created in <bdi>Board (Team)</bdi>.</b> Board did not answer in time.", b.made[0].Mark,
-		"wait a few minutes before you press it", "only where the connection leads now", `<input type="hidden" name="again" value="yes"><button>Look for it, or create it`)
-	s.has(page, "!Create a task in")
+	s.press(connection, issue, false, 200)
+	s.wantNote(issue, "It is not known whether a task was created in Board (Team). Board did not answer in time.", b.made[0].Mark)
 	b.err = nil
-	s.want(s.press(connection, issue, url.Values{}), 303) // from a page that was loaded before
-	s.has(s.get(issue), "It is not known")
-	s.want(s.press(connection, issue, url.Values{"again": {"yes"}}), 303)
-	s.has(s.get(issue), "SHOP-12", "!It is not known")
+	s.press(connection, issue, false, 200) // from a page that was loaded before
+	s.wantNote(issue, "It is not known")
+	s.press(connection, issue, true, 200)
+	wantAt(t, s.ask("GET", issue, "", 200), b.link, "external_url")
 	if len(b.made) != 2 {
 		t.Errorf("made %d", len(b.made))
 	}
 }
 
-func TestTheAnswerGotLostAndTheConnectionIsRemoved(t *testing.T) {
-	s, b, connection, issue := withBoard(t)
-	b.err = errors.New("board did not answer in time")
-	s.want(s.press(connection, issue, url.Values{}), 303)
-	s.want(s.send("POST", connection+"/remove", url.Values{}), 303)
-	page := s.get(issue)
-	s.want(page, 200, "It is not known whether a task was created in <bdi>Board (Team)</bdi>.</b>", "the connection was removed", b.made[0].Mark)
-	s.has(page, "!Look for it, or create it", "!The button")
-}
-
 func TestALinkThatCannotBeTrusted(t *testing.T) {
 	s, b, connection, issue := withBoard(t)
 	b.link = `javascript:alert("x")`
-	s.want(s.press(connection, issue, url.Values{}), 303)
-	page := s.get(issue)
-	s.has(page, "without an address that Lens can trust", b.made[0].Mark, "!javascript:", "!Create a task")
+	got := s.press(connection, issue, false, 200)
+	one := s.ask("GET", issue, "", 200)
+	wantAt(t, one, nil, "external_url")
+	wantAt(t, one, "[]", "trackers")
+	s.wantNote(issue, "without an address that Lens can trust", b.made[0].Mark)
+	if strings.Contains(got+fmt.Sprint(one), "javascript:") {
+		t.Errorf("%s %v", got, one)
+	}
 }
 
 func TestOnlyWhoIsLoggedInHasATaskMade(t *testing.T) {
 	s, b, connection, issue := withBoard(t)
-	path := issue + "/tasks/" + strings.TrimPrefix(connection, "/connections/")
-	s.want(s.send("POST", path, url.Values{}, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }), 403, "another address")
-	s.want(s.send("POST", path, url.Values{}, func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }), 403)
-	s.want(s.get(path), 404)
-	s.want(s.send("POST", "/issues/999/tasks/"+strings.TrimPrefix(connection, "/connections/"), url.Values{}), 404)
+	for name, value := range map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"} {
+		a := s.send("POST", apiPath+issue+"/ticket", url.Values{}, func(r *http.Request) { r.Header.Set(name, value) })
+		s.want(a, 403, "another address")
+	}
+	s.press(connection, "/issues/999", false, 404)
 	s.cookie = nil
-	s.wantOut(s.send("POST", path, url.Values{}))
+	s.press(connection, issue, false, 401)
 	if len(b.made) != 0 {
 		t.Errorf("made %d", len(b.made))
 	}
@@ -165,11 +173,9 @@ func TestTasksAreLimited(t *testing.T) {
 	s, b, connection, issue := withBoard(t)
 	s.Web.tasks.Limit = 1
 	b.err = &alert.NotDoneError{Err: errors.New("no")}
-	s.want(s.press(connection, issue, url.Values{}), 303)
-	a := s.press(connection, issue, url.Values{})
-	s.want(a, 429, "Nothing was sent.", "Create a task in")
-	if len(b.made) != 1 || a.Header.Get("Retry-After") == "" {
-		t.Errorf("made %d, %v", len(b.made), a.Header)
+	s.press(connection, issue, false, 422)
+	if got := s.press(connection, issue, false, 422); !strings.Contains(got, "many tasks in a short time. Try again in") || len(b.made) != 1 {
+		t.Errorf("made %d: %s", len(b.made), got)
 	}
 }
 
@@ -178,9 +184,9 @@ func TestTasksAreLimitedForAllTogether(t *testing.T) {
 	s, b, connection, issue := withBoard(t)
 	s.Web.allTasks.Limit = 2
 	b.err = &alert.NotDoneError{Err: errors.New("no")}
-	for _, status := range []int{303, 303, 429} {
+	for range 3 {
 		s.login()
-		s.want(s.press(connection, issue, url.Values{}), status)
+		s.press(connection, issue, false, 422)
 	}
 	if len(b.made) != 2 {
 		t.Errorf("made %d", len(b.made))
@@ -192,18 +198,18 @@ func TestASlowServiceForTasks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, b, connection, issue := withBoard(t)
 		b.wait = time.Hour
-		start, done := time.Now(), make(chan answer)
-		go func() { done <- s.press(connection, issue, url.Values{}) }()
+		start, done := time.Now(), make(chan string)
+		go func() { done <- s.press(connection, issue, false, 200) }()
 		synctest.Wait()
-		s.has(s.get(issue), "A task is being created in", "!Create a task in")
+		s.wantNote(issue, "A task is being created in Board (Team).")
 		if err := inTransaction(t.Context(), s.store, func(*sql.Tx) error { return nil }); err != nil {
 			t.Error(err)
 		}
-		s.want(<-done, 303)
+		<-done
 		if took := time.Since(start); took != testTimeout {
 			t.Errorf("it took %v", took)
 		}
-		s.has(s.get(issue), "It is not known", "No answer in time.")
+		s.wantNote(issue, "It is not known", "No answer in time.")
 	})
 }
 
@@ -245,14 +251,4 @@ func TestTheAddressOfAServiceComesBackAfterAMistake(t *testing.T) {
 		s.has(page, "!SECRET")
 	}
 	s.has(send("from", "https://jira.example.com"), `!value="https://jira.example.com"`)
-}
-
-func TestAHostileErrorInATask(t *testing.T) {
-	s, _, connection, _ := withBoard(t)
-	e := failedRequest()
-	e.ID, e.Errors = "h1", []event.Error{{Class: `<img src=x>`, Message: "<script>"}}
-	s.put(e)
-	issue := s.address(`<img src=x>`)
-	s.want(s.press(connection, issue, url.Values{}), 303)
-	s.has(s.get(issue), "SHOP-12", "!<img src=x", "!<script>")
 }

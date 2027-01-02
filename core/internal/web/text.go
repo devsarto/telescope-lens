@@ -80,44 +80,12 @@ func size(bytes int64) string {
 	return fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
 }
 
-// count is such as "1 request" and "2 requests".
-func count(n int64, one string) string {
-	if n != 1 {
-		one += "s"
+const shortText = 240 // bytes
+
+// shorten never cuts inside a character.
+func shorten(text string) string {
+	if len(text) <= shortText {
+		return text
 	}
-	return number(n) + " " + one
-}
-
-// parts is a long name in two: the page shortens Start first, because End says more.
-type parts struct{ Start, End string }
-
-// splitClass cuts before the class's own name: App\Models\User, java.io.IOException.
-func splitClass(name string) parts { return split(name, `\/.`) }
-
-// splitPlace cuts before the file's name, and leaves that whole: src/Cart.php:12.
-func splitPlace(place string) parts { return split(place, `\/`) }
-
-func split(name, separators string) parts {
-	at := strings.LastIndexAny(name, separators) + 1
-	if at == len(name) {
-		return parts{End: name}
-	}
-	return parts{name[:at], name[at:]}
-}
-
-// writePosition is a place in a list that is sorted by time, for an address.
-func writePosition(at time.Time, id int64) string { return fmt.Sprintf("%d-%d", at.UnixMilli(), id) }
-
-// readPosition returns the zero time for nothing, the place before the first.
-func readPosition(text string) (at time.Time, id int64, err error) {
-	if text == "" {
-		return at, 0, nil
-	}
-	ms, number, _ := strings.Cut(text, "-")
-	milliseconds, err := strconv.ParseInt(ms, 10, 64)
-	if err != nil {
-		return at, 0, err
-	}
-	id, err = strconv.ParseInt(number, 10, 64)
-	return time.UnixMilli(milliseconds), id, err
+	return strings.ToValidUTF8(text[:shortText], "") + "…"
 }

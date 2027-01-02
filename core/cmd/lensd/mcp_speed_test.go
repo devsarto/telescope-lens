@@ -60,7 +60,7 @@ func TestSpeedBesideAssistants(t *testing.T) {
 				})
 			}
 			line := fmt.Sprintf("%-31s %5.0f messages/s", test.when, storeSome(t, l, p, 10_000))
-			for _, path := range []string{"/issues", "/requests", "/requests/latest"} {
+			for _, path := range []string{"/api/issues", "/api/performance", "/api/entries"} {
 				var took []time.Duration
 				for range 15 {
 					began := time.Now()

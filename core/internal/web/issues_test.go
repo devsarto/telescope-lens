@@ -2,10 +2,6 @@ package web
 
 import (
 	"fmt"
-	"html"
-	"regexp"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -46,19 +42,6 @@ func (s *site) put(e event.Event) {
 	}
 }
 
-func (s *site) resolveAll(at time.Time) {
-	s.t.Helper()
-	list, err := s.issues.List(s.t.Context(), issue.Open, issue.Position{}, 100)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	for _, one := range list {
-		if err := issue.New(s.store, nil).Resolve(s.t.Context(), one.ID, "", false, at); err != nil {
-			s.t.Fatal(err)
-		}
-	}
-}
-
 func loggedIn(t *testing.T) *site {
 	t.Helper()
 	s := newSite(t)
@@ -67,109 +50,65 @@ func loggedIn(t *testing.T) *site {
 	return s
 }
 
-func (s *site) wantTexts(path string, texts ...string) {
+// work of a kind that began some time ago.
+func (s *site) work(id string, kind event.Kind, name string, ago time.Duration, change func(*event.Event)) {
 	s.t.Helper()
-	page := s.get(path).text
-	for _, text := range texts {
-		if !strings.Contains(page, text) {
-			s.t.Errorf("%s: no %q in\n%s", path, text, page)
-		}
+	e := event.Event{ID: id, Kind: kind, Name: name, Time: time.Now().Add(-ago).UnixMilli(), Outcome: event.OK, Ms: 12}
+	if kind == event.Request {
+		e.Status = 200
 	}
+	if change != nil {
+		change(&e)
+	}
+	s.put(e)
 }
 
-var timesShown = regexp.MustCompile(`<span class="times">([^<]*)<`)
-
-func TestIssues(t *testing.T) {
+func TestIssuesThatCameBack(t *testing.T) {
 	s := loggedIn(t)
 	s.happen(`App\Errors\OutOfStock`, "no chairs", 3*time.Minute)
 	s.happen(`App\Errors\OutOfStock`, "no chairs", 50*time.Hour)
 	s.happen("TypeError", "", 2*time.Hour)
-	if got := timesShown.FindAllStringSubmatch(s.get("/issues").text, -1); len(got) != 2 || got[0][1] != "2" || got[1][1] != "1" {
-		t.Errorf("how often: %q", got)
-	}
-	s.wantTexts("/issues", "Last hour", "Last 24 hours", `App\Errors\`, "OutOfStock", "no chairs", "app/", "Cart.php:12", "3 min ago", "2 days ago", "No message", "2 hours ago")
-	if page := s.get("/issues").text; strings.Contains(page, "came back") || strings.Contains(page, "various errors") || strings.Contains(page, "Older issues") {
-		t.Errorf("too much:\n%s", page)
-	}
+	list := s.ask("GET", "/issues?status=unresolved", "", 200)
+	wantAt(t, list, 2, "total")
+	wantAt(t, list, 2, "issues", 0, "occurrences")
+	wantAt(t, list, "OutOfStock", "issues", 0, "short_class")
+	wantAt(t, list, false, "issues", 1, "is_regression")
 
-	s.resolveAll(time.Now().Add(-time.Minute))
-	s.wantTexts("/issues", "No open issues")
-	s.wantTexts("/issues?status=resolved", "OutOfStock", "TypeError")
-	s.happen("TypeError", "", 0)
-	s.wantTexts("/issues", "TypeError", "came back", "just now")
-	if _, err := s.store.Exec("UPDATE issues SET mixed = 1"); err != nil {
-		t.Fatal(err)
-	}
-	s.wantTexts("/issues", "various errors")
+	path := s.address("TypeError")
+	s.ask("POST", path+"/status", `{"status":"resolved"}`, 200)
+	wantAt(t, s.ask("GET", "/issues?status=unresolved", "", 200), 1, "total")
+	wantAt(t, s.ask("GET", "/issues?status=resolved", "", 200), "TypeError", "issues", 0, "exception_class")
+	s.happen("TypeError", "", -time.Second)
+	wantAt(t, s.ask("GET", path, "", 200), true, "is_regression")
 
 	// It came back before it was resolved once more, so that is no news any more.
-	s.resolveAll(time.Now())
-	for _, path := range []string{"/issues?status=resolved", "/issues/2"} {
-		if page := s.get(path).text; !strings.Contains(page, "TypeError") || strings.Contains(page, "came back") {
-			t.Errorf("%s: a resolved issue says that it came back\n%s", path, page)
-		}
-	}
+	s.ask("POST", path+"/status", `{"status":"resolved"}`, 200)
+	wantAt(t, s.ask("GET", path, "", 200), false, "is_regression")
 }
 
-func TestPagesWithoutIssues(t *testing.T) {
+// A new user has to see where Lens looks, and nobody else.
+func TestWhatAnEmptyLensSays(t *testing.T) {
 	s := loggedIn(t)
-	s.wantTexts("/issues", "No errors, and no recent messages", "/srv/shop/inbox")
-	s.wantTexts("/issues?status=resolved", "No resolved issues")
-	s.wantTexts("/issues?after=1-1", "No older issues")
-	s.put(event.Event{ID: "a", Kind: event.Job, Time: time.Now().Add(-5 * time.Minute).UnixMilli(), Name: "mail"})
-	s.wantTexts("/issues", "No errors so far", "5 min ago")
+	wantAt(t, s.ask("GET", "/issues", "", 200), "/srv/shop/inbox", "inbox")
+	s.work("one", event.Request, "GET /", time.Minute, nil)
+	wantAt(t, s.ask("GET", "/issues", "", 200), nil, "inbox")
 }
 
-// What an application sends is shown as it is, and is never markup.
-func TestHostileText(t *testing.T) {
+// What an early 2.0 had at other addresses. The login leads on to them too.
+func TestOldAddresses(t *testing.T) {
 	s := loggedIn(t)
-	hostile := "<script>alert(1)</script> \"quotes' \x00 \u202egpj.exe </details> {{.}} &amp; javascript:alert(1)"
-	e := event.Event{ID: "a", Kind: event.Failure, Time: time.Now().UnixMilli(),
-		Errors: []event.Error{{Class: hostile, Message: hostile, Frames: []event.Frame{{File: hostile, Line: 1}}}}}
-	s.put(e)
-	page := s.get("/issues").text
-	if strings.Contains(page, "<script") || strings.Contains(page, "\x00") || strings.Contains(page, "</details>") {
-		t.Errorf("not escaped:\n%s", page)
-	}
-	// One sign that turns the direction round must not put the end of a name before its beginning.
-	if strings.Count(page, `<bdi class="long" dir="ltr">`) != 2 || strings.Count(page, `<bdi class="end" dir="ltr">`) != 2 {
-		t.Errorf("a name can turn round:\n%s", page)
-	}
-	// Between the marks that keep its direction to itself, and with a sign where the null byte was.
-	want := `<bdi class="message">` + "([^<]*)</bdi>"
-	found := regexp.MustCompile(want).FindStringSubmatch(page)
-	if found == nil || html.UnescapeString(found[1]) != strings.ReplaceAll(hostile, "\x00", "\ufffd") {
-		t.Errorf("got %q", found)
-	}
-}
-
-var shownMessage = regexp.MustCompile(`<bdi class="message">([^<]*)</bdi>`)
-
-func TestPagingHasNoGaps(t *testing.T) {
-	s := loggedIn(t)
-	// Many of the same millisecond, over the end of a page.
-	if _, err := s.store.Exec(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
-		INSERT INTO issues (fingerprint, spot, class, message, place, count, first_seen, last_seen, status)
-		SELECT i, i, 'E', i, '', 1, 1, 1800000000000 + i / 40, 'resolved' FROM n`); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	pages := 0
-	for path := "/issues?status=resolved"; path != ""; pages++ {
-		page := s.get(path).text
-		for _, found := range shownMessage.FindAllStringSubmatch(page, -1) {
-			got = append(got, found[1])
-		}
-		path = ""
-		if found := regexp.MustCompile(`href="([^"]*)" rel="next"`).FindStringSubmatch(page); found != nil {
-			path = html.UnescapeString(found[1])
+	old := map[string]string{"/issues": "/?view=issues", "/issues/7": "/?issue=7&view=issues", "/requests": "/?type=request&view=explore", "/jobs/latest?name=x": "/?type=job&view=explore",
+		"/commands/a1": "/?batch_id=a1&view=explore", "/cron": "/?type=schedule&view=explore", "/requests/a%26b": "/?batch_id=a%26b&view=explore"}
+	for from, to := range old {
+		if a := s.get(from); a.StatusCode != 303 || a.Header.Get("Location") != to {
+			t.Errorf("%s: %d to %q, want %q", from, a.StatusCode, a.Header.Get("Location"), to)
 		}
 	}
-	var want []string
-	for i := 120; i > 0; i-- {
-		want = append(want, fmt.Sprint(i))
+	if a := s.get("/issues/x"); a.StatusCode != 404 {
+		t.Errorf("%d", a.StatusCode)
 	}
-	if !slices.Equal(got, want) || pages != 3 {
-		t.Errorf("%d pages: %v", pages, got)
+	s.cookie = nil
+	for from := range old {
+		s.wantOut(s.get(from))
 	}
 }

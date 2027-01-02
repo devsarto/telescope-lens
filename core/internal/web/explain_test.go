@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -69,19 +67,18 @@ func (s *site) onServer(e explain.Entry) {
 	}
 }
 
-var hidden = regexp.MustCompile(`<input type="hidden" name="(sign|error)" value="([^"]*)">`)
-
-// explain presses the button of a page.
-func (s *site) explain(issue string, page answer) answer {
+// question is what the page shows when somebody wants to see what is sent.
+func (s *site) question(issue string) (q questionAnswer) {
 	s.t.Helper()
-	form := url.Values{}
-	for _, field := range hidden.FindAllStringSubmatch(page.text, -1) {
-		form.Set(field[1], field[2])
-	}
-	if form.Get("sign") == "" {
-		s.t.Fatalf("no button:\n%s", page.text)
-	}
-	return s.send("POST", issue+"/explain", form)
+	got := s.ask("GET", issue+"/analyse/question", "", 200)
+	text := func(name string) string { return fmt.Sprint(at(s.t, got, name)) }
+	return questionAnswer{text("to"), text("model"), text("instruction"), text("text"), text("sign")}
+}
+
+// explain presses the button of a page that shows q.
+func (s *site) explain(issue string, q questionAnswer) map[string]any {
+	s.t.Helper()
+	return s.ask("POST", issue+"/analyse", fmt.Sprintf(`{"sign":%q}`, q.Sign), 200)
 }
 
 // answered is a page once nothing is asked on it any more.
@@ -98,19 +95,16 @@ func (s *site) answered(path string) (a answer) {
 
 func TestExplainAnIssue(t *testing.T) {
 	s, m, issue := withModel(t)
-	page := s.get(issue)
-	host := strings.TrimPrefix(m.URL, "http://")
-	s.want(page, 200, "<button>Explain</button>", "sends the text below to <b>"+host+"</b>, for the model <bdi>model-1</bdi>", "<details open>", "Nothing is sent before you press it")
+	q := s.question(issue)
+	if q.To != strings.TrimPrefix(m.URL, "http://") || q.Model != "model-1" || q.Sign == "" {
+		t.Errorf("got %+v", q)
+	}
 	if len(m.asked()) != 0 {
 		t.Error("it was sent by looking at the page")
 	}
-	a := s.explain(issue, page)
-	if s.want(a, 303); a.Header.Get("Location") != issue {
-		t.Errorf("leads to %q", a.Header.Get("Location"))
-	}
-	after := s.answered(issue)
-	s.want(after, 200, `<blockquote class="answer" dir="auto">The card was declined.</blockquote>`, "it can be wrong", "<bdi>model-1</bdi> at "+host, "1,812 tokens for the question and 96 for the answer")
-	s.has(after, "!<button>Explain", "!"+aiKey)
+	s.explain(issue, q)
+	got := s.analysed(issue + "/analyse")
+	wantAt(t, got, "The card was declined.", "analysis")
 
 	// Word for word what the page had shown.
 	var sent struct {
@@ -121,30 +115,38 @@ func TestExplainAnIssue(t *testing.T) {
 	if err := json.Unmarshal([]byte(m.asked()[0]), &sent); err != nil {
 		t.Fatal(err)
 	}
-	for _, message := range sent.Messages {
-		if !strings.Contains(html.UnescapeString(page.text), `<pre tabindex="0">`+message.Content+"</pre>") {
-			t.Errorf("the page had not shown\n%s", message.Content)
-		}
+	if len(sent.Messages) != 2 || sent.Messages[0].Content != q.Instruction || sent.Messages[1].Content != q.Text {
+		t.Errorf("shown %+v\nsent %+v", q, sent)
 	}
-	s.want(s.explain(issue, page), 303) // from a page that was loaded before
-	if s.answered(issue); len(m.asked()) != 1 {
+	s.explain(issue, q) // from a page that was loaded before
+	if s.analysed(issue + "/analyse"); len(m.asked()) != 1 {
 		t.Errorf("paid %d times", len(m.asked()))
+	}
+	if again := s.question(issue); again != (questionAnswer{}) {
+		t.Errorf("there is nothing to ask, and it shows %+v", again)
 	}
 
 	e := failedRequest()
 	e.ID, e.Time = "00000000-0000-7000-8000-00000000aaaa", e.Time+60_000
 	s.put(e)
-	s.want(s.get(issue), 200, "It happened again since then.", "<button>Explain it again</button>", "The card was declined.", "<details><summary>")
+	if s.question(issue).Text == "" {
+		t.Error("it happened again, and cannot be asked again")
+	}
 	s.want(s.send("POST", "/ai/remove", url.Values{}), 303)
-	s.has(s.get(issue), "The card was declined.</blockquote>", "!<button>Explain")
+	wantAt(t, s.ask("GET", issue, "", 200), "The card was declined.", "ai_analysis")
+	if s.question(issue).Text != "" {
+		t.Error("there is no provider")
+	}
 }
 
 func TestWithoutAProviderNothingIsShown(t *testing.T) {
 	s := forUser(t)
 	s.put(failedRequest())
 	issue := s.address(`App\PaymentDeclined`)
-	s.has(s.get(issue), "!Explanation by AI", "!Explain")
-	s.want(s.send("POST", issue+"/explain", url.Values{"sign": {"x"}}), 409, "issue")
+	if q := s.question(issue); q != (questionAnswer{}) {
+		t.Errorf("got %+v", q)
+	}
+	wantAt(t, s.explain(issue, questionAnswer{Sign: "x"}), false, "available")
 	s.want(s.get("/ai"), 200, "This is off until you enter a provider", "Nothing is sent by itself")
 	s.has(s.get("/ai"), "!Try it", "!Turn it off")
 }
@@ -159,63 +161,61 @@ func TestNothingOfTheVisitorIsSent(t *testing.T) {
 	e.Queries = []event.Query{{SQL: "select * from orders where email = 'marker-value'", N: 1}}
 	s.put(e)
 	issue := s.address("Other")
-	s.want(s.explain(issue, s.get(issue)), 303)
-	s.answered(issue)
+	s.explain(issue, s.question(issue))
+	s.analysed(issue + "/analyse")
 	if got := m.asked()[0]; strings.Contains(got, "marker") || !strings.Contains(got, "[user] has [email]") || !strings.Contains(got, "where email = ?") {
 		t.Errorf("sent %s", got)
 	}
 }
 
+// TestThePageInsertsNoMarkupOfOthers has the other half: the page takes the markup out.
 func TestTheAnswerIsOnlyText(t *testing.T) {
 	s, m, issue := withModel(t)
-	m.says = `<script>alert(1)</script><img src=x onerror=alert(1)> [log in](https://evil.example/login) https://evil.example </blockquote><form action="/logout"> ` + "\u202e"
-	s.want(s.explain(issue, s.get(issue)), 303)
-	page := s.answered(issue)
-	s.want(page, 200, "&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x", "[log in](https://evil.example/login)")
-	s.has(page, "!<script", "!<img src=x", `!href="https://evil`, `!action="/logout"> `, "!\u202e")
-	m.status = 400 // and the same as the reason
-	s.onServer(explain.Entry{Kind: "openai", Address: m.URL, Key: aiKey, Model: "model-2"})
-	s.want(s.explain(issue, s.get(issue)), 303)
-	page = s.answered(issue)
-	s.want(page, 200, "There is no new answer.", "&lt;script&gt;alert(1)")
-	s.has(page, "!<script", "!<img src=x", `!href="https://evil`)
+	m.says = `<script>alert(1)</script> [log in](https://evil.example/login) ` + "\u202e"
+	s.explain(issue, s.question(issue))
+	got := fmt.Sprint(at(t, s.analysed(issue+"/analyse"), "analysis"))
+	if !strings.Contains(got, "<script>alert(1)</script> [log in](https://evil.example/login)") || strings.Contains(got, "\u202e") {
+		t.Errorf("got %q", got)
+	}
 }
 
 func TestTheProviderRefuses(t *testing.T) {
 	s, m, issue := withModel(t)
 	m.status, m.says = 429, "Slow <b>down</b> "+aiKey[3:20]
-	s.want(s.explain(issue, s.get(issue)), 303)
-	page := s.answered(issue)
-	s.want(page, 200, "There is no answer.</b>", "429 Too Many Requests", "<button>Explain</button>", "Look at the text before you press it.", "telephone number, a bank account (IBAN)")
-	s.has(page, "!"+aiKey[3:20], "!Slow")
+	s.explain(issue, s.question(issue))
+	got := s.ask("GET", issue+"/analyse", "", 200)
+	for s.t.Context().Err() == nil && at(t, got, "waiting") == true {
+		time.Sleep(5 * time.Millisecond)
+		got = s.ask("GET", issue+"/analyse", "", 200)
+	}
+	wantAt(t, got, false, "available")
+	reason := fmt.Sprint(at(t, got, "reason"))
+	if !strings.Contains(reason, "429 Too Many Requests") || strings.Contains(reason, aiKey[3:20]) || strings.Contains(reason, "Slow") {
+		t.Errorf("the reason: %s", reason)
+	}
+	if s.question(issue).Text == "" {
+		t.Error("it cannot be asked again")
+	}
 	if strings.Contains(s.log.String(), aiKey[3:20]) {
 		t.Error("the key is in the log")
 	}
-}
-
-// A refusal was paid too.
-func TestWhatARefusalUsed(t *testing.T) {
-	s, m, issue := withModel(t)
-	m.says = "" // and that has no text
-	s.want(s.explain(issue, s.get(issue)), 303)
-	s.want(s.answered(issue), 200, "There is no answer.</b>", "It used 1812 tokens for the question and 96 for the answer all the same.")
 }
 
 // The page comes back at once, and others are not held up. wait ends only after all of that.
 func TestNoPageWaitsForTheProvider(t *testing.T) {
 	s, m, issue := withModel(t)
 	m.wait = make(chan struct{})
-	page := s.get(issue)
-	s.want(s.explain(issue, page), 303)
-	s.want(s.get(issue), 200, "was asked at", "This page does not wait for the answer", `<a href="`+issue+`">Look again</a>`)
-	s.has(s.get(issue), "!<button>Explain")
+	q := s.question(issue)
+	wantAt(t, s.explain(issue, q), true, "waiting")
+	if s.question(issue).Text != "" {
+		t.Error("it can be asked twice")
+	}
 	s.onServer(explain.Entry{Kind: "openai", Address: "https://other.example.com/v1", Key: aiKey, Model: "model-2"})
-	s.want(s.get(issue), 200, "<b>"+strings.TrimPrefix(m.URL, "http://")+" was asked at")
-	s.want(s.explain(issue, page), 303) // another person, with the page from before
+	wantAt(t, s.explain(issue, q), true, "waiting") // another person, with the page from before
 	s.put(browserError())
-	s.want(s.get("/issues"), 200)
+	s.ask("GET", "/issues", "", 200)
 	close(m.wait)
-	s.want(s.answered(issue), 200, "The card was declined.")
+	wantAt(t, s.analysed(issue+"/analyse"), "The card was declined.", "analysis")
 	if len(m.asked()) != 1 {
 		t.Errorf("paid %d times", len(m.asked()))
 	}
@@ -223,14 +223,20 @@ func TestNoPageWaitsForTheProvider(t *testing.T) {
 
 func TestWhatWasShownHasChanged(t *testing.T) {
 	s, m, issue := withModel(t)
-	page := s.get(issue)
+	q := s.question(issue)
 	s.onServer(explain.Entry{Kind: "openai", Address: m.URL, Key: aiKey, Model: "model-2"})
-	s.want(s.explain(issue, page), 409, "Nothing was sent.</b> What would be sent, or to whom, has changed", "<bdi>model-2</bdi>", "<details open>")
-	s.want(s.send("POST", issue+"/explain", url.Values{}), 409)
-	s.want(s.send("POST", issue+"/explain", url.Values{"error": {"999999"}, "sign": {"x"}}), 409)
-	s.want(s.send("POST", "/issues/999/explain", url.Values{}), 404)
+	got := s.explain(issue, q)
+	wantAt(t, got, false, "available")
+	if reason := fmt.Sprint(at(t, got, "reason")); !strings.Contains(reason, "What would be sent, or to whom, has changed") {
+		t.Error(reason)
+	}
+	s.ask("POST", "/issues/999/analyse", "{}", 404)
+	s.ask("GET", "/issues/999/analyse/question", "", 404)
 	if len(m.asked()) != 0 {
 		t.Error("it was sent")
+	}
+	if now := s.question(issue); now.Model != "model-2" || now.Sign == q.Sign {
+		t.Errorf("got %+v", now)
 	}
 }
 
@@ -244,12 +250,13 @@ func TestExplanationsAreLimited(t *testing.T) {
 	if _, err := s.store.Exec("INSERT INTO state VALUES ('explain.asked', ?)", "["+strings.Join(all, ",")+"]"); err != nil {
 		t.Fatal(err)
 	}
-	a := s.explain(issue, s.get(issue))
-	s.want(a, 429, "Nothing was sent.</b> You asked 20 times in the last hour", "The next one is possible in")
+	if reason := fmt.Sprint(at(t, s.explain(issue, s.question(issue)), "reason")); !strings.Contains(reason, "You asked 20 times in the last hour") || !strings.Contains(reason, "The next one is possible in") {
+		t.Error(reason)
+	}
 	b := s.send("POST", "/ai/test", url.Values{})
 	s.want(b, 429, "You asked 20 times")
-	if a.Header.Get("Retry-After") == "" || b.Header.Get("Retry-After") == "" || len(m.asked()) != 0 {
-		t.Errorf("%v, asked %d times", a.Header, len(m.asked()))
+	if b.Header.Get("Retry-After") == "" || len(m.asked()) != 0 {
+		t.Errorf("%v, asked %d times", b.Header, len(m.asked()))
 	}
 }
 

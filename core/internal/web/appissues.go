@@ -206,7 +206,17 @@ func (w *Web) answerIssues(r *http.Request, _ visitor) (any, error) {
 		return nil, err
 	}
 	delete(people, "")
-	return map[string]any{"issues": issues, "total": all, "page": page, "per_page": perPage, "has_more": page*perPage < all, "counts": counts,
+	inbox := "" // where nothing arrives, for somebody who has not connected an application yet
+	if len(list) == 0 {
+		_, receives, err := w.traces.Last(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !receives {
+			inbox = w.settings.Inbox
+		}
+	}
+	return map[string]any{"issues": issues, "inbox": orNil(inbox), "total": all, "page": page, "per_page": perPage, "has_more": page*perPage < all, "counts": counts,
 		"environments": slices.Sorted(maps.Keys(environments)), "apps": []string{}, "assignees": slices.Sorted(maps.Keys(people)), "facets": counted}, nil
 }
 
@@ -362,7 +372,7 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 	}
 	for _, o := range kept[:min(maxRecent, len(kept))] {
 		d.Events = append(d.Events, occurrenceAnswer{Entry: o.MessageID, Batch: o.MessageID, Level: one.Level, Tags: o.Tags(), User: orNil(o.User), Release: orNil(o.App.Release),
-			Culprit: orNil(o.Name), Message: o.Errors[0].Message, OccurredAt: isoTime(o.Time), IsKept: here[o.MessageID]})
+			Culprit: orNil(o.Name), Message: firstError(o.Errors).Message, OccurredAt: isoTime(o.Time), IsKept: here[o.MessageID]})
 	}
 	if len(kept) > 0 {
 		d.LastBatch, d.LastEntry = orNil(kept[0].MessageID), orNil(kept[0].MessageID)
@@ -474,7 +484,7 @@ func (w *Web) sampleOf(ctx context.Context, o issue.Occurrence, isHere bool) (*s
 			e = message
 		}
 	}
-	first := o.Errors[0]
+	first := firstError(o.Errors)
 	s := &sampleAnswer{FramesTotal: len(first.Frames), User: orNil(o.User), Code: map[string]string{}, Crumbs: crumbsOf(e, first)}
 	if isBrowser(&o) {
 		s.Hint = whyMinified(o.Errors)
@@ -487,7 +497,7 @@ func (w *Web) sampleOf(ctx context.Context, o issue.Occurrence, isHere bool) (*s
 			}
 		}
 	}
-	for _, cause := range o.Errors[1:] {
+	for _, cause := range o.Errors[min(1, len(o.Errors)):] {
 		c := chainAnswer{Class: cause.Class, Message: cause.Message}
 		if len(cause.Frames) > 0 {
 			c.File, c.Line = cause.Frames[0].File, orNil(cause.Frames[0].Line)

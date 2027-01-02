@@ -575,6 +575,7 @@ document.addEventListener('alpine:init', () => {
         issues:               [],
         issueCounts:          { unresolved: 0, resolved: 0, ignored: 0 },
         issuesTotal:          0,
+        issuesInbox:          null, // set while nothing has come from an application
         issuesLoading:        false,
         issuesLoadingMore:    false,
         issuesHasMore:        false,
@@ -591,6 +592,7 @@ document.addEventListener('alpine:init', () => {
         issueAnalysisLoading: false,
         issueAnalysisNote:    '',
         issueTest:            { id: null, source: '', error: '', loading: false },
+        issueQuestion:        {}, // what the AI button sends, while it is shown
         pendingIssueId:       null,
         _issuesRequest:       0,
         _issueRequest:        0,
@@ -667,6 +669,7 @@ document.addEventListener('alpine:init', () => {
                     }
                     this.issues        = d.issues || [];
                     this.issuesTotal   = d.total || 0;
+                    this.issuesInbox   = d.inbox;
                     this.issuesHasMore = !!d.has_more;
                     this.issueCounts   = d.counts || this.issueCounts;
                     this.issueFacets   = {
@@ -1045,8 +1048,8 @@ document.addEventListener('alpine:init', () => {
         },
 
         /** Asks the assistant, and then looks every two seconds whether it has answered. */
-        async _untilAnswered(path) {
-            let r = await this._post(path);
+        async _untilAnswered(path, body = {}) {
+            let r = await this._post(path, body);
             let d = await r.json();
             while (r.ok && d.waiting) {
                 await new Promise(done => setTimeout(done, 2000));
@@ -1062,10 +1065,13 @@ document.addEventListener('alpine:init', () => {
             this.issueAnalysisLoading = true;
             this.issueAnalysisNote    = '';
 
-            this._untilAnswered(`/issues/${id}/analyse`)
+            // With the sign nothing is sent when it is not what this page has shown.
+            const shown = this.issueQuestion.id === id;
+            this._untilAnswered(`/issues/${id}/analyse`, shown ? { sign: this.issueQuestion.sign } : {})
                 .then(({ ok, d }) => {
                     this.issueAnalysisLoading = false;
                     if (this.selectedIssue?.id !== id) return;
+                    if (this.issueQuestion.id === id) this.loadQuestion();
                     if (!ok || !d.available) {
                         this.issueAnalysisNote = d.reason || d.error || d.message || 'AI analysis is not available.';
                         return;
@@ -1073,6 +1079,24 @@ document.addEventListener('alpine:init', () => {
                     this.selectedIssue = { ...this.selectedIssue, ai_analysis: d.analysis, ai_analysed_at: d.analysed_at, has_analysis: true };
                 })
                 .catch(() => { this.issueAnalysisLoading = false; this.issueAnalysisNote = 'AI analysis request failed.'; });
+        },
+
+        /** What a press of the button sends, word for word. */
+        loadQuestion() {
+            const id = this.selectedIssue.id;
+            this.issueQuestion = { id, loading: true };
+            const show = (q) => { if (this.issueQuestion.id === id) this.issueQuestion = { id, ...q }; };
+            fetch(`${LENS_PREFIX}/issues/${id}/analyse/question`, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+                .then(r => r.ok ? r.json() : Promise.reject())
+                .then(show, () => show({ error: true }));
+        },
+
+        questionNote() {
+            const q = this.issueQuestion;
+            if (q.loading) return 'Loading…';
+            if (q.error)   return 'What is sent could not be loaded.';
+            if (!q.text)   return 'Nothing is sent now: the answer is about the newest error already, or no AI provider is set up.';
+            return `This goes to ${q.to}, for the model ${q.model}, when you press the button. Nothing is sent before.`;
         },
 
         /** Fetch the failing test for the open issue; shown only while that issue stays open. */

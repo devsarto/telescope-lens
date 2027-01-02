@@ -34,15 +34,14 @@ func TestSpeed(t *testing.T) {
 	t.Logf("%d MB", size>>20)
 
 	for _, path := range []string{
-		"/issues", "/requests?last=hour", "/requests", "/requests?last=week", "/requests?last=month", "/requests?last=month&by=failed",
-		"/requests/latest", "/requests/latest?only=failed", "/requests/latest?only=slow",
-		"/requests/latest?name=" + url.QueryEscape("GET /route7/{id}"), "/requests/latest?name=rare", "/requests/latest?name=none",
-		"/requests/" + fmt.Sprintf("%032x", requests/2),
+		"/issues", "/overview", "/overview?hours=720", "/performance", "/performance?hours=720", "/queries?hours=168", "/releases",
+		"/entries", "/entries?type=request&status=500", "/entries?q=nothing+has+this", "/performance/requests?method=GET&route=" + url.QueryEscape("/route7/{id}"),
+		"/entries/" + fmt.Sprintf("%032x", requests/2),
 	} {
 		var times []time.Duration
 		for range 20 {
 			began := time.Now()
-			if a := s.get(path); a.StatusCode != 200 {
+			if a := s.get(apiPath + path); a.StatusCode != 200 {
 				t.Fatalf("%s: %d %s", path, a.StatusCode, a.text)
 			}
 			times = append(times, time.Since(began))
@@ -122,9 +121,9 @@ func TestSpeedOfTheLargest(t *testing.T) {
 		}
 		s.put(e)
 	}
-	for _, path := range []string{"/requests/latest", "/requests/latest?name=none", "/requests/" + fmt.Sprintf("%032x", 7)} {
+	for _, path := range []string{"/entries", "/entries?q=nothing+has+this", "/entries/" + fmt.Sprintf("%032x", 7)} {
 		began := time.Now()
-		a := s.get(path)
-		t.Logf("%-30s %d, %v, looked at all: %v", path, a.StatusCode, time.Since(began), !strings.Contains(a.text, `class="cut"`))
+		a := s.get(apiPath + path)
+		t.Logf("%-30s %d, %v, %d kB", path, a.StatusCode, time.Since(began), len(a.text)>>10)
 	}
 }

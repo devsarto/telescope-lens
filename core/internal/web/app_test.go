@@ -89,6 +89,10 @@ func TestAnswersNeedALogin(t *testing.T) {
 		s.ask("GET", path, "", 401)
 	}
 	s.ask("POST", "/issues/1/status", `{"status":"resolved"}`, 401)
+	for _, path := range []string{"/issues/1/analyse", "/issues/1/ticket", "/issues/1/merge", "/batches/a1/ai-explain"} {
+		s.ask("POST", path, "{}", 401)
+	}
+	s.ask("GET", "/issues/1/analyse/question", "", 401)
 	s.ask("DELETE", "/issues/1", "", 401)
 	s.wantOut(s.get("/"))
 

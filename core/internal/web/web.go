@@ -27,10 +27,6 @@ const (
 	maxPages       = 600 // in a minute for each session: pages loaded without a pause take the time that storing needs
 	// queryTimeout is for all that one page reads, or a login writes.
 	queryTimeout = 5 * time.Second
-	// namesTimeout is for the numbers of a month: 30 MB, which a slow disk needs longer for. writeTimeout must be later.
-	namesTimeout = 15 * time.Second
-	// hintTimeout is for a help that a page can do without.
-	hintTimeout = 500 * time.Millisecond
 	// latestTime is for a filter that finds little, when messages are large or the disk is slow: storing waits for its
 	// turn on the processor meanwhile.
 	latestTime = 500 * time.Millisecond
@@ -78,7 +74,7 @@ type Web struct {
 	checking    chan struct{} // holds one: a password is being checked
 	connections atomic.Int64
 
-	namesTimeout, hintTimeout, latestTime, testTimeout time.Duration
+	latestTime, testTimeout time.Duration
 }
 
 // New makes the dashboard. Pages are read through reader. writer is for users, sessions and what somebody changes.
@@ -99,7 +95,7 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 		allTasks: client.NewPerMinute(maxAllTasks),
 		checking: make(chan struct{}, 1),
 
-		namesTimeout: namesTimeout, hintTimeout: hintTimeout, latestTime: latestTime, testTimeout: testTimeout,
+		latestTime: latestTime, testTimeout: testTimeout,
 	}
 }
 
@@ -110,15 +106,10 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("POST /login", w.login)
 	routes.HandleFunc("POST /logout", w.logout)
 	w.addApp(routes)
-	routes.HandleFunc("GET /issues", w.page(w.listIssues))
-	routes.HandleFunc("GET /issues/{id}", w.page(w.showIssue))
-	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))
-	routes.HandleFunc("POST /issues/{id}/reopen", w.change(w.reopenIssue))
-	w.addSections(routes)
+	w.addOldAddresses(routes)
 	w.addConnections(routes)
 	w.addBackup(routes)
 	w.addExplain(routes)
-	routes.HandleFunc("POST /issues/{id}/tasks/{connection}", w.forUser(w.makeTask))
 	routes.HandleFunc("/", w.page(func(*http.Request) (view, error) { return view{}, errNoPage }))
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(w.refuseForm))
