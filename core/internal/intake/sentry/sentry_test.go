@@ -299,7 +299,7 @@ func TestBreadcrumbs(t *testing.T) {
 		`{"timestamp":1}`:                    {Type: "log", At: -maxAt},
 	} {
 		e := read(t, envelope(`{"message":"x","timestamp":1798740000,"breadcrumbs":{"values":[`+crumb+`]}}`))
-		if e.DetailsDropped || len(e.Timeline) != 1 || e.Timeline[0] != want {
+		if e.DetailsDropped || len(e.Timeline) != 1 || !reflect.DeepEqual(e.Timeline[0], want) {
 			t.Errorf("%s: got %+v", crumb, e.Timeline)
 		}
 	}
