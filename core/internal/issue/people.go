@@ -176,6 +176,11 @@ func (i *Issues) Comment(ctx context.Context, id int64, by, text string, at time
 	})
 }
 
+const (
+	keyLast  = "issue.last" // the highest id that was deleted
+	noteLast = "INSERT INTO state VALUES ('" + keyLast + "', ?) ON CONFLICT DO UPDATE SET value = max(value, excluded.value)"
+)
+
 // Delete forgets an issue and its occurrences. When it happens again, it is a new one.
 func (i *Issues) Delete(ctx context.Context, id int64) error {
 	tx, err := i.db.BeginTx(ctx, nil)
@@ -186,6 +191,9 @@ func (i *Issues) Delete(ctx context.Context, id int64) error {
 	result, err := tx.ExecContext(ctx, "DELETE FROM issues WHERE id = ?", id)
 	if err != nil {
 		return fmt.Errorf("delete issue %d: %w", id, err)
+	}
+	if _, err := tx.ExecContext(ctx, noteLast, id); err != nil {
+		return fmt.Errorf("note the id of issue %d: %w", id, err)
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return errors.Join(err, ErrNotFound)

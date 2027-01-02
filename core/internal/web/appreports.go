@@ -214,6 +214,8 @@ func (w *Web) answerJobRuns(r *http.Request, _ visitor) (any, error) {
 	return map[string]any{"name": name, "hours": hours, "outcome": orNil(q.Get("outcome")), "runs": runs, "jobs": len(runs)}, nil
 }
 
+const processed = "processed" // a job whose outcome is ok
+
 func outcomeOfJob(e event.Event, a metric.Attempted) string {
 	switch {
 	case e.Outcome == event.Failed && !a.Released:
@@ -223,7 +225,7 @@ func outcomeOfJob(e event.Event, a metric.Attempted) string {
 	case a.Released:
 		return "released"
 	}
-	return "processed"
+	return processed
 }
 
 func (w *Web) issueOfJob(ctx context.Context, e event.Event) (*jobIssueAnswer, error) {

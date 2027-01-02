@@ -12,6 +12,7 @@ import (
 	"lensd/internal/event"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
+	"lensd/internal/schedule"
 )
 
 // happen stores an error that happened some time ago.
@@ -32,6 +33,9 @@ func (s *site) put(e event.Event) {
 		s.t.Fatal(err)
 	}
 	if err := s.traces.Process(s.t.Context(), tx, []event.Event{e}); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := schedule.New(s.store).Process(s.t.Context(), tx, []event.Event{e}); err != nil {
 		s.t.Fatal(err)
 	}
 	if err := metric.New(s.store).Process(s.t.Context(), tx, []event.Event{e}); err != nil {

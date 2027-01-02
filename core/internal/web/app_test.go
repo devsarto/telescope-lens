@@ -227,3 +227,28 @@ func TestEntries(t *testing.T) {
 		t.Errorf("%d one after another, %v at once", len(seen), all)
 	}
 }
+
+// The page has a word of its own for a job whose outcome is ok.
+func TestJobsThatWereProcessed(t *testing.T) {
+	s := loggedIn(t)
+	s.aDay()
+	wantAt(t, s.ask("GET", "/entries?type=job&status=processed", "", 200), 0, "total")
+	s.work("fine", event.Job, `App\Jobs\Ship`, time.Minute, nil)
+	list := s.ask("GET", "/entries?type=job&status=processed", "", 200)
+	wantAt(t, list, 1, "total")
+	wantAt(t, list, "processed", "entries", 0, "content", "status")
+}
+
+func TestScheduledTasks(t *testing.T) {
+	s := loggedIn(t)
+	s.work("backup", event.Cron, "backup:run", 12*time.Hour, func(e *event.Event) {
+		e.Outcome, e.Errors = event.Failed, []event.Error{{Class: "E", Message: "the disk is full"}}
+	})
+	s.work("clean", event.Cron, "orders:clean", time.Minute, nil)
+	tasks := s.ask("GET", "/performance", "", 200)
+	for name, want := range map[string]any{"label": "backup:run", "state": "failing", "last_error": "the disk is full", "runs": 1, "failures_in_row": 1} {
+		wantAt(t, tasks, want, "cron", 0, name)
+	}
+	wantAt(t, tasks, "ok", "cron", 1, "state")
+	wantAt(t, s.ask("GET", "/overview", "", 200), "backup:run", "attention", "scheduled_tasks", "rows", 0, "label")
+}

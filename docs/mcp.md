@@ -142,7 +142,8 @@ Some limits to know:
   in front; the commands of `find_commit` work as they are. Lens then does not find the commit by itself either: set
   `LENS_RELEASE` to it in the deploy.
 - The commit is there when Lens knew it while the code ran: see [deploys](server.md#deploys).
-- There are no source lines for errors in PHP: your assistant has the files. The commit says which version of them ran.
+- The source lines of an error in PHP are those around one place, the first in your own code. Your assistant has the files, and the
+  commit says which version of them ran.
 - `search` and the filter for a text look at the class, the message and the place of an issue, not at the error that
   caused it.
 - Without an index, Lens looks at the newest ones for two seconds at most, and says how far it came.
