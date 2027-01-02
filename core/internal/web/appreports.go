@@ -308,7 +308,7 @@ func (w *Web) answerHosts(r *http.Request, _ visitor) (any, error) {
 type queryAnswer struct {
 	Hash       string  `json:"hash"`
 	SQL        string  `json:"sql"`
-	Connection *string `json:"connection"` // the SDK does not say these two
+	Connection *string `json:"connection"`
 	Location   *string `json:"location"`
 	Family     string  `json:"family_hash"` // what Explore looks for
 	Executions int64   `json:"executions"`
@@ -348,7 +348,7 @@ func (w *Web) answerQueries(r *http.Request, _ visitor) (any, error) {
 	queries := []queryAnswer{}
 	for _, n := range names.List {
 		all.Add(n.Numbers)
-		q := queryAnswer{Hash: hashOf(n.Name), SQL: n.Name, Family: hashOf(n.Name), Executions: n.Count, Runs: n.Extra, NPlusOne: n.Failed, Total: round(n.TotalMs, 10),
+		q := queryAnswer{Hash: hashOf(n.Name), SQL: n.Name, Connection: orNil(n.Connection), Location: orNil(n.Place), Family: hashOf(n.Name), Executions: n.Count, Runs: n.Extra, NPlusOne: n.Failed, Total: round(n.TotalMs, 10),
 			Avg: round(n.TotalMs/float64(n.Count), 100), P50: round(n.Percentile(0.5), 10), P95: round(n.Percentile(0.95), 10), Max: round(n.MaxMs, 10)}
 		if n.Extra > 0 {
 			q.PerRun = round(float64(n.Count)/float64(n.Extra), 10)

@@ -1,6 +1,9 @@
 package event
 
-import "encoding/json/jsontext"
+import (
+	"encoding/json/jsontext"
+	"fmt"
+)
 
 // Version is the one version of the format this program reads.
 const Version = 1
@@ -107,6 +110,19 @@ type Query struct {
 	SQL string  `json:"sql"`
 	N   int     `json:"n"`
 	Ms  float64 `json:"ms"` // of all runs together
+
+	// Where the application ran it, or one of the places. Empty when the SDK does not say it.
+	File       string `json:"file,omitzero"`
+	Line       int    `json:"line,omitzero"`
+	Connection string `json:"connection,omitzero"` // the application's name for the database
+}
+
+// Place is file:line, as far as it is known.
+func (q Query) Place() string {
+	if q.Line == 0 {
+		return q.File
+	}
+	return fmt.Sprint(q.File, ":", q.Line)
 }
 
 type StepType string

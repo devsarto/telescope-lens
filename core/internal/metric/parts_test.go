@@ -2,7 +2,9 @@ package metric
 
 import (
 	"encoding/json/jsontext"
+	"maps"
 	"testing"
+	"time"
 
 	"lensd/internal/event"
 )
@@ -54,5 +56,33 @@ func TestStatementsThatRunTooOften(t *testing.T) {
 	var works int
 	if err := store.QueryRow("SELECT extra FROM metrics WHERE key = 'often'").Scan(&works); err != nil || works != 2 {
 		t.Errorf("in %d pieces of work, want 2 %v", works, err)
+	}
+}
+
+func TestThePlaceOfAStatement(t *testing.T) {
+	m, _ := setUp(t)
+	m.maxNames = 2
+	ran := func(at int64, sql, file string, line int) event.Event {
+		e := run(event.Request, "GET /a", at, 1, event.OK)
+		e.Queries = []event.Query{{SQL: sql, N: 1, Ms: 1, File: file, Line: line, Connection: "mysql"}}
+		return e
+	}
+	const begin = -12 * hour // midnight
+	process(t, m, ran(begin, "a", "app/Old.php", 1), ran(begin+hour, "b", "", 0))
+	process(t, m, ran(begin, "a", "app/New.php", 2), ran(begin+hour, "b", "app/B.php", 0), ran(begin+hour, "a", "app/Newest.php", 3))
+	process(t, m, ran(begin+hour, "a", "", 0), ran(begin+hour, "c", "app/C.php", 4)) // an older SDK says nothing, and c has no room
+	for _, when := range []string{"hours", "days"} {
+		names, err := m.Names(t.Context(), Query, midnight, midnight.Add(24*time.Hour), ByCount, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, n := range names.List {
+			got[n.Name] = n.Place + " " + n.Connection
+		}
+		if want := (map[string]string{"a": "app/Newest.php:3 mysql", "b": "app/B.php mysql", Rest: " "}); !maps.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", when, got, want)
+		}
+		allToDays(t, m, midnight.Add(48*time.Hour+keepHours))
 	}
 }

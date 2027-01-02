@@ -163,7 +163,14 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 			c["sql"] = step.Text
 			break
 		}
-		sql := e.Queries[*step.Ref].SQL
+		query := e.Queries[*step.Ref]
+		sql := query.SQL
+		if query.Connection != "" {
+			c["connection"] = query.Connection
+		}
+		if query.File != "" {
+			c["file"], c["line"] = query.File, query.Line
+		}
 		c["sql"], c["time"], c["slow"], c["hash"] = sql, round(step.Ms, 100), step.Ms >= slowQuery, hashOf(sql)
 		row.Family, row.isMeasure = orNil(hashOf(sql)), true
 	case "exception":

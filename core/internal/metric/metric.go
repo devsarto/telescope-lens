@@ -34,6 +34,8 @@ type Numbers struct {
 	// those of parts.go see there.
 	Extra int64
 	Times Times
+
+	Place, Connection string // of a statement, when it is known: one of those it had
 }
 
 // Add puts the numbers of other runs to these.
@@ -44,6 +46,7 @@ func (n *Numbers) Add(more Numbers) {
 	n.MaxMs = max(n.MaxMs, more.MaxMs)
 	n.Extra += more.Extra
 	n.Times.add(&more.Times)
+	n.Place, n.Connection = cmp.Or(n.Place, more.Place), cmp.Or(n.Connection, more.Connection)
 }
 
 type Metrics struct {
@@ -117,7 +120,7 @@ func sum(batch []event.Event, daysUntil int64) map[key]*Numbers {
 // statement knows the longest run and the time of all: the others share what is left. One that ran very often in one piece of
 // work counts as Failed: it should have been a single statement.
 func statement(query event.Query, slowest float64) Numbers {
-	n := Numbers{Count: int64(query.N), TotalMs: query.Ms, MaxMs: slowest, Extra: 1}
+	n := Numbers{Count: int64(query.N), TotalMs: query.Ms, MaxMs: slowest, Extra: 1, Place: query.Place(), Connection: query.Connection}
 	if query.N >= repeated {
 		n.Failed = 1
 	}
@@ -209,6 +212,7 @@ func (m *Metrics) save(ctx context.Context, tx *sql.Tx, sums map[key]*Numbers) e
 		names[k.page]++
 	}
 	for p, n := range rest {
+		n.Place, n.Connection = "", "" // they are various
 		if err := saveRest(ctx, tx, key{p, Rest}, *n); err != nil {
 			return err
 		}

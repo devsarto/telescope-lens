@@ -2,6 +2,7 @@
 
 namespace Lens\Laravel;
 
+use Closure;
 use Lens\Message;
 
 /**
@@ -11,9 +12,11 @@ use Lens\Message;
 final class Work
 {
     private const MAX_NOTIFICATIONS = 50;   // different ones
+    private const MAX_PLACES = 50;   // different statements whose place is looked up. To look costs more than a fast statement
+    private const REPEATED = 10;   // and of the others when they ran so often: then somebody will want to know it
     private const MAX_TEXT = 16_000;   // bytes of a statement or a log line. Much is masked before it is cut to its final length
 
-    /** @var array<string, array{n: int, ms: float, driver: string}> by statement */
+    /** @var array<string, array{n: int, ms: float, driver: string, connection: ?string, place: array}> by statement */
     private array $queries = [];
 
     /** @var array<int, array> */
@@ -46,12 +49,16 @@ final class Work
     /** @param array $about fields of its message: kind, name, trace. Of a request they are known at the end */
     public function __construct(public array $about, public readonly float $startedAt) {}
 
-    public function query(string $sql, float $ms, string $driver): void
+    /** @param ?Closure $place gives the file and the line it was called from, see Errors::caller. Asked once for a statement */
+    public function query(string $sql, float $ms, string $driver, ?string $connection = null, ?Closure $place = null): void
     {
         $sql = self::cut($sql);
-        $this->queries[$sql] ??= ['n' => 0, 'ms' => 0.0, 'driver' => $driver];
-        $this->queries[$sql]['n']++;
+        $this->queries[$sql] ??= ['n' => 0, 'ms' => 0.0, 'driver' => $driver, 'connection' => $connection, 'place' => []];
+        $n = ++$this->queries[$sql]['n'];
         $this->queries[$sql]['ms'] += $ms;
+        if ($place !== null && $this->queries[$sql]['place'] === [] && ($n === 1 ? count($this->queries) <= self::MAX_PLACES : $n === self::REPEATED)) {
+            $this->queries[$sql]['place'] = $place();
+        }
         $this->trim($this->queries, Message::MAX_QUERIES);
         $this->step('query', $sql, $ms);
     }
@@ -114,7 +121,8 @@ final class Work
         $queries = $places = [];
         foreach ($this->queries as $sql => $query) {
             $clean = Sql::statement((string) $sql, $query['driver']);
-            $queries[$clean] ??= ['sql' => $clean, 'n' => 0, 'ms' => 0.0];
+            $queries[$clean] ??= ['sql' => $clean, 'n' => 0, 'ms' => 0.0, 'connection' => $query['connection']];
+            $queries[$clean] += $query['place'];   // the first that is known
             $queries[$clean]['n']  += $query['n'];
             $queries[$clean]['ms'] += $query['ms'];
             $places['query'][$sql] = $clean;
