@@ -7,7 +7,6 @@ window.fetch = async (...request) => {
 };
 
 const LENS_PREFIX     = '/api';
-const AI_AVAILABLE    = false;
 const ISSUES_ENABLED  = true;
 const LENS_USER       = document.querySelector('meta[name="lens-user"]').content;
 
@@ -82,15 +81,12 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('sartoLensPage', () => ({
         // ─── State ────────────────────────────────────────
         query:        '',
-        semanticMode: false,
-        aiAvailable:  AI_AVAILABLE,
         darkMode:     false,
         loading:      false,
         loadingMore:  false,
         hasMore:      false,
         lastSequence: null,
         entries:      [],
-        resultType:   '',
         searchError:  '',
         searchToken:  0,
         _typesToken:  0,
@@ -135,9 +131,6 @@ document.addEventListener('alpine:init', () => {
         expandedStacks:      [],
         entryStackExpanded:  false,
         showRawEntry:        false,
-        similarBatches:      [],
-        similarLoading:      false,
-        similarLoaded:       false,
 
         // ─── Resize state ──────────────────────────────────
         isResizing:       false,
@@ -374,7 +367,6 @@ document.addEventListener('alpine:init', () => {
                 .then(d => {
                     if (token !== this.searchToken) return;
                     this.entries    = d.entries || [];
-                    this.resultType = d.type || '';
                     this.loading    = false;
                     this._updatePagination(d);
                     this._openPendingTimeline(token);
@@ -423,8 +415,7 @@ document.addEventListener('alpine:init', () => {
 
         /** GET the list endpoint; rejects with a sentence the results panel can show. */
         _fetchEntries(params) {
-            const endpoint = (this.semanticMode && this.query) ? '/search' : '/entries';
-            return fetch(`${LENS_PREFIX}${endpoint}?${params}`, { headers: { Accept: 'application/json' } })
+            return fetch(`${LENS_PREFIX}/entries?${params}`, { headers: { Accept: 'application/json' } })
                 .catch(() => Promise.reject('Could not reach the server. Check your connection and try again.'))
                 .then(r => {
                     if (r.ok) return r.json();
@@ -499,7 +490,6 @@ document.addEventListener('alpine:init', () => {
             }
             // Explore's search rides along on every page, so Back to Explore finds it as it was.
             if (this.query) params.set('q', this.query);
-            if (this.semanticMode) params.set('ai', '1');
             for (const [k, v] of Object.entries(this.filters)) {
                 if (v && v !== '' && !(k === 'limit' && v === '50')) params.set(k, v);
             }
@@ -550,7 +540,6 @@ document.addEventListener('alpine:init', () => {
             }
             // The URL is the whole search: what it does not name is cleared (Back from a drill-down).
             this.query        = params.get('q') || '';
-            this.semanticMode = params.get('ai') === '1';
             for (const k of Object.keys(this.filters)) {
                 this.filters[k] = params.has(k) ? params.get(k) : (k === 'limit' ? '50' : '');
             }
@@ -561,7 +550,6 @@ document.addEventListener('alpine:init', () => {
 
         resetAll() {
             this.query        = '';
-            this.semanticMode = false;
             this.hasMore      = false;
             this.lastSequence = null;
             for (const k of Object.keys(this.filters)) {
@@ -2052,8 +2040,6 @@ document.addEventListener('alpine:init', () => {
             this.expandedStacks       = [];
             this.entryStackExpanded   = false;
             this.showRawEntry         = false;
-            this.similarBatches       = [];
-            this.similarLoaded        = false;
         },
 
         // Returns the execution batch_id: a job's run row names its attempt's batch (run_batch_id);
@@ -2164,31 +2150,6 @@ document.addEventListener('alpine:init', () => {
                     }
                 })
                 .catch(() => { this.timelineLoading = false; });
-        },
-
-        // ─── Similar batches (AI vector search) ───────────
-        loadSimilarBatches() {
-            if (!this.aiAvailable) return;
-            if (this.detailTab === 'similar' && this.similarLoaded) return;
-            this.detailTab      = 'similar';
-            this.similarLoading = true;
-            this.similarBatches = [];
-            this.similarLoaded  = false;
-
-            const batchId = this.execBatchId();
-            if (!batchId) { this.similarLoading = false; return; }
-
-            fetch(`${LENS_PREFIX}/search/similar?batch_id=${encodeURIComponent(batchId)}&limit=5`)
-                .then(r => r.json())
-                .then(d => {
-                    this.similarBatches = d.entries || [];
-                    this.similarLoading = false;
-                    this.similarLoaded  = true;
-                })
-                .catch(() => {
-                    this.similarLoading = false;
-                    this.similarLoaded  = true;
-                });
         },
 
         toggleTimelineRow(uuid) {
