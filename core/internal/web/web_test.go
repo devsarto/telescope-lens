@@ -82,7 +82,7 @@ func newSite(t *testing.T) *site {
 		Alerts: alert.Settings{Database: path, Kinds: testKinds}, Backups: backup.New(store, path, 0),
 		Explainer: explain.New(store, path, false, slog.New(slog.NewTextHandler(log, nil)))},
 		reader, store, slog.New(slog.NewTextHandler(log, nil)))
-	w.latestTime, w.searchTime, w.idTime = time.Minute, time.Minute, time.Minute // a slow machine must not change what a page has
+	w.latestTime = time.Minute // a slow machine must not change what a page has
 	return &site{Web: w, t: t, log: log, store: store, routes: w.routes()}
 }
 
@@ -97,6 +97,9 @@ type answer struct {
 	*http.Response
 	text string
 }
+
+// ourScript is the one that each page of ours begins with. It is taken out, so that a test finds any other.
+var ourScript = regexp.MustCompile(`<script src="/assets/theme\.js\?v=[0-9a-f]{12}"></script>`)
 
 // send is a request on a connection from a proxy on this server. change can make it another one.
 func (s *site) send(method, path string, form url.Values, change ...func(*http.Request)) answer {
@@ -119,7 +122,7 @@ func (s *site) send(method, path string, form url.Values, change ...func(*http.R
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	a.text = string(body)
+	a.text = ourScript.ReplaceAllString(string(body), "")
 	return a
 }
 
@@ -194,7 +197,7 @@ func TestABodyWithoutEndIsNotRead(t *testing.T) {
 	try("GET", "/login")
 	try("POST", "/login")
 	s.login()
-	for _, path := range []string{"/issues", "/requests", "/requests/latest", "/search?q=card", "/login", "/connections/add"} {
+	for _, path := range []string{"/issues", "/requests", "/requests/latest", "/login", "/connections/add"} {
 		try("GET", path)
 	}
 }

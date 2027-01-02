@@ -112,7 +112,7 @@ func (w *Web) listLatest(r *http.Request, s section) (view, error) {
 			p.Hint, p.HintAddress = began, s.latest(name, only, writePosition(ended, 0))
 		}
 	}
-	return view{Template: "latest.html", Title: "Latest " + s.One() + "s", Section: s.Path, Search: text, Data: p}, nil
+	return view{Template: "latest.html", Title: "Latest " + s.One() + "s", Section: s.Path, Data: p}, nil
 }
 
 // byDay needs the newest first.
@@ -139,4 +139,26 @@ func newLatestRow(one trace.Summary, s section) latestRow {
 func isPathIn(name, path string) bool {
 	_, pattern, _ := strings.Cut(name, " ")
 	return path == pattern
+}
+
+const maxSearchText = 500 // bytes: what is left of a longer text finds the same and some more
+
+// searchText is what somebody typed in, or what the address has.
+func searchText(r *http.Request) (text string, short bool) {
+	text = strings.TrimSpace(strings.ToValidUTF8(r.FormValue("q"), "\uFFFD"))
+	if len(text) <= maxSearchText {
+		return text, false
+	}
+	return strings.ToValidUTF8(text[:maxSearchText], ""), true // never half a character
+}
+
+func withText(address, text string) string {
+	if text == "" {
+		return address
+	}
+	separator := "?"
+	if strings.Contains(address, "?") {
+		separator = "&"
+	}
+	return address + separator + "q=" + url.QueryEscape(text)
 }

@@ -88,7 +88,8 @@ button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 .switch a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
 .account { display: flex; align-items: center; gap: var(--gap); min-width: 0; }
 .who { color: var(--quiet); font-size: var(--size-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
-.settings { width: fit-content; margin: calc(var(--gap) * 3) auto 0; }
+.settings-bar { max-width: var(--width); margin: calc(var(--gap) * 3) auto 0; padding: 0 var(--side); }
+.settings { display: inline-flex; }
 .skip { position: absolute; left: var(--gap); top: -4rem; background: var(--raised); padding: var(--gap); }
 .skip:focus { top: var(--gap); }
 

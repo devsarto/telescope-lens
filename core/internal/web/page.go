@@ -92,7 +92,6 @@ type view struct {
 	Template string // a file in templates
 	Title    string
 	Section  string // the address of its entry in the menu
-	Search   string // what the search box has
 	Data     any    // what the template gets as .Data
 }
 

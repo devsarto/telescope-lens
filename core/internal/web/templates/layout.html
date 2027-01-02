@@ -21,9 +21,9 @@
     <button class="quiet">Log out</button>
   </form>
 </header>
-<nav class="settings" aria-label="Settings">
+<div class="settings-bar"><nav class="settings" aria-label="Settings">
   {{range .Settings}}<a href="{{.Address}}"{{if eq .Address $.Section}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
-</nav>
+</nav></div>
 {{end}}
 <main id="content" class="{{if .User}}page{{else}}alone{{end}}">
 {{template "content" .}}
