@@ -1372,6 +1372,7 @@
                                     <tr x-show="selectedIssue.file"><td class="ts-kv-key" x-text="issueThrownInVendor() ? 'In your code' : 'Thrown at'"></td><td class="ts-kv-val ts-issue-mono" x-text="issueLocation(selectedIssue)"></td></tr>
                                     <tr x-show="issueThrownInVendor()"><td class="ts-kv-key">Thrown at</td><td class="ts-kv-val ts-issue-mono" x-text="issueThrowSite()"></td></tr>
                                     <tr x-show="selectedIssue.sample?.user_id"><td class="ts-kv-key">User</td><td class="ts-kv-val" x-text="String(selectedIssue.sample?.user_id).startsWith('guest:') ? 'A guest (identified by a hash of their IP address)' : `id ${selectedIssue.sample?.user_id}`"></td></tr>
+                                    <tr x-show="selectedIssue.sample?.commit"><td class="ts-kv-key">Commit</td><td class="ts-kv-val ts-issue-mono" x-text="selectedIssue.sample?.commit"></td></tr>
                                     <tr x-show="selectedIssue.sample?.hostname"><td class="ts-kv-key">Host</td><td class="ts-kv-val" x-text="selectedIssue.sample?.hostname"></td></tr>
                                     <tr><td class="ts-kv-key">When</td><td class="ts-kv-val" x-text="fullTime(selectedIssue.last_seen_at)"></td></tr>
                                 </table>
