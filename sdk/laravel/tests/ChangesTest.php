@@ -46,13 +46,13 @@ final class ChangesTest extends TestCase
         $this->parcels();
         [$m, $steps] = $this->steps('model', static function (): void {
             $parcel = Parcel::create(['name' => 'for jane doe']);
-            Parcel::find($parcel->id)->update(['name' => 'for john doe', 'weight' => 4711]);
+            Parcel::find($parcel->id)->update(['name' => 'for john doe', 'weight' => 471_147_114_711]);
             $parcel->delete();
             Parcel::all();
         });
         self::assertSame(['created ' . Parcel::class . ' 1', 'updated ' . Parcel::class . ' 1 (name, weight)', 'deleted ' . Parcel::class . ' 1'], $steps);
         self::assertStringNotContainsString(' doe', json_encode($m));
-        self::assertStringNotContainsString('4711', json_encode($m));
+        self::assertStringNotContainsString('471147114711', json_encode($m));
     }
 
     public function test_a_model_without_a_key_breaks_nothing(): void

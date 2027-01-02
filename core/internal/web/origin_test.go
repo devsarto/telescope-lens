@@ -72,6 +72,12 @@ func TestLikelyCommit(t *testing.T) {
 	wantAt(t, got, "https://github.com/acme/shop/compare/"+older+"..."+newer, "origin", "compare_url")
 	wantAt(t, got, "https://github.com/acme/shop/blame/"+newer+"/app/Price.php#L9", "origin", "places", 0, "url")
 	wantAt(t, got, newer, "repository", "ref")
+
+	list := s.ask("GET", "/releases", "", 200)
+	wantAt(t, list, newer, "releases", 0, "version")
+	wantAt(t, list, "https://github.com/acme/shop/commit/"+newer, "releases", 0, "url")
+	wantAt(t, list, "https://github.com/acme/shop/compare/"+older+"..."+newer, "releases", 0, "compare_url")
+	wantAt(t, list, nil, "releases", 1, "compare_url") // nothing is known to have run before it
 }
 
 func TestNoCommitIsKnown(t *testing.T) {

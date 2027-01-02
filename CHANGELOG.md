@@ -21,6 +21,8 @@
   takes its place.
 - The page of an issue says with which commit it likely began and what ran before, and links to the commits and to who last
   changed its lines on GitHub, GitLab or Bitbucket.
+- The timeline of a request, job or command shows when each query, call and other step began, and how long it took.
+  The list of releases links to the commit of each and to what changed.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and

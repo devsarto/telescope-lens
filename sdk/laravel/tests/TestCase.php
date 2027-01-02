@@ -52,8 +52,13 @@ abstract class TestCase extends Testbench
         if (! is_file($file)) {
             return [];
         }
-        $lines = array_values(array_filter(explode("\n", file_get_contents($file))));
-        unlink($file);
+        // As the core takes it: a program in the background may be writing at this moment, and holds the lock then.
+        rename($file, $file . '.taken');
+        $taken = fopen($file . '.taken', 'r');
+        flock($taken, LOCK_EX);
+        $lines = array_values(array_filter(explode("\n", stream_get_contents($taken))));
+        unlink($file . '.taken');
+        fclose($taken);
         if (($all = getenv('LENS_MESSAGES')) !== false) {
             file_put_contents($all, implode("\n", $lines) . "\n", FILE_APPEND);   // for the core, see parse-with-core.sh
         }

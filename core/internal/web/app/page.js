@@ -26,12 +26,9 @@ const TYPE_COLORS = {
     mail:           '#f97316',
     redis:          '#ef4444',
     client_request: '#0ea5e9',
-    view:           '#16a34a',
-    span:           '#8b5cf6',
 };
 
 // Timeline entries → the span each ran in (see _spanParents in detail methods).
-const SPAN_PARENTS = new WeakMap();
 
 // ─── Utility: format milliseconds ───────────────────────────────────────
 function fmtMs(ms) {
@@ -44,33 +41,19 @@ function fmtMs(ms) {
          : `${(n / 1000).toFixed(2)}s`;
 }
 /**
- * The bar of each timeline entry: its own measured duration against one common scale, drawn from
- * the left edge. They are not placed by when each entry began;
- * the bars say how long each entry took, in the order entries are listed, and nothing about when.
- * No positions are inferred and no durations are added up.
- *
- * `state` tells a duration that was not measured ("missing": nothing is drawn) from one that was
- * measured as zero ("zero": a hairline). Plain JavaScript on purpose: tests load this file as it is.
- *
- * @param {Array<{uuid: string, duration_own_ms: ?number}>} entries
- * @param {?string} primaryUuid  The request, command or job itself: its time is the scale, not a bar.
- * @param {?number} measuredMs   The primary entry's measured duration; null when it was not measured.
- * @returns {Record<string, {state: 'missing'|'zero'|'timed', width: number}>}
+ * The bar of each timeline entry, in parts of a hundred of the whole run: where it began and how long it took.
+ * `state`: "moment" for what has no duration of its own, such as a line in the log; otherwise "timed".
  */
-function lensTimelineBars(entries, primaryUuid, measuredMs) {
-    const list = (entries || []).filter((e) => e.uuid !== primaryUuid);
-    const own  = (e) => (e.duration_own_ms === null || e.duration_own_ms === undefined || Number.isNaN(Number(e.duration_own_ms)) ? null : Math.max(0, Number(e.duration_own_ms)));
-
-    // The measured request time when there is one; otherwise the longest entry, so the longest bar fills the lane.
-    let scale = Number(measuredMs) > 0 ? Number(measuredMs) : 0;
-    for (const e of list) scale = Math.max(scale, own(e) ?? 0);
+function lensTimelineBars(entries, primaryUuid, wholeMs) {
+    const list  = (entries || []).filter((e) => e.uuid !== primaryUuid);
+    const begin = (e) => Math.max(0, Number(e.start_ms) || 0);
+    const took  = (e) => Math.max(0, Number(e.duration_own_ms) || 0);
+    const scale = Math.max(Number(wholeMs) || 0, ...list.map((e) => begin(e) + took(e)), 1);
 
     const bars = {};
     for (const e of list) {
-        const ms = own(e);
-        if (ms === null) bars[e.uuid] = { state: 'missing', width: 0 };
-        else if (ms === 0 || scale === 0) bars[e.uuid] = { state: 'zero', width: 0.6 };
-        else bars[e.uuid] = { state: 'timed', width: Number(Math.min(100, Math.max(0.6, ms / scale * 100)).toFixed(2)) };
+        const width = Math.min(100, Math.max(0.4, took(e) / scale * 100));
+        bars[e.uuid] = { state: took(e) > 0 ? 'timed' : 'moment', left: Math.min(100 - width, begin(e) / scale * 100).toFixed(2), width: width.toFixed(2) };
     }
 
     return bars;
@@ -81,6 +64,7 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('sartoLensPage', () => ({
         // ─── State ────────────────────────────────────────
         query:        '',
+        filtersOpen:  false,  // on a narrow screen they are folded away
         darkMode:     false,
         loading:      false,
         loadingMore:  false,
@@ -106,7 +90,6 @@ document.addEventListener('alpine:init', () => {
             log_level:      '',
             batch_id:       '',
             family_hash:    '',
-            limit:          '50',
         },
 
         // ─── Detail panel ──────────────────────────────────
@@ -121,7 +104,6 @@ document.addEventListener('alpine:init', () => {
         timelineIssues:      [],
         timelineOrder:       'asc',
         expandedTimelineRows:[],
-        collapsedSpans:      [],
         pendingJumpUuid:     null,
         pendingTimeline:     null,   // { uuid or entry, token }: open its timeline when that search lands (Performance → request, Jobs → run)
         perfPanelOpen:       false,
@@ -320,7 +302,7 @@ document.addEventListener('alpine:init', () => {
         _buildParams(beforeSequence = null) {
             const params = new URLSearchParams();
             if (this.query) params.set('q', this.query);
-            params.set('limit', this.filters.limit || '50');
+            params.set('limit', 50);
             params.set('index_only', '1');
 
             const filterMap = {
@@ -424,7 +406,7 @@ document.addEventListener('alpine:init', () => {
 
         /** Whether a query or any filter narrows the list (the page size does not). */
         hasActiveSearch() {
-            return !!this.query || Object.entries(this.filters).some(([k, v]) => k !== 'limit' && v);
+            return !!this.query || Object.entries(this.filters).some(([, v]) => v);
         },
 
         resultsSummary() {
@@ -433,14 +415,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         _updatePagination(responseData) {
-            // Use server-sent has_more when available (batch view provides it)
-            if (responseData && responseData.has_more !== undefined) {
-                this.hasMore = !!responseData.has_more;
-            } else {
-                const limit    = parseInt(this.filters.limit || '50');
-                const lastPage = this.entries.slice(-limit);
-                this.hasMore   = lastPage.length >= limit;
-            }
+            this.hasMore = !!responseData?.has_more;
             const last = this.entries[this.entries.length - 1];
             // _batch_cursor is the min sequence across all index entries of shown batches
             // (server sets it on the last entry to prevent duplicate batches on load-more)
@@ -488,7 +463,7 @@ document.addEventListener('alpine:init', () => {
             // Explore's search rides along on every page, so Back to Explore finds it as it was.
             if (this.query) params.set('q', this.query);
             for (const [k, v] of Object.entries(this.filters)) {
-                if (v && v !== '' && !(k === 'limit' && v === '50')) params.set(k, v);
+                if (v) params.set(k, v);
             }
             const qs = params.toString();
             const url = qs ? `?${qs}` : window.location.pathname;
@@ -505,7 +480,7 @@ document.addEventListener('alpine:init', () => {
         _restoreFromUrl() {
             const params = new URLSearchParams(window.location.search);
             // No page named: the Overview, unless the link carries a search (an older Explore link).
-            const searched = params.has('q') || Object.keys(this.filters).some(k => k !== 'limit' && params.has(k));
+            const searched = params.has('q') || Object.keys(this.filters).some(k => params.has(k));
             const named    = params.get('view');
             const pages    = ['overview', 'issues', 'explore', 'releases', 'performance', ...this.reportViews];
             this.view = !this.issuesEnabled ? 'explore'
@@ -538,11 +513,19 @@ document.addEventListener('alpine:init', () => {
             // The URL is the whole search: what it does not name is cleared (Back from a drill-down).
             this.query        = params.get('q') || '';
             for (const k of Object.keys(this.filters)) {
-                this.filters[k] = params.has(k) ? params.get(k) : (k === 'limit' ? '50' : '');
+                this.filters[k] = params.get(k) || '';
             }
             // A shared link can carry what the panel no longer allows: apply the same rules.
             this.dropUnmatchableFilters();
             if (this.filters.time_range) this.filters.date_from = this.filters.date_to = '';
+        },
+
+        activeFilters() { return Object.values(this.filters).filter(Boolean).length; },
+
+        /** On a narrow screen the details are below the list: bring them up. */
+        _showDetails() {
+            if (!matchMedia('(max-width: 768px)').matches) return;
+            this.$nextTick(() => [...document.querySelectorAll('.ts-detail-panel')].find(p => p.offsetParent)?.scrollIntoView());
         },
 
         resetAll() {
@@ -550,7 +533,7 @@ document.addEventListener('alpine:init', () => {
             this.hasMore      = false;
             this.lastSequence = null;
             for (const k of Object.keys(this.filters)) {
-                this.filters[k] = k === 'limit' ? '50' : '';
+                this.filters[k] = '';
             }
             this.search();
         },
@@ -819,6 +802,7 @@ document.addEventListener('alpine:init', () => {
                     this.issueLoading  = false;
                     this.selectedIssue = d;
                     this._pushUrl();
+                    this._showDetails();
                 })
                 .catch(() => { if (request === this._issueRequest) this.issueLoading = false; });
         },
@@ -1071,7 +1055,7 @@ document.addEventListener('alpine:init', () => {
             if (!event.batch_id) return;
             this.view  = 'explore';
             this.query = '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
+            for (const k of Object.keys(this.filters)) this.filters[k] = '';
             this.filters.batch_id = event.batch_id;
             this.search();
         },
@@ -1083,11 +1067,13 @@ document.addEventListener('alpine:init', () => {
         },
 
         // ─── Issue presentation helpers ────────────────────
-        issueBadges(issue) {
+        issueBadges(issue, inList = false) {
             const badges = [];
+            // That nobody caught it is true of nearly each: in the list only the others are worth a word.
+            if (inList && issue.handled && issue.type !== 'log' && issue.type !== 'performance') badges.push({ label: 'Handled', cls: 'muted' });
             if (issue.level === 'fatal')     badges.push({ label: 'Fatal', cls: 'danger' });
             if (issue.type === 'log')        badges.push({ label: 'Log', cls: 'muted' });
-            if (issue.handled === false && issue.level !== 'fatal') badges.push({ label: 'Unhandled', cls: 'warn' });
+            if (!inList && issue.handled === false && issue.level !== 'fatal') badges.push({ label: 'Unhandled', cls: 'warn' });
             if (issue.app)                   badges.push({ label: issue.app, cls: 'muted' });
             if (issue.status === 'resolved') badges.push({ label: 'Resolved', cls: 'ok' });
             if (issue.status === 'ignored')  badges.push({ label: issue.snoozed ? 'Snoozed' : 'Ignored',  cls: 'muted' });
@@ -1205,6 +1191,7 @@ document.addEventListener('alpine:init', () => {
         perfHours:   24,
         perfSort:    'p95',
         perfLoading: false,
+        perfUpdatedAt: null,
         perfViewRequest: null,
         perfSeriesRequest: null,
         perfSeries:  { step_hours: 1, points: [] },
@@ -1236,6 +1223,7 @@ document.addEventListener('alpine:init', () => {
                     const data = await res.json();
                     if (request.signal.aborted) return;
                     this.perf = { enabled: data.enabled, hours: data.hours || this.perfHours, routes: data.routes || [], summary: data.summary || null, cron: data.cron || [] };
+                    this.perfUpdatedAt = new Date();
                     this._sortPerf();
                 }
             } catch (e) {
@@ -1326,7 +1314,7 @@ document.addEventListener('alpine:init', () => {
             if (!r || !r.batch_id) return;
             this.view  = 'explore';
             this.query = '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
+            for (const k of Object.keys(this.filters)) this.filters[k] = '';
             this.filters.batch_id = r.batch_id;
             this.search();
             this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
@@ -1352,7 +1340,7 @@ document.addEventListener('alpine:init', () => {
             const max = Math.max(0, ...values);
             if (max <= 0) return 1;
             const mag = 10 ** Math.floor(Math.log10(max));
-            return [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= max);
+            return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(m => m * mag).find(v => v >= max);
         },
 
         perfTrafficMax() { return this._perfMax(this.perfSeries.points.map(p => p.count)); },
@@ -1448,11 +1436,6 @@ document.addEventListener('alpine:init', () => {
             };
         },
 
-        perfBarWidth(value) {
-            const top = Math.max(1, ...this.perf.routes.map(r => r.p95));
-            return Math.max(2, Math.round(value / top * 100));
-        },
-
         perfMs(value) {
             if (value === null || value === undefined) return '—';
             return value >= 1000 ? `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)} s` : `${Math.round(value)} ms`;
@@ -1533,7 +1516,11 @@ document.addEventListener('alpine:init', () => {
         /** "Updated 14:57", for the head: a page does not refresh by itself. */
         pageUpdated(name) {
             const at = this.pages[name].updatedAt;
-            return at ? `Updated ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+            return at ? this.updatedText(at) : '';
+        },
+
+        updatedText(at) {
+            return `Updated ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
         },
 
         setPeriod(name, hours) {
@@ -1623,7 +1610,7 @@ document.addEventListener('alpine:init', () => {
         openInExplore(ctx) {
             const saved = this.exploreContext ? this.exploreContext.saved : { query: this.query, filters: { ...this.filters } };
             this.query = ctx.query || '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
+            for (const k of Object.keys(this.filters)) this.filters[k] = '';
             Object.assign(this.filters, ctx.filters || {});
             this.exploreContext = { label: ctx.label, detail: ctx.detail || '', back: ctx.back, saved, applied: this._exploreKey() };
             this.view          = 'explore';
@@ -1820,7 +1807,7 @@ document.addEventListener('alpine:init', () => {
                 label:  `Attempt ${r.attempt} of ${name}`,
                 detail: `${this.jobOutcomeLabel(r.outcome)} · ${this.clockTime(r.started_at)}`,
                 back:   'jobs',
-                filters: { batch_id: r.entry.run_batch_id },
+                filters: { batch_id: r.entry.batch_id },
                 entry:  r.entry,
             });
         },
@@ -1998,23 +1985,9 @@ document.addEventListener('alpine:init', () => {
             this.expandedTimelineRows = [];
             this.perfPanelOpen        = false;
             this.expandedStacks       = [];
-            this.entryStackExpanded   = false;
+            this.entryStackExpanded   = true;
             this.showRawEntry         = false;
-        },
-
-        // Returns the execution batch_id: a job's run row names its attempt's batch (run_batch_id);
-        // a job's own row, its last run (content.updated_batch_id); anything else, its batch_id.
-        execBatchId() {
-            return this.selectedEntry?.run_batch_id || this.selectedEntry?.content?.updated_batch_id || this.selectedEntry?.batch_id;
-        },
-        // Returns true when the entry is an async job (has a different execution batch from dispatch).
-        isAsyncJob() {
-            const u = this.execBatchId();
-            return !!(u && u !== this.selectedEntry?.batch_id);
-        },
-        // Returns the dispatch batch_id (the batch_id column — where the job entry itself lives).
-        dispatchBatchId() {
-            return this.selectedEntry?.batch_id;
+            this._showDetails();
         },
 
         // ─── Batch tree (right panel, All-entries view) ───
@@ -2025,8 +1998,7 @@ document.addEventListener('alpine:init', () => {
             this.batchTree        = null;
             this.openTreeSections = [];
 
-            const batchTreeUrl = `${LENS_PREFIX}/batch-tree?batch_id=${encodeURIComponent(this.execBatchId())}`
-                + (this.isAsyncJob() ? `&dispatch_batch_id=${encodeURIComponent(this.dispatchBatchId())}` : '');
+            const batchTreeUrl = `${LENS_PREFIX}/batch-tree?batch_id=${encodeURIComponent(this.selectedEntry?.batch_id)}`;
             fetch(batchTreeUrl)
                 .then(r => r.json())
                 .then(d => {
@@ -2072,23 +2044,11 @@ document.addEventListener('alpine:init', () => {
         _fetchTimeline() {
             this.timelineLoading = true;
             this.timeline        = null;
-            this.collapsedSpans  = [];
 
-            const sequenceUrl = `${LENS_PREFIX}/sequence?batch_id=${encodeURIComponent(this.execBatchId())}`
-                + (this.isAsyncJob() ? `&dispatch_batch_id=${encodeURIComponent(this.dispatchBatchId())}` : '');
+            const sequenceUrl = `${LENS_PREFIX}/sequence?batch_id=${encodeURIComponent(this.selectedEntry?.batch_id)}`;
             fetch(sequenceUrl)
                 .then(r => r.json())
                 .then(d => {
-                    // Compute max duration for waterfall bars per-type group so that
-                    // short query bars (< 1ms) aren't dwarfed by a 3s request bar.
-                    // Root request/job/command gets its own scale; everything else scales together.
-                    const root    = d.primary_uuid ? (d.entries || []).find(e => e.uuid === d.primary_uuid) : null;
-                    const rootMs  = root?.duration_own_ms || 0;
-                    const childMs = (d.entries || [])
-                        .filter(e => e.uuid !== d.primary_uuid && e.duration_own_ms != null)
-                        .map(e => e.duration_own_ms);
-                    d.max_ms       = Math.max(...childMs, 1);   // scale for non-root entries
-                    d.root_max_ms  = Math.max(rootMs, 1);       // scale for root entry only
                     this.timeline        = d;
                     this.timelineLoading = false;
 
@@ -2099,15 +2059,7 @@ document.addEventListener('alpine:init', () => {
                         this.$nextTick(() => this.jumpToTimelineRow(uuid));
                     }
 
-                    // Fetch explain issues in the background (non-blocking)
-                    this.timelineIssues = [];
-                    const batchIdForExplain = this.execBatchId();
-                    if (batchIdForExplain) {
-                        fetch(`${LENS_PREFIX}/batches/${encodeURIComponent(batchIdForExplain)}/explain`)
-                            .then(r => r.ok ? r.json() : null)
-                            .then(ed => { if (ed?.issues) this.timelineIssues = ed.issues; })
-                            .catch(() => {});
-                    }
+                    this.timelineIssues = d.findings || [];
                 })
                 .catch(() => { this.timelineLoading = false; });
         },
@@ -2128,38 +2080,6 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        // ─── Spans: what ran inside each one, and folding it away ───
-        /** uuid → the span it ran in, for the timeline on screen. */
-        _spanParents() {
-            const entries = this.timeline?.entries || [];
-            // Cached outside Alpine's state: writing reactive state while rendering re-renders.
-            let parents = SPAN_PARENTS.get(entries);
-            if (!parents) {
-                parents = Object.fromEntries(entries.filter(e => e.span_uuid).map(e => [e.uuid, e.span_uuid]));
-                SPAN_PARENTS.set(entries, parents);
-            }
-            return parents;
-        },
-
-        /** Is the entry inside the span, at any depth? */
-        _insideSpan(uuid, spanUuid) {
-            const parents = this._spanParents();
-            for (let at = parents[uuid], hops = 0; at && hops < 64; at = parents[at], hops++) {
-                if (at === spanUuid) return true;
-            }
-            return false;
-        },
-
-        spanChildCount(span) {
-            return (this.timeline?.entries || []).filter(e => this._insideSpan(e.uuid, span.uuid)).length;
-        },
-
-        toggleSpan(uuid) {
-            this.collapsedSpans = this.collapsedSpans.includes(uuid)
-                ? this.collapsedSpans.filter(u => u !== uuid)
-                : [...this.collapsedSpans, uuid];
-        },
-
         sortedTimeline() {
             if (!this.timeline || !this.timeline.entries) return [];
             // Pin root trigger first, then sort remaining entries by time
@@ -2170,43 +2090,30 @@ document.addEventListener('alpine:init', () => {
             const children = primaryUuid
                 ? this.timeline.entries.filter(e => e.uuid !== primaryUuid)
                 : this.timeline.entries;
-            const shown  = this.collapsedSpans.length
-                ? children.filter(e => !this.collapsedSpans.some(span => this._insideSpan(e.uuid, span)))
-                : children;
-            const sorted = this.timelineOrder === 'desc' ? this._newestFirst(shown) : [...shown];
+            const sorted = this.timelineOrder === 'desc' ? [...children].reverse() : children;
             return root ? [root, ...sorted] : sorted;
-        },
-
-        /** Newest first, a span still above what ran inside it: whole top-level blocks are reversed. */
-        _newestFirst(entries) {
-            const blocks = [];
-            for (const e of entries) {
-                if (e.depth > 0 && blocks.length) blocks[blocks.length - 1].push(e);
-                else blocks.push([e]);
-            }
-            return blocks.reverse().flat();
         },
 
         // ─── Waterfall helpers ─────────────────────────────
         /**
-         * Each entry's own measured duration on one scale (see js/waterfall): how long, never when.
+         * When each entry ran, and how long, on the scale of the whole run.
          */
         wfBars() {
             const t = this.timeline;
             if (!t) return {};
             // Cached outside the component's reactive state: writing to it while rendering would re-render forever.
             const cache = (window.__lensWaterfall ||= new WeakMap()), raw = window.Alpine?.raw ? window.Alpine.raw(t) : t;
-            if (!cache.has(raw)) cache.set(raw, lensTimelineBars(t.entries, t.primary_uuid, t.duration_measured ? t.duration_ms : null));
+            if (!cache.has(raw)) cache.set(raw, lensTimelineBars(t.entries, t.primary_uuid, t.duration_ms));
             return cache.get(raw);
         },
 
         waterfallPos(item) {
-            return this.wfBars()[item.uuid] || { state: 'missing', width: 0 };
+            return this.wfBars()[item.uuid] || { state: 'moment', left: 0, width: 0 };
         },
 
-        /** Position in the listed order, from 1: what the timeline shows instead of a start time. */
-        entryOrder(item) {
-            return ((this.timeline && this.timeline.entries) || []).findIndex(e => e.uuid === item.uuid) + 1;
+        /** When an entry began, counted from the beginning of the run. */
+        beganAfter(item) {
+            return `+${fmtMs(Math.max(0, item.start_ms || 0))}`;
         },
 
         // ─── Performance / bottleneck derivations ──────────
@@ -2304,7 +2211,7 @@ document.addEventListener('alpine:init', () => {
 
         // A job with several attempts has a row per run, all with the job's uuid.
         rowKey(entry) {
-            return entry.run_batch_id ? `${entry.uuid}@${entry.run_batch_id}` : entry.uuid;
+            return entry.uuid;
         },
 
         entryTitle(entry) {
@@ -2325,8 +2232,6 @@ document.addEventListener('alpine:init', () => {
                 case 'mail':           return c.subject || c.mailable || 'Mail';
                 case 'redis':          return c.command || 'Redis';
                 case 'client_request': return `${c.method || '?'} ${c.uri || c.url || ''}`;
-                case 'view':           return c.name || c.view || 'View';
-                case 'span':           return c.name || 'Span';
                 default:               return entry.type;
             }
         },
@@ -2350,26 +2255,10 @@ document.addEventListener('alpine:init', () => {
                     ].filter(Boolean).join(' · ');
                 case 'job':
                     return [c.status || null, c.queue || null, c.connection || null].filter(Boolean).join(' · ');
-                case 'log': {
-                    const cf = c.context?.file;
-                    if (cf) {
-                        const short = cf.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
-                        return short + (c.context?.line ? `:${c.context.line}` : '');
-                    }
-                    return '';
-                }
-                case 'cache':
-                    return [c.type ? c.type.toUpperCase() : null, c.key ? `"${String(c.key).substring(0,40)}"` : null].filter(Boolean).join(' ');
                 case 'command':
                     return c.exit_code != null ? `exit: ${c.exit_code}` : '';
                 case 'schedule':
                     return c.expression || '';
-                case 'model':
-                    return [c.action || null, (c.model || '').split('\\').pop() || null].filter(Boolean).join(' on ');
-                case 'event':
-                    return (c.name || '').split('\\').pop() || '';
-                case 'gate':
-                    return [c.result ? c.result.toUpperCase() : null, c.ability || null].filter(Boolean).join(': ');
                 case 'redis':
                     return c.time != null ? fmtMs(c.time) : '';
                 case 'client_request':
@@ -2378,21 +2267,14 @@ document.addEventListener('alpine:init', () => {
                     return c.receivers ? `to ${c.receivers}` : this.mailAddresses(c.to).join(', ').substring(0, 60);
                 case 'notification':
                     return c.channel || '';
-                case 'view':
-                    return c.name || '';
-                case 'span':
-                    return this.spanSub(c);
                 default:
                     return '';
             }
         },
 
-        /** "420ms · failed: StripeException" — what ran inside is on the timeline toggle. */
-        spanSub(c) {
-            return [
-                c.duration != null ? fmtMs(c.duration) : null,
-                c.status === 'error' ? `failed: ${String(c.exception || 'error').split('\\').pop()}` : null,
-            ].filter(Boolean).join(' · ');
+        /** What the timeline says below a title: the time is beside it already. */
+        timelineSub(item) {
+            return this.entrySub(item).split(' · ').filter(part => part !== fmtMs(item.duration_own_ms ?? -1)).join(' · ');
         },
 
         // ─── Batch card helpers ────────────────────────────────
@@ -2400,9 +2282,7 @@ document.addEventListener('alpine:init', () => {
         jobOutcome(entry) {
             if (entry.type !== 'job') return null;
             const c = entry.content || {};
-            // An attempt past the 10th is kept only while it is the latest (JobContent::LAST_ATTEMPT).
-            const last    = c.lens_attempt_last?.attempt === entry.run_attempt ? c.lens_attempt_last : null;
-            const outcome = (entry.run_attempt ? (c[`lens_attempt_${entry.run_attempt}`] || last)?.outcome : null) || c.status;
+            const outcome = c.status;
             return outcome ? { key: outcome === 'pending' ? 'queued' : outcome, label: this.jobOutcomeLabel(outcome) } : null;
         },
 
@@ -2419,70 +2299,22 @@ document.addEventListener('alpine:init', () => {
                     return (c.message || '').substring(0, 80);
                 case 'job': {
                     // How the attempt ended is its pill (jobOutcome); here, where it ran and which try it was.
-                    const attempt = entry.run_attempt ?? c.attempt;
                     return [
                         c.connection === 'sync' ? 'sync' : [c.connection, c.queue || 'default'].filter(Boolean).join(' · '),
-                        attempt != null ? `attempt ${attempt}${c.tries ? ` of ${c.tries}` : ''}` : null,
+                        c.attempt != null ? `attempt ${c.attempt}${c.tries ? ` of ${c.tries}` : ''}` : null,
                     ].filter(Boolean).join(' · ');
                 }
                 case 'command':
                     return c.exit_code != null ? `exit: ${c.exit_code}` : '';
-                case 'log': {
-                    const cf = c.context?.file;
-                    if (cf) {
-                        const short = cf.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/');
-                        return short + (c.context?.line ? `:${c.context.line}` : '');
-                    }
-                    return (c.level || '').toUpperCase();
-                }
                 case 'schedule':
-                    return [c.expression || null, c.description || null].filter(Boolean).join(' — ');
+                    return c.expression || '';
                 default:
                     return this.entrySub(entry);
             }
         },
 
-        // ─── Right-side meta on each row (timing, status) ──────
-        accRowMeta(entry) {
-            const c = entry.content || {};
-            switch (entry.type) {
-                case 'query':
-                    return c.time != null
-                        ? (c.slow ? '⚠ ' : '') + fmtMs(c.time)
-                        : '';
-                case 'request':
-                    return [
-                        c.response_status || null,
-                        c.duration != null ? fmtMs(c.duration) : null,
-                    ].filter(Boolean).join(' ');
-                case 'client_request':
-                    return [
-                        c.response_status || null,
-                        c.duration != null ? fmtMs(c.duration) : null,
-                    ].filter(Boolean).join(' ');
-                case 'redis':
-                    return c.time != null ? fmtMs(c.time) : '';
-                case 'job':
-                    return c.status || '';
-                case 'gate':
-                    return c.result ? c.result.toUpperCase() : '';
-                case 'cache':
-                    return c.type ? c.type.toUpperCase() : '';
-                case 'model':
-                    return c.action || '';
-                case 'log':
-                    return c.level ? c.level.toUpperCase() : '';
-                case 'exception':
-                    return c.line ? `line ${c.line}` : '';
-                case 'span':
-                    return [c.status === 'error' ? 'FAILED' : null, c.duration != null ? fmtMs(c.duration) : null].filter(Boolean).join(' ');
-                default:
-                    return '';
-            }
-        },
-
         sortedBatchStats(stats, ownType = null) {
-            const HIDDEN = new Set(['gate', 'model', 'cache', 'redis', 'view', 'dump']);
+            const HIDDEN = new Set(['gate', 'model', 'cache', 'redis']);
             return Object.entries(stats)
                 .filter(([type]) => !HIDDEN.has(type) && type !== ownType)
                 .sort(([, a], [, b]) => b - a);
@@ -2616,42 +2448,6 @@ document.addEventListener('alpine:init', () => {
             return m ? m[1] : 'vendor';
         },
 
-        /**
-         * Parse a raw PHP string trace (format: "#N /abs/path(line): Class->method()")
-         * into the same frame shape used by parsed stacks.
-         * Skips pure Illuminate/Symfony frames; marks app code by /app/ not in /vendor/.
-         */
-        parseRawTrace(traceStr) {
-            if (!traceStr || typeof traceStr !== 'string') return [];
-            const frames = [];
-            for (const line of traceStr.split('\n')) {
-                const m = line.match(/^#\d+\s+(.+?)\((\d+)\):\s+(.+)$/);
-                if (!m) continue;
-                const file    = m[1];
-                const lineNum = parseInt(m[2]);
-                const call    = m[3]; // "Class->method()" or "Class::method()"
-
-                // Skip pure framework internals to reduce noise
-                if (file.includes('/Illuminate/Pipeline/') || file.includes('/Symfony/')) continue;
-
-                let cls = null, fn = null;
-                const arrow  = call.match(/^(.+)->([^(]+)/);
-                const static_ = call.match(/^(.+)::([^(]+)/);
-                if (arrow)   { cls = arrow[1];   fn = arrow[2]; }
-                else if (static_) { cls = static_[1]; fn = static_[2]; }
-
-                const isApp = file.includes('/app/') && !file.includes('/vendor/');
-                frames.push({
-                    file:        file.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/'),
-                    line:        lineNum,
-                    function:    fn,
-                    class:       cls,
-                    is_app_code: isApp,
-                });
-            }
-            return frames.slice(0, 25);
-        },
-
         /** CSS class suffix for a log level. */
         logLevelClass(level) {
             const l = (level || '').toLowerCase();
@@ -2670,258 +2466,101 @@ document.addEventListener('alpine:init', () => {
             const sections = [];
 
             const kv = (title, rows) => {
-                const items = rows.filter(r => r.val != null && r.val !== '' && r.val !== undefined);
+                const items = rows.filter(([, val]) => val != null && val !== '').map(([key, val]) => ({ key, val }));
                 if (items.length) sections.push({ type: 'kv', title, items });
             };
             const code = (title, val) => {
-                if (val == null) return;
-                if (typeof val === 'object' && !Array.isArray(val) && !Object.keys(val).length) return;
-                if (val === '' || val === '[]') return;
+                if (val == null || val === '' || (typeof val === 'object' && !Object.keys(val).length)) return;
                 sections.push({ type: 'code', title, val });
             };
-            const list = (title, items) => {
-                if (Array.isArray(items) && items.length) sections.push({ type: 'list', title, items });
-            };
-            const stack = (title, frames) => {
-                if (frames && frames.length) sections.push({ type: 'stack', title, val: frames });
-            };
+            const place = c.file ? c.file + (c.line ? `:${c.line}` : '') : null;
+            const took  = c.duration ? fmtMs(c.duration) : null;
 
             switch (entry.type) {
                 case 'request':
-                    kv('Request', [
-                        { key: 'Method',     val: c.method },
-                        { key: 'URI',        val: c.uri },
-                        { key: 'Status',     val: c.response_status },
-                        { key: 'Duration',   val: c.duration != null ? `${c.duration}ms` : null },
-                        { key: 'Memory',     val: c.memory   != null ? `${c.memory}MB`   : null },
-                        { key: 'Controller', val: c.controller_action },
-                        { key: 'IP',         val: c.ip_address },
-                        { key: 'Hostname',   val: c.hostname },
-                    ]);
-                    if (c.user?.id) kv('User', [
-                        { key: 'ID',    val: c.user.id },
-                        { key: 'Name',  val: c.user.name },
-                        { key: 'Email', val: c.user.email },
-                    ]);
-                    list('Middleware', c.middleware);
-                    code('Request Headers',  c.headers);
-                    if (c.payload && c.payload !== '[]') code('Payload', c.payload);
-                    if (c.session && Object.keys(c.session || {}).length) code('Session', c.session);
-                    code('Response Headers', c.response_headers);
-                    code('Response',         c.response);
+                    kv('Request', [['Method', c.method], ['URI', c.uri], ['Status', c.response_status], ['Duration', took], ['Memory', c.memory != null ? `${c.memory} MB` : null],
+                        ['Controller', c.controller_action], ['User', c.user?.id], ['IP', c.ip_address], ['Release', c.release], ['Host', c.hostname]]);
+                    code('Request headers', c.headers);
+                    code('Payload', c.payload);
+                    code('Session', c.session);
+                    code('Response headers', c.response_headers);
+                    code('Response', c.response);
                     break;
 
                 case 'exception':
-                    kv('Exception', [
-                        { key: 'Class',       val: c.class },
-                        { key: 'Message',     val: c.message },
-                        { key: 'File',        val: c.file },
-                        { key: 'Line',        val: c.line },
-                        { key: 'Occurrences', val: c.occurrences },
-                        { key: 'Hostname',    val: c.hostname },
-                    ]);
-                    if (c.user?.id) kv('User', [
-                        { key: 'ID',    val: c.user.id },
-                        { key: 'Name',  val: c.user.name },
-                        { key: 'Email', val: c.user.email },
-                    ]);
-                    if (c.context && Object.keys(c.context || {}).length) code('Context', c.context);
-                    if (c.line_preview && Object.keys(c.line_preview || {}).length)
-                        sections.push({ type: 'preview', title: 'Line Preview', val: c.line_preview, highlight: c.line });
-                    stack('Stack Trace', entry.stack);
+                    kv('Exception', [['Class', c.class], ['Message', c.message], ['Thrown at', place]]);
+                    if (c.line_preview) sections.push({ type: 'preview', title: 'Code', val: c.line_preview, highlight: c.line });
+                    if (c.trace?.length) sections.push({ type: 'stack', title: 'Stack trace', val: c.trace });
                     break;
 
-                case 'log': {
-                    // Prominent level-colored message banner
+                case 'log':
                     sections.push({ type: 'alert', level: this.logLevelClass(c.level), levelLabel: (c.level || '').toUpperCase(), message: c.message });
-
-                    kv('Log', [
-                        { key: 'Level',    val: (c.level || '').toUpperCase() },
-                        { key: 'Hostname', val: c.hostname },
-                    ]);
-                    if (c.user?.id) kv('User', [
-                        { key: 'ID',    val: c.user.id },
-                        { key: 'Name',  val: c.user.name },
-                        { key: 'Email', val: c.user.email },
-                    ]);
-
-                    const ctx = c.context || {};
-                    if (typeof ctx === 'object' && Object.keys(ctx).length) {
-                        // User nested in context
-                        if (ctx.user?.id && !c.user?.id) kv('User', [
-                            { key: 'ID',    val: ctx.user.id },
-                            { key: 'Name',  val: ctx.user.name },
-                            { key: 'Email', val: ctx.user.email },
-                        ]);
-
-                        // Error details embedded in context (e.g. caught exception re-logged)
-                        if (ctx.message || ctx.file) kv('Error Context', [
-                            { key: 'Message', val: ctx.message },
-                            { key: 'File',    val: ctx.file ? ctx.file.replace(/.*\/app\//, 'app/').replace(/.*\/vendor\//, 'vendor/') : null },
-                            { key: 'Line',    val: ctx.line },
-                            { key: 'Code',    val: ctx.code },
-                        ]);
-
-                        // Raw string trace in context → parse into beautiful stack
-                        if (typeof ctx.trace === 'string') {
-                            const parsed = this.parseRawTrace(ctx.trace);
-                            stack('Stack Trace', parsed);
-                        }
-
-                        // Other interesting context fields (exclude already-shown meta)
-                        const skip = new Set(['user', 'trace', 'message', 'file', 'line', 'code', 'previous']);
-                        const remaining = Object.fromEntries(Object.entries(ctx).filter(([k]) => !skip.has(k)));
-                        if (Object.keys(remaining).length) code('Context', remaining);
-                    } else if (typeof ctx === 'string' || (ctx && !Object.keys(ctx).length)) {
-                        // Scalar context
-                        code('Context', ctx);
-                    }
                     break;
-                }
 
                 case 'query':
-                    kv('Query', [
-                        { key: 'Connection', val: c.connection || c.driver },
-                        { key: 'Time',       val: c.time != null ? `${c.time}ms` : null },
-                        { key: 'Slow',       val: c.slow ? 'Yes ⚠' : null },
-                        { key: 'File',       val: entry.origin?.file },
-                        { key: 'Line',       val: entry.origin?.line },
-                    ]);
-                    code('SQL', c.sql || c.query);
-                    if (Array.isArray(c.bindings) && c.bindings.length) code('Bindings', c.bindings);
+                    kv('Query', [['Connection', c.connection], ['Time', c.time != null ? fmtMs(c.time) + (c.slow ? ', slow' : '') : null], ['Called at', place]]);
+                    code('SQL', c.sql);
+                    code('Bindings', c.bindings);
                     break;
 
                 case 'job':
-                    kv('Job', [
-                        { key: 'Name',       val: c.name || c.displayName },
-                        { key: 'Status',     val: c.status },
-                        { key: 'Queue',      val: c.queue },
-                        { key: 'Connection', val: c.connection },
-                        { key: 'Attempt',    val: c.attempt },
-                        { key: 'Tries',      val: c.tries },
-                        { key: 'Timeout',    val: c.timeout },
-                    ]);
-                    // Why it failed: { class, message }.
-                    if (c.exception) kv('Failure', [{ key: 'Error', val: c.exception.message ?? c.exception }]);
-                    if (c.data) code('Data', c.data);
+                    kv('Job', [['Name', c.name], ['Status', c.status], ['Queue', c.queue], ['Connection', c.connection],
+                        ['Attempt', c.attempt ? `${c.attempt}${c.tries ? ` of ${c.tries}` : ''}` : null], ['Waited', c.lens_wait_ms != null ? fmtMs(c.lens_wait_ms) : null], ['Duration', took], ['Release', c.release], ['Host', c.hostname]]);
+                    if (c.exception) kv('Failure', [['Class', c.exception.class], ['Message', c.exception.message]]);
+                    code('Data', c.payload ?? c.data);
                     break;
 
                 case 'event':
-                    kv('Event', [{ key: 'Name', val: c.name }]);
-                    if ((c.payload ?? c.data) != null) code('Payload', c.payload ?? c.data);
-                    if (c.listeners?.length)   code('Listeners', c.listeners.map(l => l?.name ? `${l.name}${l.queued ? ' (queued)' : ''}` : l));
+                    kv('Event', [['Name', c.name]]);
+                    if (c.listeners?.length) sections.push({ type: 'list', title: 'Listeners', items: c.listeners.map(l => l.name + (l.queued ? ' (queued)' : '')) });
+                    code('Payload', c.payload ?? c.data);
                     break;
 
                 case 'cache':
-                    kv('Cache', [
-                        { key: 'Type',       val: c.type },
-                        { key: 'Key',        val: c.key },
-                        { key: 'Expiration', val: c.expiration },
-                    ]);
-                    if (c.value != null) code('Value', c.value);
+                    kv('Cache', [['Type', c.type], ['Key', c.key]]);
+                    code('Value', c.value);
                     break;
 
                 case 'gate':
-                    kv('Gate', [
-                        { key: 'Ability',   val: c.ability },
-                        { key: 'Result',    val: c.result },
-                        { key: 'Arguments', val: c.arguments ? JSON.stringify(c.arguments) : null },
-                    ]);
-                    if (c.user?.id) kv('User', [
-                        { key: 'ID',   val: c.user.id },
-                        { key: 'Name', val: c.user.name },
-                    ]);
+                    kv('Gate', [['Ability', c.ability], ['Result', c.result], ['About', c.arguments?.join(', ')]]);
                     break;
 
                 case 'model':
-                    kv('Model', [
-                        { key: 'Model',  val: c.model },
-                        { key: 'Action', val: c.action },
-                    ]);
-                    if (c.changes    && Object.keys(c.changes    || {}).length) code('Changes',    c.changes);
-                    if (c.properties && Object.keys(c.properties || {}).length) code('Properties', c.properties);
+                    kv('Model', [['Model', c.model], ['Action', c.action]]);
+                    code('Changes', c.changes);
                     break;
 
                 case 'notification':
-                    kv('Notification', [
-                        { key: 'Class',      val: c.notification },
-                        { key: 'Notifiable', val: c.notifiable },
-                        { key: 'Channel',    val: c.channel },
-                        { key: 'Queued',     val: c.queued != null ? (c.queued ? 'Yes' : 'No') : null },
-                    ]);
+                    kv('Notification', [['Class', c.notification], ['Channel', c.channel], ['To', c.notifiable], ['Took', took]]);
+                    code('Data', c.data);
                     break;
 
                 case 'mail':
-                    kv('Mail', [
-                        { key: 'Mailable', val: c.mailable },
-                        { key: 'Receivers', val: c.receivers },
-                        { key: 'Took',    val: c.duration ? fmtMs(c.duration) : null },
-                        { key: 'Subject', val: c.subject },
-                        { key: 'Mailer',  val: c.mailer },
-                        { key: 'From',    val: this.mailAddresses(c.from, true).join(', ') || null },
-                        { key: 'To',      val: this.mailAddresses(c.to, true).join(', ') || null },
-                        { key: 'Cc',      val: this.mailAddresses(c.cc, true).join(', ') || null },
-                        { key: 'Bcc',     val: this.mailAddresses(c.bcc, true).join(', ') || null },
-                        { key: 'Queued',  val: c.queued != null ? (c.queued ? 'Yes' : 'No') : null },
-                    ]);
-                    if (c.html) code('Preview (HTML)', c.html);
+                    kv('Mail', [['Mailable', c.mailable], ['Subject', c.subject], ['Receivers', c.receivers], ['From', this.mailAddresses(c.from, true).join(', ')], ['To', this.mailAddresses(c.to, true).join(', ')],
+                        ['Cc', this.mailAddresses(c.cc, true).join(', ')], ['Bcc', this.mailAddresses(c.bcc, true).join(', ')], ['Took', took]]);
+                    code('Text (HTML)', c.html);
                     break;
 
                 case 'redis':
+                    kv('Redis', [['Time', c.time ? fmtMs(c.time) : null]]);
                     code('Command', [c.command, ...(Array.isArray(c.parameters) ? c.parameters : [])].join(' '));
                     break;
 
                 case 'client_request':
-                    kv('HTTP Client', [
-                        { key: 'Method',   val: c.method },
-                        { key: 'URI',      val: c.uri },
-                        { key: 'Status',   val: c.response_status },
-                        { key: 'Duration', val: c.duration != null ? `${c.duration}ms` : null },
-                    ]);
-                    code('Request Headers',  c.request_headers || c.headers);
-                    if (c.payload) code('Request Body', c.payload);
-                    code('Response Headers', c.response_headers);
-                    code('Response',         c.response);
+                    kv('Outbound HTTP', [['Method', c.method], ['URI', c.uri], ['Status', c.response_status ?? (c.method ? 'no answer' : null)], ['Duration', took]]);
+                    code('Request headers', c.request_headers);
+                    code('Request body', c.payload);
+                    code('Response headers', c.response_headers);
+                    code('Response', c.response);
                     break;
 
                 case 'command':
-                    kv('Artisan Command', [
-                        { key: 'Command',   val: c.command },
-                        { key: 'Exit Code', val: c.exit_code },
-                    ]);
-                    if (c.arguments && Object.keys(c.arguments || {}).length) code('Arguments', c.arguments);
-                    if (c.options   && Object.keys(c.options   || {}).length) code('Options',   c.options);
-                    if (c.output) code('Output', c.output);
-                    break;
-
-                case 'span':
-                    kv('Span', [
-                        { key: 'Name',      val: c.name },
-                        { key: 'Duration',  val: c.duration != null ? fmtMs(c.duration) : null },
-                        { key: 'Status',    val: c.status === 'error' ? 'Failed' : 'OK' },
-                        { key: 'Exception', val: c.exception },
-                        { key: 'Inside',    val: Array.isArray(c.children) ? `${c.children.length} entries` : null },
-                    ]);
-                    if (c.attributes && Object.keys(c.attributes).length) code('Attributes', c.attributes);
+                    kv('Artisan command', [['Command', c.command], ['Exit code', c.exit_code], ['Duration', took], ['Release', c.release], ['Host', c.hostname]]);
+                    code('Input', c.payload);
                     break;
 
                 case 'schedule':
-                    kv('Scheduled Task', [
-                        { key: 'Command',     val: c.command },
-                        { key: 'Expression',  val: c.expression },
-                        { key: 'Description', val: c.description },
-                        { key: 'Timezone',    val: c.timezone },
-                    ]);
-                    if (c.output) code('Output', c.output);
-                    break;
-
-                case 'view':
-                    kv('View', [
-                        { key: 'Name',   val: c.name },
-                        { key: 'Path',   val: c.path },
-                        { key: 'Locale', val: c.locale },
-                    ]);
-                    if (c.data && Object.keys(c.data || {}).length) code('Data', c.data);
+                    kv('Scheduled task', [['Command', c.command], ['Expression', c.expression], ['Status', c.status], ['Duration', took], ['Host', c.hostname]]);
                     break;
 
                 default:

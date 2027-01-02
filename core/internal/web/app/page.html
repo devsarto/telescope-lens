@@ -31,7 +31,6 @@
                         Sarto Lens
                         <span class="ts-version-pill">v2.0</span>
                     </span>
-                    <span class="ts-brand-subtitle">Errors, performance, search and tracing for your Laravel app</span>
                 </span>
             </a>
 
@@ -88,8 +87,10 @@
                 </div>
                 <button class="ts-btn ts-btn-primary" @click="search()">Search</button>
                 <button class="ts-btn ts-btn-muted" @click="resetAll()">Reset</button>
+                <button class="ts-btn ts-btn-muted ts-only-narrow" @click="filtersOpen = !filtersOpen" :aria-expanded="filtersOpen"
+                    x-text="activeFilters() ? `Filters (${activeFilters()})` : 'Filters'"></button>
             </div>
-            <aside class="ts-filter-panel">
+            <aside class="ts-filter-panel" :class="{ open: filtersOpen }">
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">Type</label>
                     <select class="ts-filter-select" x-model="filters.type" @change="onTypeChange()">
@@ -132,7 +133,7 @@
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">Tag</label>
-                    <input class="ts-filter-input" placeholder="e.g. Auth:1" x-model.trim="filters.tag"
+                    <input class="ts-filter-input" placeholder="e.g. release:v2.4" x-model.trim="filters.tag"
                         @change="search()" title="An exact tag. Applies on Enter or when you leave the field." />
                 </div>
 
@@ -163,15 +164,6 @@
                         <option>warning</option>
                         <option>error</option>
                         <option>critical</option>
-                    </select>
-                </div>
-
-                <div class="ts-filter-group">
-                    <label class="ts-filter-label">Per page</label>
-                    <select class="ts-filter-select" x-model="filters.limit" @change="search()">
-                        <option value="25">25</option>
-                        <option value="50">50</option>
-                        <option value="100">100</option>
                     </select>
                 </div>
             </aside>
@@ -224,11 +216,11 @@
                                 <span class="ts-acc-title" x-text="entryTitle(entry)"></span>
                                 <span class="ts-acc-time" x-text="relativeTime(entry.created_at)"></span>
                             </div>
-                            <div class="ts-acc-sub">
+                            <div class="ts-acc-sub" x-show="jobOutcome(entry) || batchCardSub(entry)">
                                 <span class="ts-outcome" x-show="jobOutcome(entry)" :class="jobOutcome(entry)?.key" x-text="jobOutcome(entry)?.label" style="margin-right: 6px"></span>
                                 <span x-text="batchCardSub(entry)"></span>
                             </div>
-                            <div class="ts-acc-chips" x-show="entry.batch_stats && Object.keys(entry.batch_stats).length > 0">
+                            <div class="ts-acc-chips" x-show="sortedBatchStats(entry.batch_stats || {}, entry.type).length > 0">
                                 <template x-for="[type, count] in sortedBatchStats(entry.batch_stats || {}, entry.type)" :key="type">
                                     <span class="ts-chip" :style="typeBadgeStyle(type)" x-text="chipLabel(type, count)"></span>
                                 </template>
@@ -343,8 +335,7 @@
                                                     <div class="ts-stack-header" @click.stop="entryStackExpanded = !entryStackExpanded">
                                                         <span>
                                                             <span x-text="entryStackExpanded ? '▼' : '▶'"></span>
-                                                            Stack trace
-                                                            <span x-text="`(${section.val.length} frames)`"></span>
+                                                            <span x-text="plural(section.val.length, 'frame')"></span>
                                                         </span>
                                                         <div style="display:flex;gap:.5rem">
                                                             <span x-text="`${section.val.filter(f=>f.is_app_code).length} app`" style="color:#6366f1;font-weight:700"></span>
@@ -419,13 +410,13 @@
                                         
                                         <template x-if="batchTree.query_summary && batchTree.query_summary.total_queries > 0">
                                             <div class="ts-perf-summary">
-                                                <span class="ts-perf-pill" x-text="`${batchTree.query_summary.total_queries} queries`"></span>
-                                                <span class="ts-perf-pill" x-text="`${batchTree.query_summary.total_db_ms}ms DB`"></span>
+                                                <span class="ts-perf-pill" x-text="plural(batchTree.query_summary.total_queries, 'query', 'queries')"></span>
+                                                <span class="ts-perf-pill" x-text="`${fmtMs(batchTree.query_summary.total_db_ms)} in the database`"></span>
                                                 <template x-if="batchTree.query_summary.slow_count > 0">
                                                     <span class="ts-perf-pill danger" x-text="`${batchTree.query_summary.slow_count} slow`"></span>
                                                 </template>
                                                 <template x-if="batchTree.query_summary.duplicate_groups > 0">
-                                                    <span class="ts-perf-pill warn" x-text="`${batchTree.query_summary.duplicate_groups} dup group(s)`"></span>
+                                                    <span class="ts-perf-pill warn" x-text="`${batchTree.query_summary.duplicate_groups} repeated`"></span>
                                                 </template>
                                                 <template x-if="batchTree.query_summary.n_plus_one > 0">
                                                     <span class="ts-perf-pill danger" x-text="`${batchTree.query_summary.n_plus_one} N+1`"></span>
@@ -517,7 +508,7 @@
                                         <div class="ts-tl-header">
                                             <div class="ts-tl-header-left">
                                                 <span class="ts-tl-event-count" x-text="timeline.total + (timeline.total === 1 ? ' event' : ' events')"></span>
-                                                <span class="ts-tl-truncated" title="Entries are in the order in which they happened; each bar is how long that entry took, not when it ran.">bars: duration of each entry, not clock time</span>
+                                                <span class="ts-tl-truncated">each bar: when it ran, and how long</span>
                                                 <span class="ts-tl-truncated" x-show="timeline.truncated" x-text="`(showing first ${timeline.limit})`"></span>
                                             </div>
                                             <div class="ts-tl-header-right">
@@ -559,17 +550,14 @@
                                                                         <template x-if="item.type === 'log' && item.content?.level">
                                                                             <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(item.content.level)}`" x-text="(item.content.level || '').toUpperCase()"></span>
                                                                         </template>
-                                                                        <div class="ts-sub-text" x-text="entrySub(item)"></div>
+                                                                        <div class="ts-sub-text" x-show="timelineSub(item)" x-text="timelineSub(item)"></div>
                                                                         
-                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null || item.traceparent" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
+                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
                                                                             <template x-if="item.memory_kb">
                                                                                 <span class="ts-perf-pill" x-text="`${(item.memory_kb/1024).toFixed(1)}MB`"></span>
                                                                             </template>
                                                                             <template x-if="item.queue_wait_ms != null">
                                                                                 <span class="ts-perf-pill" x-text="`wait ${fmtMs(item.queue_wait_ms)}`"></span>
-                                                                            </template>
-                                                                            <template x-if="item.traceparent">
-                                                                                <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
                                                                             </template>
                                                                         </div>
                                                                         
@@ -590,26 +578,18 @@
                                                     <div>
                                                         <div class="ts-timeline-item" @click="toggleTimelineRow(item.uuid)">
                                                             <div class="ts-timeline-delta">
-                                                                <div x-text="`#${entryOrder(item)}`" style="color:#9ca3af" title="Position in recorded order. Start times are not recorded."></div>
+                                                                <div x-text="beganAfter(item)" style="color:#9ca3af" title="When it began, counted from the beginning"></div>
                                                                 <template x-if="item.duration_own_ms != null">
                                                                     <div x-text="formatDuration(item.duration_own_ms)" class="ts-timeline-dur"></div>
                                                                 </template>
                                                             </div>
-                                                            <div class="ts-tl-content" :class="{ 'ts-tl-nested': item.depth > 0 }"
-                                                                :style="item.depth > 0 ? `margin-left:${Math.min(item.depth, 6) * 1.1}rem` : ''">
+                                                            <div class="ts-tl-content">
                                                                 <div style="display:flex;gap:0;border-radius:.375rem;overflow:hidden">
                                                                     <div class="ts-timeline-type-bar" :style="`background:${typeColor(item.type)}`"></div>
                                                                     <div class="ts-timeline-body" style="flex:1;padding-left:.5rem">
                                                                         <div style="display:flex;align-items:center;gap:.375rem;margin-bottom:.15rem;flex-wrap:wrap">
                                                                             <span class="ts-badge" :style="typeBadgeStyle(item.type)" x-text="item.type"></span>
                                                                             <template x-if="item.is_slow"><span class="ts-badge-slow">SLOW</span></template>
-                                                                            <template x-if="item.type === 'span' && item.content?.status === 'error'"><span class="ts-badge-slow">FAILED</span></template>
-                                                                            <template x-if="item.type === 'span' && spanChildCount(item) > 0">
-                                                                                <button type="button" class="ts-span-toggle" @click.stop="toggleSpan(item.uuid)"
-                                                                                    :aria-expanded="!collapsedSpans.includes(item.uuid)"
-                                                                                    :title="collapsedSpans.includes(item.uuid) ? 'Show what ran inside' : 'Hide what ran inside'"
-                                                                                    x-text="`${collapsedSpans.includes(item.uuid) ? '▸' : '▾'} ${spanChildCount(item)} inside`"></button>
-                                                                            </template>
                                                                             <template x-if="item.is_n_plus_one"><span class="ts-badge-n1">N+1</span></template>
                                                                             <template x-if="!item.is_n_plus_one && item.duplicate_count > 1">
                                                                                 <span class="ts-badge-dup" x-text="`DUP×${item.duplicate_count}`"></span>
@@ -631,24 +611,20 @@
                                                                         <template x-if="!item.origin && item.type === 'log'">
                                                                             <div class="ts-origin" style="opacity:.4;font-style:italic">call site not captured</div>
                                                                         </template>
-                                                                        <div class="ts-sub-text" x-text="entrySub(item)"></div>
+                                                                        <div class="ts-sub-text" x-show="timelineSub(item)" x-text="timelineSub(item)"></div>
                                                                         
-                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null || item.traceparent" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
+                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
                                                                             <template x-if="item.memory_kb">
                                                                                 <span class="ts-perf-pill" x-text="`${(item.memory_kb/1024).toFixed(1)}MB`"></span>
                                                                             </template>
                                                                             <template x-if="item.queue_wait_ms != null">
                                                                                 <span class="ts-perf-pill" x-text="`wait ${fmtMs(item.queue_wait_ms)}`"></span>
                                                                             </template>
-                                                                            <template x-if="item.traceparent">
-                                                                                <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
-                                                                            </template>
                                                                         </div>
                                                                         
                                                                         <div class="ts-wf" aria-hidden="true">
-                                                                            <span class="ts-wf-bar" x-show="waterfallPos(item).state !== 'missing'"
-                                                                                :class="[item.type, waterfallPos(item).state, { failed: item.type === 'span' && item.content?.status === 'error' }]"
-                                                                                :style="`width:${waterfallPos(item).width}%;--wf:${typeColor(item.type)}`"></span>
+                                                                            <span class="ts-wf-bar" :class="waterfallPos(item).state"
+                                                                                :style="`left:${waterfallPos(item).left}%;width:${waterfallPos(item).width}%;--wf:${typeColor(item.type)}`"></span>
                                                                         </div>
                                                                         
                                                                         <template x-if="item.stack && item.stack.length > 0">
@@ -726,11 +702,6 @@
                                                 </span>
                                             </span>
                                             <span style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.78rem">
-                                                <span class="ts-perf-head-strong" x-text="`${timeline.duration_measured ? '' : '≈'}${fmtMs(timeline.duration_ms||0)}`"></span>
-                                                <span class="ts-perf-head-muted" x-text="`${timeline.summary.total_queries||0}q · ${fmtMs(timeline.summary.total_db_ms||0)} db`"></span>
-                                                <template x-if="(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0) > 0">
-                                                    <span style="color:#dc2626;font-weight:600" x-text="`${(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0)} issue${((timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0))>1?'s':''}`"></span>
-                                                </template>
                                                 <template x-if="timeline.route && issuesEnabled">
                                                     <button type="button" class="ts-btn-sm ts-route-link" @click="openPerfRoute(timeline.route)"
                                                         :title="`Charts and requests of ${timeline.route.method} ${timeline.route.route}`"
@@ -748,28 +719,23 @@
                                             <div class="ts-perf-tile">
                                                 <div class="ts-perf-tile-label">DB time</div>
                                                 <div class="ts-perf-tile-value" :class="(timeline.summary.total_db_ms||0) > 500 ? 'warn' : ''" x-text="fmtMs(timeline.summary.total_db_ms || 0)"></div>
-                                                <div class="ts-perf-tile-sub" x-text="`${timeline.summary.total_queries||0} queries`"></div>
+                                                <div class="ts-perf-tile-sub" x-text="plural(timeline.summary.total_queries, 'query', 'queries')"></div>
                                             </div>
                                             <div class="ts-perf-tile">
                                                 <div class="ts-perf-tile-label">Slow queries</div>
                                                 <div class="ts-perf-tile-value" :class="(timeline.summary.slow_count||0) > 0 ? 'danger' : ''" x-text="timeline.summary.slow_count || 0"></div>
-                                                <div class="ts-perf-tile-sub">≥ slow threshold</div>
+                                                <div class="ts-perf-tile-sub">of 100 ms or more</div>
                                             </div>
                                             <div class="ts-perf-tile">
-                                                <div class="ts-perf-tile-label">N+1 groups</div>
+                                                <div class="ts-perf-tile-label">N+1</div>
                                                 <div class="ts-perf-tile-value" :class="(timeline.summary.n_plus_one||0) > 0 ? 'danger' : ''" x-text="timeline.summary.n_plus_one || 0"></div>
-                                                <div class="ts-perf-tile-sub">repeated patterns</div>
-                                            </div>
-                                            <div class="ts-perf-tile">
-                                                <div class="ts-perf-tile-label">Duplicates</div>
-                                                <div class="ts-perf-tile-value" :class="(timeline.summary.duplicate_groups||0) > 0 ? 'warn' : ''" x-text="timeline.summary.duplicate_groups || 0"></div>
-                                                <div class="ts-perf-tile-sub">distinct groups</div>
+                                                <div class="ts-perf-tile-sub">queries that ran 3 times or more</div>
                                             </div>
                                             <template x-if="timeline.summary.peak_memory_kb">
                                                 <div class="ts-perf-tile">
                                                     <div class="ts-perf-tile-label">Peak memory</div>
                                                     <div class="ts-perf-tile-value" x-text="`${(timeline.summary.peak_memory_kb/1024).toFixed(1)} MB`"></div>
-                                                    <div class="ts-perf-tile-sub">across batch</div>
+                                                    <div class="ts-perf-tile-sub">of the whole run</div>
                                                 </div>
                                             </template>
                                         </div>
@@ -908,7 +874,7 @@
                                     <h3 class="ts-ov-section-title">Latest release</h3>
                                     <div class="ts-ov-release">
                                         <strong x-text="pages.overview.data.release.version"></strong>
-                                        <span class="ts-pg-meta" x-text="[pages.overview.data.release.environment, pages.overview.data.release.deployed_at ? `deployed ${relativeTime(pages.overview.data.release.deployed_at)}` : `first seen ${relativeTime(pages.overview.data.release.first_seen_at)}`].filter(Boolean).join(' · ')"></span>
+                                        <span class="ts-pg-meta" x-text="[pages.overview.data.release.environment, `first seen ${relativeTime(pages.overview.data.release.first_seen_at)}`].filter(Boolean).join(' · ')"></span>
                                         <span x-text="`${plural(pages.overview.data.release.new_issues, 'new issue')} · ${plural(pages.overview.data.release.open_issues, 'open issue')} last seen in it`"></span>
                                         <button type="button" class="ts-link" style="margin-left: auto" @click="openRelease(pages.overview.data.release)">See its issues</button>
                                     </div>
@@ -1051,7 +1017,7 @@
                             <div class="ts-issue-main">
                                 <div class="ts-issue-head">
                                     <span class="ts-issue-class" x-text="issue.short_class" :title="issue.exception_class"></span>
-                                    <template x-for="badge in issueBadges(issue)" :key="badge.label">
+                                    <template x-for="badge in issueBadges(issue, true)" :key="badge.label">
                                         <span class="ts-issue-badge" :class="badge.cls" x-text="badge.label"></span>
                                     </template>
                                 </div>
@@ -1105,7 +1071,7 @@
                                 <span class="ts-ostat-l">Open issues by level</span>
                                 <div class="ts-levelbar">
                                     <template x-for="lvl in overviewLevels()" :key="lvl.level">
-                                        <span class="ts-levelbar-seg" :class="[`lvl-${lvl.level}`, { dim: issueFilters.level && issueFilters.level !== lvl.level }]" :style="`flex-grow:${lvl.n}`" :title="`${lvl.n} open ${lvl.level}`"></span>
+                                        <span class="ts-levelbar-seg" :class="`lvl-${lvl.level}` + (issueFilters.level && issueFilters.level !== lvl.level ? ' dim' : '')" :style="`flex-grow:${lvl.n}`" :title="`${lvl.n} open ${lvl.level}`"></span>
                                     </template>
                                 </div>
                                 <div class="ts-levelbar-legend">
@@ -1153,7 +1119,7 @@
                                         </template>
                                         <span class="ts-issue-id" x-text="`#${selectedIssue.id} · ${selectedIssue.environment}`"></span>
                                     </div>
-                                    <h2 class="ts-issue-title" x-text="selectedIssue.exception_class"></h2>
+                                    <h2 class="ts-issue-title" x-text="selectedIssue.type === 'performance' ? selectedIssue.short_class : selectedIssue.exception_class"></h2>
                                     <p class="ts-issue-detail-message" x-text="selectedIssue.message || '(no message)'"></p>
                                 </div>
                                 <div class="ts-issue-actions">
@@ -1569,7 +1535,7 @@
                                     <tr>
                                         <th class="left" scope="col">Release</th>
                                         <th class="left ts-col-wide" scope="col">Environment</th>
-                                        <th class="left" scope="col">Deployed</th>
+                                        <th class="left" scope="col">First seen</th>
                                         <th class="left ts-col-wide" scope="col">Last seen</th>
                                         <th scope="col" title="Issues first seen in this release">New issues</th>
                                         <th scope="col" title="Unresolved issues whose latest event came from this release">Still open here</th>
@@ -1584,10 +1550,11 @@
                                                     <span class="ts-pg-name" x-text="r.version"></span>
                                                 </button>
                                                 <span class="ts-pg-meta" x-show="r.app" x-text="r.app"></span>
+                                                <template x-if="r.url"><a class="ts-pg-meta ts-issue-link" :href="r.url" target="_blank" rel="noopener noreferrer" @click.stop>commit ↗</a></template>
+                                                <template x-if="r.compare_url"><a class="ts-pg-meta ts-issue-link" :href="r.compare_url" target="_blank" rel="noopener noreferrer" @click.stop title="What changed since the version that ran before it">changes ↗</a></template>
                                             </td>
                                             <td class="left ts-col-wide" x-text="r.environment"></td>
-                                            <td class="left" :title="r.deployed_at ? fullTime(r.deployed_at) : 'Not marked as deployed: first seen ' + relativeTime(r.first_seen_at)"
-                                                x-text="r.deployed_at ? relativeTime(r.deployed_at) : `first seen ${relativeTime(r.first_seen_at)}`"></td>
+                                            <td class="left" :title="fullTime(r.first_seen_at)" x-text="relativeTime(r.first_seen_at)"></td>
                                             <td class="left ts-col-wide" x-text="relativeTime(r.last_seen_at)"></td>
                                             <td :class="{ 'ts-perf-bad': r.new_issues > 0 }" x-text="r.new_issues"></td>
                                             <td x-text="r.open_issues"></td>
@@ -1639,18 +1606,24 @@
         </section>
         <div class="ts-view ts-perf" x-show="view === 'performance'" x-cloak>
 
-            <div class="ts-toolbar ts-issues-toolbar">
-                <div class="ts-perf-title">
-                    <strong>Performance</strong>
-                    <span class="ts-perf-sub" x-text="perf.enabled ? 'Server response times per route, with the requests behind them' : 'Not recording'"></span>
+            <header class="ts-pg-head">
+                <div class="ts-pg-title">
+                    <h2>Performance</h2>
+                    <p>Response times of each route, with the requests behind them, and the scheduled tasks.</p>
                 </div>
-                <div class="ts-seg" role="tablist" aria-label="Period">
-                    <template x-for="h in [[1,'1 hour'],[24,'24 hours'],[168,'7 days']]" :key="h[0]">
-                        <button type="button" class="ts-seg-btn" role="tab" :class="{ active: perfHours === h[0] }" @click="perfHours = h[0]; loadPerfView()" x-text="h[1]"></button>
-                    </template>
+                <div class="ts-pg-tools">
+                    <div class="ts-seg" role="group" aria-label="Period">
+                        <template x-for="h in [[1,'1 hour'],[24,'24 hours'],[168,'7 days']]" :key="h[0]">
+                            <button type="button" class="ts-seg-btn" :class="{ active: perfHours === h[0] }" :aria-pressed="perfHours === h[0]" @click="perfHours = h[0]; loadPerfView()" x-text="h[1]"></button>
+                        </template>
+                    </div>
+                    <span class="ts-pg-updated" aria-live="polite" x-text="perfUpdatedAt ? updatedText(perfUpdatedAt) : ''"></span>
+                    <button type="button" class="ts-pg-refresh" :class="{ busy: perfLoading }" :disabled="perfLoading" @click="loadPerfView()" title="This page does not refresh by itself">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        Refresh
+                    </button>
                 </div>
-                <button class="ts-btn" type="button" @click="loadPerfView()" :disabled="perfLoading" title="This tab does not refresh by itself">Refresh</button>
-            </div>
+            </header>
 
             <div class="ts-perf-body">
                 <div class="ts-perf-empty" x-show="perf.enabled && !perfLoading && perf.routes.length === 0" x-cloak>
@@ -1820,7 +1793,6 @@
                                         <button type="button" class="ts-perf-sort" :class="{ active: perfSort === col[0] }" @click="sortPerformance(col[0])" :title="col[2]" x-text="col[1]"></button>
                                     </th>
                                 </template>
-                                <th class="left" title="p95 compared across routes">p95 share</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1839,9 +1811,6 @@
                                     <td x-text="perfMs(r.p99)"></td>
                                     <td x-text="perfMs(r.max_ms)"></td>
                                     <td :class="{ 'ts-perf-bad': r.queries_per_request >= 30 }" x-text="r.queries_per_request"></td>
-                                    <td class="left ts-perf-barcell">
-                                        <span class="ts-perf-bar" :style="`width:${perfBarWidth(r.p95)}%`" :title="`p95 ${perfMs(r.p95)}`"></span>
-                                    </td>
                                 </tr>
                             </template>
                         </tbody>
@@ -2332,7 +2301,7 @@
                         </div>
 
                         <p class="ts-pg-empty" x-show="!pages.alerts.data.sent.length"
-                            x-text="alertsFailedOnly ? 'Every alert in this period got through.' : 'No alert was sent in this period. Alerts sent before this version of Lens are not listed.'"></p>
+                            x-text="alertsFailedOnly ? 'Every alert in this period got through.' : 'No alert was sent in this period.'"></p>
 
                         <div class="ts-perf-table-wrap" x-show="pages.alerts.data.sent.length" :class="{ 'ts-stale': pages.alerts.status === 'refreshing' }">
                             <table class="ts-perf-table ts-pg-table">

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"lensd/internal/alert"
+	"lensd/internal/deploy"
 	"lensd/internal/event"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
@@ -79,15 +80,12 @@ type jobNumbers struct {
 	Retried     int64   `json:"retried"`
 	Released    int64   `json:"released"`
 	FailureRate float64 `json:"failure_rate"`
-	Avg         int64   `json:"avg_ms"`
 	P50         int64   `json:"p50"`
 	P95         int64   `json:"p95"`
 	Max         int64   `json:"max_ms"`
 	Waits       int64   `json:"waits"`
-	WaitAvg     *int64  `json:"avg_wait_ms"`
 	WaitP50     *int64  `json:"wait_p50"`
 	WaitP95     *int64  `json:"wait_p95"`
-	WaitMax     *int64  `json:"max_wait_ms"`
 	LastFailed  *string `json:"last_failed_at"`
 }
 
@@ -107,12 +105,9 @@ func newJobNumbers(runs, wait, timedOut summed) jobNumbers {
 	n := jobNumbers{Attempts: runs.Count, Failed: runs.Failed, Retried: runs.Extra, Processed: runs.Count - runs.Failed - runs.Extra, TimedOut: timedOut.Count, Released: max(0, runs.Extra-timedOut.Count),
 		P50: whole(runs.Percentile(0.5)), P95: whole(runs.Percentile(0.95)), Max: whole(runs.MaxMs), Waits: wait.Count, LastFailed: isoTime(runs.LastFailed)}
 	n.FailureRate = share(n.Failed, n.Processed+n.Failed) // an attempt that is tried again is no failure yet
-	if runs.Count > 0 {
-		n.Avg = whole(runs.TotalMs / float64(runs.Count))
-	}
 	if wait.Count > 0 {
-		avg, p50, p95, longest := whole(wait.TotalMs/float64(wait.Count)), whole(wait.Percentile(0.5)), whole(wait.Percentile(0.95)), whole(wait.MaxMs)
-		n.WaitAvg, n.WaitP50, n.WaitP95, n.WaitMax = &avg, &p50, &p95, &longest
+		p50, p95 := whole(wait.Percentile(0.5)), whole(wait.Percentile(0.95))
+		n.WaitP50, n.WaitP95 = &p50, &p95
 	}
 	return n
 }
@@ -244,11 +239,9 @@ func (w *Web) issueOfJob(ctx context.Context, e event.Event) (*jobIssueAnswer, e
 type hostNumbers struct {
 	Calls        int64   `json:"calls"`
 	Failed       int64   `json:"failed"`
-	ServerErrors int64   `json:"server_errors"`
 	ClientErrors int64   `json:"client_errors"`
 	NoAnswer     int64   `json:"connection_errors"`
 	FailureRate  float64 `json:"failure_rate"`
-	Avg          *int64  `json:"avg_ms"`
 	P50          *int64  `json:"p50"`
 	P95          *int64  `json:"p95"`
 	Max          *int64  `json:"max_ms"`
@@ -266,11 +259,11 @@ type hostTotal struct {
 }
 
 func newHostNumbers(calls summed, noAnswer int64) hostNumbers {
-	n := hostNumbers{Calls: calls.Count, Failed: calls.Failed, ServerErrors: calls.Failed - noAnswer, ClientErrors: calls.Extra, NoAnswer: noAnswer,
+	n := hostNumbers{Calls: calls.Count, Failed: calls.Failed, ClientErrors: calls.Extra, NoAnswer: noAnswer,
 		FailureRate: share(calls.Failed, calls.Count), LastFailed: isoTime(calls.LastFailed)}
 	if answered := calls.Count - noAnswer; answered > 0 {
-		avg, p50, p95, longest := whole(calls.TotalMs/float64(answered)), whole(calls.Percentile(0.5)), whole(calls.Percentile(0.95)), whole(calls.MaxMs)
-		n.Avg, n.P50, n.P95, n.Max = &avg, &p50, &p95, &longest
+		p50, p95, longest := whole(calls.Percentile(0.5)), whole(calls.Percentile(0.95)), whole(calls.MaxMs)
+		n.P50, n.P95, n.Max = &p50, &p95, &longest
 	}
 	return n
 }
@@ -316,7 +309,6 @@ type queryAnswer struct {
 	PerRun     float64 `json:"per_run"`
 	NPlusOne   int64   `json:"n_plus_one"`
 	Total      float64 `json:"total_ms"`
-	Avg        float64 `json:"avg_ms"`
 	P50        float64 `json:"p50"`
 	P95        float64 `json:"p95"`
 	Max        float64 `json:"max_ms"`
@@ -349,7 +341,7 @@ func (w *Web) answerQueries(r *http.Request, _ visitor) (any, error) {
 	for _, n := range names.List {
 		all.Add(n.Numbers)
 		q := queryAnswer{Hash: hashOf(n.Name), SQL: n.Name, Connection: orNil(n.Connection), Location: orNil(n.Place), Family: hashOf(n.Name), Executions: n.Count, Runs: n.Extra, NPlusOne: n.Failed, Total: round(n.TotalMs, 10),
-			Avg: round(n.TotalMs/float64(n.Count), 100), P50: round(n.Percentile(0.5), 10), P95: round(n.Percentile(0.95), 10), Max: round(n.MaxMs, 10)}
+			P50: round(n.Percentile(0.5), 10), P95: round(n.Percentile(0.95), 10), Max: round(n.MaxMs, 10)}
 		if n.Extra > 0 {
 			q.PerRun = round(float64(n.Count)/float64(n.Extra), 10)
 		}
@@ -371,7 +363,8 @@ type releaseAnswer struct {
 	Version     string  `json:"version"`
 	FirstSeen   *string `json:"first_seen_at"`
 	LastSeen    *string `json:"last_seen_at"`
-	DeployedAt  *string `json:"deployed_at"`
+	URL         *string `json:"url"`         // of its commit, where the code is hosted
+	CompareURL  *string `json:"compare_url"` // with the version that ran before it there
 	New         int     `json:"new_issues"`
 	Open        int     `json:"open_issues"`
 }
@@ -383,7 +376,11 @@ func (w *Web) releases(ctx context.Context, limit int) ([]releaseAnswer, error) 
 	}
 	releases := []releaseAnswer{}
 	for _, one := range noted[:min(limit, len(noted))] {
-		a := releaseAnswer{Environment: one.Environment, Version: cmp.Or(one.Release, one.Commit), FirstSeen: isoTime(time.UnixMilli(one.First)), LastSeen: isoTime(time.UnixMilli(one.Last))}
+		this := w.versionOf(one.Version)
+		a := releaseAnswer{Environment: one.Environment, Version: cmp.Or(one.Release, one.Commit), URL: this.URL, FirstSeen: isoTime(time.UnixMilli(one.First)), LastSeen: isoTime(time.UnixMilli(one.Last))}
+		if before := w.versionOf(before(noted, one)); before.Commit != nil && this.Commit != nil {
+			a.CompareURL = orNil(w.settings.Repository.Compare(*before.Commit, *this.Commit))
+		}
 		if _, a.New, err = w.issues.Page(ctx, issue.Filter{Environment: a.Environment, FirstIn: a.Version}, issue.ByCount, 0, 1); err != nil {
 			return nil, err
 		}
@@ -393,6 +390,17 @@ func (w *Web) releases(ctx context.Context, limit int) ([]releaseAnswer, error) 
 		releases = append(releases, a)
 	}
 	return releases, nil
+}
+
+// before is the version that came to an environment last before another.
+func before(all []deploy.Release, this deploy.Release) (v deploy.Version) {
+	var newest int64
+	for _, r := range all {
+		if r.Environment == this.Environment && r.First < this.First && r.First > newest {
+			v, newest = r.Version, r.First
+		}
+	}
+	return v
 }
 
 func (w *Web) answerReleases(r *http.Request, _ visitor) (any, error) {
@@ -512,9 +520,8 @@ func (w *Web) answerBadges(r *http.Request, _ visitor) (any, error) {
 
 // group is one kind of problem on the overview.
 type group struct {
-	Count     int   `json:"count"`
-	Threshold int64 `json:"threshold_ms,omitzero"`
-	Rows      any   `json:"rows"`
+	Count int `json:"count"`
+	Rows  any `json:"rows"`
 }
 
 // groupOf shows the first of a list, and says how many there are.
@@ -551,7 +558,7 @@ func (w *Web) answerOverview(r *http.Request, _ visitor) (any, error) {
 			if name == "regressed_issues" {
 				at = one.RegressedAt
 			}
-			rows = append(rows, map[string]any{"id": one.ID, "short_class": shortClass(one.Class), "message": shorten(one.Message), "level": one.Level, "culprit": one.Culprit,
+			rows = append(rows, map[string]any{"id": one.ID, "short_class": shortClass(one.Class), "message": shorten(messageOf(one)), "level": one.Level, "culprit": one.Culprit,
 				"occurrences": one.Count, "users": one.Users, "at": isoTime(at)})
 		}
 		add(name, group{Count: all, Rows: rows})
@@ -577,9 +584,7 @@ func (w *Web) answerOverview(r *http.Request, _ visitor) (any, error) {
 	add("failing_routes", groupOf(failing))
 	slow := filtered(routes, func(a routeAnswer) bool { return a.P95 >= slowRoute })
 	slices.SortStableFunc(slow, func(a, b routeAnswer) int { return cmp.Compare(b.P95, a.P95) })
-	slowest := groupOf(slow)
-	slowest.Threshold = slowRoute
-	add("slow_routes", slowest)
+	add("slow_routes", groupOf(slow))
 	hosts, _, err := w.hosts(ctx, now, hours)
 	if err != nil {
 		return nil, err

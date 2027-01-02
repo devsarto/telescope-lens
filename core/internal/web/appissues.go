@@ -83,8 +83,6 @@ type issueAnswer struct {
 	Regressions  int64         `json:"regressions"`
 	IsNew        bool          `json:"is_new"`
 	IsRegression bool          `json:"is_regression"`
-	LastBatch    *string       `json:"last_batch_id"`
-	LastEntry    *string       `json:"last_entry_uuid"`
 	Trend        []int64       `json:"trend,omitempty"`
 }
 
@@ -95,6 +93,7 @@ type snoozeAnswer struct {
 }
 
 func newIssueAnswer(i issue.Issue) issueAnswer {
+	i.Message = messageOf(i)
 	file, line := i.Place, 0
 	if name, number, ok := cutLast(i.Place, ":"); ok {
 		if n, err := strconv.Atoi(number); err == nil {
@@ -250,7 +249,7 @@ func (w *Web) answerIssueOverview(r *http.Request, _ visitor) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		loudest = append(loudest, map[string]any{"id": one.ID, "short_class": shortClass(one.Class), "message": shorten(one.Message), "level": one.Level,
+		loudest = append(loudest, map[string]any{"id": one.ID, "short_class": shortClass(one.Class), "message": shorten(messageOf(one)), "level": one.Level,
 			"status": statuses[one.Status], "culprit": one.Culprit, "environment": one.Environment, "events_24h": l.times})
 	}
 	isNew, cameBack, err := w.issues.News(ctx, f, now.Add(-24*time.Hour))
@@ -379,7 +378,6 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 	}
 	if len(kept) > 0 {
 		d.Repository = w.repositoryOf(kept[0].App)
-		d.LastBatch, d.LastEntry = orNil(kept[0].MessageID), orNil(kept[0].MessageID)
 		if d.Sample, err = w.sampleOf(ctx, kept[0], here[kept[0].MessageID]); err != nil {
 			return d, err
 		}
