@@ -89,7 +89,6 @@ document.addEventListener('alpine:init', () => {
             log_level:      '',
             batch_id:       '',
             family_hash:    '',
-            limit:          '50',
         },
 
         // ─── Detail panel ──────────────────────────────────
@@ -302,7 +301,7 @@ document.addEventListener('alpine:init', () => {
         _buildParams(beforeSequence = null) {
             const params = new URLSearchParams();
             if (this.query) params.set('q', this.query);
-            params.set('limit', this.filters.limit || '50');
+            params.set('limit', 50);
             params.set('index_only', '1');
 
             const filterMap = {
@@ -406,7 +405,7 @@ document.addEventListener('alpine:init', () => {
 
         /** Whether a query or any filter narrows the list (the page size does not). */
         hasActiveSearch() {
-            return !!this.query || Object.entries(this.filters).some(([k, v]) => k !== 'limit' && v);
+            return !!this.query || Object.entries(this.filters).some(([, v]) => v);
         },
 
         resultsSummary() {
@@ -415,14 +414,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         _updatePagination(responseData) {
-            // Use server-sent has_more when available (batch view provides it)
-            if (responseData && responseData.has_more !== undefined) {
-                this.hasMore = !!responseData.has_more;
-            } else {
-                const limit    = parseInt(this.filters.limit || '50');
-                const lastPage = this.entries.slice(-limit);
-                this.hasMore   = lastPage.length >= limit;
-            }
+            this.hasMore = !!responseData?.has_more;
             const last = this.entries[this.entries.length - 1];
             // _batch_cursor is the min sequence across all index entries of shown batches
             // (server sets it on the last entry to prevent duplicate batches on load-more)
@@ -470,7 +462,7 @@ document.addEventListener('alpine:init', () => {
             // Explore's search rides along on every page, so Back to Explore finds it as it was.
             if (this.query) params.set('q', this.query);
             for (const [k, v] of Object.entries(this.filters)) {
-                if (v && v !== '' && !(k === 'limit' && v === '50')) params.set(k, v);
+                if (v) params.set(k, v);
             }
             const qs = params.toString();
             const url = qs ? `?${qs}` : window.location.pathname;
@@ -487,7 +479,7 @@ document.addEventListener('alpine:init', () => {
         _restoreFromUrl() {
             const params = new URLSearchParams(window.location.search);
             // No page named: the Overview, unless the link carries a search (an older Explore link).
-            const searched = params.has('q') || Object.keys(this.filters).some(k => k !== 'limit' && params.has(k));
+            const searched = params.has('q') || Object.keys(this.filters).some(k => params.has(k));
             const named    = params.get('view');
             const pages    = ['overview', 'issues', 'explore', 'releases', 'performance', ...this.reportViews];
             this.view = !this.issuesEnabled ? 'explore'
@@ -520,7 +512,7 @@ document.addEventListener('alpine:init', () => {
             // The URL is the whole search: what it does not name is cleared (Back from a drill-down).
             this.query        = params.get('q') || '';
             for (const k of Object.keys(this.filters)) {
-                this.filters[k] = params.has(k) ? params.get(k) : (k === 'limit' ? '50' : '');
+                this.filters[k] = params.get(k) || '';
             }
             // A shared link can carry what the panel no longer allows: apply the same rules.
             this.dropUnmatchableFilters();
@@ -532,7 +524,7 @@ document.addEventListener('alpine:init', () => {
             this.hasMore      = false;
             this.lastSequence = null;
             for (const k of Object.keys(this.filters)) {
-                this.filters[k] = k === 'limit' ? '50' : '';
+                this.filters[k] = '';
             }
             this.search();
         },
@@ -1053,7 +1045,7 @@ document.addEventListener('alpine:init', () => {
             if (!event.batch_id) return;
             this.view  = 'explore';
             this.query = '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
+            for (const k of Object.keys(this.filters)) this.filters[k] = '';
             this.filters.batch_id = event.batch_id;
             this.search();
         },
@@ -1312,7 +1304,7 @@ document.addEventListener('alpine:init', () => {
             if (!r || !r.batch_id) return;
             this.view  = 'explore';
             this.query = '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
+            for (const k of Object.keys(this.filters)) this.filters[k] = '';
             this.filters.batch_id = r.batch_id;
             this.search();
             this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
@@ -1338,7 +1330,7 @@ document.addEventListener('alpine:init', () => {
             const max = Math.max(0, ...values);
             if (max <= 0) return 1;
             const mag = 10 ** Math.floor(Math.log10(max));
-            return [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= max);
+            return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(m => m * mag).find(v => v >= max);
         },
 
         perfTrafficMax() { return this._perfMax(this.perfSeries.points.map(p => p.count)); },
@@ -1608,7 +1600,7 @@ document.addEventListener('alpine:init', () => {
         openInExplore(ctx) {
             const saved = this.exploreContext ? this.exploreContext.saved : { query: this.query, filters: { ...this.filters } };
             this.query = ctx.query || '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = k === 'limit' ? '50' : '';
+            for (const k of Object.keys(this.filters)) this.filters[k] = '';
             Object.assign(this.filters, ctx.filters || {});
             this.exploreContext = { label: ctx.label, detail: ctx.detail || '', back: ctx.back, saved, applied: this._exploreKey() };
             this.view          = 'explore';
@@ -2267,6 +2259,11 @@ document.addEventListener('alpine:init', () => {
                 default:
                     return '';
             }
+        },
+
+        /** What the timeline says below a title: the time is beside it already. */
+        timelineSub(item) {
+            return this.entrySub(item).split(' · ').filter(part => part !== fmtMs(item.duration_own_ms ?? -1)).join(' · ');
         },
 
         // ─── Batch card helpers ────────────────────────────────

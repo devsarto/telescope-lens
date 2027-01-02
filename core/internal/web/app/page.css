@@ -284,7 +284,8 @@
             background: #eaecef;
             transition: background 0.15s;
         }
-        .ts-resize-handle:hover::after { background: #6366f1; }
+        .ts-resize-handle:hover::after,
+        .ts-resize-handle.dragging::after { background: #6366f1; }
 
         /* ─── Detail panel (right, resizable) ──────────────────────── */
         .ts-detail-panel {
@@ -692,8 +693,6 @@
             text-overflow: ellipsis;
             margin-top: .05rem;
         }
-        /* Utility classes to replace hardcoded inline colors — keep for compat */
-        /* Not an inline style: Alpine's :style (nesting indent) would replace it. */
         .ts-tl-content { flex: 1 1 0%; min-width: 0; }
         /* The application's totals on Performance: the existing tile, a little roomier. Its own class: `.ts-perf-summary` is the pill row of a batch. */
         .ts-perf-overview .ts-perf-tile { padding: .8rem .95rem; }
@@ -846,7 +845,6 @@
         }
         .ts-timeline-item > .ts-timeline-delta { flex: 0 0 64px; }
         .ts-timeline-item:hover { background: #f8faff; }
-        /* Entries that ran inside a span, indented under it */
         .ts-timeline-type-bar {
             width: 3px;
             flex-shrink: 0;
@@ -1005,9 +1003,7 @@
 
         /* ─── Spacing pass: more breathing room ────────────────── */
         .ts-page { line-height: 1.6; }
-        .ts-acc-chips { margin-top: 0.45rem; }
         .ts-stack-frame-body { padding: 0.5rem 0.65rem; line-height: 1.55; }
-        .ts-timeline-sep { height: 0.5rem; }
 
         /* ─── Pretty exception/log stack trace ─────────────────── */
         .ts-stack-wrap {
@@ -1743,6 +1739,10 @@
         .ts-fmenu-count { margin-left: auto; font-size: 12px; color: var(--ts-text-muted, #64748b); font-variant-numeric: tabular-nums; font-weight: 400; }
         .ts-fmenu-empty { padding: 8px 10px; font-size: 12px; color: var(--ts-text-muted, #64748b); }
         .ts-fmenu-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #94a3b8; }
+        .lvl-fatal, .lvl-emergency { background: #b91c1c !important; }
+        .lvl-alert, .lvl-critical { background: #ea580c !important; }
+        .lvl-error { background: #e11d48 !important; }
+        .lvl-warning { background: #d97706 !important; }
         .ts-fclear { border: 0; background: none; color: var(--ts-accent, #6366f1); font-size: 13px; cursor: pointer; padding: 0 6px; }
         .ts-fclear:hover { text-decoration: underline; }
 

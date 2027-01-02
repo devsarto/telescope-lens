@@ -132,7 +132,7 @@
 
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">Tag</label>
-                    <input class="ts-filter-input" placeholder="e.g. Auth:1" x-model.trim="filters.tag"
+                    <input class="ts-filter-input" placeholder="e.g. release:v2.4" x-model.trim="filters.tag"
                         @change="search()" title="An exact tag. Applies on Enter or when you leave the field." />
                 </div>
 
@@ -163,15 +163,6 @@
                         <option>warning</option>
                         <option>error</option>
                         <option>critical</option>
-                    </select>
-                </div>
-
-                <div class="ts-filter-group">
-                    <label class="ts-filter-label">Per page</label>
-                    <select class="ts-filter-select" x-model="filters.limit" @change="search()">
-                        <option value="25">25</option>
-                        <option value="50">50</option>
-                        <option value="100">100</option>
                     </select>
                 </div>
             </aside>
@@ -558,17 +549,14 @@
                                                                         <template x-if="item.type === 'log' && item.content?.level">
                                                                             <span class="ts-log-level-pill" :class="`ts-log-pill-${logLevelClass(item.content.level)}`" x-text="(item.content.level || '').toUpperCase()"></span>
                                                                         </template>
-                                                                        <div class="ts-sub-text" x-text="entrySub(item)"></div>
+                                                                        <div class="ts-sub-text" x-show="timelineSub(item)" x-text="timelineSub(item)"></div>
                                                                         
-                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null || item.traceparent" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
+                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
                                                                             <template x-if="item.memory_kb">
                                                                                 <span class="ts-perf-pill" x-text="`${(item.memory_kb/1024).toFixed(1)}MB`"></span>
                                                                             </template>
                                                                             <template x-if="item.queue_wait_ms != null">
                                                                                 <span class="ts-perf-pill" x-text="`wait ${fmtMs(item.queue_wait_ms)}`"></span>
-                                                                            </template>
-                                                                            <template x-if="item.traceparent">
-                                                                                <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
                                                                             </template>
                                                                         </div>
                                                                         
@@ -622,17 +610,14 @@
                                                                         <template x-if="!item.origin && item.type === 'log'">
                                                                             <div class="ts-origin" style="opacity:.4;font-style:italic">call site not captured</div>
                                                                         </template>
-                                                                        <div class="ts-sub-text" x-text="entrySub(item)"></div>
+                                                                        <div class="ts-sub-text" x-show="timelineSub(item)" x-text="timelineSub(item)"></div>
                                                                         
-                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null || item.traceparent" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
+                                                                        <div x-show="item.memory_kb || item.queue_wait_ms != null" style="display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem">
                                                                             <template x-if="item.memory_kb">
                                                                                 <span class="ts-perf-pill" x-text="`${(item.memory_kb/1024).toFixed(1)}MB`"></span>
                                                                             </template>
                                                                             <template x-if="item.queue_wait_ms != null">
                                                                                 <span class="ts-perf-pill" x-text="`wait ${fmtMs(item.queue_wait_ms)}`"></span>
-                                                                            </template>
-                                                                            <template x-if="item.traceparent">
-                                                                                <span class="ts-perf-pill" style="cursor:pointer;font-family:monospace" :title="item.traceparent" x-text="`trace:${String(item.traceparent).slice(3,11)}`"></span>
                                                                             </template>
                                                                         </div>
                                                                         
@@ -716,11 +701,6 @@
                                                 </span>
                                             </span>
                                             <span style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.78rem">
-                                                <span class="ts-perf-head-strong" x-text="`${timeline.duration_measured ? '' : '≈'}${fmtMs(timeline.duration_ms||0)}`"></span>
-                                                <span class="ts-perf-head-muted" x-text="`${plural(timeline.summary.total_queries, 'query', 'queries')} · ${fmtMs(timeline.summary.total_db_ms||0)}`"></span>
-                                                <template x-if="(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0) > 0">
-                                                    <span style="color:#dc2626;font-weight:600" x-text="`${(timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0)} issue${((timeline.summary.slow_count||0)+(timeline.summary.n_plus_one||0))>1?'s':''}`"></span>
-                                                </template>
                                                 <template x-if="timeline.route && issuesEnabled">
                                                     <button type="button" class="ts-btn-sm ts-route-link" @click="openPerfRoute(timeline.route)"
                                                         :title="`Charts and requests of ${timeline.route.method} ${timeline.route.route}`"
@@ -749,11 +729,6 @@
                                                 <div class="ts-perf-tile-label">N+1</div>
                                                 <div class="ts-perf-tile-value" :class="(timeline.summary.n_plus_one||0) > 0 ? 'danger' : ''" x-text="timeline.summary.n_plus_one || 0"></div>
                                                 <div class="ts-perf-tile-sub">queries that ran 3 times or more</div>
-                                            </div>
-                                            <div class="ts-perf-tile">
-                                                <div class="ts-perf-tile-label">Repeated</div>
-                                                <div class="ts-perf-tile-value" :class="(timeline.summary.duplicate_groups||0) > 0 ? 'warn' : ''" x-text="timeline.summary.duplicate_groups || 0"></div>
-                                                <div class="ts-perf-tile-sub">queries that ran more than once</div>
                                             </div>
                                             <template x-if="timeline.summary.peak_memory_kb">
                                                 <div class="ts-perf-tile">
@@ -1095,7 +1070,7 @@
                                 <span class="ts-ostat-l">Open issues by level</span>
                                 <div class="ts-levelbar">
                                     <template x-for="lvl in overviewLevels()" :key="lvl.level">
-                                        <span class="ts-levelbar-seg" :class="[`lvl-${lvl.level}`, { dim: issueFilters.level && issueFilters.level !== lvl.level }]" :style="`flex-grow:${lvl.n}`" :title="`${lvl.n} open ${lvl.level}`"></span>
+                                        <span class="ts-levelbar-seg" :class="`lvl-${lvl.level}` + (issueFilters.level && issueFilters.level !== lvl.level ? ' dim' : '')" :style="`flex-grow:${lvl.n}`" :title="`${lvl.n} open ${lvl.level}`"></span>
                                     </template>
                                 </div>
                                 <div class="ts-levelbar-legend">
@@ -1143,7 +1118,7 @@
                                         </template>
                                         <span class="ts-issue-id" x-text="`#${selectedIssue.id} · ${selectedIssue.environment}`"></span>
                                     </div>
-                                    <h2 class="ts-issue-title" x-text="selectedIssue.exception_class"></h2>
+                                    <h2 class="ts-issue-title" x-text="selectedIssue.type === 'performance' ? selectedIssue.short_class : selectedIssue.exception_class"></h2>
                                     <p class="ts-issue-detail-message" x-text="selectedIssue.message || '(no message)'"></p>
                                 </div>
                                 <div class="ts-issue-actions">

@@ -558,7 +558,7 @@ func (w *Web) answerOverview(r *http.Request, _ visitor) (any, error) {
 			if name == "regressed_issues" {
 				at = one.RegressedAt
 			}
-			rows = append(rows, map[string]any{"id": one.ID, "short_class": shortClass(one.Class), "message": shorten(one.Message), "level": one.Level, "culprit": one.Culprit,
+			rows = append(rows, map[string]any{"id": one.ID, "short_class": shortClass(one.Class), "message": shorten(messageOf(one)), "level": one.Level, "culprit": one.Culprit,
 				"occurrences": one.Count, "users": one.Users, "at": isoTime(at)})
 		}
 		add(name, group{Count: all, Rows: rows})
