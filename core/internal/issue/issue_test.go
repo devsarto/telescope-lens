@@ -625,9 +625,9 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectOccurrences: "SEARCH events USING INDEX events_issue (issue_id=?)",
 		selectKept:        "SEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		selectOccurrence:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)",
-		selectByTrace:     "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH events USING INDEX events_trace (trace=?)\n" +
+		selectByTrace: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH events USING INDEX events_trace (trace=?)\n" +
 			"CORRELATED SCALAR SUBQUERY 1\nSEARCH issues USING INTEGER PRIMARY KEY (rowid=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
-		countByTrace:      "CO-ROUTINE (subquery-2)\nSEARCH events USING INDEX events_trace (trace=?)\n" +
+		countByTrace: "CO-ROUTINE (subquery-2)\nSEARCH events USING INDEX events_trace (trace=?)\n" +
 			"CORRELATED SCALAR SUBQUERY 1\nSEARCH issues USING INTEGER PRIMARY KEY (rowid=?)\nSCAN (subquery-2)",
 		selectOfError: "MULTI-INDEX OR\nINDEX 1\nSEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
 			"INDEX 2\nSCALAR SUBQUERY 2\nSEARCH state USING PRIMARY KEY (key=?)\nSEARCH issues USING INTEGER PRIMARY KEY (rowid=?)\n" +

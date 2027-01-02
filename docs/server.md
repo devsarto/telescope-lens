@@ -87,16 +87,6 @@ LENS_WEB_ADDRESS=127.0.0.1:4881
 A second application with Lens on the same computer has a `lensd` of its own. Give it `LENS_PORT=4871` as well: that is
 the port of `http://127.0.0.1:4870/status`, which has the numbers of `lensd` as JSON.
 
-## Slow requests and repeated queries
-
-They are issues too, of the type "Performance" and with the level "warning":
-
-- a request that took 3 seconds or more
-- a query that took 1 second or more in a request
-- the same `select` 10 times or more in one request, which one query could have read (N+1)
-
-Nobody gets an alert about them. Ignore an issue on its page when it is fine as it is.
-
 ## On a server
 
 Bring the application there as always, `packages/lens` included, and copy the one `lensd` file for its processor, such as
@@ -338,6 +328,16 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
 - **Run `lens:install` after the link was changed**, in `/srv/shop/current`. In Envoyer that is a hook after "Activate
   New Release". *(Envoyer itself was not tried, folders and links like these were.)*
 - **A release mostly has no `.git`**: write `REVISION`, as above.
+
+### Slow requests and repeated queries
+
+They are issues too, of the type "Performance" and with the level "warning":
+
+- a request that took 3 seconds or more
+- a query that took 1 second or more in a request
+- the same `select` 10 times or more in one request, which one query could have read (N+1)
+
+Nobody gets an alert about them. Ignore an issue on its page when it is fine as it is.
 
 ### Alerts
 
