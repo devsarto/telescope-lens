@@ -31,6 +31,9 @@ Then open <http://127.0.0.1:4880>. It needs Linux on x86-64 or ARM64, PHP 8.2 or
 **[The guide](docs/server.md)** has the rest: a server behind nginx, deploys, backup, a week beside Telescope, and how to
 take it out again. The [changelog](CHANGELOG.md) shows what is new.
 
+Two pages to download and open in a browser: [Using Lens](docs/guide.html), with screenshots, and
+[How Lens works inside](docs/architecture.html), which plays each scenario step by step.
+
 Sarto Lens is new: it is tested on every change, but few have used it for long on a real server. Try it beside what you have now.
 
 ## Security
