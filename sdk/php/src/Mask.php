@@ -54,6 +54,12 @@ final class Mask
         'Telegram'                  => '(?:bot)?\d{6,16}:[\w-]{30,}+',
     ];
 
+    /** Of a private key that begins above the text: all before its end. And its lines, when the end is missing too. */
+    private const PARTS_OF_KEYS = [
+        '/\A(?:[^-]++|-(?!----(?:BEGIN|END) ))*+-----END [A-Z ]{0,40}PRIVATE KEY-----/' => '[key]',
+        '/(?<![^\s"\'])[A-Za-z0-9+\/]{60,}+={0,2}(?![^\s"\'\\.,;])/'                                    => '[key]',
+    ];
+
     /** What may stand between a name and its value: `=`, `[0]=`, `": "`, `' => '`, `\":\"`, `[]=`, `] => `, `>`. Not `::`. */
     private const IS = '(?:\[["\']?[\w-]{1,40}+["\']?\])?+[\\\\"\'`\[\]]{0,6}+\s*+(?:=>|[=>]|:(?!:))\s*+';
 
@@ -87,9 +93,24 @@ final class Mask
     /** Free text with its secrets masked, as valid UTF-8 of at most $limit bytes. */
     public static function text(string $text, int $limit): string
     {
+        return self::cutAndMask($text, $limit, self::mask(...));
+    }
+
+    /**
+     * Some lines of a source file. They keep their numbers: what is masked over several lines leaves as many behind.
+     * A private key is recognised too when only a part of it is in these lines.
+     */
+    public static function code(string $code, int $limit): string
+    {
+        return self::cutAndMask($code, $limit, static fn (string $text): ?string => self::mask($text, true));
+    }
+
+    /** @param callable(string): ?string $mask */
+    private static function cutAndMask(string $text, int $limit, callable $mask): string
+    {
         // Only what can be kept is looked at. Masking makes text shorter: when too little is left, look at more.
         for ($window = $limit + self::MARGIN; ; $window *= 4) {
-            $masked = self::mask(Utf8::cut($text, $window));
+            $masked = $mask(Utf8::cut($text, $window));
             if ($masked === null || strlen($text) <= $window) {
                 return Utf8::cut($masked ?? self::FAILED, $limit);
             }
@@ -176,18 +197,39 @@ final class Mask
         return '(?:' . self::names(self::LAST_NAMES) . '|(?<=[_-])session|(?-i:(?<=[a-z])Session))(?:[_-]?\d{1,2})?';
     }
 
-    private static function mask(string $text): ?string
+    private static function mask(string $text, bool $keepLines = false): ?string
     {
+        $replace = $keepLines ? self::replaceInLines(...) : preg_replace(...);
+        if ($keepLines) {   // first: the other patterns would take only some of the letters of such a line
+            $text = $replace(array_keys(self::PARTS_OF_KEYS), array_values(self::PARTS_OF_KEYS), $text);
+        }
         // Few texts have these two, and the patterns take long to compile.
-        if (stripos($text, 'value') !== false) {
-            $text = preg_replace(self::pairPattern(), self::MASKED, $text);
+        if ($text !== null && stripos($text, 'value') !== false) {
+            $text = $replace(self::pairPattern(), self::MASKED, $text);
         }
         if ($text !== null && str_contains($text, '--')) {
-            $text = preg_replace(self::optionPattern(), self::MASKED, $text);
+            $text = $replace(self::optionPattern(), self::MASKED, $text);
         }
-        $text = $text === null ? null : preg_replace(array_keys(self::patterns()), array_values(self::patterns()), $text);
+        $text = $text === null ? null : $replace(array_keys(self::patterns()), array_values(self::patterns()), $text);
 
         return $text === null ? null : preg_replace_callback(self::CARD, static fn (array $m): string => self::isCard($m[0]) ? '[card]' : $m[0], $text);
+    }
+
+    /** As preg_replace(), and each replacement has the line ends of what it replaces. */
+    private static function replaceInLines(string|array $patterns, string|array $replacements, string $text): ?string
+    {
+        foreach (array_combine((array) $patterns, (array) $replacements) as $pattern => $replacement) {
+            $text = preg_replace_callback($pattern, static function (array $m) use ($replacement): string {
+                $with = str_replace('$1', $m[1] ?? '', $replacement);
+
+                return $with . str_repeat("\n", max(0, substr_count($m[0], "\n") - substr_count($with, "\n")));
+            }, $text);
+            if ($text === null) {
+                return null;
+            }
+        }
+
+        return $text;
     }
 
     /**

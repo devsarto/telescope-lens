@@ -26,8 +26,9 @@ final class Jobs
     /** In the payload of a job, beside Laravel's own fields: the trace of what dispatched it. */
     private const TRACE = 'lens_trace';
 
-    /** And from when on a worker could take it, in seconds. */
-    private const READY = 'lens_ready_at';
+    /** And when it was dispatched and with what delay, both in seconds. */
+    private const QUEUED = 'lens_queued_at';
+    private const DELAY  = 'lens_delay';
 
     /** @var WeakMap<Job, Work> */
     private WeakMap $running;
@@ -45,15 +46,14 @@ final class Jobs
     /** @return array<string, string|float> what is added to the payload of a new job. All its attempts share it */
     public function stamp(array $payload = []): array
     {
-        // Laravel 12 has the delay in the payload itself.
-        $delay = $payload['delay'] ?? $payload['data']['command']->delay ?? null;
+        $delay = $payload['data']['command']->delay ?? null;
         $delay = match (true) {
             $delay instanceof DateTimeInterface => max(0, $delay->getTimestamp() - time()),
             $delay instanceof DateInterval      => max(0, (new DateTimeImmutable)->add($delay)->getTimestamp() - time()),
             default                             => is_numeric($delay) ? (float) $delay : 0,
         };
 
-        return [self::TRACE => $this->recorder->trace(), self::READY => microtime(true) + $delay];
+        return [self::TRACE => $this->recorder->trace(), self::QUEUED => microtime(true), self::DELAY => $delay];
     }
 
     public function start(JobProcessing $event): void
@@ -116,9 +116,15 @@ final class Jobs
     /** How long the first attempt was in the queue, without the delay it was given. Of a later one nobody knows since when. */
     private static function waited(Job $job): ?float
     {
-        $ready = $job->payload()[self::READY] ?? null;
+        $payload = $job->payload();
+        $queued  = $payload[self::QUEUED] ?? null;
+        if (! is_numeric($queued) || $job->attempts() !== 1 || $job instanceof SyncJob) {
+            return null;
+        }
+        // Laravel 12 adds the delay that was given to the queue, as in Queue::later(), after the payload was stamped.
+        $delay = $payload['delay'] ?? $payload[self::DELAY] ?? 0;
 
-        return is_numeric($ready) && $job->attempts() === 1 && ! $job instanceof SyncJob ? max(0, round((microtime(true) - $ready) * 1000, 1)) : null;
+        return max(0, round((microtime(true) - $queued - (is_numeric($delay) ? $delay : 0)) * 1000, 1));
     }
 
     /** The class of the job, listener, mail or notification. Jobs are counted by it. */

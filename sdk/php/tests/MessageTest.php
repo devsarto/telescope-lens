@@ -349,6 +349,7 @@ final class MessageTest extends TestCase
         self::assertSame(7, $kept['code_from']);
         self::assertSame('throw new E;', explode("\n", $kept['code'])[5]);
         self::assertStringNotContainsString('AKIAABCDEFGHIJKLMNOP', $kept['code']);
+        self::assertStringNotContainsString('hunter22', $kept['code']);
         self::assertSame(['file' => 'a.php'], $read(['file' => 'a.php', 'code' => "\n ", 'code_from' => 7]));
         self::assertSame(4000, strlen($read(['code' => str_repeat("line\n", 2000), 'code_from' => 1])['code']));
     }

@@ -101,11 +101,12 @@ final class Errors
     {
         $file = rtrim($this->base, '/\\') . '/' . $frame['file'];
         $line = (int) $frame['line'];
-        if ($line < 1 || str_ends_with($file, '.blade.php') || ! is_file($file) || filesize($file) > self::MAX_FILE) {
+        if ($line < 1 || str_ends_with($file, '.blade.php') || ! is_readable($file) || ! is_file($file) || filesize($file) > self::MAX_FILE) {
             return [];
         }
         $from  = max(1, $line - self::LINES);
-        $lines = array_slice(preg_split('/\R/', (string) file_get_contents($file)) ?: [], $from - 1, $line - $from + self::LINES);
+        // As PHP counts them. \R would also split inside letters such as the Arabic م, which has the byte 85.
+        $lines = array_slice(preg_split('/\r\n|\n|\r/', (string) file_get_contents($file)) ?: [], $from - 1, $line - $from + self::LINES);
 
         return count($lines) > $line - $from ? ['code' => implode("\n", $lines), 'code_from' => $from] : [];
     }
