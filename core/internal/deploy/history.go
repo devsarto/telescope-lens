@@ -57,7 +57,7 @@ func (h *history) add(v Version, at int64) (changed bool) {
 		}
 	}
 	switch {
-	case last >= 0 && at < (*h)[last].To+step:
+	case last >= 0 && at < (*h)[last].To+step && !h.anotherBegan(v, (*h)[last].To, at): // the order of the two is worth a write
 		return false
 	case last >= 0 && (at <= (*h)[last].To+together || !h.anotherBegan(v, (*h)[last].To, at)):
 		(*h)[last].To = at
@@ -80,17 +80,22 @@ func (h *history) anotherBegan(than Version, after, until int64) bool {
 
 // Around is what ran at a time and before it.
 type Around struct {
-	This   *Stretch  // of the version that was asked for; nil when it was not noted
-	Before *Stretch  // the version that began last before This; nil when none was noted
+	Oldest int64     // when the first stretch that is still noted began; 0 when there is none
+	This   *Stretch  // of the version that was asked for; nil when it was not noted around that time
+	Before []Stretch // the version that ran last before This began, and others that can have been the last as well
 	Near   []Stretch // some before This, and all up to the time; the oldest first
 }
 
 const nearBefore = 3
 
 func (h history) around(v Version, at int64) (a Around) {
+	if len(h) > 0 {
+		a.Oldest = h[0].From
+	}
 	this := -1
 	for i, s := range h {
-		if s.is(v) && (this < 0 || s.From <= at) {
+		// The first message of a version can come after its first error. Long after it, it is from another time.
+		if s.is(v) && (s.From <= at || this < 0 && s.From <= at+step) {
 			this = i
 		}
 	}
@@ -98,15 +103,31 @@ func (h history) around(v Version, at int64) (a Around) {
 		return a
 	}
 	a.This = &h[this]
-	for i := range h[:this] {
-		if !h[i].is(v) {
-			a.Before = &h[i]
-		}
-	}
+	a.Before = h[:this].last(v, h[this].From)
 	end := this + 1
 	for end < len(h) && h[end].From <= at {
 		end++
 	}
 	a.Near = h[max(0, this-nearBefore, end-2*nearBefore):end]
 	return a
+}
+
+// last is what ran last until a time, without one version. What is less than step apart can have been the last too: To is
+// not written more often. And one that still ran after that time says nothing about when it ran last before it.
+func (h history) last(without Version, until int64) []Stretch {
+	var each []Stretch // the last stretch of each version
+	for _, s := range h {
+		if !s.is(without) {
+			each = append(slices.DeleteFunc(each, func(other Stretch) bool { return other.is(s.Version) }), s)
+		}
+	}
+	if len(each) == 0 {
+		return nil
+	}
+	end := func(s Stretch) int64 { return min(s.To, until) }
+	slices.SortStableFunc(each, func(a, b Stretch) int { return cmp.Or(cmp.Compare(end(b), end(a)), cmp.Compare(b.From, a.From)) })
+	first := each[0]
+	return slices.DeleteFunc(each, func(s Stretch) bool {
+		return end(s)+step < end(first) && (first.To <= until || s.To < first.From)
+	})
 }

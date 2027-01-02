@@ -133,6 +133,8 @@ type Beginning struct {
 	App  event.App // without the SDK
 	At   time.Time
 	Back bool
+	// Alone: it came with no request or other work, as from a browser.
+	Alone bool
 }
 
 // Stretch is a time in which one version ran, from the first message of it that Lens got to one of the last.
@@ -142,8 +144,9 @@ type Stretch struct {
 }
 
 type Around struct {
-	This   *Stretch  // the version that was asked for; nil when it was not noted
-	Before *Stretch  // another one that began last before that; nil when it is not known
+	Oldest time.Time // when the first stretch that is still noted began; the zero time when there is none
+	This   *Stretch  // the version that was asked for; nil when it was not noted around that time
+	Before []Stretch // the one that ran last before that began, and others that can have been the last as well
 	Near   []Stretch // these and others around the time, the oldest first
 }
 

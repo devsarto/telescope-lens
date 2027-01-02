@@ -486,6 +486,17 @@ func TestAssistantFindsTheCommit(t *testing.T) {
 	says(t, p, "find_commit", `{"issue":1}`, "With which version it began is not known", "git blame -w -M -C --date=iso -L 10,14 '"+three+"'", "!--left-right")
 }
 
+// The version that came back for a while is the one before, and not the one that began last.
+func TestAssistantAfterARollback(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t)
+	good, culprit, bad := strings.Repeat("1", 40), strings.Repeat("2", 40), strings.Repeat("3", 40)
+	minutes := func(n int) time.Duration { return time.Duration(n) * time.Minute }
+	storeAll(t, p, at(ran(1, good, false), minutes(120)), at(ran(2, culprit, false), minutes(110)), at(ran(3, culprit, false), minutes(90)),
+		at(ran(4, good, false), minutes(88)), at(ran(5, good, false), minutes(60)), at(ran(6, bad, true), minutes(50)))
+	says(t, p, "find_commit", `{"issue":1}`, "The version before it there was commit "+good, "'"+good+"..."+bad+"'", "!"+culprit+"...", "!can also have been")
+}
+
 // A stranger can name any file, commit and environment. Without a source map none of it is in a command but the commit.
 func TestAssistantAndTheFilesThatABrowserNames(t *testing.T) {
 	t.Parallel()
@@ -501,5 +512,5 @@ func TestAssistantAndTheFilesThatABrowserNames(t *testing.T) {
 	}
 	b.waitFor(t, status{Stored: 1})
 	b.stop(t)
-	says(t, p, "find_commit", `{"issue":1}`, "No command for «app/Secret.php»", "anybody can send that", "no request, job or command of that version", "!'./app/Secret.php'")
+	says(t, p, "find_commit", `{"issue":1}`, "No command for «app/Secret.php»", "anybody can send that", "Lens has noted no version in that environment", "!'./app/Secret.php'")
 }

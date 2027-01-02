@@ -27,7 +27,7 @@ func tellOf(alerts *alert.Alerts, deploys *deploy.Deploys) issue.Tell {
 		var issues []alert.Issue
 		for _, n := range news {
 			if n.First != nil {
-				began := deploy.Beginning{Version: deploy.VersionOf(n.First.App), Environment: n.First.App.Environment, At: n.First.At.UnixMilli(), Back: n.CameBack}
+				began := deploy.Beginning{Version: deploy.VersionOf(n.First.App), Environment: n.First.App.Environment, At: n.First.At.UnixMilli(), Back: n.CameBack, Alone: n.First.Alone}
 				if err := deploys.NoteIssue(ctx, tx, n.Issue.ID, began); err != nil {
 					return err
 				}

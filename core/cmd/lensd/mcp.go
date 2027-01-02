@@ -308,7 +308,7 @@ func (r reading) began(ctx context.Context, id int64) (*mcp.Beginning, error) {
 		return nil, err
 	}
 	app := event.App{Commit: b.Commit, Release: b.Release, Environment: b.Environment}
-	return &mcp.Beginning{App: app, At: time.UnixMilli(b.At), Back: b.Back}, nil
+	return &mcp.Beginning{App: app, At: time.UnixMilli(b.At), Back: b.Back, Alone: b.Alone}, nil
 }
 
 func (r reading) around(ctx context.Context, app event.App, at time.Time) (around mcp.Around, err error) {
@@ -318,14 +318,18 @@ func (r reading) around(ctx context.Context, app event.App, at time.Time) (aroun
 	}
 	defer done()
 	found, err := f.deploys.Around(ctx, app.Environment, deploy.VersionOf(app), at)
-	if err != nil || found.This == nil {
+	if err != nil {
 		return around, err
 	}
-	this := toStretch(*found.This)
-	around.This = &this
-	if found.Before != nil {
-		before := toStretch(*found.Before)
-		around.Before = &before
+	if found.Oldest > 0 {
+		around.Oldest = time.UnixMilli(found.Oldest)
+	}
+	if found.This != nil {
+		this := toStretch(*found.This)
+		around.This = &this
+	}
+	for _, s := range found.Before {
+		around.Before = append(around.Before, toStretch(s))
 	}
 	for _, s := range found.Near {
 		around.Near = append(around.Near, toStretch(s))

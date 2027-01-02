@@ -87,7 +87,7 @@ func began(good, bad event.App, frames ...event.Frame) Lens {
 	lens.Around = func(context.Context, event.App, time.Time) (Around, error) {
 		around := Around{This: &Stretch{App: bad, From: someTime.Add(-time.Hour), To: someTime}}
 		if hasVersion(good) {
-			around.Before = &Stretch{App: good, From: someTime.Add(-50 * time.Hour), To: someTime.Add(-time.Hour)}
+			around.Before = []Stretch{{App: good, From: someTime.Add(-50 * time.Hour), To: someTime.Add(-time.Hour)}}
 		}
 		return around, nil
 	}
@@ -110,10 +110,10 @@ func run(t *testing.T, folder, answer string) map[string]string {
 	printed := map[string]string{}
 	for _, command := range commandsIn(answer) {
 		out, err := withoutSettings(exec.Command("sh", "-c", command), folder).CombinedOutput()
-		if err != nil && !strings.Contains(command, "| grep") { // it fails when it finds nothing
+		if err != nil {
 			t.Errorf("%s: %v\n%s", command, err, out)
 		}
-		kind := regexp.MustCompile(`^(git log -n|git \w+|printf)`).FindString(command)
+		kind := regexp.MustCompile(`^(git log -n|git [\w-]+|printf)`).FindString(command)
 		if strings.Contains(command, "lock.json") {
 			kind = "locks"
 		}
@@ -144,12 +144,13 @@ func TestCommandsFindTheCulprit(t *testing.T) {
 		r.write(folder+file, "<?php\n// all of it is new\n")
 		r.commit("Eve", "after the deploy")
 		return found{good, bad, folder, file, 6, map[string][]string{
-			"printf":     {good + " commit", bad + " commit"},
-			"git blame":  {culprit[:7], "Bob", date, "6) ", broken, "!Eve"},
-			"git log -n": {culprit[:7] + " Bob, " + date + ": a shorter price", "-        " + guarded, "+        " + broken, "!Eve"},
-			"git diff":   {"-        " + guarded, "+        " + broken, "a/app/Order.php"}, // from the folder of the application
-			"git log":    {"> " + culprit[:7] + " Bob", "something else", "!before the error", "!after the deploy"},
-			"locks":      {"acme/money", `-    "version": "1.0.0"`, `+    "version": "2.0.0"`},
+			"printf":        {good + " commit", bad + " commit"},
+			"git blame":     {culprit[:7], "Bob", date, "6) ", broken, "!Eve"},
+			"git log -n":    {culprit[:7] + " Bob, " + date + ": a shorter price", "-        " + guarded, "+        " + broken, "!Eve"},
+			"git diff":      {"-        " + guarded, "+        " + broken, "a/app/Order.php"}, // from the folder of the application
+			"git log":       {"> " + culprit[:7] + " Bob", "something else", "!before the error", "!after the deploy"},
+			"locks":         {"composer.lock | 2 +-", "!package-lock"},
+			"git rev-parse": {"false"},
 		}}
 	}
 	for name, build := range map[string]func(r *repository) found{
@@ -218,7 +219,7 @@ func TestCommandsFindTheCulprit(t *testing.T) {
 				"git blame": {"Ann"},
 				"git diff":  {"-        " + guarded, "+        " + broken},
 				"git log":   {"< " + good[:7] + " Bob", "!>"},
-				"locks":     {"!version"},
+				"locks":     {"!lock"},
 			}}
 		},
 	} {
@@ -257,9 +258,36 @@ func TestCommitThatIsMissing(t *testing.T) {
 	r.write("a.php", "1\n")
 	there, missing := r.commit("Ann", "one"), strings.Repeat("ab", 20)
 	answer := connect(t, began(event.App{Commit: there}, event.App{Commit: missing})).use("find_commit", `{"issue":1}`).text()
-	out, err := withoutSettings(exec.Command("sh", "-c", commandsIn(answer)[0]), r.folder).CombinedOutput()
-	if err != nil || !strings.Contains(string(out), missing+" missing") || !strings.Contains(string(out), there+" commit") || !strings.Contains(answer, "git fetch --all --tags") {
+	out, err := withoutSettings(exec.Command("sh", "-c", commandsIn(answer)[1]), r.folder).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), missing+" missing") || !strings.Contains(string(out), there+" commit") || !strings.Contains(answer, "git fetch --all --tags") || !strings.Contains(answer, "git fetch origin with its hash") {
 		t.Errorf("%v %s\n%s", err, out, answer)
+	}
+}
+
+// A clone with a part of the history can have both commits. Blame then names whoever made the oldest one: the first command
+// shows that it is so, and after what the answer says to do the right author comes out.
+func TestShallowClone(t *testing.T) {
+	r := newRepository(t)
+	r.write("app/Order.php", shop(guarded))
+	r.commit("Ann", "the shop")
+	r.write("app/Order.php", shop(broken))
+	culprit := r.commit("Bob", "a shorter price")
+	good := r.commit2("Innocent", "a pause")
+	bad := r.commit2("Carl", "something else")
+	clone := &repository{t: t, folder: filepath.Join(t.TempDir(), "clone")}
+	r.git("clone", "--quiet", "--depth", "2", "file://"+r.folder, clone.folder)
+	answer := connect(t, began(event.App{Commit: good}, event.App{Commit: bad}, event.Frame{File: "app/Order.php", Line: 6, InApp: true})).use("find_commit", `{"issue":1}`).text()
+
+	cut := run(t, clone.folder, answer)
+	if !strings.Contains(cut["printf"], good+" commit") || !strings.Contains(cut["git blame"], "^"+good[:7]) || !strings.Contains(cut["git blame"], "Innocent") {
+		t.Fatalf("this is no clone with that trap: %v", cut)
+	}
+	if cut["git rev-parse"] != "true\n" || commandsIn(answer)[0] != "git rev-parse --is-shallow-repository" || !strings.Contains(answer, `prints "true", run git fetch --unshallow before`) || !strings.Contains(answer, "begins with ^") {
+		t.Errorf("nobody is told: %q\n%s", cut["git rev-parse"], answer)
+	}
+	clone.git("fetch", "--quiet", "--unshallow")
+	if all := run(t, clone.folder, answer); all["git rev-parse"] != "false\n" || !strings.Contains(all["git blame"], culprit[:8]+" (Bob") || strings.Contains(all["git blame"], "Innocent") {
+		t.Errorf("with all of the history: %v", all)
 	}
 }
 
@@ -277,7 +305,9 @@ func TestHowSureItIs(t *testing.T) {
 			l.Began = func(context.Context, int64) (*Beginning, error) { return nil, nil }
 		}, []string{"With which version it began is not known", "git blame", "!...", "!git diff", "no command for what changed when it began"}},
 		"it came back": {func(l *Lens) {
-			l.Began = func(context.Context, int64) (*Beginning, error) { return &Beginning{two, someTime, true}, nil }
+			l.Began = func(context.Context, int64) (*Beginning, error) {
+				return &Beginning{App: two, At: someTime, Back: true}, nil
+			}
 		}, []string{"After it was resolved it came back at", "can have had the error too"}},
 		"nothing ran before": {func(l *Lens) {
 			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) {
@@ -286,22 +316,22 @@ func TestHowSureItIs(t *testing.T) {
 		}, []string{"The error came within a minute", "What ran there before is not known", "git blame", "!git diff"}},
 		"a version that never ran": {func(l *Lens) {
 			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) { return a, nil }
-		}, []string{"no request, job or command of that version", "!git diff"}},
+		}, []string{"Lens has noted no version in that environment", "!git diff"}},
 		"two servers": {func(l *Lens) {
 			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) {
-				return Around{This: &Stretch{two, someTime.Add(-72 * time.Hour), someTime}, Before: &Stretch{one, someTime.Add(-90 * time.Hour), someTime}}, nil
+				return Around{This: &Stretch{two, someTime.Add(-72 * time.Hour), someTime}, Before: []Stretch{{one, someTime.Add(-90 * time.Hour), someTime}}}, nil
 			}
 		}, []string{"for a time both ran", "3 days after that, so data"}},
 		"a rollback": {func(l *Lens) {
 			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) {
 				old, before, this := Stretch{two, someTime.Add(-9 * time.Hour), someTime.Add(-8 * time.Hour)}, Stretch{one, someTime.Add(-8 * time.Hour), someTime.Add(-7 * time.Hour)}, Stretch{two, someTime.Add(-time.Hour), someTime}
-				return Around{&this, &before, []Stretch{old, before, this}}, nil
+				return Around{This: &this, Before: []Stretch{before}, Near: []Stretch{old, before, this}}, nil
 			}
 		}, []string{"had run there earlier too, as after a rollback", "by the first message of each"}},
 		"another version had begun": {func(l *Lens) {
 			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) {
 				before, this, later := Stretch{one, someTime.Add(-90 * time.Hour), someTime.Add(-72 * time.Hour)}, Stretch{two, someTime.Add(-72 * time.Hour), someTime}, Stretch{event.App{Release: "1.5"}, someTime.Add(-time.Hour), someTime}
-				return Around{&this, &before, []Stretch{before, this, later}}, nil
+				return Around{This: &this, Before: []Stretch{before}, Near: []Stretch{before, this, later}}, nil
 			}
 		}, []string{"another version had begun there after it", "about 2027-02-01 12:00:00 UTC: release «1.5»"}},
 		"a wrong clock": {func(l *Lens) {
@@ -326,12 +356,43 @@ func TestHowSureItIs(t *testing.T) {
 		}, []string{"'" + strings.Repeat("3", 40) + "' -- './app/Order.php'", "These lines are from the newest error, when commit " + strings.Repeat("3", 40)}},
 		"none of its errors is kept": {func(l *Lens) {
 			l.Issue = func(context.Context, int64, int64) (d IssueDetail, err error) { return d, nil }
-		}, []string{"None of its errors is kept", "!git blame", "...", "!git diff --relative '" + one.Commit + "' '" + two.Commit + "' -- './app"}},
+		}, []string{"None of its errors is kept", "!$ git blame", "...", "!git diff --relative '" + one.Commit + "' '" + two.Commit + "' -- './app"}},
 		"on its own": {func(l *Lens) {
-			d, _ := l.Issue(t.Context(), 1, 0)
-			d.This.In.Kind = event.Failure
-			l.Issue = func(context.Context, int64, int64) (IssueDetail, error) { return d, nil }
+			l.Began = func(context.Context, int64) (*Beginning, error) {
+				return &Beginning{App: two, At: someTime, Alone: true}, nil
+			}
 		}, []string{"anybody can send that"}},
+		"two can have been the last": {func(l *Lens) {
+			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) {
+				return Around{This: &Stretch{two, someTime, someTime}, Before: []Stretch{{one, someTime.Add(-9 * time.Hour), someTime.Add(-time.Minute)}, {event.App{Commit: strings.Repeat("4", 40)}, someTime.Add(-8 * time.Hour), someTime.Add(-time.Hour)}}}, nil
+			}
+		}, []string{"Not sure: that can also have been commit " + strings.Repeat("4", 40), "'" + one.Commit + "..." + two.Commit + "'", "'" + strings.Repeat("4", 40) + "..." + two.Commit + "'",
+			"git diff --relative '" + strings.Repeat("4", 40) + "' '" + two.Commit + "' -- './app/Order.php'", "One command for each version"}},
+		"no longer noted": {func(l *Lens) {
+			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) {
+				return Around{Oldest: someTime.Add(time.Hour)}, nil
+			}
+		}, []string{"has not noted that version there around that time", "the newest 50 changes of each environment: here those since 2027-02-01 13:00:00 UTC", "!Lens has no request"}},
+		"since it is noted at all": {func(l *Lens) {
+			l.Around = func(context.Context, event.App, time.Time) (a Around, err error) {
+				return Around{Oldest: someTime.Add(-time.Hour), This: &Stretch{two, someTime.Add(-time.Hour), someTime}}, nil
+			}
+		}, []string{"That version is noted there since 2027-02-01 11:00:00 UTC. Nothing older is noted", "!The first message of that version"}},
+		"the version before is the first that is noted": {func(l *Lens) {
+			around, _ := l.Around(t.Context(), two, someTime)
+			around.Oldest = around.Before[0].From
+			l.Around = func(context.Context, event.App, time.Time) (Around, error) { return around, nil }
+		}, []string{"commit " + one.Commit + ", noted from 2027-01-30 10:00:00 UTC"}},
+		"a file with a space": {func(l *Lens) { *l = began(one, two, event.Frame{File: "app/Café x.php", Line: 3, InApp: true}) },
+			[]string{"No command for «app/Café x.php»:3", "because of the places above", "!no line of the application's own code", "!git blame -w"}},
+		"the newest is from a browser": {func(l *Lens) {
+			d, _ := l.Issue(t.Context(), 1, 0)
+			older := d.This
+			older.In.Time, older.In.App.Commit = someTime.UnixMilli(), strings.Repeat("5", 40)
+			d.This.In.Errors = []event.Error{{Frames: []event.Frame{{File: "https://x/app.js", Line: 1, InApp: true, NoMap: event.NoMapThere}}}}
+			d.Newest = []Failure{d.This, older}
+			l.Issue = func(context.Context, int64, int64) (IssueDetail, error) { return d, nil }
+		}, []string{"'" + strings.Repeat("5", 40) + "' -- './app/Order.php'", "These lines are from an error of 2027-02-01 12:00:00 UTC", "!No command for"}},
 	} {
 		lens := began(one, two, frame)
 		c.change(&lens)
@@ -380,7 +441,7 @@ func FuzzCommandsInAShell(f *testing.F) {
 	}
 	folder := f.TempDir()
 	// Each program only writes its words, and nothing else can be found.
-	for _, name := range []string{"git", "grep"} {
+	for _, name := range []string{"git"} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte("#!/bin/sh\nfor word; do printf '%s\\n' \"<$word>\"; done >&2\n"), 0o700); err != nil {
 			f.Fatal(err)
 		}
@@ -423,5 +484,6 @@ var known = []string{
 	`git log -n 3 --date=iso --format='%h %an, %ad: %s' -L X`,
 	`git diff --relative X -- X`,
 	`git log --left-right --date=iso --format='%m %h %an, %ad: %s' X`,
-	`git diff --relative -U1 X -- X | grep -E '"(name|version)": |"node_modules/'`,
+	`git diff --relative --stat X -- X`,
+	`git rev-parse --is-shallow-repository`,
 }

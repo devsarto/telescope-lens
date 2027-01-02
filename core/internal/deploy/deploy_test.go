@@ -1,7 +1,9 @@
 package deploy
 
 import (
+	"cmp"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
@@ -67,6 +69,13 @@ func TestAround(t *testing.T) {
 		"the first time":             {"A 0,B 100,A 200", "A 50", "A 0-0", ""},
 		"the error came first":       {"A 0,B 100", "B 99", "B 100-100", "A 0-0"},
 		"not the one that came next": {"A 0,B 100,C 101", "B 102", "B 100-100", "A 0-0"},
+		"a rollback within the hour": {"A 0,A 49,B 50,B 66,A 71,A 87,C 101", "C 102", "C 101-101", "A 0-87"},
+		"one that ran for a moment":  {"A 0,A 49,B 50,C 60", "C 61", "C 60-60", "B 50-50, A 0-49"},
+		"a cron on an old server":    {"A 0,B 50,B 300,A 301,B 302,B 330,C 331", "C 332", "C 331-331", "B 50-330"},
+		"two servers, both deployed": {"A 0,B 50,A 51,B 65,A 66,C 70,A 71,C 72", "C 73", "C 70-70", "A 0-71, B 50-65"},
+		"two, and one for longer":    {"A 0,B 20,A 21,C 30,B 90,A 91", "C 95", "C 30-30", "A 0-21, B 20-20"},
+		"a little after the error":   {"A 0,B 100", "B 86", "B 100-100", "A 0-0"},
+		"long after the error":       {"A 0,B 100", "B 50", "", ""},
 	} {
 		var name2 string
 		var at int64
@@ -78,12 +87,97 @@ func TestAround(t *testing.T) {
 			}
 			return history{*s}.String()
 		}
-		if text(got.This) != c.this || text(got.Before) != c.before {
-			t.Errorf("%s: got %q and before it %q, want %q and %q", name, text(got.This), text(got.Before), c.this, c.before)
+		if before := history(got.Before).String(); text(got.This) != c.this || before != c.before {
+			t.Errorf("%s: got %q and before it %q, want %q and %q", name, text(got.This), before, c.this, c.before)
 		}
 		if got.This != nil && !slices.Contains(got.Near, *got.This) {
 			t.Errorf("%s: %v does not have %v", name, got.Near, got.This)
 		}
+	}
+}
+
+// Random deploys to two servers that are minutes apart, rollbacks, and an old queue worker that is not restarted: what
+// really sent the last message before a version began is always among those that are named, and mostly it is the only one.
+func TestWhatReallyRanBefore(t *testing.T) {
+	asked, sure := 0, 0 // where there is one server and no worker: nothing is unsure then
+	for seed := range uint64(2000) {
+		random := rand.New(rand.NewPCG(seed, 2))
+		type message struct {
+			version string
+			at      int64
+		}
+		var all []message
+		lag := [3]int64{0, random.Int64N(10), random.Int64N(200)} // of each server, in minutes
+		const deploys = 7
+		starts, versions := []int64{0}, []int{0} // of each deploy: a version can be there for a few minutes only
+		for n := range deploys {
+			versions = append(versions, n+1)
+			if n > 0 && random.IntN(3) == 0 {
+				versions[n+1] = versions[n-1]
+			}
+			starts = append(starts, starts[len(starts)-1]+(17+random.Int64N(90))*minute)
+		}
+		isPlain := seed%4 == 0
+		for server, late := range lag {
+			if server > 0 && isPlain {
+				break
+			}
+			pause := 1 + random.Int64N(10*minute)
+			for at := random.Int64N(pause); at < starts[deploys]; at += 1 + random.Int64N(2*pause) {
+				deploy := int64(-1)
+				for _, start := range starts {
+					if start == 0 || start+late*minute <= at {
+						deploy++
+					}
+				}
+				all = append(all, message{version: string(rune('A' + versions[deploy])), at: at})
+			}
+		}
+		slices.SortFunc(all, func(a, b message) int { return cmp.Compare(a.at, b.at) })
+		var h history
+		for i, m := range all {
+			h.add(Version{Release: m.version}, m.at)
+			if i == 0 || all[i-1].version == m.version {
+				continue
+			}
+			got := h.around(Version{Release: m.version}, m.at)
+			really, when, lastOf := "", int64(0), map[string]int64{}
+			for _, other := range slices.Backward(all[:i]) {
+				if other.version == m.version || other.at >= got.This.From {
+					continue
+				}
+				if really == "" {
+					really, when = other.version, other.at
+				}
+				if lastOf[other.version] == 0 {
+					lastOf[other.version] = other.at
+				}
+				if other.at < when-2*step {
+					break
+				}
+			}
+			if really == "" {
+				continue
+			}
+			for _, s := range got.Before {
+				if isPlain && got.Before[0].To <= got.This.From && lastOf[s.Release] < when-2*step {
+					t.Fatalf("seed %d: before %s it says %s, which had ended long before %s, in %s", seed, m.version, s.Release, really, h)
+				}
+			}
+			if isPlain {
+				asked++
+				if len(got.Before) == 1 {
+					sure++
+				}
+			}
+			if !slices.ContainsFunc(got.Before, func(s Stretch) bool { return s.Release == really }) {
+				t.Fatalf("seed %d: before %s it says %s, and it was %s, in %s", seed, m.version, history(got.Before), really, h)
+			}
+		}
+	}
+	t.Logf("sure %d times of %d", sure, asked)
+	if asked < 500 || sure < asked*9/10 {
+		t.Errorf("sure only %d times of %d", sure, asked)
 	}
 }
 
@@ -164,7 +258,7 @@ func TestNothingIsWrittenWhenNothingIsNew(t *testing.T) {
 		after time.Duration
 		hash  string
 		want  int
-	}{{0, one, 1}, {time.Second, one, 0}, {14 * time.Minute, one, 0}, {15 * time.Minute, one, 1}, {16 * time.Minute, one, 0}, {17 * time.Minute, two, 1}, {18 * time.Minute, one, 0}} {
+	}{{0, one, 1}, {time.Second, one, 0}, {14 * time.Minute, one, 0}, {15 * time.Minute, one, 1}, {16 * time.Minute, one, 0}, {17 * time.Minute, two, 1}, {18 * time.Minute, one, 1}, {19 * time.Minute, one, 0}, {20 * time.Minute, two, 0}} {
 		if rows := stored(t, d, inProd(c.hash, c.after), inProd(c.hash, c.after)); rows != c.want {
 			t.Errorf("%s after %s: wrote %d rows, want %d", c.hash[:1], c.after, rows, c.want)
 		}
@@ -183,7 +277,7 @@ func TestWhatCounts(t *testing.T) {
 	other.App.Environment = "PRODUCTION"
 	stored(t, d, other, ahead) // the clock of the server is nine hours ahead
 	got, err := d.Around(t.Context(), "Production", Version{Commit: one}, now)
-	if err != nil || got.This == nil || got.This.From != now.UnixMilli() || got.Before == nil || got.Before.Commit != two {
+	if err != nil || got.This == nil || got.This.From != now.UnixMilli() || len(got.Before) != 1 || got.Before[0].Commit != two {
 		t.Errorf("%+v %v", got, err)
 	}
 	if v := VersionOf(event.App{Release: one}); v != (Version{Commit: one}) {
@@ -213,7 +307,7 @@ func TestEnvironmentsHaveALimit(t *testing.T) {
 	}
 	stored(t, d, in(maxEnvironments, 30*time.Minute))
 	for n, want := range map[int]bool{0: false, 1: true, 5: true, maxEnvironments: true} {
-		got, err := d.Around(t.Context(), fmt.Sprint("branch-", n), Version{Commit: one}, now)
+		got, err := d.Around(t.Context(), fmt.Sprint("branch-", n), Version{Commit: one}, now.Add(time.Hour))
 		if err != nil || (got.This != nil) != want {
 			t.Errorf("branch-%d is there: %t, want %t, %v", n, got.This != nil, want, err)
 		}
@@ -239,7 +333,7 @@ func TestBeginnings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first, back := Beginning{Version{Commit: one}, "production", 5, false}, Beginning{Version{two, "1.4"}, "staging", 9, true}
+	first, back := Beginning{Version{Commit: one}, "production", 5, false, false}, Beginning{Version{two, "1.4"}, "staging", 9, true, true}
 	note(7, first)
 	if got, noted, err := d.Began(t.Context(), 7); got != first || !noted || err != nil {
 		t.Errorf("%+v %t %v", got, noted, err)
@@ -248,12 +342,39 @@ func TestBeginnings(t *testing.T) {
 	if got, _, _ := d.Began(t.Context(), 7); got != back {
 		t.Errorf("%+v", got)
 	}
+	ahead := first
+	ahead.At = now.Add(5 * time.Hour).UnixMilli()
+	note(7, ahead)
+	if got, _, _ := d.Began(t.Context(), 7); got.At != now.UnixMilli() {
+		t.Errorf("a clock that is ahead: %+v", got)
+	}
 	if _, noted, err := d.Began(t.Context(), 8); noted || err != nil {
 		t.Errorf("one from before: %t %v", noted, err)
 	}
 	note(7+maxIssues, first)
 	if _, noted, _ := d.Began(t.Context(), 7); noted {
 		t.Error("the oldest is still there")
+	}
+}
+
+// What a batch wrote can be undone, and the next one must not take it for written.
+func TestATransactionThatIsUndone(t *testing.T) {
+	d := deploysAt(t, now.Add(time.Hour))
+	stored(t, d, inProd(one, 0))
+	tx, err := d.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second one finds it there
+		if err := d.Process(t.Context(), tx, []event.Event{inProd(two, time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if rows := stored(t, d, inProd(two, time.Minute)); rows != 1 {
+		t.Errorf("wrote %d rows, want 1", rows)
 	}
 }
 
@@ -291,6 +412,13 @@ func BenchmarkProcess(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
+			if err := errors.Join(d.Process(b.Context(), tx, batch), tx.Commit()); err != nil {
+				b.Fatal(err)
+			}
+			if tx, err = store.Begin(); err != nil {
+				b.Fatal(err)
+			}
+			defer tx.Rollback()
 			for b.Loop() {
 				if err := d.Process(b.Context(), tx, batch); err != nil {
 					b.Fatal(err)

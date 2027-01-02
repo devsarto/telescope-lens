@@ -79,8 +79,9 @@ type News struct {
 }
 
 type First struct {
-	App event.App
-	At  time.Time
+	App   event.App
+	At    time.Time
+	Alone bool // it came on its own, as from a browser
 }
 
 // Tell is called inside the transaction that stores the issues. An error it returns undoes that.
@@ -111,7 +112,7 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 			one := News{Issue: saved.Issue, CameBack: saved.resolved > 0 || saved.Regressed, App: apps[0], AlsoIn: apps[1:], Before: saved.before}
 			if isNew || saved.cameBack {
 				first := g.after(saved.resolved)[0].in
-				one.First = &First{first.App, time.UnixMilli(first.Time)}
+				one.First = &First{first.App, time.UnixMilli(first.Time), first.Kind == event.Failure}
 			}
 			news = append(news, one)
 		}

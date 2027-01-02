@@ -116,12 +116,14 @@ The version before it there was commit 64c632bf…, from 2026-12-29 09:12:40 UTC
    $ git log -n 3 --date=iso --format='%h %an, %ad: %s' -L '7,11:./app/Price.php' 'ba8bdd29…'
 ```
 
-The others show what changed in these files between the two versions, all commits between them, and which packages changed.
+The first ones show whether your repository has these commits, and all of the history: in a shallow clone `git blame` names
+the wrong person. The others show what changed in these files between the two versions, all commits between them, and which lock files changed.
 From that, your assistant can say: "likely `ba8bdd2` by Bob, of 1 January: it removed the check for zero".
 
 - **Likely, not proven.** Who last changed a line did not always cause the error: a caller, the data, a setting or a package
   can have. The answer says so, and what makes it less sure: two versions that ran at once, a rollback, messages that came
   late, a wrong clock.
+- When two versions can have been the last one before, such as two that ran minutes apart, it names both.
 - Lens takes a version as deployed from its first request, job, command or cron run on. It keeps the newest 50 changes of
   each of 20 environments. A version that was away for less than an hour does not count as having come back.
 - An issue from before Lens noted this has no first version. With a release and no commit there are no commands.

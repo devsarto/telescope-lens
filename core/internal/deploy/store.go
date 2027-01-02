@@ -30,9 +30,13 @@ const (
 type Deploys struct {
 	db  *sql.DB
 	now func() time.Time
+	// known has what is stored, by the key of an environment, so that a batch with nothing new needs no query. It is never
+	// from the transaction that wrote last: that one can still be undone.
+	known map[string]history
+	wrote *sql.Tx
 }
 
-func New(db *sql.DB) *Deploys { return &Deploys{db, time.Now} }
+func New(db *sql.DB) *Deploys { return &Deploys{db: db, now: time.Now, known: map[string]history{}} }
 
 // Process notes the versions of a batch.
 func (d *Deploys) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {
@@ -50,7 +54,7 @@ func (d *Deploys) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) 
 				return one, nil
 			}
 		}
-		h, err := read[history](ctx, tx, key)
+		h, err := d.history(ctx, tx, key)
 		all = append(all, &noted{key: key, history: h, isNew: len(h) == 0})
 		return all[len(all)-1], err
 	}
@@ -66,6 +70,8 @@ func (d *Deploys) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) 
 		}
 		if one.history.add(v, min(e.Time, now)) { // a clock that is ahead must not hide what comes after
 			one.changed = true
+			d.wrote = tx
+			clear(d.known) // also the others: one of them can be deleted, to make room
 		}
 	}
 	for _, one := range all {
@@ -84,6 +90,17 @@ func (d *Deploys) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) 
 	return nil
 }
 
+func (d *Deploys) history(ctx context.Context, tx *sql.Tx, key string) (history, error) {
+	if h, ok := d.known[key]; ok {
+		return h, nil
+	}
+	h, err := read[history](ctx, tx, key)
+	if err == nil && len(h) > 0 && tx != d.wrote {
+		d.known[key] = h
+	}
+	return h, err
+}
+
 // keyOf takes Production and production for the same, as issues do.
 func keyOf(environment string) string { return keyEnvironment + strings.ToLower(environment) }
 
@@ -93,10 +110,12 @@ type Beginning struct {
 	Environment string `json:"environment"`
 	At          int64  `json:"at"` // unix milliseconds
 	Back        bool   `json:"back,omitzero"`
+	Alone       bool   `json:"alone,omitzero"` // it came on its own, as from a browser
 }
 
 // NoteIssue keeps the newest beginning of an issue.
 func (d *Deploys) NoteIssue(ctx context.Context, tx *sql.Tx, issue int64, b Beginning) error {
+	b.At = min(b.At, d.now().UnixMilli()) // a clock can be ahead
 	if _, err := tx.ExecContext(ctx, "DELETE FROM state WHERE key = ?", fmt.Sprint(keyIssue, issue-maxIssues)); err != nil {
 		return fmt.Errorf("make room for the beginning of issue %d: %w", issue, err)
 	}
