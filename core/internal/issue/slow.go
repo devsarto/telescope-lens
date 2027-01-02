@@ -2,7 +2,6 @@ package issue
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"lensd/internal/event"
@@ -14,8 +13,7 @@ const Performance event.Kind = "performance"
 const (
 	slowRequest   = 3000 // milliseconds
 	slowStatement = 1000
-	repeated      = 10 // times that one request reads with the same statement, which should have been one
-	maxSlow       = 5  // slow statements of one request
+	maxSlow       = 5 // slow statements of one request
 )
 
 // The classes of these issues. No error of an application has such a name.
@@ -25,8 +23,6 @@ const (
 	classStatement = classPrefix + "slow_query"
 	classRepeated  = classPrefix + "n_plus_one"
 )
-
-var reads = regexp.MustCompile(`(?i)^\s*select\b`)
 
 // slowness is what was slow in a request, each as if it were an error. Of other work nobody waits for the end.
 func slowness(e *event.Event) []happening {
@@ -53,7 +49,7 @@ func slowness(e *event.Event) []happening {
 		}
 	}
 	for _, q := range e.Queries {
-		if q.N >= repeated && reads.MatchString(q.SQL) {
+		if q.IsRepeated() {
 			add(classRepeated, e.Name+"\x00"+q.SQL, q, "N+1 query: ran %d times in %s: %s", q.N, e.Name, beginning(q.SQL, 200))
 		}
 	}

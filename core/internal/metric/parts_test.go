@@ -50,11 +50,11 @@ func TestCallsToOtherServices(t *testing.T) {
 func TestStatementsThatRunTooOften(t *testing.T) {
 	m, store := setUp(t)
 	e := run(event.Request, "GET /", 0, 1, event.OK)
-	e.Queries = []event.Query{{SQL: "often", N: 10, Ms: 10}, {SQL: "fine", N: 9, Ms: 9}}
+	e.Queries = []event.Query{{SQL: "select often", N: 10, Ms: 10}, {SQL: "select fine", N: 9, Ms: 9}, {SQL: "insert often", N: 99, Ms: 99}}
 	process(t, m, e, e)
-	compare(t, store, "query 0 fine: 18 0 18 1", "query 0 often: 20 2 20 1", "request 0 GET /: 2 0 2 1")
+	compare(t, store, "query 0 insert often: 198 0 198 1", "query 0 select fine: 18 0 18 1", "query 0 select often: 20 2 20 1", "request 0 GET /: 2 0 2 1")
 	var works int
-	if err := store.QueryRow("SELECT extra FROM metrics WHERE key = 'often'").Scan(&works); err != nil || works != 2 {
+	if err := store.QueryRow("SELECT extra FROM metrics WHERE key = 'select often'").Scan(&works); err != nil || works != 2 {
 		t.Errorf("in %d pieces of work, want 2 %v", works, err)
 	}
 }

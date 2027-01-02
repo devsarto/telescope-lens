@@ -3,6 +3,7 @@ package event
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	"regexp"
 )
 
 // Version is the one version of the format this program reads.
@@ -124,6 +125,14 @@ func (q Query) Place() string {
 	}
 	return fmt.Sprint(q.File, ":", q.Line)
 }
+
+// repeated is how often one piece of work has to read with the same statement until that should have been one.
+const repeated = 10
+
+var reads = regexp.MustCompile(`(?i)^\s*select\b`)
+
+// IsRepeated says whether the application asks for many things one by one, which is known as N+1. Writing many is not that.
+func (q Query) IsRepeated() bool { return q.N >= repeated && reads.MatchString(q.SQL) }
 
 type StepType string
 

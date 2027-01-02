@@ -53,6 +53,9 @@ final class Work
     /** @var array<string, true> read from the cache by Laravel itself, and not counted */
     public array $keysOfLaravel = [];
 
+    /** A pattern of statements that are not its own. Empty: all are */
+    public string $leftOut = '';
+
     private int $errorCount = 0;
 
     /** Whether something is missing. */
@@ -65,6 +68,9 @@ final class Work
     public function query(string $sql, float $ms, string $driver, ?string $connection = null, ?Closure $place = null): void
     {
         $sql = self::cut($sql);
+        if ($this->leftOut !== '' && preg_match($this->leftOut, $sql) === 1) {
+            return;
+        }
         $this->queries[$sql] ??= ['n' => 0, 'ms' => 0.0, 'driver' => $driver, 'connection' => $connection, 'place' => []];
         $n = ++$this->queries[$sql]['n'];
         $this->queries[$sql]['ms'] += $ms;

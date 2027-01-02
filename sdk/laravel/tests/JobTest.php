@@ -85,7 +85,9 @@ final class JobTest extends TestCase
         [$request, $job] = $this->messages();
         self::assertSame(['job', Task::class, 'ok', self::ID], [$job['kind'], $job['name'], $job['outcome'], $job['trace']]);
         self::assertSame(self::ID, $request['trace']);
-        self::assertContains('select * from "users" where "email" = ?', array_column($job['queries'], 'sql'));
+        // And not that Laravel takes it from its queue.
+        self::assertSame(['select * from "users" where "email" = ?'], array_column($job['queries'], 'sql'));
+        self::assertStringStartsWith('insert into "jobs"', $request['queries'][0]['sql']);
         $waited = $job['facts']['wait_ms'];
         self::assertTrue($waited >= 0 && $waited < 10_000);
         self::assertSame(['queue' => 'mails', 'connection' => 'database', 'attempt' => 1, 'max_tries' => 1, 'wait_ms' => $waited], $job['facts']);
