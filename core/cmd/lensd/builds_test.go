@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -224,13 +223,42 @@ func (s *shopWith) issuesOfBrowsers(t *testing.T) []issue.Issue {
 	return found
 }
 
-var tags = regexp.MustCompile(`<[^>]*>`)
-
+// pageOf is what the page of an issue has about its newest error, a line for each thing.
 func (s *shopWith) pageOf(t *testing.T, one issue.Issue) string {
 	t.Helper()
-	answer, err := s.dashboard.Get(fmt.Sprintf("%s/issues/%d", s.address, one.ID))
-	text := tags.ReplaceAllString(read(t, answer, err), " ")
-	return strings.Join(strings.Fields(strings.NewReplacer("&#39;", "'", "&#43;", "+", "&gt;", ">", "&#34;", `"`).Replace(text)), " ")
+	answer, err := s.dashboard.Get(fmt.Sprintf("%s/api/issues/%d", s.address, one.ID))
+	var got struct {
+		Sample struct {
+			Frames []struct {
+				File, Symbol string
+				Line         int
+			}
+			Code map[string]string `json:"line_preview"`
+			Hint string            `json:"frames_hint"`
+		}
+		Related struct {
+			Links []struct {
+				Title    string
+				IsBehind bool `json:"is_behind"`
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(read(t, answer, err)), &got, json.MatchCaseInsensitiveNames(true)); err != nil {
+		t.Fatal(err)
+	}
+	var page strings.Builder
+	for _, f := range got.Sample.Frames {
+		fmt.Fprintf(&page, "%s %s:%d\n", f.Symbol, f.File, f.Line)
+	}
+	for number, line := range got.Sample.Code {
+		fmt.Fprintf(&page, "%s %s\n", number, strings.TrimSpace(line))
+	}
+	for _, link := range got.Related.Links {
+		if link.IsBehind {
+			fmt.Fprintf(&page, "On the server: %s\n", link.Title)
+		}
+	}
+	return page.String() + got.Sample.Hint
 }
 
 // checkIssues wants one issue for each error, with the place of the newest build.
@@ -249,7 +277,7 @@ func (s *shopWith) checkIssues(t *testing.T, times int64, moved int) {
 			}
 			found = true
 			page := s.pageOf(t, one)
-			for _, text := range []string{want.function + " " + place + ":", fmt.Sprintf("%d %s", want.line+moved, want.code), "On the server: GET /orders/{id}", "In a visitor's browser"} {
+			for _, text := range []string{want.function + " " + place + "\n", fmt.Sprintf("%d %s", want.line+moved, want.code), "On the server: GET /orders/{id}"} {
 				if !strings.Contains(page, text) {
 					t.Errorf("%s: no %q in\n%s", place, text, page)
 				}

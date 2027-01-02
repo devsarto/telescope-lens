@@ -1216,6 +1216,7 @@ document.addEventListener('alpine:init', () => {
         /** "App\Services\Billing@charge" → { cls: "Billing", method: "charge", ns: "App\Services" } */
         frameSymbol(frame) {
             if (!frame.symbol) return null;
+            if (!frame.symbol.includes('@')) return { cls: '', ns: '', method: frame.symbol };
             const [cls, method] = frame.symbol.split('@');
             const parts = cls.split('\\');
             return { cls: parts.pop(), ns: parts.join('\\'), method: method || '' };

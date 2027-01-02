@@ -28,7 +28,7 @@ only_own_files() {   # past input, output and errors, which are for whoever star
 }
 user() { printf '%s\n' "$1" | artisan lens:user jane@example.com --no-interaction; }
 login() { curl --silent --output "$work/page" --max-time 20 --location --cookie-jar "$work/cookies" --cookie "$work/cookies" --data-urlencode email=jane@example.com --data-urlencode "password=$1" "http://$dashboard/login"; }
-issues() { curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard/issues"; grep -q "$1" "$work/page"; }
+issues() { curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard/api/issues"; grep -q "$1" "$work/page"; }
 asks() {   # as an assistant does. Only the answer is on the output
     meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'
     printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s,%s}}\n' "$1" "$2" "$meta" | php artisan lens:mcp > "$work/out" 2> "$work/errors" || fail "lens:mcp: $(cat "$work/errors")"
@@ -90,8 +90,8 @@ login 'another horse 2'
 issues 'it broke' || fail 'the new password'
 # Whitehorse is a time zone in lensd.
 ! grep -rq '[^e]horse' storage/logs "$lens" || fail 'the password is in a file'
-curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard$(sed -n 's/.*href="\(\/issues\/[0-9]*\)".*/\1/p' "$work/page" | head -n 1)"
-grep -qF "title=\"$(git rev-parse HEAD)\"" "$work/page" || fail 'the error does not show its commit'
+curl --silent --output "$work/page" --max-time 20 --cookie "$work/cookies" "http://$dashboard/api/issues/$(sed -n 's/.*"issues":\[{"id":\([0-9]*\),.*/\1/p' "$work/page")"
+grep -qF "$(git rev-parse HEAD)" "$work/page" || fail 'the error does not show its commit'
 echo 'ok    a user was added before the first start, logs in and sees the error of the application'
 
 asks list_issues '{"text":"it broke"}'

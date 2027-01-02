@@ -60,13 +60,15 @@ func (s *site) address(class string) string {
 
 func TestIssueOfARequest(t *testing.T) {
 	s := loggedIn(t)
-	s.put(failedRequest())
+	e := failedRequest()
+	e.App.Commit = strings.Repeat("ab", 20)
+	s.put(e)
 	one := s.ask("GET", s.address(`App\PaymentDeclined`), "", 200)
 	for _, want := range []struct {
 		value any
 		path  []any
 	}{
-		{"The card was declined", []any{"message"}}, {1, []any{"occurrences"}}, {"GET /orders/{id}", []any{"culprit"}}, {"1.4.0", []any{"last_release"}}, {"production", []any{"environment"}},
+		{"The card was declined", []any{"message"}}, {1, []any{"occurrences"}}, {"GET /orders/{id}", []any{"culprit"}}, {"1.4.0", []any{"last_release"}}, {e.App.Commit, []any{"sample", "commit"}}, {"production", []any{"environment"}},
 		{"app/Gateway.php", []any{"sample", "frames", 0, "file"}}, {88, []any{"sample", "frames", 0, "line"}}, {"Gateway@charge", []any{"sample", "frames", 0, "symbol"}},
 		{true, []any{"sample", "frames", 3, "in_app"}}, {false, []any{"sample", "frames", 1, "in_app"}}, {4, []any{"sample", "frames_total"}},
 		{"TimeoutError", []any{"sample", "chain", 0, "class"}}, {"no answer", []any{"sample", "chain", 0, "message"}},
@@ -368,6 +370,7 @@ func TestPlaceFromASourceMap(t *testing.T) {
 	s.put(e)
 	one := s.ask("GET", s.address("TypeError"), "", 200)
 	wantAt(t, one, "resources/js/checkout.ts", "sample", "frames", 1, "file")
+	wantAt(t, one, "pay", "sample", "frames", 1, "symbol")
 	wantAt(t, one, "\t\treturn order.total;", "sample", "line_preview", "9")
 	wantAt(t, one, "", "sample", "frames_hint")
 }

@@ -446,13 +446,14 @@ type sampleAnswer struct {
 	Request     map[string]any    `json:"request"`
 	User        *string           `json:"user_id"`
 	Host        *string           `json:"hostname"`
+	Commit      *string           `json:"commit"` // null when nobody knows it, or the release says it
 	Crumbs      []crumbAnswer     `json:"breadcrumbs"`
 }
 
 type frameAnswer struct {
 	File   string  `json:"file"`
 	Line   *int    `json:"line"`
-	Symbol *string `json:"symbol"` // such as App\Cart@add
+	Symbol *string `json:"symbol"` // such as App\Cart@add, or pay
 	InApp  bool    `json:"in_app"`
 }
 
@@ -508,7 +509,7 @@ func (w *Web) sampleOf(ctx context.Context, o issue.Occurrence, isHere bool) (*s
 	if err != nil {
 		return nil, err
 	}
-	s.Host = orNil(e.App.Host)
+	s.Host, s.Commit = orNil(e.App.Host), orNil(e.App.Commit)
 	s.Request = map[string]any{"status": orNil(e.Status)}
 	for _, f := range facts {
 		switch f.Name {
@@ -524,14 +525,14 @@ func (w *Web) sampleOf(ctx context.Context, o issue.Occurrence, isHere bool) (*s
 	return s, nil
 }
 
-// symbolOf turns App\Cart->add and App\Cart::add into App\Cart@add. A function without a class has none.
+// symbolOf turns App\Cart->add and App\Cart::add into App\Cart@add, and leaves a function without a class as it is.
 func symbolOf(function string) *string {
 	for _, mark := range []string{"->", "::"} {
 		if class, method, ok := strings.Cut(function, mark); ok {
 			return orNil(class + "@" + method)
 		}
 	}
-	return nil
+	return orNil(function)
 }
 
 // crumbsOf is the timeline up to the error.
