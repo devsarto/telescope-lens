@@ -361,7 +361,7 @@ func TestThePageDoesNotWait(t *testing.T) {
 	}
 	x.Ask() // somebody is impatient
 	close(goOn)
-	for x.state().Good.Name == "" || !x.state().Making.IsZero() {
+	for s := x.state(); s.Good.Name == "" || !s.Making.IsZero() || len(s.Copies) == 0; s = x.state() { // the list comes last
 		time.Sleep(time.Millisecond)
 	}
 	x.at("2027-01-05 03:01")
