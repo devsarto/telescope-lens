@@ -39,7 +39,6 @@ type timing struct {
 	Errors            int64   `json:"errors"`
 	ErrorRate         float64 `json:"error_rate"` // in a hundred
 	RPM               float64 `json:"rpm"`
-	Avg               int64   `json:"avg_ms"`
 	P50               int64   `json:"p50"`
 	P95               int64   `json:"p95"`
 	P99               int64   `json:"p99"`
@@ -52,7 +51,7 @@ func newTiming(n metric.Numbers, hours float64) timing {
 	t := timing{Count: n.Count, Errors: n.Failed, Max: whole(n.MaxMs), Queries: n.Extra, P50: whole(n.Percentile(0.5)), P95: whole(n.Percentile(0.95)), P99: whole(n.Percentile(0.99))}
 	if n.Count > 0 {
 		t.ErrorRate, t.RPM = round(float64(n.Failed)/float64(n.Count)*100, 100), round(float64(n.Count)/(hours*60), 100)
-		t.Avg, t.QueriesPerRequest = whole(n.TotalMs/float64(n.Count)), round(float64(n.Extra)/float64(n.Count), 10)
+		t.QueriesPerRequest = round(float64(n.Extra)/float64(n.Count), 10)
 	}
 	return t
 }
@@ -70,8 +69,6 @@ func (t timing) by(sort string) float64 {
 		return float64(t.Count)
 	case "error_rate":
 		return t.ErrorRate
-	case "avg_ms":
-		return float64(t.Avg)
 	case "max_ms":
 		return float64(t.Max)
 	}
@@ -206,7 +203,6 @@ type cronAnswer struct {
 	State        string      `json:"state"` // ok, failing or missed
 	StateAt      *string     `json:"state_changed_at"`
 	LastStarted  *string     `json:"last_started_at"`
-	LastFinished *string     `json:"last_finished_at"`
 	LastMs       int64       `json:"last_duration_ms"`
 	LastStatus   string      `json:"last_status"`
 	LastError    *string     `json:"last_error"`
@@ -247,12 +243,11 @@ func (w *Web) crons(r *http.Request, now time.Time) ([]cronAnswer, error) {
 			c.State, c.StateAt = "missed", isoTime(t.Missed)
 		}
 		for _, run := range t.Runs {
-			at := time.UnixMilli(run.At)
-			one := runAnswer{At: isoTime(at), Ms: whole(run.Ms), Status: "ok"}
+			one := runAnswer{At: isoTime(time.UnixMilli(run.At)), Ms: whole(run.Ms), Status: "ok"}
 			if run.Failed {
 				one.Status = "failed"
 			}
-			c.LastStarted, c.LastFinished, c.LastMs = one.At, isoTime(at.Add(time.Duration(run.Ms*float64(time.Millisecond)))), one.Ms
+			c.LastStarted, c.LastMs = one.At, one.Ms
 			c.History = append(c.History, one)
 		}
 		if len(c.History) > 0 {

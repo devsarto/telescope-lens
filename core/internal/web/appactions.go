@@ -167,16 +167,15 @@ func (w *Web) makeTicket(r *http.Request, who visitor) (any, error) {
 }
 
 type foldAnswer struct {
-	Fingerprint string  `json:"fingerprint"`
-	Title       string  `json:"title"`
-	MergedAt    *string `json:"merged_at"`
+	Fingerprint string `json:"fingerprint"`
+	Title       string `json:"title"`
 }
 
 func (w *Web) foldsOf(ctx context.Context, id int64) ([]foldAnswer, error) {
 	folds, err := w.changes.Folds(ctx, id)
 	list := make([]foldAnswer, len(folds))
 	for n, f := range folds {
-		list[n] = foldAnswer{f.Fingerprint, f.Title, isoTime(time.UnixMilli(f.At))}
+		list[n] = foldAnswer{f.Fingerprint, f.Title}
 	}
 	return list, err
 }

@@ -41,7 +41,6 @@ func (w *Web) addEntryAnswers(routes *http.ServeMux) {
 	routes.HandleFunc("GET "+apiPath+"/types", w.answer(w.answerTypes))
 	routes.HandleFunc("GET "+apiPath+"/batch-tree", w.answer(w.answerTree))
 	routes.HandleFunc("GET "+apiPath+"/sequence", w.answer(w.answerSequence))
-	routes.HandleFunc("GET "+apiPath+"/batches/{id}/explain", w.answer(w.answerFindings))
 }
 
 func hashOf(sql string) string {
@@ -58,9 +57,9 @@ type entryRow struct {
 	Type      string         `json:"type"`
 	Content   map[string]any `json:"content"`
 	At        *string        `json:"created_at"`
-	OnIndex   bool           `json:"should_display_on_index"`
 	Stats     map[string]int `json:"batch_stats,omitempty"`
 	tags      []string
+	start     float64 // milliseconds since the message began
 	ms        float64
 	isMeasure bool // somebody measured ms
 }
@@ -76,7 +75,7 @@ func typeOfStep(step string) string { return cmp.Or(typesOfSteps[step], step) }
 func rowOf(e event.Event) entryRow {
 	facts := factsOf(&e)
 	c := map[string]any{"duration": round(e.Ms, 10)}
-	row := entryRow{ID: e.ID, Batch: e.ID, Type: typesOfKinds[e.Kind], At: isoTime(time.UnixMilli(e.Time)), OnIndex: true, Content: c, ms: e.Ms, isMeasure: true}
+	row := entryRow{ID: e.ID, Batch: e.ID, Type: typesOfKinds[e.Kind], At: isoTime(time.UnixMilli(e.Time)), Content: c, ms: e.Ms, isMeasure: true}
 	set := func(name string, value any, known bool) {
 		if known {
 			c[name] = value
@@ -194,7 +193,7 @@ func entriesOf(at trace.Position, e *event.Event) []entryRow {
 	rows := []entryRow{root}
 	for i, step := range e.Timeline {
 		row := entryRow{ID: fmt.Sprint(e.ID, ":", i), Sequence: at.ID, Batch: e.ID, Type: typeOfStep(string(step.Type)), Content: map[string]any{},
-			At: isoTime(time.UnixMilli(e.Time + int64(step.At))), ms: step.Ms, isMeasure: step.Ms > 0}
+			At: isoTime(time.UnixMilli(e.Time + int64(step.At))), start: step.At, ms: step.Ms, isMeasure: step.Ms > 0}
 		if user := signedIn(e.User); user != "" {
 			row.tags = append(row.tags, "Auth:"+user)
 		}
@@ -548,7 +547,7 @@ func (w *Web) answerEntry(r *http.Request, _ visitor) (any, error) {
 	}
 	for _, row := range entriesOf(trace.Position{}, &e) {
 		if row.ID == r.PathValue("id") {
-			return map[string]any{"entry": row, "related": map[string]any{"same_batch": []any{}}}, nil
+			return map[string]any{"entry": row}, nil
 		}
 	}
 	return nil, errNoPage
@@ -653,15 +652,12 @@ type placeAnswer struct {
 // stepRow is an entry as the timeline and the tree show it.
 type stepRow struct {
 	entryRow
-	Delta      float64          `json:"delta_ms"`
+	Start      float64          `json:"start_ms"` // since the message began
 	Own        *float64         `json:"duration_own_ms"`
 	Origin     *placeAnswer     `json:"origin"`
 	IsSlow     bool             `json:"is_slow"`
 	MemoryKB   *int             `json:"memory_kb"`
 	Trace      *string          `json:"traceparent"`
-	IsTrigger  bool             `json:"is_root_trigger"`
-	Span       *string          `json:"span_uuid"`
-	Depth      int              `json:"depth"`
 	WaitMs     *float64         `json:"queue_wait_ms,omitempty"`
 	Duplicates int              `json:"duplicate_count,omitzero"`
 	IsNPlusOne bool             `json:"is_n_plus_one"`
@@ -671,20 +667,18 @@ type stepRow struct {
 }
 
 type batchSummary struct {
-	Queries    int            `json:"total_queries"`
-	Ms         float64        `json:"total_db_ms"`
-	Slow       int            `json:"slow_count"`
-	Duplicates int            `json:"duplicate_groups"`
-	NPlusOne   int            `json:"n_plus_one"`
-	PeakMemory *int           `json:"peak_memory_kb"`
-	Types      map[string]int `json:"type_counts"`
+	Queries    int     `json:"total_queries"`
+	Ms         float64 `json:"total_db_ms"`
+	Slow       int     `json:"slow_count"`
+	Duplicates int     `json:"duplicate_groups"`
+	NPlusOne   int     `json:"n_plus_one"`
+	PeakMemory *int    `json:"peak_memory_kb"`
 }
 
 // batch is a message with all that happened, and what started it.
 type batch struct {
 	message event.Event
 	trigger *event.Event // of a job: what put it on its queue
-	parents []event.Event
 	rows    []stepRow
 	total   int
 	summary batchSummary
@@ -703,23 +697,16 @@ func (w *Web) batch(r *http.Request, id string) (b batch, err error) {
 			return b, err
 		}
 		for _, one := range earlier {
-			if one.ID == b.message.ID {
-				continue
-			}
-			if one.Kind != event.Job {
-				started := one
-				b.trigger = &started
+			if one.ID != b.message.ID && one.Kind != event.Job {
+				b.trigger = &one
 				break
 			}
-			b.parents = append(b.parents, one)
 		}
 	}
 	rows := entriesOf(trace.Position{}, &b.message)
+	// What took long is noted when it ends. Shown is when it began.
+	slices.SortStableFunc(rows[1:], func(a, b entryRow) int { return cmp.Compare(a.start, b.start) })
 	runs := map[string]int{}
-	b.summary.Types = map[string]int{}
-	for _, row := range rows {
-		b.summary.Types[row.Type]++
-	}
 	for _, q := range b.message.Queries { // not from the steps: of many only the last are kept
 		runs[hashOf(q.SQL)] += int(q.N)
 		b.summary.Queries += int(q.N)
@@ -753,10 +740,7 @@ func (w *Web) batch(r *http.Request, id string) (b batch, err error) {
 }
 
 func newStepRow(row entryRow, e *event.Event, runs map[string]int) stepRow {
-	s := stepRow{entryRow: row, Stack: []map[string]any{}}
-	if at, err := time.Parse(time.RFC3339, *cmp.Or(row.At, new(string))); err == nil {
-		s.Delta = max(0, float64(at.UnixMilli()-e.Time))
-	}
+	s := stepRow{entryRow: row, Start: round(row.start, 100), Stack: []map[string]any{}}
 	if row.isMeasure {
 		s.Own = new(float64)
 		*s.Own = round(row.ms, 100)
@@ -794,9 +778,7 @@ func (b batch) primary() stepRow {
 	if b.trigger == nil {
 		return b.rows[0]
 	}
-	row := newStepRow(rowOf(*b.trigger), b.trigger, nil)
-	row.IsTrigger = true
-	return row
+	return newStepRow(rowOf(*b.trigger), b.trigger, nil)
 }
 
 func (w *Web) answerTree(r *http.Request, _ visitor) (any, error) {
@@ -830,12 +812,8 @@ func (w *Web) answerSequence(r *http.Request, _ visitor) (any, error) {
 	if b.trigger != nil {
 		rows = append([]stepRow{first}, rows...)
 	}
-	parents := []map[string]string{}
-	for _, one := range b.parents {
-		parents = append(parents, map[string]string{"uuid": one.ID, "name": one.Name})
-	}
 	answer := map[string]any{"batch_id": b.message.ID, "dispatch_batch_id": b.startedBy(), "total": b.total, "truncated": b.total > len(b.rows), "limit": maxOfBatch,
-		"primary_uuid": first.ID, "route": nil, "duration_ms": round(b.message.Ms, 10), "duration_measured": true, "job": nil, "parent_jobs": parents, "entries": rows, "summary": b.summary}
+		"primary_uuid": first.ID, "route": nil, "duration_ms": round(b.message.Ms, 10), "duration_measured": true, "job": nil, "entries": rows, "summary": b.summary, "findings": b.findings()}
 	of := &b.message
 	if b.trigger != nil {
 		of = b.trigger
@@ -890,7 +868,7 @@ func (w *Web) jobOf(ctx context.Context, e event.Event) (any, error) {
 		attempts = append(attempts, this)
 	}
 	slices.SortStableFunc(attempts, func(a, b attemptAnswer) int { return cmp.Compare(a.Attempt, b.Attempt) })
-	return map[string]any{"run_attempt": this.Attempt, "run_duration_ms": this.Ms, "run_wait_ms": this.WaitMs, "uuid": e.ID, "name": e.Name, "status": this.Outcome,
+	return map[string]any{"run_attempt": this.Attempt, "uuid": e.ID, "name": e.Name, "status": this.Outcome,
 		"connection": orNil(a.Connection), "queue": orNil(a.Queue), "attempt": this.Attempt, "duration_ms": this.Ms, "queue_wait_ms": this.WaitMs, "attempts": attempts}, nil
 }
 
@@ -910,31 +888,20 @@ func plural(n int, one, more string) string {
 func (b batch) findings() (list []findingAnswer) {
 	s, ms := b.summary, b.message.Ms
 	if s.NPlusOne > 0 {
-		list = append(list, findingAnswer{"high", "n_plus_one", fmt.Sprintf("%d N+1 query group(s) detected — consider eager loading.", s.NPlusOne)})
+		list = append(list, findingAnswer{"high", "n_plus_one", fmt.Sprintf("%d quer%s ran again and again (N+1). Loading the relation at once saves them.", s.NPlusOne, plural(s.NPlusOne, "y", "ies"))})
 	} else if s.Duplicates > 0 {
-		list = append(list, findingAnswer{"medium", "duplicate_queries", fmt.Sprintf("%d duplicate query group(s) detected.", s.Duplicates)})
+		list = append(list, findingAnswer{"medium", "duplicate_queries", fmt.Sprintf("%d quer%s ran more than once.", s.Duplicates, plural(s.Duplicates, "y", "ies"))})
 	}
 	if s.Slow > 0 {
-		list = append(list, findingAnswer{"high", "slow_queries", fmt.Sprintf("%d slow quer%s detected.", s.Slow, plural(s.Slow, "y", "ies"))})
+		list = append(list, findingAnswer{"high", "slow_queries", fmt.Sprintf("%d slow quer%s, of %d ms or more.", s.Slow, plural(s.Slow, "y", "ies"), slowQuery)})
 	} else if s.Ms > 500 {
-		list = append(list, findingAnswer{"medium", "high_db_time", fmt.Sprintf("Total DB time is %vms across %d quer%s.", round(s.Ms, 10), s.Queries, plural(s.Queries, "y", "ies"))})
+		list = append(list, findingAnswer{"medium", "high_db_time", fmt.Sprintf("%v ms in the database, in %d quer%s.", round(s.Ms, 10), s.Queries, plural(s.Queries, "y", "ies"))})
 	}
 	if ms > 2000 {
-		list = append(list, findingAnswer{"medium", "slow_request", fmt.Sprintf("Total batch duration is %vms — exceeds 2s threshold.", round(ms, 10))})
+		list = append(list, findingAnswer{"medium", "slow_request", fmt.Sprintf("It took %v s, more than 2 s.", round(ms/1000, 10))})
 	}
 	if len(list) == 0 {
 		list = append(list, findingAnswer{"info", "ok", "No performance issues detected."})
 	}
 	return list
-}
-
-func (w *Web) answerFindings(r *http.Request, _ visitor) (any, error) {
-	b, err := w.batch(r, r.PathValue("id"))
-	if err != nil {
-		return nil, err
-	}
-	s := b.summary
-	return map[string]any{"batch_id": b.message.ID, "primary_type": b.primary().Type, "duration_ms": round(b.message.Ms, 10), "peak_memory_kb": s.PeakMemory, "entries_count": b.total,
-		"performance": map[string]any{"total_queries": s.Queries, "total_db_ms": s.Ms, "slow_queries": s.Slow, "n_plus_one_groups": s.NPlusOne, "duplicate_groups": s.Duplicates},
-		"issues":      b.findings()}, nil
 }

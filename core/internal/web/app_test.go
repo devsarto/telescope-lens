@@ -86,7 +86,7 @@ func (s *site) aDay() {
 func TestAnswersNeedALogin(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, path := range []string{"/issues", "/issues/1", "/overview", "/entries", "/batches/1/explain", "/alerts", "/nothing"} {
+	for _, path := range []string{"/issues", "/issues/1", "/overview", "/entries", "/sequence?batch_id=1", "/alerts", "/nothing"} {
 		s.ask("GET", path, "", 401)
 	}
 	s.ask("POST", "/issues/1/status", `{"status":"resolved"}`, 401)
@@ -126,7 +126,7 @@ func TestAnswersAboutIssues(t *testing.T) {
 	s := loggedIn(t)
 	s.aDay()
 	slow := s.ask("GET", "/issues?status=unresolved&type=performance", "", 200)
-	for name, want := range map[string]any{"short_class": "perf.n_plus_one", "level": "warning", "file": "app/Cart.php", "line": 31, "handled": true} {
+	for name, want := range map[string]any{"short_class": "N+1 query", "level": "warning", "file": "app/Cart.php", "line": 31, "handled": true} {
 		wantAt(t, slow, want, "issues", 0, name)
 	}
 	list := s.ask("GET", "/issues?status=unresolved&type=request", "", 200)
@@ -170,7 +170,7 @@ func TestReports(t *testing.T) {
 	s.aDay()
 
 	jobs := s.ask("GET", "/jobs", "", 200)
-	for name, want := range map[string]any{"name": `App\SendMail`, "queue": "mails", "attempts": 2, "released": 1, "failed": 1, "timed_out": 0, "waits": 1, "max_wait_ms": 250} {
+	for name, want := range map[string]any{"name": `App\SendMail`, "queue": "mails", "attempts": 2, "released": 1, "failed": 1, "timed_out": 0, "waits": 1} {
 		wantAt(t, jobs, want, "jobs", 0, name)
 	}
 	runs := s.ask("GET", `/jobs/runs?name=App%5CSendMail&queue=mails&connection=redis`, "", 200)
@@ -310,7 +310,7 @@ func TestMemoryThatIsNoNumberBreaksNoPage(t *testing.T) {
 	s.put(event.Event{ID: id, Kind: event.Request, Trace: strings.Repeat("c", 32), Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "GET /", Path: "/", Status: 200, Outcome: event.OK, Ms: 5,
 		Facts: jsontext.Value(`{"memory_mb":"much"}`)})
 	wantAt(t, s.ask("GET", "/performance/requests?method=GET&route=/", "", 200), nil, "requests", 0, "memory_mb")
-	wantAt(t, s.ask("GET", "/batches/"+id+"/explain", "", 200), nil, "peak_memory_kb")
+	wantAt(t, s.ask("GET", "/sequence?batch_id="+id, "", 200), nil, "summary", "peak_memory_kb")
 }
 
 // The texts are those of the SDK for Laravel, see its tests.
@@ -365,8 +365,10 @@ func TestEntries(t *testing.T) {
 		wantAt(t, s.ask("GET", path+request, "", 200), false, "truncated")
 		s.ask("GET", path+strings.Repeat("f", 32), "", 404)
 	}
-	wantAt(t, s.ask("GET", "/batches/"+request+"/explain", "", 200), 12, "performance", "total_queries")
-	wantAt(t, s.ask("GET", "/batches/"+request+"/explain", "", 200), 22.5*1024, "peak_memory_kb")
+	run := s.ask("GET", "/sequence?batch_id="+request, "", 200)
+	wantAt(t, run, 12, "summary", "total_queries")
+	wantAt(t, run, 22.5*1024, "summary", "peak_memory_kb")
+	wantAt(t, run, "n_plus_one", "findings", 0, "type")
 
 	// One after another, each once.
 	seen, cursor := map[string]bool{}, ""
@@ -387,6 +389,23 @@ func TestEntries(t *testing.T) {
 	}
 	if all := at(t, s.ask("GET", "/entries?limit=100", "", 200), "total"); fmt.Sprint(len(seen)) != fmt.Sprint(all) || len(seen) < 3 {
 		t.Errorf("%d one after another, %v at once", len(seen), all)
+	}
+}
+
+// What takes long is noted when it ends, after what ran during it.
+func TestTheTimelineIsInTheOrderInWhichThingsBegan(t *testing.T) {
+	s := loggedIn(t)
+	id := strings.Repeat("c", 32)
+	s.work(id, event.Request, "GET /", time.Minute, func(e *event.Event) {
+		e.Timeline = []event.Step{{Type: "log", At: 20.126, Text: "info: during it"}, {Type: "http", At: 5.5, Ms: 40, Text: "GET https://api.example.com 200"}}
+	})
+	run := s.ask("GET", "/sequence?batch_id="+id, "", 200)
+	for n, want := range []struct {
+		kind  string
+		start float64
+	}{{"request", 0}, {"client_request", 5.5}, {"log", 20.13}} {
+		wantAt(t, run, want.kind, "entries", n, "type")
+		wantAt(t, run, want.start, "entries", n, "start_ms")
 	}
 }
 

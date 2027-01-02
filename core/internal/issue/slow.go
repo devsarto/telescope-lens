@@ -68,6 +68,12 @@ const Logged event.Kind = "log"
 
 const classLogged = "log."
 
+// titles are what people read.
+var titles = map[string]string{classRequest: "Slow request", classStatement: "Slow query", classRepeated: "N+1 query"}
+
+// NameOf returns the name of such a class for people, or nothing.
+func NameOf(class string) string { return titles[class] }
+
 // IsOwnClass says whether a class is none of an application but one that Lens gives: of something slow, or of a line in the log.
 func IsOwnClass(class string) bool {
 	return strings.HasPrefix(class, classPrefix) || strings.HasPrefix(class, classLogged)

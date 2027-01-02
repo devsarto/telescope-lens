@@ -83,8 +83,6 @@ type issueAnswer struct {
 	Regressions  int64         `json:"regressions"`
 	IsNew        bool          `json:"is_new"`
 	IsRegression bool          `json:"is_regression"`
-	LastBatch    *string       `json:"last_batch_id"`
-	LastEntry    *string       `json:"last_entry_uuid"`
 	Trend        []int64       `json:"trend,omitempty"`
 }
 
@@ -379,7 +377,6 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 	}
 	if len(kept) > 0 {
 		d.Repository = w.repositoryOf(kept[0].App)
-		d.LastBatch, d.LastEntry = orNil(kept[0].MessageID), orNil(kept[0].MessageID)
 		if d.Sample, err = w.sampleOf(ctx, kept[0], here[kept[0].MessageID]); err != nil {
 			return d, err
 		}
