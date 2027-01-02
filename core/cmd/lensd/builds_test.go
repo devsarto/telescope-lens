@@ -238,7 +238,7 @@ func (s *shopWith) pageOf(t *testing.T, one issue.Issue) string {
 		}
 		Related struct {
 			Links []struct {
-				Title    string
+				While    string
 				IsBehind bool `json:"is_behind"`
 			}
 		}
@@ -255,7 +255,7 @@ func (s *shopWith) pageOf(t *testing.T, one issue.Issue) string {
 	}
 	for _, link := range got.Related.Links {
 		if link.IsBehind {
-			fmt.Fprintf(&page, "On the server: %s\n", link.Title)
+			fmt.Fprintf(&page, "On the server: %s\n", link.While)
 		}
 	}
 	return page.String() + got.Sample.Hint
