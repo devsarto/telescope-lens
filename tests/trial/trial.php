@@ -28,10 +28,11 @@ $account = static function () use (&$last): array {
     $last = array_values($now);
     $new['is_exact'] = $new['asked_pages'] === $new['pages'] + $new['dropped_pages']
         && $new['asked_errors'] === $new['errors'] + $new['dropped_errors']
-        && $new['errors'] === $new['in_issues'] && $new['twice'] === 0;
+        && $new['errors'] === $new['in_issues'] && $new['twice'] === 0
+        && $new['pages'] === $new['repeating'];   // the normal page runs one statement often enough for an issue
     $new['text'] = sprintf('errors: %d made = %d stored + %d dropped; pages: %d = %d + %d', $new['asked_errors'], $new['errors'],
         $new['dropped_errors'], $new['asked_pages'], $new['pages'], $new['dropped_pages'])
-        . ($new['is_exact'] ? '' : sprintf(' NOT EQUAL (in issues %d, twice %d)', $new['in_issues'], $new['twice']));
+        . ($new['is_exact'] ? '' : sprintf(' NOT EQUAL (in issues %d, twice %d, repeating %d)', $new['in_issues'], $new['twice'], $new['repeating']));
 
     return $new;
 };
