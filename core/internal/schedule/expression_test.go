@@ -69,3 +69,28 @@ func TestMissed(t *testing.T) {
 		t.Errorf("only others ran: %s", got)
 	}
 }
+
+// Nobody hears of a run before it ends.
+func TestALongRunIsNotMissed(t *testing.T) {
+	s, process := setUp(t)
+	backup := run("backup", -9*time.Hour, event.OK) // 03:00
+	backup.Ms = float64(time.Hour / time.Millisecond)
+	process(backup)
+	for after, isMissed := range map[time.Duration]bool{16 * time.Hour: false, 17 * time.Hour: false, 17*time.Hour + 6*time.Minute: true} {
+		if one := tasks(t, s, noon.Add(after))[0]; one.Missed.IsZero() == isMissed {
+			t.Errorf("after %s: missed %s", after, one.Missed)
+		}
+	}
+}
+
+func TestADamagedRow(t *testing.T) {
+	s, process := setUp(t)
+	if _, err := s.db.Exec("INSERT INTO state VALUES (?, 'not JSON'), (?, '{\"heard\": \"x\"}')", keyTask+"broken", keyTask+"odd"); err != nil {
+		t.Fatal(err)
+	}
+	process(run("fine", 0, event.OK), run("broken", 0, event.Failed))
+	list := tasks(t, s, noon)
+	if len(list) != 2 || list[0].Name != "broken" || list[0].FailedRuns != 1 || list[1].Name != "fine" {
+		t.Errorf("%+v", list)
+	}
+}

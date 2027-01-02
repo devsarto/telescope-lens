@@ -61,7 +61,13 @@ done
 key=0123456789abcdef0123456789abcdef
 "$work/lensd" -port 0 -http-address 127.0.0.1:0 -http-keys "$key" -http-origins "http://127.0.0.1:$port" -inbox storage/lens/inbox -db "$work/lens.sqlite" 2> "$work/lensd.log" &
 lensd=$!
-php "$here/issues.php" "$work/lens.sqlite" || { cat "$work/lensd.log"; exit 1; }
+php "$here/issues.php" "$work/lens.sqlite" || {
+    cat "$work/lensd.log"
+    echo "Lines in the inbox: $(wc -l < "$inbox" 2> /dev/null || echo none)"
+    tail -n 40 "$work/server.log"
+    kill -0 "$server" 2> /dev/null || { code=0; wait "$server" || code=$?; server=; echo "The server of PHP ended with code $code"; }
+    exit 1
+}
 
 # A page of Sentry's browser SDK: its request to the application, with the headers it adds, and then its own error.
 trace=7c1d5a0e93b84f6ab2d4e6f8091a3b5c

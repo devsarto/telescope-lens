@@ -97,7 +97,10 @@ func read(ctx context.Context, tx *sql.Tx, name string) (t Task, known bool, err
 	if err != nil {
 		return t, false, err
 	}
-	return t, true, json.Unmarshal(row, &t)
+	if json.Unmarshal(row, &t) != nil {
+		return Task{Name: name}, true, nil // it begins again: a damaged row must not keep the whole batch out
+	}
+	return t, true, nil
 }
 
 // add takes one more run. One that arrives late, after a newer one, is only in the list.
@@ -151,10 +154,15 @@ func timesOf(e *event.Event) (expression, zone string) {
 	return expression, zone
 }
 
-// missed is when the task had to start and did not. Nobody tells Lens which tasks there are, so one that was taken out of
+// missed is when the task had to start and did not. A run is heard of when it ends, so one that takes long gets twice the
+// time of the longest that is kept. Nobody tells Lens which tasks there are, so one that was taken out of
 // the schedule looks the same at first.
 func (t Task) missed(now time.Time) time.Time {
-	due, ok := lastDue(t.Expression, t.Zone, now.Add(-grace))
+	var longest float64
+	for _, run := range t.Runs {
+		longest = max(longest, run.Ms)
+	}
+	due, ok := lastDue(t.Expression, t.Zone, now.Add(-grace-time.Duration(2*longest)*time.Millisecond))
 	if !ok || due.UnixMilli() <= t.Heard {
 		return time.Time{}
 	}
@@ -175,7 +183,10 @@ func (s *Schedule) Tasks(ctx context.Context, now time.Time) ([]Task, error) {
 		if err := rows.Scan(&row); err != nil {
 			return t, err
 		}
-		return t, json.Unmarshal(row, &t)
+		if json.Unmarshal(row, &t) != nil {
+			return Task{}, nil // it was never heard of, so it is left out below
+		}
+		return t, nil
 	}, selectTasks)
 	if err != nil {
 		return nil, fmt.Errorf("read the scheduled tasks: %w", err)
