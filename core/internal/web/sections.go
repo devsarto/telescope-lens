@@ -52,4 +52,4 @@ var screens = []option{
 	{Title: "HTTP", Address: "/?view=http"}, {Title: "Queries", Address: "/?view=queries"}, {Title: "Alerts", Address: "/?view=alerts"},
 }
 
-var settingsPages = []option{{Title: "Connections", Address: connectionsPath}, {Title: "Backup", Address: backupPath}, {Title: "AI", Address: aiPath}}
+var settingsPages = []option{{Title: "Connections", Address: connectionsPath}, {Title: "Backup", Address: backupPath}}

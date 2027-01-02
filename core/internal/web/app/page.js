@@ -125,9 +125,6 @@ document.addEventListener('alpine:init', () => {
         pendingJumpUuid:     null,
         pendingTimeline:     null,   // { uuid or entry, token }: open its timeline when that search lands (Performance → request, Jobs → run)
         perfPanelOpen:       false,
-        aiExplain:           null,
-        aiExplainLoading:    false,
-        aiExplainAvailable:  true,
         expandedStacks:      [],
         entryStackExpanded:  false,
         showRawEntry:        false,
@@ -577,10 +574,7 @@ document.addEventListener('alpine:init', () => {
         issueChart:           '24h',
         issueBusy:            false,
         issueStackOpen:       false,
-        issueAnalysisLoading: false,
-        issueAnalysisNote:    '',
         issueTest:            { id: null, source: '', error: '', loading: false },
-        issueQuestion:        {}, // what the AI button sends, while it is shown
         pendingIssueId:       null,
         _issuesRequest:       0,
         _issueRequest:        0,
@@ -814,7 +808,6 @@ document.addEventListener('alpine:init', () => {
             this.issueMergeIds     = '';
             this.issueNotice       = '';
             this.issueStackOpen    = false;
-            this.issueAnalysisNote = '';
             this.issueChart        = '24h';
 
             const request = ++this._issueRequest;   // the last issue clicked wins
@@ -854,7 +847,7 @@ document.addEventListener('alpine:init', () => {
                 .then(r => r.json().then(d => ({ ok: r.ok, d })))
                 .then(({ ok, d }) => {
                     this.issueBusy = false;
-                    if (!ok) { this.issueAnalysisNote = d.error || d.message || 'Could not update the issue.'; return; }
+                    if (!ok) { this.issueNotice = d.error || d.message || 'Could not update the issue.'; return; }
 
                     this.selectedIssue = { ...this.selectedIssue, ...d };
                     this._refreshActivity(id);
@@ -1033,58 +1026,6 @@ document.addEventListener('alpine:init', () => {
             if (!crumb.t || !last) return '';
             const ms = last - crumb.t;
             return ms < 1000 ? `-${ms}ms` : `-${(ms / 1000).toFixed(1)}s`;
-        },
-
-        /** Asks the assistant, and then looks every two seconds whether it has answered. */
-        async _untilAnswered(path, body = {}) {
-            let r = await this._post(path, body);
-            let d = await r.json();
-            while (r.ok && d.waiting) {
-                await new Promise(done => setTimeout(done, 2000));
-                r = await fetch(`${LENS_PREFIX}${path}`, { headers: { Accept: 'application/json' } });
-                d = await r.json();
-            }
-            return { ok: r.ok, d };
-        },
-
-        analyseIssue() {
-            if (!this.selectedIssue || this.issueAnalysisLoading) return;
-            const id = this.selectedIssue.id;
-            this.issueAnalysisLoading = true;
-            this.issueAnalysisNote    = '';
-
-            // With the sign nothing is sent when it is not what this page has shown.
-            const shown = this.issueQuestion.id === id;
-            this._untilAnswered(`/issues/${id}/analyse`, shown ? { sign: this.issueQuestion.sign } : {})
-                .then(({ ok, d }) => {
-                    this.issueAnalysisLoading = false;
-                    if (this.selectedIssue?.id !== id) return;
-                    if (this.issueQuestion.id === id) this.loadQuestion();
-                    if (!ok || !d.available) {
-                        this.issueAnalysisNote = d.reason || d.error || d.message || 'AI analysis is not available.';
-                        return;
-                    }
-                    this.selectedIssue = { ...this.selectedIssue, ai_analysis: d.analysis, ai_analysed_at: d.analysed_at, has_analysis: true };
-                })
-                .catch(() => { this.issueAnalysisLoading = false; this.issueAnalysisNote = 'AI analysis request failed.'; });
-        },
-
-        /** What a press of the button sends, word for word. */
-        loadQuestion() {
-            const id = this.selectedIssue.id;
-            this.issueQuestion = { id, loading: true };
-            const show = (q) => { if (this.issueQuestion.id === id) this.issueQuestion = { id, ...q }; };
-            fetch(`${LENS_PREFIX}/issues/${id}/analyse/question`, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-                .then(r => r.ok ? r.json() : Promise.reject())
-                .then(show, () => show({ error: true }));
-        },
-
-        questionNote() {
-            const q = this.issueQuestion;
-            if (q.loading) return 'Loading…';
-            if (q.error)   return 'What is sent could not be loaded.';
-            if (!q.text)   return 'Nothing is sent now: the answer is about the newest error already, or no AI provider is set up.';
-            return `This goes to ${q.to}, for the model ${q.model}, when you press the button. Nothing is sent before.`;
         },
 
         /** Fetch the failing test for the open issue; shown only while that issue stays open. */
@@ -2034,8 +1975,6 @@ document.addEventListener('alpine:init', () => {
             this.openTreeSections     = [];
             this.expandedTreeRows     = [];
             this.expandedTimelineRows = [];
-            this.aiExplain            = null;
-            this.aiExplainLoading     = false;
             this.perfPanelOpen        = false;
             this.expandedStacks       = [];
             this.entryStackExpanded   = false;
@@ -2331,57 +2270,6 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        loadAiExplain() {
-            if (this.aiExplainLoading) return;
-            const batchId = this.timeline?.batch_id;
-            if (!batchId) return;
-            this.aiExplainLoading = true;
-            this.aiExplain = null;
-            this._untilAnswered(`/batches/${encodeURIComponent(batchId)}/ai-explain`)
-            .then(({ ok, d }) => {
-                if (this.timeline?.batch_id !== batchId) return;
-                this.aiExplain = ok ? d : { available: false, reason: d.error || 'The assistant did not answer.' };
-            })
-            .catch(err => { this.aiExplain = { available: false, reason: `Network error: ${err && err.message || err}` }; })
-            .finally(() => { this.aiExplainLoading = false; });
-        },
-
-        // Tiny safe markdown renderer for AI Explain output.
-        // Supports: **bold**, `code`, headings (# / ##), simple paragraphs, "- " lists.
-        renderMarkdown(src) {
-            if (!src) return '';
-            const esc = (s) => String(s)
-                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const lines = String(src).split(/\r?\n/);
-            const out = []; let inList = false;
-            const flushList = () => { if (inList) { out.push('</ul>'); inList = false; } };
-            for (let raw of lines) {
-                const line = raw.replace(/\s+$/, '');
-                if (!line.trim()) { flushList(); continue; }
-                let m;
-                if ((m = line.match(/^#{1,3}\s+(.*)$/))) {
-                    flushList();
-                    const lvl = (line.match(/^#+/) || ['#'])[0].length;
-                    out.push(`<h${lvl + 3} style="margin:.4rem 0 .2rem;font-size:.95rem">${esc(m[1])}</h${lvl + 3}>`);
-                    continue;
-                }
-                if (line.match(/^\s*[-*]\s+/)) {
-                    if (!inList) { out.push('<ul style="margin:.2rem 0 .4rem 1.1rem;padding:0">'); inList = true; }
-                    out.push(`<li>${this.inlineMd(line.replace(/^\s*[-*]\s+/, ''))}</li>`);
-                    continue;
-                }
-                flushList();
-                out.push(`<p style="margin:.3rem 0">${this.inlineMd(line)}</p>`);
-            }
-            flushList();
-            return out.join('');
-        },
-        inlineMd(s) {
-            const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            return esc(s)
-                .replace(/`([^`]+)`/g, '<code class="ts-md-code">$1</code>')
-                .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        },
         // ─── Helpers ───────────────────────────────────────
         // A mail entry's addresses: plain ones, { address: name } or a list of { address, name }. withNames gives "Name <address>".
         mailAddresses(field, withNames = false) {

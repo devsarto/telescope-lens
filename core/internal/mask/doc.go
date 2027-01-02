@@ -3,6 +3,6 @@
 // on the application's server; protocol/masking.json holds examples for both, and says where they differ and why. They are
 // a safety net, not a guarantee.
 //
-// It is its own package because two features need it: what a browser sends was masked by nobody, and what goes to a
-// provider of AI is masked once more. It must not know what a text is for.
+// It is its own package because two features need it: what a browser sends was masked by nobody, and the test that Lens
+// writes for an issue is masked once more. It must not know what a text is for.
 package mask

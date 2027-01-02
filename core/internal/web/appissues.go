@@ -85,7 +85,6 @@ type issueAnswer struct {
 	IsRegression bool          `json:"is_regression"`
 	LastBatch    *string       `json:"last_batch_id"`
 	LastEntry    *string       `json:"last_entry_uuid"`
-	HasAnalysis  bool          `json:"has_analysis"`
 	Trend        []int64       `json:"trend,omitempty"`
 }
 
@@ -275,8 +274,6 @@ type issueDetail struct {
 	Repository  any                    `json:"repository"`
 	ExternalURL *string                `json:"external_url"`
 	Sample      *sampleAnswer          `json:"sample"`
-	Analysis    *string                `json:"ai_analysis"`
-	AnalysedAt  *string                `json:"ai_analysed_at"`
 	Hourly      []int64                `json:"hourly"`
 	HourlyFrom  *string                `json:"hourly_from"`
 	Daily       []dayAnswer            `json:"daily"`
@@ -347,11 +344,6 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 	if d.Merged, err = w.foldsOf(ctx, id); err != nil {
 		return d, err
 	}
-	x, err := w.settings.Explainer.Of(ctx, w.reader, id, one.LastSeen)
-	if err != nil {
-		return d, err
-	}
-	d.Analysis, d.AnalysedAt, d.HasAnalysis = orNil(x.Text), isoTime(x.Asked), x.Text != ""
 	if d.Hourly, d.Daily, err = w.timesOf(ctx, id, now); err != nil {
 		return d, err
 	}
