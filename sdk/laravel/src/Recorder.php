@@ -48,7 +48,7 @@ final class Recorder
      * @param array{release?: ?string, commit?: ?string} $version of the application, as it was when this process started
      * @param array<string> $logLevels of the lines in the log that are errors
      */
-    public function __construct(private readonly Inbox $inbox, private readonly Errors $errors, private readonly array $version = [], private readonly array $logLevels = [])
+    public function __construct(private readonly Inbox $inbox, private readonly Errors $errors, private readonly array $version = [], private readonly array $logLevels = [], public readonly More $more = new More)
     {
         $this->process = getmypid();
     }
@@ -184,7 +184,7 @@ final class Recorder
     public function query(QueryExecuted $event): void
     {
         $this->innermost()?->query($event->sql, (float) $event->time, $event->connection->getDriverName(), $event->connectionName,
-            fn (): array => $this->errors->caller(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, self::FRAMES)));
+            fn (): array => $this->errors->caller(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, self::FRAMES)), $this->more->ofQuery($event->sql, $event->bindings));
     }
 
     public function log(MessageLogged $event): void
@@ -231,6 +231,7 @@ final class Recorder
             'http',
             $event->request->method() . ' ' . substr($url, 0, strcspn($url, '?#')) . ' ' . ($response?->status() ?? 'failed'),
             (float) $response?->transferStats?->getTransferTime() * 1000,
+            $this->more->ofCall($event->request, $response),
         );
     }
 

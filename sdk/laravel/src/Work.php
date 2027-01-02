@@ -65,7 +65,7 @@ final class Work
     public function __construct(public array $about, public readonly float $startedAt) {}
 
     /** @param ?Closure $place gives the file and the line it was called from, see Errors::caller. Asked once for a statement */
-    public function query(string $sql, float $ms, string $driver, ?string $connection = null, ?Closure $place = null): void
+    public function query(string $sql, float $ms, string $driver, ?string $connection = null, ?Closure $place = null, array $more = []): void
     {
         $sql = self::cut($sql);
         if ($this->leftOut !== '' && preg_match($this->leftOut, $sql) === 1) {
@@ -78,7 +78,7 @@ final class Work
             $this->queries[$sql]['place'] = $place();
         }
         $this->trim($this->queries, Message::MAX_QUERIES);
-        $this->step('query', $sql, $ms);
+        $this->step('query', $sql, $ms, $more);
     }
 
     /** @param non-empty-list<array> $errors a reported one, and the ones that led to it */
@@ -132,16 +132,17 @@ final class Work
         return $n === 1 ? '1 receiver' : "{$n} receivers";
     }
 
-    public function step(string $type, string|int $of, float $ms = 0): void
+    /** @param array $more what is sent of it besides, see the class More */
+    public function step(string $type, string|int $of, float $ms = 0, array $more = []): void
     {
-        $this->steps[] = ['type' => $type, 'at' => microtime(true) * 1000 - $ms, 'ms' => $ms, 'of' => is_string($of) ? self::cut($of) : $of];
+        $this->steps[] = ['type' => $type, 'at' => microtime(true) * 1000 - $ms, 'ms' => $ms, 'of' => is_string($of) ? self::cut($of) : $of, 'more' => $more];
         $this->trim($this->steps, Message::MAX_STEPS);
     }
 
     /** @param 'cache'|'event'|'job'|'model'|'gate'|'redis' $type For hundreds of calls: nothing is looked at here */
-    public function frequent(string $type, string $of, float $ms = 0): void
+    public function frequent(string $type, string $of, float $ms = 0, array $more = []): void
     {
-        $this->frequent[$type][] = ['type' => $type, 'at' => microtime(true) * 1000 - $ms, 'ms' => $ms, 'of' => $of];
+        $this->frequent[$type][] = ['type' => $type, 'at' => microtime(true) * 1000 - $ms, 'ms' => $ms, 'of' => $of, 'more' => $more];
         if (count($this->frequent[$type]) >= 2 * self::MAX_FREQUENT) {
             $this->keepLast($type);
         }
@@ -187,7 +188,7 @@ final class Work
 
         $timeline = [];
         foreach ($this->withOthers(array_slice($this->steps, -$room)) as $step) {
-            $entry = ['type' => $step['type'], 'at' => $step['at'] - $this->startedAt * 1000, 'ms' => $step['ms']];
+            $entry = ['type' => $step['type'], 'at' => $step['at'] - $this->startedAt * 1000, 'ms' => $step['ms'], 'more' => $step['more'] ?? []];
             // -1, of one that is gone: Message leaves the step out and says so.
             $timeline[] = $entry + (isset($places[$step['type']])
                 ? ['ref' => $places[$step['type']][$step['of']] ?? -1]

@@ -32,6 +32,8 @@ const (
 	maxStepText    = 1000
 	maxPath        = 1000
 	maxInput       = 16 << 10 // as JSON
+	maxMore        = 64 << 10 // the same
+	maxMoreOfStep  = 16 << 10
 	maxFacts       = 20
 	maxFactName    = 50
 	maxFactValue   = 200
@@ -73,9 +75,10 @@ func (e *Event) Check() error {
 	if e.Input.Kind() == 'n' { // null is the same as left out
 		e.Input = nil
 	}
-	if e.validateInput() != nil {
+	if validateObject("input", e.Input, maxInput) != nil {
 		e.Input, e.DetailsDropped = nil, true
 	}
+	e.checkMore()
 	if e.Facts.Kind() == 'n' {
 		e.Facts = nil
 	}
@@ -123,17 +126,36 @@ func (e *Event) validateCause() error {
 	return nil
 }
 
-func (e *Event) validateInput() error {
-	if e.Input == nil {
+// checkMore drops what breaks a rule one by one: a step is worth keeping without it.
+func (e *Event) checkMore() {
+	check := func(more *jsontext.Value, limit int) {
+		if more.Kind() == 'n' {
+			*more = nil
+		}
+		if validateObject("more", *more, limit) != nil {
+			*more, e.DetailsDropped = nil, true
+		}
+	}
+	check(&e.More, maxMore)
+	for i := range e.Timeline {
+		check(&e.Timeline[i].More, maxMoreOfStep)
+	}
+}
+
+func validateObject(field string, object jsontext.Value, limit int) error {
+	if object == nil {
 		return nil
 	}
-	if e.Input.Kind() != '{' {
-		return fmt.Errorf("input: must be an object")
+	if object.Kind() != '{' {
+		return fmt.Errorf("%s: must be an object", field)
 	}
-	if err := tooLong("input", string(e.Input), maxInput); err != nil {
+	if err := tooLong(field, string(object), limit); err != nil {
 		return err
 	}
-	return tooDeep(e.Input)
+	if err := tooDeep(object); err != nil {
+		return fmt.Errorf("%s: %w", field, err)
+	}
+	return nil
 }
 
 func tooDeep(input jsontext.Value) error {
@@ -142,10 +164,10 @@ func tooDeep(input jsontext.Value) error {
 		if _, err := tokens.ReadToken(); err == io.EOF {
 			return nil
 		} else if err != nil {
-			return fmt.Errorf("input: %w", err)
+			return err
 		}
 		if tokens.StackDepth() > maxInputDepth {
-			return fmt.Errorf("input: more than %d levels deep", maxInputDepth)
+			return fmt.Errorf("more than %d levels deep", maxInputDepth)
 		}
 	}
 }

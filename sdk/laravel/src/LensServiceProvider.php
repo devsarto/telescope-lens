@@ -67,7 +67,7 @@ final class LensServiceProvider extends ServiceProvider
                     $this->takeFromBrowsers($version);   // first: RecordRequest must be outside of its middleware
                 }
                 $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath(), (bool) ($config['code'] ?? true)), $version,
-                    array_map('strtolower', (array) ($config['log_levels'] ?? []))), $config);
+                    array_map('strtolower', (array) ($config['log_levels'] ?? [])), new More((array) ($config['send'] ?? []))), $config);
             }
         });
     }

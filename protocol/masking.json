@@ -62,6 +62,7 @@
   {"text": "pass=abcd", "masked": "pass=[redacted]"},
   {"text": "userPass=abcd", "masked": "userPass=[redacted]"},
   {"text": "passphrase=abcd", "masked": "passphrase=[redacted]"},
+  {"text": "pass_phrase=abcd", "masked": "pass_phrase=[redacted]"},
   {"text": "pass_code=abcd", "masked": "pass_code=[redacted]"},
   {"text": "pin=abcd", "masked": "pin=[redacted]"},
   {"text": "userPin=abcd", "masked": "userPin=[redacted]"},

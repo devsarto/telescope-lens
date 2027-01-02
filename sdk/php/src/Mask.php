@@ -33,7 +33,7 @@ final class Mask
 
     /** Secret with any words around them: password_confirmation, old_secret_key. */
     private const NAMES = [
-        '*password', '*passwd', '*passphrase', 'pwd', 'pass code', 'pass key', '*secret', '*credential',
+        '*password', '*passwd', '*passphrase', 'pwd', 'pass code', 'pass key', 'pass phrase', '*secret', '*credential',
         'pin', 'otp', 'security code', 'cvv', 'cvc', 'credit card', 'card number', 'card num', 'card no', 'iban', 'ssn',
         'api key', 'app key', 'access key', 'private key', 'encryption key', 'signing key', 'jwt', '*token hash', '*token value',
         '*authorization', '*cookie', 'session id', '*sessid',
@@ -243,13 +243,26 @@ final class Mask
      * Input with its secrets masked, long values cut and deep or late ones left out.
      *
      * @param int $bytes about how much to keep
+     * @param int $text  the most of one text
      */
-    public static function input(array $input, int $bytes): array
+    public static function input(array $input, int $bytes, int $text = self::MAX_VALUE): array
     {
-        return self::values($input, false, $bytes, self::MAX_DEPTH);
+        return self::values($input, false, $bytes, self::MAX_DEPTH, $text);
     }
 
-    private static function values(array $values, bool $isSecret, int &$left, int $depth): array
+    /** Whether one of the names in a statement or in a key is the name of a secret: its value is then not beside it. */
+    public static function namesSecret(string $text): bool
+    {
+        foreach (preg_split('/\W+/', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $name) {
+            if (self::isSecret($name, null)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function values(array $values, bool $isSecret, int &$left, int $depth, int $longest): array
     {
         $kept = [];
         // ['name' => 'password', 'value' => '...'], as some forms send it.
@@ -266,8 +279,8 @@ final class Mask
             $left -= strlen((string) $key) + 6;   // quotes, colon, comma
 
             $kept[$key] = is_array($value)
-                ? ($depth > 1 ? self::values($value, $secret, $left, $depth - 1) : self::CUT)
-                : self::value($value, $secret, $left);
+                ? ($depth > 1 ? self::values($value, $secret, $left, $depth - 1, $longest) : self::CUT)
+                : self::value($value, $secret, $left, $longest);
         }
 
         return $kept;
@@ -286,7 +299,7 @@ final class Mask
         return ! $isCount && preg_match($secret, $name) !== 0;
     }
 
-    private static function value(mixed $value, bool $isSecret, int &$left): string|int|float|bool|null
+    private static function value(mixed $value, bool $isSecret, int &$left, int $longest): string|int|float|bool|null
     {
         // These give nothing away: no value, a flag, one that was masked before.
         if ($value === null || is_bool($value) || (is_string($value) && strspn($value, '*') === strlen($value))) {
@@ -294,7 +307,7 @@ final class Mask
         } elseif ($isSecret) {
             $value = self::MASKED;
         } elseif (is_string($value)) {
-            $value = self::text($value, max(0, min(self::MAX_VALUE, $left)));
+            $value = self::text($value, max(0, min($longest, $left)));
         } elseif (is_int($value)) {
             $value = self::isCard((string) $value) ? '[card]' : $value;
         } elseif (! is_float($value) || ! is_finite($value)) {

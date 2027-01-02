@@ -48,9 +48,13 @@ type Event struct {
 	Input jsontext.Value `json:"input"` // a JSON object as it was sent, or nil
 	Facts jsontext.Value `json:"facts"` // the same; ReadFacts has them one by one
 
+	// More is an object with what the application chose to send besides, such as its session. It can be about a person, so it
+	// is only for the page of this message: never for an issue, an alert, an assistant or a provider of AI.
+	More jsontext.Value `json:"more,omitzero"`
+
 	// DetailsDropped says that there was more than is kept here. The SDK sets it when it leaves out
 	// Timeline, Queries, Input or the errors after the first to fit the line, Check when it drops
-	// Queries, Timeline, Input, Facts or a Cause because they break a rule.
+	// Queries, Timeline, Input, Facts, More or a Cause because they break a rule.
 	DetailsDropped bool `json:"details_dropped"`
 }
 
@@ -151,4 +155,6 @@ type Step struct {
 	Ms   float64  `json:"ms"`
 	Ref  *int     `json:"ref"` // place in Queries or Errors; a pointer because 0 is a place too
 	Text string   `json:"text"`
+
+	More jsontext.Value `json:"more,omitzero"` // as in Event
 }

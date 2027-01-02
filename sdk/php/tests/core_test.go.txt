@@ -31,7 +31,7 @@ func TestMessagesFromPHP(t *testing.T) {
 		if err != nil {
 			t.Errorf("message %d: %v: %.200s", count, err, lines.Bytes())
 		} else if e.DetailsDropped != bytes.Contains(lines.Bytes(), []byte(`"details_dropped":true`)) {
-			t.Errorf("message %d: details dropped by the core: %v", count, firstError(e.validateDetails(), e.validateInput()))
+			t.Errorf("message %d: details dropped by the core: %v", count, firstError(e.validateDetails(), validateObject("input", e.Input, maxInput)))
 		}
 	}
 	if lines.Err() != nil || count < atLeast {

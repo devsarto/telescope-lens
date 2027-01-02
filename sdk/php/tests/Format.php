@@ -52,11 +52,22 @@ final class Format
             Assert::assertLessThanOrEqual(16 * 1024, strlen($input));
             Assert::assertNotNull(json_decode($input, true, 20), 'input is more than 20 levels deep');
         }
+        self::more($m, 64 * 1024);
         self::errors($m['errors'] ?? []);
         self::facts($m, $line);
         self::details($m);
 
         return $m;
+    }
+
+    private static function more(array $of, int $limit): void
+    {
+        if (isset($of['more'])) {
+            $more = json_encode((object) $of['more'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            Assert::assertLessThanOrEqual($limit, strlen($more));
+            Assert::assertNotSame('{}', $more);
+            Assert::assertNotNull(json_decode($more, true, 20), 'more than 20 levels deep');
+        }
     }
 
     private static function facts(array $m, string $line): void
@@ -103,6 +114,7 @@ final class Format
         foreach ($m['timeline'] ?? [] as $step) {
             Assert::assertArrayHasKey('type', $step);
             self::texts($step, ['type' => 50, 'text' => 1000]);
+            self::more($step, 16 * 1024);
             self::number($step['at'] ?? 0, -self::MS, self::MS);
             self::number($step['ms'] ?? 0, 0, self::MS);
             if ($step['type'] === 'query' || $step['type'] === 'error') {

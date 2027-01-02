@@ -8,7 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Events\Dispatcher;
 
 /**
- * The events of the application and its packages, each with the listeners it went to. What an event carries is not kept.
+ * The events of the application and its packages, each with the listeners it went to. What an event carries is
+ * sent only when the application has chosen "events" in LENS_SEND.
  * Those of Eloquent are changes of models, see Models.
  *
  * It listens to everything, because nobody knows the names before. So it is asked for each row that Eloquent reads too, and
@@ -31,10 +32,17 @@ final class Events
             return;
         }
         if (($payload[0] ?? null) instanceof Model && preg_match(Models::CHANGES, $name, $change) === 1) {
-            Recorder::safely(static fn () => $work->frequent('model', Models::change($change[1], $payload[0])));
+            Recorder::safely(fn () => $work->frequent('model', Models::change($change[1], $payload[0]), more: $this->recorder->more->has('models') ? Models::values($change[1], $payload[0]) : []));
         } elseif (preg_match(self::NOT_KEPT, $name) === 0) {
-            Recorder::safely(static fn () => $work->frequent('event', substr($name, 0, self::MAX_NAME) . self::listeners($name)));
+            Recorder::safely(fn () => $work->frequent('event', substr($name, 0, self::MAX_NAME) . self::listeners($name), more: $this->recorder->more->has('events') ? self::content($payload) : []));
         }
+    }
+
+    private static function content(array $payload): array
+    {
+        $content = is_object($payload[0] ?? null) && count($payload) === 1 && ! $payload[0] instanceof Model ? More::properties($payload[0]) : More::values($payload);
+
+        return $content === [] ? [] : ['payload' => $content];
     }
 
     /** " to App\Listeners\Notify@handle (queued), ...". Without a colon: behind "PasswordReset:" it would be masked. */

@@ -48,7 +48,8 @@ final class Jobs
     {
         // One that runs at once tells of itself when it ends.
         if (isset($payload['displayName']) && config("queue.connections.{$connection}.driver") !== 'sync' && ! Str::is($this->ignore, $payload['displayName'])) {
-            $this->recorder->innermost()?->frequent('job', $payload['displayName'] . ', queued' . ($queue === '' ? '' : ' on ' . basename($queue)));
+            $this->recorder->innermost()?->frequent('job', $payload['displayName'] . ', queued' . ($queue === '' ? '' : ' on ' . basename($queue)),
+                more: $this->recorder->more->has('jobs') && is_object($payload['data']['command'] ?? null) ? ['data' => More::properties($payload['data']['command'])] : []);
         }
         $delay = $payload['data']['command']->delay ?? null;
         $delay = match (true) {
