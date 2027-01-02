@@ -67,6 +67,8 @@ final class MessageTest extends TestCase
     {
         self::assertSame('ok', self::make(['kind' => 'job', 'name' => 'SendInvoice', 'ms' => 5])['outcome']);
         self::assertSame('failed', self::make(['kind' => 'command', 'name' => 'import', 'errors' => [['class' => 'E']]])['outcome']);
+        self::assertSame('ok', self::make(['kind' => 'command', 'name' => 'import', 'errors' => [['class' => 'log.error']]])['outcome']);   // only a line in the log
+        self::assertSame('failed', self::make(['kind' => 'command', 'name' => 'import', 'errors' => [['class' => 'E'], ['class' => 'log.error']]])['outcome']);
         self::assertSame(0, self::make(['kind' => 'cron', 'name' => 'backup', 'outcome' => 'skipped', 'ms' => 9])['ms']);
         self::assertSame('ok', self::make(['kind' => 'command', 'name' => 'import', 'outcome' => 'skipped'])['outcome']);
         self::assertSame('ok', self::make(['kind' => 'request', 'name' => 'GET /', 'status' => 404, 'errors' => [['class' => 'E']]])['outcome']);

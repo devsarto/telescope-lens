@@ -120,20 +120,46 @@ final class Errors
      */
     public function caller(array $calls): array
     {
+        $frame = $this->ownFrame($calls);
+
+        return $frame === null ? [] : ['file' => $frame['file'], 'line' => $frame['line']];
+    }
+
+    /**
+     * A line in the log, as an error.
+     *
+     * @param list<array> $calls of debug_backtrace
+     */
+    public function logged(string $level, string $message, array $calls): array
+    {
+        $frame = $this->ownFrame($calls);
+
+        return [
+            'class'   => Message::LOGGED . strtolower($level),
+            'message' => Sql::message($message),
+            'frames'  => $frame === null ? [] : [$frame + ($this->withCode ? $this->code($frame) : [])],
+        ];
+    }
+
+    /** @return ?array{file: string, line: ?int, in_app: true, function: ?string} */
+    private function ownFrame(array $calls): ?array
+    {
         $isPastLens = false;
-        foreach ($calls as $call) {
+        foreach ($calls as $i => $call) {
             $place = $this->place($call);
             if ($place === []) {
                 continue;
             }
             if ($isPastLens && $place['in_app']) {
                 // The line in a view is one of the compiled file.
-                return ['file' => $place['file'], 'line' => str_ends_with($place['file'], '.blade.php') ? null : $place['line']];
+                $line = str_ends_with($place['file'], '.blade.php') ? null : $place['line'];
+
+                return ['file' => $place['file'], 'line' => $line, 'in_app' => true, 'function' => self::functionName($calls[$i + 1] ?? [])];
             }
             $isPastLens = $isPastLens || ! $place['in_app'];
         }
 
-        return [];
+        return null;
     }
 
     private function place(array $place): array

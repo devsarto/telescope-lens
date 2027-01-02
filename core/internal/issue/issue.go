@@ -46,7 +46,7 @@ type Issue struct {
 
 	Level        string     // error, fatal when it ended PHP, or warning when something was slow
 	Culprit      string     // what ran when it happened last, as the four below
-	Source       event.Kind // or Performance
+	Source       event.Kind // or Performance or Logged
 	Handled      bool       // what ran was ok all the same
 	Environment  string
 	LastRelease  string

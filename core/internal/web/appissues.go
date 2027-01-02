@@ -550,11 +550,17 @@ func crumbsOf(e event.Event, until event.Error) (crumbs []crumbAnswer) {
 			}
 		}
 		crumbs = append(crumbs, c)
-		if step.Type == event.StepError && step.Ref != nil && isSameError(e.Errors[*step.Ref], until) {
+		if step.Type == event.StepError && step.Ref != nil && isSameError(e.Errors[*step.Ref], until) || step.Type == "log" && isLineOf(step.Text, until) {
 			break
 		}
 	}
 	return crumbs[max(0, len(crumbs)-maxCrumbs):]
+}
+
+// isLineOf: the line of an error that was only logged is a step such as "error: no stock", which is cut sooner.
+func isLineOf(text string, e event.Error) bool {
+	level, isLogged := strings.CutPrefix(e.Class, "log.")
+	return isLogged && text != "" && strings.HasPrefix(level+": "+e.Message, text)
 }
 
 // bodyOf reads what the page's script sent.

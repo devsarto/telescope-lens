@@ -64,7 +64,8 @@ final class LensServiceProvider extends ServiceProvider
                     $config['ignore_paths'] = [...(array) $config['ignore_paths'], Settings::PATH . '/*'];
                     $this->takeFromBrowsers($version);   // first: RecordRequest must be outside of its middleware
                 }
-                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath(), (bool) ($config['code'] ?? true)), $version), $config);
+                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath(), (bool) ($config['code'] ?? true)), $version,
+                    array_map('strtolower', (array) ($config['log_levels'] ?? []))), $config);
             }
         });
     }

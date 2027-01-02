@@ -15,6 +15,7 @@ final class Work
     private const MAX_FREQUENT = 50;   // steps of each type that can come by hundreds and says little each time
     private const MAX_PLACES = 50;   // different statements whose place is looked up. To look costs more than a fast statement
     private const REPEATED = 10;   // and of the others when they ran so often: then somebody will want to know it
+    private const MAX_LOGGED = 5;   // different lines of the log that are errors
     private const MAX_TEXT = 16_000;   // bytes of a statement or a log line. Much is masked before it is cut to its final length
 
     /** @var array<string, array{n: int, ms: float, driver: string, connection: ?string, place: array}> by statement */
@@ -22,6 +23,9 @@ final class Work
 
     /** @var array<int, array> */
     private array $errors = [];
+
+    /** @var array<string, array> errors that are only lines in the log, by their text. Apart, so that they push out no exception */
+    private array $logged = [];
 
     /** @var list<array{type: string, at: float, ms: float, of: string|int}> "of" is a key of the lists above, or a text */
     private array $steps = [];
@@ -82,6 +86,20 @@ final class Work
         $this->isCut = $this->isCut || $isCut;
     }
 
+    /** @param Closure $error gives it as Errors::logged does. Asked once for each text: a loop can write the same by thousands */
+    public function logged(string $text, Closure $error): void
+    {
+        $text = self::cut($text);
+        if (isset($this->logged[$text])) {
+            return;
+        }
+        if (count($this->logged) < self::MAX_LOGGED) {
+            $this->logged[$text] = $error();
+        } else {
+            $this->isCut = true;
+        }
+    }
+
     /** One receiver more, see Notifications. Past the limit it is a new one that is left out, or the numbers of the others were wrong. */
     public function notification(string $what): void
     {
@@ -140,10 +158,12 @@ final class Work
         while (current($errors)['cause'] ?? false) {
             unset($errors[key($errors)]);
         }
+        // Last, so that the first error is why the work failed.
+        $logged = array_slice(array_values($this->logged), 0, max(0, Message::MAX_ERRORS - count($errors)));
         $this->keepLast('cache');
         $this->keepLast('event');
         $room    = Message::MAX_STEPS - count($this->notifications) - count($this->frequent['cache']) - count($this->frequent['event']);
-        $isCut   = $this->isCut || count($errors) < count($this->errors) || count($this->steps) > $room;
+        $isCut   = $this->isCut || count($errors) < count($this->errors) || count($logged) < count($this->logged) || count($this->steps) > $room;
         // Statements that differ only in the values written into them are one.
         $queries = $places = [];
         foreach ($this->queries as $sql => $query) {
@@ -172,7 +192,7 @@ final class Work
         return ['facts' => ($this->about['facts'] ?? []) + array_filter($this->totals)] + $this->about + [
             'time'            => (int) ($this->startedAt * 1000),
             'queries'         => array_values($queries),
-            'errors'          => array_values($errors),
+            'errors'          => [...array_values($errors), ...$logged],
             'timeline'        => $timeline,
             'details_dropped' => $isCut,
         ];

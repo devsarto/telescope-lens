@@ -575,6 +575,11 @@ With each error go 20 lines of your source, around the place in your code where 
 addresses in them are masked as in any text, which goes by names and shapes: a password that stands in the code as in
 `withBasicAuth('bob', '...')` is not recognised. `LENS_CODE=false` in `.env` leaves the lines out.
 
+A line that your code writes to the log as `error`, `critical`, `alert` or `emergency` is an issue too, with the place in
+your code, when it has no exception with it. Lines that differ only in numbers and other values are one issue. Of one
+request or job the first five different lines count, each once. What you write beside the text is not sent. Choose the
+levels with `LENS_LOG_LEVELS=critical,alert,emergency`; empty means none.
+
 With each request and job go the last 50 keys it used in the cache, masked in the same way: a name or a word in a key that
 is a secret, but does not look like one, is not recognised. `LENS_CACHE_KEYS=false` leaves the keys out. The values in the
 cache are never sent.

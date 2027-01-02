@@ -67,12 +67,25 @@ func (h happening) slowPrint() (print, spot string) {
 	return hash(string(Performance), class, h.slow), hash(string(Performance), class, h.in.Name)
 }
 
-// source is the kind of what ran, or Performance.
+// Logged is the source of an issue that is a line in the application's log. Its class is log. and the level.
+const Logged event.Kind = "log"
+
+const classLogged = "log."
+
+// source is the kind of what ran, or Performance or Logged.
 func (h happening) source() event.Kind {
-	if h.slow != "" {
+	switch {
+	case h.slow != "":
 		return Performance
+	case strings.HasPrefix(h.errors[0].Class, classLogged):
+		return Logged
 	}
 	return h.in.Kind
+}
+
+// isHandled: the work went on and ended well, or this is not what could have stopped it.
+func (h happening) isHandled() bool {
+	return h.in.Outcome == event.OK || h.source() != h.in.Kind
 }
 
 func beginning(text string, letters int) string {

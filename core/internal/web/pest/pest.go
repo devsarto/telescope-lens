@@ -26,6 +26,8 @@ func Write(i issue.Issue, in *event.Event) string {
 	switch {
 	case i.Source == issue.Performance:
 		t.skeleton("This is a performance issue: nothing throws, so there is no exception to wait for. Count the queries or measure the time instead.")
+	case i.Source == issue.Logged:
+		t.skeleton("This is a line in the log: nothing throws, so there is no exception to wait for. Use Log::spy() and say which line must not be written.")
 	case in == nil:
 		t.skeleton("Lens does not have the request or command of this error any more, so there is nothing to run again.")
 	case in.Kind == event.Request:
