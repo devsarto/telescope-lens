@@ -3,7 +3,7 @@
 # the messages with the core's own parser. Then it sends errors of many sorts, and lensd itself has to make the right
 # issues of them, and to find a page's request and its error in the browser by their trace. commit.sh deploys while it
 # runs. jobs.sh does the same with queued jobs and scheduled tasks. Last, install.sh installs and starts Lens as a user
-# would: run.sh 12 [port]. Needs Composer and Go, and the two ports after that one too.
+# would: run.sh 12 [port]. Needs Composer and Go, and the three ports after that one too.
 set -eu
 laravel=$1
 port=${2:-58100}
@@ -50,6 +50,7 @@ php "$here/check.php" "$inbox" || { tail -n 40 "$work/server.log"; exit 1; }
 test ! -e storage/lens/inbox/dropped
 "$root/sdk/php/tests/parse-with-core.sh" "$app/$inbox" 14
 "$here/commit.sh" "$app" "$port"
+"$here/lives.sh" "$app" $((port + 3))
 
 # Each error twice, with another value, and all of them from one function.
 rm "$inbox"
