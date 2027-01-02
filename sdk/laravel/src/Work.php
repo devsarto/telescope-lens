@@ -12,6 +12,7 @@ use Lens\Message;
 final class Work
 {
     private const MAX_NOTIFICATIONS = 50;   // different ones
+    private const MAX_FREQUENT = 50;   // steps of each type that can come by hundreds and says little each time
     private const MAX_PLACES = 50;   // different statements whose place is looked up. To look costs more than a fast statement
     private const REPEATED = 10;   // and of the others when they ran so often: then somebody will want to know it
     private const MAX_TEXT = 16_000;   // bytes of a statement or a log line. Much is masked before it is cut to its final length
@@ -33,7 +34,14 @@ final class Work
      */
     private array $notifications = [];
 
-    /** What happens too often for a step each, by the name of its fact: see CacheUse. A 0 is not sent. */
+    /**
+     * The last uses of the cache and events, by type. Apart from the other steps, which they would push out.
+     *
+     * @var array<string, list<array{type: string, at: float, ms: float, of: string}>>
+     */
+    private array $frequent = ['cache' => [], 'event' => []];
+
+    /** How often the cache was used in all, by the name of the fact: see CacheUse. A 0 is not sent. */
     public array $totals = ['cache_hits' => 0, 'cache_misses' => 0, 'cache_writes' => 0, 'cache_deletes' => 0];
 
     public int $cacheReads = 0;
@@ -106,6 +114,23 @@ final class Work
         $this->trim($this->steps, Message::MAX_STEPS);
     }
 
+    /** @param 'cache'|'event' $type For hundreds of calls: nothing is looked at here */
+    public function frequent(string $type, string $of): void
+    {
+        $this->frequent[$type][] = ['type' => $type, 'at' => microtime(true) * 1000, 'ms' => 0.0, 'of' => $of];
+        if (count($this->frequent[$type]) >= 2 * self::MAX_FREQUENT) {
+            $this->keepLast($type);
+        }
+    }
+
+    private function keepLast(string $type): void
+    {
+        if (count($this->frequent[$type]) > self::MAX_FREQUENT) {
+            $this->frequent[$type] = array_slice($this->frequent[$type], -self::MAX_FREQUENT);
+            $this->isCut = $this->isCut || $type !== 'cache';   // of the cache the totals say how many there were
+        }
+    }
+
     /** @return array as Message wants it: what is known of it, queries, errors, timeline and details_dropped */
     public function toArray(): array
     {
@@ -115,7 +140,9 @@ final class Work
         while (current($errors)['cause'] ?? false) {
             unset($errors[key($errors)]);
         }
-        $room    = Message::MAX_STEPS - count($this->notifications);
+        $this->keepLast('cache');
+        $this->keepLast('event');
+        $room    = Message::MAX_STEPS - count($this->notifications) - count($this->frequent['cache']) - count($this->frequent['event']);
         $isCut   = $this->isCut || count($errors) < count($this->errors) || count($this->steps) > $room;
         // Statements that differ only in the values written into them are one.
         $queries = $places = [];
@@ -134,7 +161,7 @@ final class Work
         ];
 
         $timeline = [];
-        foreach ($this->withNotifications(array_slice($this->steps, -$room)) as $step) {
+        foreach ($this->withOthers(array_slice($this->steps, -$room)) as $step) {
             $entry = ['type' => $step['type'], 'at' => $step['at'] - $this->startedAt * 1000, 'ms' => $step['ms']];
             // -1, of one that is gone: Message leaves the step out and says so.
             $timeline[] = $entry + (isset($places[$step['type']])
@@ -152,15 +179,21 @@ final class Work
     }
 
     /** Each goes before the first step that began after it. */
-    private function withNotifications(array $steps): array
+    private function withOthers(array $steps): array
     {
+        $others = [...$this->frequent['cache'], ...$this->frequent['event']];
+        foreach ($this->notifications as $what => $sent) {
+            $others[] = ['type' => 'notification', 'of' => self::notificationText($what, $sent)] + $sent;
+        }
+        usort($others, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+
         $all  = [];
         $next = 0;
-        foreach ($this->notifications as $what => $sent) {
-            while (isset($steps[$next]) && $steps[$next]['at'] < $sent['at']) {
+        foreach ($others as $other) {
+            while (isset($steps[$next]) && $steps[$next]['at'] < $other['at']) {
                 $all[] = $steps[$next++];
             }
-            $all[] = ['type' => 'notification', 'of' => self::notificationText($what, $sent)] + $sent;
+            $all[] = $other;
         }
 
         return [...$all, ...array_slice($steps, $next)];

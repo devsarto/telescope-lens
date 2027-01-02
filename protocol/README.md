@@ -108,7 +108,8 @@ An `error` has no page of its own, so its facts are not kept.
 | value | string, number or boolean | 200, for a number as it is written | The SDK masks it in the same way as `input` |
 
 What the message says elsewhere is not a fact: no outcome, no user. Nor is what happened during the work: that belongs in
-`timeline`. Only what can happen hundreds of times and says little each time is a number here instead: `cache_hits`.
+`timeline`. What can happen hundreds of times and says little each time is a number here too: `cache_hits`. Then
+`timeline` has only the last of them, and that alone does not set `details_dropped`.
 
 ## `errors`
 
@@ -161,7 +162,7 @@ What happened during the work, in order.
 | `at` | number | no | -31,536,000,000 to 31,536,000,000 | Milliseconds since `time`. Left out: 0. Can be a little below 0 when the clock was corrected |
 | `ms` | number | no | 0 to 31,536,000,000 | How long it took. Left out: 0 |
 | `ref` | integer | for `query` and `error` | a place in the list | Which entry of `queries` or `errors` this is. The first is 0 |
-| `text` | string | no | 1,000 | What to show for the other types: `warning: stock is low`, `GET https://api.example.com/rates 200` |
+| `text` | string | no | 1,000 | What to show for the other types: `warning: stock is low`, `GET https://api.example.com/rates 200`, `hit settings:shop`, `App\Events\OrderPaid to App\Listeners\Notify@handle (queued)`, `App\Notifications\Paid via mail to 3 receivers` |
 
 `ref` keeps messages small: a statement that ran 50 times is written once.
 

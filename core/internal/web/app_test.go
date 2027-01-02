@@ -186,6 +186,38 @@ func TestReports(t *testing.T) {
 	wantAt(t, s.ask("GET", "/performance/requests?method=POST&route=/cart/{id}", "", 200), 12, "requests", 0, "queries")
 }
 
+// The texts are those of the SDK for Laravel, see its tests.
+func TestEntriesOfTheCacheEventsAndNotifications(t *testing.T) {
+	s := loggedIn(t)
+	id := fmt.Sprintf("%032x", 77)
+	s.put(event.Event{ID: id, Kind: event.Request, Trace: strings.Repeat("b", 32), Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "GET /", Status: 200, Outcome: event.OK, Ms: 5,
+		Timeline: []event.Step{
+			{Type: "cache", Text: "hit user 7:name", At: 1},
+			{Type: "event", Text: `App\Events\Paid to App\Listeners\Tell@handle (queued), Closure`, At: 2},
+			{Type: "event", Text: "order.paid", At: 3},
+			{Type: "notification", Text: `App\Notifications\Paid via mail to 3 receivers (1 failed)`, At: 4, Ms: 20},
+		}})
+	entry := func(step int, want any, path ...any) {
+		t.Helper()
+		wantAt(t, s.ask("GET", fmt.Sprintf("/entries/%s:%d", id, step), "", 200), want, append([]any{"entry", "content"}, path...)...)
+	}
+	entry(0, "hit", "type")
+	entry(0, "user 7:name", "key")
+	entry(1, `App\Events\Paid`, "name")
+	entry(1, `App\Listeners\Tell@handle`, "listeners", 0, "name")
+	entry(1, true, "listeners", 0, "queued")
+	entry(1, "Closure", "listeners", 1, "name")
+	entry(1, false, "listeners", 1, "queued")
+	entry(2, "order.paid", "name")
+	entry(3, `App\Notifications\Paid`, "notification")
+	entry(3, "mail", "channel")
+	entry(3, "3 receivers (1 failed)", "notifiable")
+	entry(3, 20, "duration")
+	for kind, want := range map[string]int{"cache": 1, "event": 2, "notification": 1} {
+		wantAt(t, s.ask("GET", "/entries?type="+kind, "", 200), want, "total")
+	}
+}
+
 func TestEntries(t *testing.T) {
 	s := loggedIn(t)
 	s.aDay()

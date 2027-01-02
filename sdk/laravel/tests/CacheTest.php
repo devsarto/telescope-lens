@@ -12,13 +12,15 @@ use Illuminate\Support\Facades\Session;
 
 final class CacheTest extends TestCase
 {
+    private array $said = [];
+
     protected function setUp(): void
     {
         parent::setUp();
         config(['cache.default' => 'array', 'cache.limiter' => 'array', 'cache.stores.quiet' => ['driver' => 'array', 'events' => false]]);
     }
 
-    /** What the message of one page says of its cache. */
+    /** What the message of one page says of its cache. The message itself is then in $said. */
     private function facts(callable $page, array $middleware = []): ?array
     {
         Route::get('/page', static function () use ($page): string {
@@ -28,7 +30,9 @@ final class CacheTest extends TestCase
         })->middleware($middleware);
         $this->get('/page')->assertOk();
 
-        return $this->message()['facts'] ?? null;
+        $this->said = $this->message();
+
+        return $this->said['facts'] ?? null;
     }
 
     public function test_the_use_of_the_cache_is_four_numbers(): void
@@ -44,13 +48,42 @@ final class CacheTest extends TestCase
         self::assertSame(['cache_hits' => 3, 'cache_misses' => 2, 'cache_writes' => 3, 'cache_deletes' => 1], $facts);
     }
 
-    public function test_no_key_and_no_step_is_sent(): void
+    public function test_each_use_is_a_step_with_its_key_and_without_its_value(): void
     {
-        Route::get('/page', static fn () => Cache::get('token-of-jane', 'ok'));
-        $this->get('/page');
-        $m = $this->message();
-        self::assertStringNotContainsString('token-of-jane', json_encode($m));
-        self::assertArrayNotHasKey('timeline', $m);
+        $this->facts(static function (): void {
+            Cache::get('settings:shop');
+            Cache::put('settings:shop', 'the-value', 60);
+            Cache::get('settings:shop');
+            Cache::forget('settings:shop');
+        });
+        $m = $this->said;
+        self::assertSame(['missed settings:shop', 'set settings:shop', 'hit settings:shop', 'forget settings:shop'], array_column($m['timeline'], 'text'));
+        self::assertSame(['cache'], array_values(array_unique(array_column($m['timeline'], 'type'))));
+        self::assertStringNotContainsString('the-value', json_encode($m));
+    }
+
+    public function test_a_secret_in_a_key_is_masked(): void
+    {
+        $random = 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE';
+        $this->facts(static fn () => [Cache::get('cart:jane@example.com'), Cache::get(sha1('a')), Cache::get("login:{$random}"), Cache::get('reset_token:S3cretOfJane')]);
+        $m = $this->said;
+        self::assertCount(4, $m['timeline']);
+        self::assertDoesNotMatchRegularExpression('/jane|S3cret|' . $random . '|' . sha1('a') . '/i', json_encode($m));
+    }
+
+    public function test_the_last_keys_are_kept_and_push_nothing_out(): void
+    {
+        $this->facts(static function (): void {
+            \Illuminate\Support\Facades\Log::info('first');
+            for ($i = 0; $i < 620; $i++) {
+                Cache::get("key{$i}");
+            }
+        });
+        $m = $this->said;
+        self::assertCount(51, $m['timeline']);
+        self::assertSame(['info: first', 'missed key570', 'missed key619'], [$m['timeline'][0]['text'], $m['timeline'][1]['text'], $m['timeline'][50]['text']]);
+        self::assertSame(620, $m['facts']['cache_misses']);
+        self::assertArrayNotHasKey('details_dropped', $m, 'The number says how many there were.');
     }
 
     public function test_a_page_without_cache_says_nothing(): void

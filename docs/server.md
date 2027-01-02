@@ -566,11 +566,11 @@ addresses in them are masked as in any text, which goes by names and shapes: a p
 `withBasicAuth('bob', '...')` is not recognised. `LENS_CODE=false` in `.env` leaves the lines out.
 
 **What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
-commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, and
-how often the cache was used; what belongs together by its trace; the numbers of each route and job; search; alerts.
+commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, the
+last 50 events with their listeners, how often the cache was used and the last 50 keys; what belongs together by its trace; the numbers of each route and job; search; alerts.
 
-**What Telescope has and Lens does not:** the values in queries, the text of mails, the keys of the cache, headers,
-sessions and answers, model events, other events, gates, views, Redis commands and dumps. If you need one of these each
+**What Telescope has and Lens does not:** the values in queries, the text of mails, the values in the cache, what an event carries,
+headers, sessions and answers, model events, gates, views, Redis commands and dumps. If you need one of these each
 day, keep Telescope on your laptop.
 
 After the week, first turn Telescope off and work without it for some days. It needs `config:cache` again when you use

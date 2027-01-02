@@ -159,6 +159,11 @@ final class LensServiceProvider extends ServiceProvider
             $this->app['events']->listen($event, $cache->counter($event));
         }
 
+        $events = new Events($recorder);
+        $this->app['events']->listen('*', static function (string $name) use ($events): void {
+            $events->seen($name);
+        });
+
         $on(JobProcessing::class, static fn (JobProcessing $event) => app(Jobs::class)->start($event));
         $on(JobFailed::class, static fn (JobFailed $event) => app(Jobs::class)->failed($event));
         $on([JobProcessed::class, JobExceptionOccurred::class, JobAttempted::class], static fn (object $event) => app(Jobs::class)->finish($event));
