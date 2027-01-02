@@ -45,6 +45,7 @@ func TestLikelyCommit(t *testing.T) {
 	s.noted(run(2, newer, 50*time.Hour), 0)
 	failed := run(3, newer, time.Hour)
 	failed.ID, failed.Status, failed.Outcome = fmt.Sprintf("%032x", 4), 500, event.Failed
+	failed.App = event.App{Release: newer, Environment: "Production"} // as the SDK sends it, and the same environment
 	failed.Errors = []event.Error{{Class: "Broken", Message: "broke", Frames: []event.Frame{{File: "vendor/a.php", Line: 3}, {File: "app/Price.php", Line: 9, InApp: true}, {File: "app/$(id).php", Line: 9, InApp: true}}}}
 	s.put(failed)
 	s.noted(failed, 1)
@@ -78,6 +79,7 @@ func TestLikelyCommit(t *testing.T) {
 	wantAt(t, list, "https://github.com/acme/shop/commit/"+newer, "releases", 0, "url")
 	wantAt(t, list, "https://github.com/acme/shop/compare/"+older+"..."+newer, "releases", 0, "compare_url")
 	wantAt(t, list, nil, "releases", 1, "compare_url") // nothing is known to have run before it
+	wantAt(t, list, 1.0, "releases", 0, "new_issues")
 }
 
 func TestNoCommitIsKnown(t *testing.T) {

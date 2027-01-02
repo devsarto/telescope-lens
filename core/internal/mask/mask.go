@@ -106,7 +106,7 @@ func Text(s string) string {
 	for _, scheme := range schemes {
 		s = scheme.mask(s)
 	}
-	s = maskNamed(s)
+	s = maskNamed(maskArguments(s))
 	return maskCards(maskLongWords(Emails(s)))
 }
 

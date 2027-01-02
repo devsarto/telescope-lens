@@ -176,6 +176,14 @@ final class InstallTest extends TestCase
         $this->artisan('lens:start')->expectsOutputToContain('php artisan lens:install')->assertFailed()->run();
     }
 
+    public function test_a_choice_that_does_not_exist_is_told(): void
+    {
+        config(['lens.send' => ['headers', 'header']]);
+        $this->installs("{$this->folder}/right")->expectsOutputToContain('mean nothing to Lens: header. It knows: headers,')->assertSuccessful()->run();
+        config(['lens.send' => ['headers', 'all']]);
+        $this->installs('')->doesntExpectOutputToContain('mean nothing to Lens')->assertSuccessful()->run();
+    }
+
     public function test_only_two_kinds_of_computer(): void
     {
         self::assertStringEndsWith('-linux-amd64', Release::for('Linux', 'x86_64', Release::SUMS)->file);

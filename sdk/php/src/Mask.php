@@ -171,6 +171,15 @@ final class Mask
         return '/(?<![\w-])--(?:[a-z\d]++-){0,5}?' . self::nameInText() . '\s++(?!--?[a-z])' . self::VALUE . '/is';
     }
 
+    /** What is given to a function, in quotes: env('DB_PASSWORD', 'x'), withToken('x'), withBasicAuth('name', 'x'). Not $token or "". */
+    private static function argumentPattern(): string
+    {
+        return '/(?:\(\s*+["\'][\w.-]{0,60}?' . self::nameInText() . '["\']\s*+,'
+            . '|(?<![a-z])(?:with|set)[a-z]{0,20}?(?:token|password|secret|(?:api|access|private)key)\('
+            . '|(?<![a-z])with(?:basic|digest)auth\(\s*+(?:"[^"]{0,200}+"|\'[^\']{0,200}+\'|[^\s"\',()]{1,200}+)\s*+,)'
+            . '\s*+(?:"\K(?:[^"\\\\]++|\\\\.)++|\'\K(?:[^\'\\\\]++|\\\\.)++)/is';
+    }
+
     /** "InvalidPasswordException: ..." is a class, and "tokens: 512" a count. */
     private static function nameInText(): string
     {
@@ -201,12 +210,15 @@ final class Mask
         if ($keepLines) {   // first: the other patterns would take only some of the letters of such a line
             $text = self::replace(self::PARTS_OF_KEYS, $text, true);
         }
-        // Few texts have these two, and the patterns take long to compile.
+        // Few texts have these, and the patterns take long to compile.
         if ($text !== null && stripos($text, 'value') !== false) {
             $text = self::replace([self::pairPattern() => self::MASKED], $text, $keepLines);
         }
         if ($text !== null && str_contains($text, '--')) {
             $text = self::replace([self::optionPattern() => self::MASKED], $text, $keepLines);
+        }
+        if ($text !== null && str_contains($text, '(')) {
+            $text = self::replace([self::argumentPattern() => self::MASKED], $text, $keepLines);
         }
         $text = $text === null ? null : self::replace(self::patterns(), $text, $keepLines);
 
