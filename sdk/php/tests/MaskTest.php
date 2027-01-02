@@ -225,6 +225,9 @@ final class MaskTest extends TestCase
         $middle = Mask::code(implode("\n", array_slice($lines, 10, 15)), 4000);   // and ends below them
         self::assertSame(implode("\n", array_fill(0, 15, '[key]')), $middle);
 
+        $joined = implode("\n", array_map(static fn (string $line): string => "    . \"{$line}\\n\"", array_slice($lines, 10, 15)));
+        self::assertDoesNotMatchRegularExpression('/[\w+\/=]{20}/', Mask::code($joined, 4000));
+
         $plain = "use App\\Models\\Order;\n// ----- a line -----\n\$total = \$order->lines()->sum('price');\n\n";
         self::assertSame($plain, Mask::code($plain, 4000));
     }

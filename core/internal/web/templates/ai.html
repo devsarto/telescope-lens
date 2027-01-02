@@ -1,7 +1,7 @@
 {{define "content"}}{{with .Data}}
 <div class="head"><h1>AI</h1></div>
 <p class="help">A model of a provider that you choose can explain an issue: what probably went wrong, where, and what to look at next. {{if not .IsSet}}This is off until you enter a provider here.{{end}}</p>
-<p class="help"><b>Nothing is sent by itself.</b> The page of an issue gets a button, and shows word for word what it sends and to whom. {{if .IsSet}}You can see it there before you press it.{{end}}</p>
+<p class="help"><b>Nothing is sent by itself.</b> “Analyse” on an issue and “AI Explain” on a request or job send at once: the error, its calls with their source lines, and statements without their values. Secrets and e-mail addresses are masked.</p>
 {{if .IsSet}}
 {{if .Saved}}<div class="notice good" role="status"><p><b>It is saved.</b> Nothing was sent. Try it now.</p></div>{{end}}
 {{with .NotSent}}<div class="notice bad" role="alert"><p><b>Nothing was sent.</b> {{sentence .}}</p></div>{{end}}

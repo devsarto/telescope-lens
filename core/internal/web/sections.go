@@ -54,7 +54,11 @@ type option struct {
 	Current        bool
 }
 
-// menu leads from the settings back to the screens, and to the other settings.
-var menu = []option{{Title: "Overview", Address: "/?view=overview"}, {Title: "Issues", Address: "/?view=issues"}, {Title: "Explore", Address: "/?view=explore"},
-	{Title: "Performance", Address: "/?view=performance"}, {Title: "Jobs", Address: "/?view=jobs"},
-	{Title: "Connections", Address: connectionsPath}, {Title: "Backup", Address: backupPath}, {Title: "AI", Address: aiPath}}
+// screens are the tabs of the page in app, which the settings show too.
+var screens = []option{
+	{Title: "Overview", Address: "/?view=overview"}, {Title: "Issues", Address: "/?view=issues"}, {Title: "Explore", Address: "/?view=explore"},
+	{Title: "Releases", Address: "/?view=releases"}, {Title: "Performance", Address: "/?view=performance"}, {Title: "Jobs", Address: "/?view=jobs"},
+	{Title: "HTTP", Address: "/?view=http"}, {Title: "Queries", Address: "/?view=queries"}, {Title: "Alerts", Address: "/?view=alerts"},
+}
+
+var settingsPages = []option{{Title: "Connections", Address: connectionsPath}, {Title: "Backup", Address: backupPath}, {Title: "AI", Address: aiPath}}

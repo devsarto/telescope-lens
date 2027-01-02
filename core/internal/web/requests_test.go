@@ -384,3 +384,33 @@ func TestHostileRequest(t *testing.T) {
 		t.Errorf("the route leads to %q", found)
 	}
 }
+
+// follow returns where a link with this text leads.
+func (s *site) follow(path, text string) string {
+	s.t.Helper()
+	page := s.get(path).text
+	found := regexp.MustCompile(`href="([^"]*)"[^>]*>` + text).FindStringSubmatch(page)
+	if found == nil {
+		s.t.Fatalf("%s: no link %q in\n%s", path, text, page)
+	}
+	return html.UnescapeString(found[1])
+}
+
+// More than one search looks at, in the list of the latest too. The numbers of each hour know nothing of a path, so there is
+// no hint from them.
+func TestTextInTheLatestGoesOn(t *testing.T) {
+	s := loggedIn(t)
+	s.work("rare", event.Request, "GET /a", 26*time.Hour, func(e *event.Event) { e.Path = "/files/rare" })
+	if _, err := s.store.Exec(`WITH n (i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 10200)
+		INSERT INTO events (kind, message_id, time, data) SELECT 'request', i, ? - i, '{"name":"GET /often","outcome":"ok","status":200,"ms":1}' FROM n`, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/requests/latest?q=RARE"
+	s.wantWords(path, "and none is like this. There can be more before that", "With: RARE")
+	s.wantNo(path, "By the numbers")
+	if got := s.shown(s.follow(path, "Look further back")); got != "rare" {
+		t.Errorf("going on leads to %q", got)
+	}
+	s.latestTime = 0
+	s.wantWords(path, "Looked at 1 request,", "Look further back")
+}

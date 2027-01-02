@@ -57,7 +57,7 @@ final class Mask
     /** Of a private key that begins above the text: all before its end. And its lines, when the end is missing too. */
     private const PARTS_OF_KEYS = [
         '/\A(?:[^-]++|-(?!----(?:BEGIN|END) ))*+-----END [A-Z ]{0,40}PRIVATE KEY-----/' => '[key]',
-        '/(?<![^\s"\'])[A-Za-z0-9+\/]{60,}+={0,2}(?![^\s"\'\\.,;])/'                                    => '[key]',
+        '/(?<![^\s"\'])[A-Za-z0-9+\/]{60,}+={0,2}(?![^\s"\'\\\\.,;])/'                                    => '[key]',
     ];
 
     /** What may stand between a name and its value: `=`, `[0]=`, `": "`, `' => '`, `\":\"`, `[]=`, `] => `, `>`. Not `::`. */

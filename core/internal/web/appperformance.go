@@ -243,6 +243,9 @@ func (w *Web) crons(r *http.Request, now time.Time) ([]cronAnswer, error) {
 		if t.FailedRuns > 0 {
 			c.State, c.LastStatus, c.StateAt = "failing", "failed", isoTime(time.UnixMilli(t.Since))
 		}
+		if !t.Missed.IsZero() { // also when it failed before: this is the newer news
+			c.State, c.StateAt = "missed", isoTime(t.Missed)
+		}
 		for _, run := range t.Runs {
 			at := time.UnixMilli(run.At)
 			one := runAnswer{At: isoTime(at), Ms: whole(run.Ms), Status: "ok"}
@@ -252,7 +255,9 @@ func (w *Web) crons(r *http.Request, now time.Time) ([]cronAnswer, error) {
 			c.LastStarted, c.LastFinished, c.LastMs = one.At, isoTime(at.Add(time.Duration(run.Ms*float64(time.Millisecond)))), one.Ms
 			c.History = append(c.History, one)
 		}
-		c.History[len(c.History)-1].Error = c.LastError
+		if len(c.History) > 0 {
+			c.History[len(c.History)-1].Error = c.LastError
+		}
 		crons = append(crons, c)
 	}
 	return crons, nil
