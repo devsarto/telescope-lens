@@ -15,7 +15,7 @@ examples use `/srv/shop` for the application, `www-data` for the user of PHP, an
 
 - [On a laptop](#on-a-laptop)
 - [On a server](#on-a-server): [the user](#which-user), [keep it running](#keep-lensd-running),
-  [the dashboard](#the-dashboard-from-elsewhere), [deploys](#deploys), [alerts](#alerts),
+  [the dashboard](#the-dashboard-from-elsewhere), [deploys](#deploys), [likely commit](#likely-commit), [alerts](#alerts),
   [tasks](#tasks-in-jira-and-clickup), [backup](#backup)
 - [A week beside Telescope](#a-week-beside-telescope)
 - [Take it out](#take-it-out)
@@ -328,6 +328,25 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
 - **Run `lens:install` after the link was changed**, in `/srv/shop/current`. In Envoyer that is a hook after "Activate
   New Release". *(Envoyer itself was not tried, folders and links like these were.)*
 - **A release mostly has no `.git`**: write `REVISION`, as above.
+
+### Likely commit
+
+The page of an issue says with which version it began, what ran before that, and which lines of your code it came from. With
+the page of your repository it links to the commit, to what changed between the two versions, and to who last changed each line.
+
+Lens takes that page from the remote `origin` in `.git`, when it is on GitHub, GitLab or Bitbucket. Where a deploy leaves no
+`.git`, or for a server with another name, set it and run `php artisan lens:install`:
+
+```ini
+LENS_REPOSITORY=https://github.com/acme/shop
+```
+
+A user or a password in the address of `origin` is never passed on. Lens does not ask the repository for anything: you open
+the link with your own login. Without a page there are `git blame` and `git log` to copy. When the application is in a folder
+inside the repository, leave it empty: the links to lines would miss that folder.
+
+It is likely, not proven: who last changed a line did not always cause the error. Your assistant can look further, see
+[from an error to the commit](mcp.md#from-an-error-to-the-commit).
 
 ### Slow requests and repeated queries
 

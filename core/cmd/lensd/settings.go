@@ -13,6 +13,7 @@ import (
 
 	"lensd/internal/connect"
 	"lensd/internal/intake/httpin"
+	"lensd/internal/repo"
 )
 
 type settings struct {
@@ -21,6 +22,7 @@ type settings struct {
 	port        int
 	webAddress  string
 	webURL      string
+	repository  repo.Address
 	memoryMB    int64
 	reserveMB   int64
 	maxDBMB     int64
@@ -49,6 +51,10 @@ func readSettings() settings {
 	flag.IntVar(&s.port, "port", 4870, "port of the status page on 127.0.0.1; 0 picks a free one")
 	flag.StringVar(&s.webAddress, "web-address", "127.0.0.1:4880", "where the dashboard listens; to reach it from elsewhere, put a proxy with HTTPS in front of it; empty turns it off")
 	flag.StringVar(&s.webURL, "web-url", "", "where people open the dashboard, such as https://lens.example.com; alerts link to it, and have no links without it")
+	flag.Func("repository", "the page of the application's code, such as https://github.com/acme/shop; an issue then has links to its commits and lines", func(text string) (err error) {
+		s.repository, err = repo.ReadAddress(text)
+		return err
+	})
 	flag.Int64Var(&s.memoryMB, "memory-mb", 64, "memory to stay under, in MB; a soft limit")
 	// While storing waits, the inbox can still grow by its limit: 64 MB, and 128 MB for errors. The rest is
 	// for deleting old data, which needs some room itself.

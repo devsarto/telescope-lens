@@ -18,7 +18,7 @@
 // adds to an answer has to make a text own on purpose.
 //
 // The commands for Git are own text that an assistant puts into a shell. Of what was recorded they have only a commit, a
-// path and the number of a line, each only when the whole of it is of a few harmless characters. See commitIn and pathIn.
+// path and the number of a line, each only when the whole of it is of a few harmless characters. See the package repo.
 //
 // It must not write anything but the protocol to standard output, open a port, or read connections, users, sessions, keys
 // or settings. It changes an issue only when main gives it a function for that.

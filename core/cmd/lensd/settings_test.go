@@ -8,7 +8,7 @@ import (
 
 func TestBadSettingsAreRefused(t *testing.T) {
 	t.Parallel()
-	for _, bad := range []string{"-keep=0", "-keep=-1h", "-memory-mb=0", "-reserve-mb=-1", "-reserve-mb=1", "-reserve-mb=15", "-max-db-mb=0", "-web-url=lens.example.com", "-web-url=https://lens>.example.com", "-web-url=https://lens|x.example.com", "-web-url=https://lens.example.com/lens", "-web-url=https://me:word@lens.example.com", "-max-db-mb=63", "-http-address=127.0.0.1:0 -http-keys=a -http-origins=https://*.example.com"} {
+	for _, bad := range []string{"-keep=0", "-keep=-1h", "-memory-mb=0", "-reserve-mb=-1", "-reserve-mb=1", "-reserve-mb=15", "-max-db-mb=0", "-web-url=lens.example.com", "-web-url=https://lens>.example.com", "-web-url=https://lens|x.example.com", "-web-url=https://lens.example.com/lens", "-web-url=https://me:word@lens.example.com", "-repository=git@github.com:acme/shop.git", "-repository=https://me:word@github.com/acme/shop", "-max-db-mb=63", "-http-address=127.0.0.1:0 -http-keys=a -http-origins=https://*.example.com"} {
 		l := start(t, newPlace(t), strings.Fields(bad)...)
 		if err := l.waitForEnd(t); err == nil || !strings.Contains(l.log.String(), "must be") {
 			t.Errorf("%s: got %v\n%s", bad, err, l.log)

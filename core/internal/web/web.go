@@ -16,6 +16,7 @@ import (
 	"lensd/internal/deploy"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
+	"lensd/internal/repo"
 	"lensd/internal/schedule"
 	"lensd/internal/trace"
 )
@@ -41,12 +42,12 @@ const (
 )
 
 type Settings struct {
-	Address string // where to listen, such as 127.0.0.1:4880; empty turns this package off
-	Inbox   string // shown to a new user
-	AddUser string // the command that adds a user, for the log while there is none: it has paths of this server
-	Alerts  alert.Settings
-	Backups *backup.Backups // the one that runs: it knows what is being made
-
+	Address    string // where to listen, such as 127.0.0.1:4880; empty turns this package off
+	Inbox      string // shown to a new user
+	AddUser    string // the command that adds a user, for the log while there is none: it has paths of this server
+	Alerts     alert.Settings
+	Backups    *backup.Backups // the one that runs: it knows what is being made
+	Repository repo.Address    // where people read the code of the application, or empty
 }
 
 type Web struct {

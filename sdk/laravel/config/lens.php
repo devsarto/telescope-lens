@@ -97,6 +97,10 @@ return [
     // Where people open the dashboard, such as https://lens.example.com. Alerts link to it, and have no links without it.
     'web_url' => env('LENS_WEB_URL'),
 
+    // Where people read the code: https://github.com/acme/shop, or the same of GitLab or Bitbucket. An issue then links to its
+    // commits and lines. Empty: as the remote "origin" in .git says, when that is there.
+    'repository' => env('LENS_REPOSITORY'),
+
     // The memory it tries to stay under: 64 MB.
     'memory_mb' => env('LENS_MEMORY_MB'),
 

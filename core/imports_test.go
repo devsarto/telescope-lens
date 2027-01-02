@@ -62,8 +62,8 @@ func badImports(tree fs.FS) ([]string, error) {
 // shown are the features that web has pages for. Nothing but cmd may import web.
 var shown = []string{"internal/issue", "internal/trace", "internal/metric", "internal/alert", "internal/backup", "internal/deploy", "internal/schedule"}
 
-// shared are for every feature, and import nothing of ours.
-var shared = []string{"internal/event", "internal/db", "internal/client", "internal/secret", "internal/s3", "internal/reach", "internal/clock", "internal/mask"}
+// shared are for every feature, and import nothing of ours, but for repo: it reads the message.
+var shared = []string{"internal/event", "internal/db", "internal/client", "internal/secret", "internal/s3", "internal/reach", "internal/clock", "internal/mask", "internal/repo"}
 
 // mayImport holds the rules. folder is where the file is, such as internal/issue.
 func mayImport(folder, imported string) bool {
@@ -78,6 +78,8 @@ func mayImport(folder, imported string) bool {
 		return true
 	case target == "internal/s3/s3test":
 		return within(folder, "internal/s3") || within(folder, "internal/backup") || within(folder, "internal/web") // their tests
+	case folder == "internal/repo" && target == "internal/event":
+		return true
 	case slices.ContainsFunc(shared, func(one string) bool { return within(folder, one) }):
 		return false
 	case slices.Contains(shared, target):
