@@ -103,10 +103,10 @@ type frame struct {
 	Version string // of the assets
 }
 
-// visitor is who looks at a page, and where the menu leads. It is empty when nobody is logged in.
+// visitor is who looks at a page, and where its two menus lead. It is empty when nobody is logged in.
 type visitor struct {
-	User string
-	Menu []option
+	User              string
+	Screens, Settings []option
 }
 
 var errNoPage = errors.New("no such page")
@@ -158,7 +158,7 @@ func (w *Web) forUser(answer func(rw http.ResponseWriter, r *http.Request, who v
 			return
 		}
 		w.loaded.Take(session, time.Now()) // only here, so that made-up sessions fill no memory
-		who := visitor{User: user, Menu: menu}
+		who := visitor{User: user, Screens: screens, Settings: settingsPages}
 		if err = answer(rw, r.WithContext(ctx), who); err != nil {
 			w.fail(rw, who, err)
 		}

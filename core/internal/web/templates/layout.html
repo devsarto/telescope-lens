@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - Lens</title>
+<script src="/assets/theme.js?v={{.Version}}"></script>
 <link rel="stylesheet" href="/assets/lens.css?v={{.Version}}">
 <link rel="icon" href="/assets/icon.svg?v={{.Version}}" type="image/svg+xml">
 </head>
@@ -11,18 +12,18 @@
 {{if .User}}
 <a class="skip" href="#content">Skip to the content</a>
 <header class="bar">
-  <a class="logo" href="/"><img src="/assets/icon.svg?v={{.Version}}" alt="" width="22" height="22">Lens</a>
-  <nav class="menu" aria-label="Pages">
-    {{range .Menu}}<a href="{{.Address}}"{{if eq .Address $.Section}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
+  <a class="logo" href="/">{{template "logo"}}Telescope Lens</a>
+  <nav class="menu" aria-label="Screens">
+    {{range .Screens}}<a href="{{.Address}}">{{.Title}}</a>{{end}}
   </nav>
-  <form class="search" role="search" action="/search">
-    <input type="search" name="q" value="{{.Search}}" placeholder="Search" aria-label="Search for an error, a path, a name, a user or an id" maxlength="500">
-  </form>
   <form class="account" method="post" action="/logout">
     <span class="who" title="{{.User}}">{{.User}}</span>
     <button class="quiet">Log out</button>
   </form>
 </header>
+<nav class="settings" aria-label="Settings">
+  {{range .Settings}}<a href="{{.Address}}"{{if eq .Address $.Section}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
+</nav>
 {{end}}
 <main id="content" class="{{if .User}}page{{else}}alone{{end}}">
 {{template "content" .}}
@@ -32,3 +33,4 @@
 {{/* A long name: the page shortens Start before End. The reader of a screen reader and the one who copies get all of it. */}}
 {{/* Names of code read from left to right, whatever is in them: otherwise one sign in a name could put its end first. */}}
 {{define "long"}}<bdi class="long" dir="ltr"><bdi class="start" dir="ltr">{{.Start}}</bdi><bdi class="end" dir="ltr">{{.End}}</bdi></bdi>{{end}}
+{{define "logo"}}<span class="mark-of-lens" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.25" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="3.2" fill="currentColor"/><path d="M5.9 6.1A5.9 5.9 0 0 1 9.4 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".55"/></svg></span>{{end}}

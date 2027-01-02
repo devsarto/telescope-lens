@@ -1,6 +1,6 @@
 {{define "content"}}{{with .Data}}
 <div class="login">
-  <h1><img src="/assets/icon.svg?v={{$.Version}}" alt="" width="30" height="30">Log in to Lens</h1>
+  <h1>{{template "logo"}}Log in to Lens</h1>
   {{if .NoUsers}}
   <p>Nobody can log in yet. Add yourself with this command, on the server and as the user who runs Lens. It asks for a password.</p>
   <pre class="command" tabindex="0">lensd user you@example.com</pre>

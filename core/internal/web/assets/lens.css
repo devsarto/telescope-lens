@@ -1,17 +1,22 @@
-/* The one style sheet of the dashboard. Change colours and sizes here: nothing below this block has its own.
-   Each colour is light-dark(by day, by night); the browser takes the one that fits the system's setting. */
-:root {
-  color-scheme: light dark;
+/* The style of the login and the settings, with the colours and the header of the screens in app/page.css. Change colours
+   and sizes here: nothing below this block has its own. Each colour is light-dark(by day, by night); theme.js takes the one
+   that was chosen on the screens. */
+@font-face { font-family: Figtree; font-weight: 300 900; font-display: swap; src: url(/app/figtree-ext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Figtree; font-weight: 300 900; font-display: swap; src: url(/app/figtree.woff2) format("woff2"); }
 
-  --page:        light-dark(#f8fafa, #15191c);
-  --raised:      light-dark(#ffffff, #1d2327); /* fields, buttons, the application's own calls */
-  --hover:       light-dark(#eef3f3, #1a2023);
-  --line:        light-dark(#dde4e5, #2a3236);
-  --edge:        light-dark(#85959a, #64747a); /* around what can be typed in or pressed */
-  --ink:         light-dark(#182226, #dfe6e7);
-  --quiet:       light-dark(#566469, #95a3a7); /* text that matters less */
-  --accent:      light-dark(#0b6570, #72c5cd); /* links, and where you are */
-  --on-accent:   light-dark(#ffffff, #0d2225);
+:root {
+  color-scheme: light;
+
+  --page:        light-dark(#ffffff, #0f172a);
+  --raised:      light-dark(#ffffff, #1e293b); /* fields, buttons, the application's own calls */
+  --hover:       light-dark(#f8fafc, #273548);
+  --line:        light-dark(#e2e8f0, #334155);
+  --edge:        light-dark(#94a3b8, #64748b); /* around what can be typed in or pressed */
+  --ink:         light-dark(#0f172a, #e2e8f0);
+  --quiet:       light-dark(#64748b, #94a3b8); /* text that matters less */
+  --accent:      light-dark(#4f46e5, #a5b4fc); /* links, and where you are */
+  --on-accent:   light-dark(#ffffff, #1e1b4b);
   --back:        light-dark(#7c4700, #f0c075); /* it came back after it was resolved */
   --back-ground: light-dark(#fdebcd, #3b2c12);
   --good:        light-dark(#17663a, #86d3a1);
@@ -19,7 +24,7 @@
   --bad:         light-dark(#a3242b, #f29a98);
   --bad-ground:  light-dark(#fbe7e6, #3a1f20); /* the error itself, in what happened */
 
-  --text:  system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --text:  Figtree, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --code:  ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
 
   --size:       0.875rem;  /* 14px: messages, menus */
@@ -36,6 +41,8 @@
   --column-time:  7.5rem;
   --aside: 19rem; /* on the page of an issue: what it happened in */
 }
+
+:root[data-theme="dark"] { color-scheme: dark; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: var(--size)/1.5 var(--text); font-variant-numeric: tabular-nums; }
@@ -59,23 +66,29 @@ button.main:hover, .button.main:hover, button.danger:hover { background: var(--i
 button.quiet { background: none; border-color: transparent; color: var(--quiet); font-weight: 400; padding-inline: var(--gap); }
 button.quiet:hover { color: var(--accent); border-color: var(--edge); }
 
-/* The bar at the top. The menu can be scrolled sideways when there are more pages than fit. */
+/* The header is that of the screens. Its tabs can be scrolled sideways when they do not fit. */
 .bar {
-  display: flex; align-items: center; gap: calc(var(--gap) * 3);
-  padding: 0 max(var(--side), (100% - var(--width)) / 2 + var(--side)); min-height: 3.25rem;
-  border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--gap) 1rem; padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--line); background: linear-gradient(180deg, light-dark(#ffffff, #111c31), light-dark(#f8fafc, #0f172a));
 }
-.logo { display: flex; align-items: center; gap: var(--gap); color: var(--ink); font-size: 1rem; font-weight: 700; text-decoration: none; }
-.menu { display: flex; align-self: stretch; gap: calc(var(--gap) * 2.5); flex: 1; min-width: 0; overflow-x: auto; }
-.menu a, .switch a { display: flex; align-items: center; color: var(--quiet); text-decoration: none; border-block: 2px solid transparent; }
-.menu a:hover, .switch a:hover { color: var(--ink); }
-.menu a[aria-current], .switch a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
-.menu a:focus-visible { outline-offset: -2px; }
-.search { flex: 0 1 18rem; min-width: 7rem; }
-.search input { width: 100%; padding-block: calc(var(--gap) / 2); }
-.search input::placeholder { color: var(--quiet); opacity: 1; }
+.logo { display: flex; align-items: center; gap: 0.75rem; color: var(--ink); font-weight: 700; text-decoration: none; }
+.mark-of-lens {
+  display: inline-grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: 0.75rem;
+  color: light-dark(#4f46e5, #a5b4fc); background: light-dark(#eef2ff, #6366f129); border: 1px solid light-dark(#dbe4ff, #818cf852);
+}
+.menu, .settings {
+  display: flex; gap: 0.2rem; padding: 0.2rem; max-width: 100%; overflow-x: auto; scrollbar-width: none;
+  border: 1px solid var(--line); border-radius: 0.6rem; background: light-dark(#f1f5f9, #0f172a);
+}
+.menu a, .settings a { flex: none; padding: 0.35rem 0.8rem; border-radius: 0.45rem; color: var(--quiet); font-size: 0.82rem; font-weight: 600; text-decoration: none; }
+.menu a:hover, .settings a:hover { color: var(--ink); }
+.settings a[aria-current] { color: var(--ink); background: var(--raised); box-shadow: 0 1px 2px light-dark(#00000014, #00000000); }
+.switch a { display: flex; align-items: center; color: var(--quiet); text-decoration: none; border-block: 2px solid transparent; }
+.switch a:hover { color: var(--ink); }
+.switch a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
 .account { display: flex; align-items: center; gap: var(--gap); min-width: 0; }
-.who { color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem; }
+.who { color: var(--quiet); font-size: var(--size-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
+.settings { width: fit-content; margin: calc(var(--gap) * 3) auto 0; }
 .skip { position: absolute; left: var(--gap); top: -4rem; background: var(--raised); padding: var(--gap); }
 .skip:focus { top: var(--gap); }
 
