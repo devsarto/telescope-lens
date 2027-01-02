@@ -411,7 +411,7 @@ func (p place) putMessage(t *testing.T, id string) {
 func message(id string) string {
 	var queries, steps, frames []string
 	for i := range 15 {
-		queries = append(queries, fmt.Sprintf(`{"sql":"select * from orders_%d where customer_id = ? and state in (?, ?, ?) order by created_at desc limit 50","n":%d,"ms":1.25}`, i, i+1))
+		queries = append(queries, fmt.Sprintf(`{"sql":"update orders_%d set n = 1 where customer_id = ? and state in (?, ?, ?) order by created_at desc limit 50","n":%d,"ms":1.25}`, i, i+1))
 	}
 	for i := range 30 {
 		steps = append(steps, fmt.Sprintf(`{"type":"query","at":%d.5,"ms":1.25,"ref":%d}`, i, i%15))

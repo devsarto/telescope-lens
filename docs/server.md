@@ -329,6 +329,16 @@ Envoyer, Deployer and others make a new folder for each release, and a link `cur
   New Release". *(Envoyer itself was not tried, folders and links like these were.)*
 - **A release mostly has no `.git`**: write `REVISION`, as above.
 
+### Slow requests and repeated queries
+
+They are issues too, of the type "Performance" and with the level "warning":
+
+- a request that took 3 seconds or more
+- a query that took 1 second or more in a request
+- the same `select` 10 times or more in one request, which one query could have read (N+1)
+
+Nobody gets an alert about them. Ignore an issue on its page when it is fine as it is.
+
 ### Alerts
 
 `lensd` can tell people about a new issue, about one that was resolved and came back, and about one that reached an

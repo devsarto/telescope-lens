@@ -90,7 +90,8 @@ final class Lensd
         return array_map('intval', $db->query("SELECT
             (SELECT sum(count - failed) FROM metrics WHERE kind = 'request') AS pages,
             (SELECT sum(failed) FROM metrics WHERE kind = 'request') AS errors,
-            (SELECT sum(count) FROM issues) AS in_issues,
+            (SELECT sum(count) FROM issues WHERE source <> 'performance') AS in_issues,
+            (SELECT sum(count) FROM issues WHERE class = 'perf.n_plus_one') AS repeating,
             (SELECT value FROM state WHERE key = 'count.dropped') AS dropped_pages,
             (SELECT value FROM state WHERE key = 'count.dropped_errors') AS dropped_errors,
             (SELECT count(*) - count(DISTINCT message_id) FROM events WHERE kind = 'request') AS twice

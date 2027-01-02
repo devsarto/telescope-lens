@@ -419,6 +419,7 @@ func TestTheRightErrorIsMarked(t *testing.T) {
 		{Class: "Same", Message: "same", Frames: []event.Frame{{File: "app/A.php", Line: 1, Function: "A::run", InApp: true}}},
 		{Class: "Same", Message: "same", Frames: []event.Frame{{File: "app/B.php", Line: 2, Function: "B::run", InApp: true}}}}
 	e.Timeline = []event.Step{{Type: event.StepError, At: 1, Ref: ref(0)}, {Type: event.StepError, At: 2, Ref: ref(1)}}
+	e.Queries = nil // one of them runs so often that it would be an issue too
 	s.put(e)
 	list, err := s.issues.List(t.Context(), issue.Open, issue.Position{}, 10)
 	if err != nil || len(list) != 2 {

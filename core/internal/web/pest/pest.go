@@ -24,6 +24,8 @@ const maxShown = 15 // statements
 func Write(i issue.Issue, in *event.Event) string {
 	t := &test{issue: i, in: in}
 	switch {
+	case i.Source == issue.Performance:
+		t.skeleton("This is a performance issue: nothing throws, so there is no exception to wait for. Count the queries or measure the time instead.")
 	case in == nil:
 		t.skeleton("Lens does not have the request or command of this error any more, so there is nothing to run again.")
 	case in.Kind == event.Request:
