@@ -64,7 +64,7 @@ final class LensServiceProvider extends ServiceProvider
                     $config['ignore_paths'] = [...(array) $config['ignore_paths'], Settings::PATH . '/*'];
                     $this->takeFromBrowsers($version);   // first: RecordRequest must be outside of its middleware
                 }
-                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath()), $version), $config);
+                $this->record(new Recorder(new Inbox($config['inbox']), new Errors($this->app->basePath(), (bool) ($config['code'] ?? true)), $version), $config);
             }
         });
     }
@@ -164,10 +164,10 @@ final class LensServiceProvider extends ServiceProvider
         $on([JobProcessed::class, JobExceptionOccurred::class, JobAttempted::class], static fn (object $event) => app(Jobs::class)->finish($event));
         $on(JobTimedOut::class, static fn (JobTimedOut $event) => app(Jobs::class)->timeout($event));
         $on(Looping::class, $recorder->settle(...));   // a worker, before it asks for the next job
-        $this->callAfterResolving('queue', static fn () => Queue::createPayloadUsing(static function (): array {
+        $this->callAfterResolving('queue', static fn () => Queue::createPayloadUsing(static function (mixed $connection = null, mixed $queue = null, mixed $payload = []): array {
             $stamp = [];
-            Recorder::safely(static function () use (&$stamp): void {
-                $stamp = app(Jobs::class)->stamp();
+            Recorder::safely(static function () use (&$stamp, $payload): void {
+                $stamp = app(Jobs::class)->stamp((array) $payload);
             });
 
             return $stamp;

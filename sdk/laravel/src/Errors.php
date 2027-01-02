@@ -11,10 +11,13 @@ use WeakMap;
 /** Turns an exception into the `errors` of a message, each exception once. */
 final class Errors
 {
+    private const LINES    = 10;   // before the line, and 9 after it
+    private const MAX_FILE = 1_000_000;
+
     /** @var WeakMap<Throwable, true> it does not keep them alive, so it does not grow in a long process */
     private WeakMap $known;
 
-    public function __construct(private readonly string $base)
+    public function __construct(private readonly string $base, private readonly bool $withCode = true)
     {
         $this->known = new WeakMap;
     }
@@ -83,8 +86,28 @@ final class Errors
             $frames[] = $this->place($place) + ['function' => self::functionName($call)];
             $place    = $call;
         }
+        foreach ($frames as $i => $frame) {
+            if ($frame['in_app'] ?? false) {
+                $frames[$i] += $this->withCode ? $this->code($frame) : [];
+                break;
+            }
+        }
 
         return $frames;
+    }
+
+    /** The lines around it. Not of a view: the line is one of the compiled file. */
+    private function code(array $frame): array
+    {
+        $file = rtrim($this->base, '/\\') . '/' . $frame['file'];
+        $line = (int) $frame['line'];
+        if ($line < 1 || str_ends_with($file, '.blade.php') || ! is_file($file) || filesize($file) > self::MAX_FILE) {
+            return [];
+        }
+        $from  = max(1, $line - self::LINES);
+        $lines = array_slice(preg_split('/\R/', (string) file_get_contents($file)) ?: [], $from - 1, $line - $from + self::LINES);
+
+        return count($lines) > $line - $from ? ['code' => implode("\n", $lines), 'code_from' => $from] : [];
     }
 
     private function place(array $place): array

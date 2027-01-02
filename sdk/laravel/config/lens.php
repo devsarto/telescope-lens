@@ -22,6 +22,9 @@ return [
     // reload at once.
     'release' => env('LENS_RELEASE'),
 
+    // The lines around the place in your code where an error happened go with it. Secrets in them are masked as in any text.
+    'code' => env('LENS_CODE', true),
+
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.
     'ignore_paths' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_PATHS', 'up')))),
 

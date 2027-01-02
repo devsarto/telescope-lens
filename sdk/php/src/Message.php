@@ -20,6 +20,7 @@ final class Message
     public const MAX_QUERIES = 200;
     public const MAX_STEPS   = 500;
     public const MAX_FACTS   = 20;
+    private const MAX_CODE    = 4000;
     private const MAX_COUNT   = 1_000_000_000;
     private const MAX_MS      = 31_536_000_000;   // a year
 
@@ -39,11 +40,11 @@ final class Message
      *
      * @param array{
      *     kind: 'request'|'job'|'command'|'cron'|'error',
-     *     app: array{sdk: array{name: string, version: string}, release?: ?string, commit?: ?string, environment?: ?string},
+     *     app: array{sdk: array{name: string, version: string}, release?: ?string, commit?: ?string, environment?: ?string, host?: ?string},
      *     time?: int, trace?: ?string, name?: string, path?: ?string, outcome?: 'ok'|'failed'|'skipped',
      *     status?: int, ms?: float, user?: string|int|null, input?: array,
      *     facts?: array<string, string|int|float|bool|null>,
-     *     errors?: list<array{class: string, message?: string, frames?: list<array{file?: ?string, line?: ?int, column?: ?int, function?: ?string, in_app?: bool}>, cause?: bool}>,
+     *     errors?: list<array{class: string, message?: string, frames?: list<array{file?: ?string, line?: ?int, column?: ?int, function?: ?string, in_app?: bool, code?: string, code_from?: int}>, cause?: bool}>,
      *     queries?: list<array{sql: string, n: int, ms?: float}>,
      *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string}>,
      *     details_dropped?: bool
@@ -136,6 +137,7 @@ final class Message
             'release'     => $release,
             'commit'      => Commit::isHash($release) ? '' : $commit,   // one of them says it
             'environment' => Utf8::cut($this->text($app, 'environment'), 100),
+            'host'        => Utf8::cut($this->text($app, 'host'), 100),
             'sdk'         => [
                 'name'    => Utf8::cut($this->text($sdk, 'name'), 100) ?: 'unknown',
                 'version' => Utf8::cut($this->text($sdk, 'version'), 100) ?: 'unknown',
@@ -243,9 +245,24 @@ final class Message
             'column'   => (int) $this->number($frame, 'column', 0, self::MAX_COUNT),
             'function' => Utf8::cut($this->text($frame, 'function'), 300),
             'in_app'   => ($frame['in_app'] ?? false) === true,
-        ]);
+        ]) + $this->code($frame);
 
         return $kept === [] ? (object) [] : $kept;
+    }
+
+    private function code(array $frame): array
+    {
+        $code = Utf8::cut($this->text($frame, 'code'), self::MAX_CODE);
+        if (trim($code) === '') {
+            return [];
+        }
+        $masked = Mask::text($code, self::MAX_CODE);
+        // What is masked can go over several lines, and the others must keep their numbers.
+        if (substr_count($masked, "\n") !== substr_count($code, "\n")) {
+            $masked = implode("\n", array_map(static fn (string $line): string => Mask::text($line, 1000), explode("\n", $code)));
+        }
+
+        return ['code' => Utf8::cut($masked, self::MAX_CODE), 'code_from' => (int) $this->number($frame, 'code_from', 1, self::MAX_COUNT, 1)];
     }
 
     /** Of too many queries and steps the last are kept: they are the nearest to the error. */

@@ -45,6 +45,19 @@ final class ErrorTest extends TestCase
         self::assertFalse($isOwn['vendor/phpunit/phpunit/src/Framework/TestCase.php']);
     }
 
+    public function test_the_lines_around_the_place_go_with_it(): void
+    {
+        $errors = new Errors(dirname(__DIR__, 3));
+        $frame  = $errors->read($e = new RuntimeException('here'))['errors'][0]['frames'][0];
+        $lines  = explode("\n", $frame['code']);
+        self::assertStringContainsString("new RuntimeException('here')", $lines[$e->getLine() - $frame['code_from']]);
+        self::assertCount(20, $lines);
+
+        $without = (new Errors(dirname(__DIR__, 3), false))->read(new RuntimeException)['errors'][0]['frames'];
+        self::assertSame([], array_column($without, 'code'));
+        self::assertCount(1, array_column((new Errors(dirname(__DIR__, 3)))->read(new RuntimeException)['errors'][0]['frames'], 'code'));
+    }
+
     public function test_an_error_the_application_caught_and_reported(): void
     {
         Route::get('/caught', static function (): string {

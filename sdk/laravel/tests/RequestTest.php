@@ -5,6 +5,7 @@ namespace Lens\Laravel\Tests;
 use GuzzleHttp\Psr7\Request as PsrRequest;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use GuzzleHttp\TransferStats;
+use Illuminate\Routing\RedirectController;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Auth\User;
@@ -27,6 +28,16 @@ use RuntimeException;
 
 final class RequestTest extends TestCase
 {
+    public function test_the_code_that_answers_it_is_known(): void
+    {
+        Route::get('/old', [RedirectController::class, '__invoke']);
+        Route::get('/closure', static fn (): string => 'ok');
+        $this->get('/old');
+        self::assertStringStartsWith(RedirectController::class, $this->message()['facts']['action']);
+        $this->get('/closure')->assertOk();
+        self::assertArrayNotHasKey('facts', $this->message());
+    }
+
     public function test_a_request_is_one_message(): void
     {
         Http::fake(['api.example.com/*' => Http::response('', 402)]);
@@ -52,7 +63,7 @@ final class RequestTest extends TestCase
         self::assertGreaterThanOrEqual($before, $m['time']);
         self::assertLessThan(5000, $m['ms']);
         self::assertSame(['coupon' => 'SPRING', 'password' => '[redacted]', 'page' => '2'], $m['input']);
-        self::assertSame(['environment' => 'testing', 'sdk' => ['name' => 'lens-laravel', 'version' => '2.0.0-dev']], $m['app']);
+        self::assertSame(['environment' => 'testing', 'host' => gethostname(), 'sdk' => ['name' => 'lens-laravel', 'version' => '2.0.0-dev']], $m['app']);
         self::assertArrayNotHasKey('user', $m);
         self::assertArrayNotHasKey('errors', $m);
         self::assertArrayNotHasKey('details_dropped', $m);

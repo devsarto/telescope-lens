@@ -24,7 +24,7 @@ final class Format
         Assert::assertContains($m['kind'], ['request', 'job', 'command', 'cron', 'error']);
         self::number($m['time'], 1_000_000_000_000, 9_999_999_999_999);
         self::texts($m, self::MESSAGE);
-        self::texts($m['app'], ['release' => 200, 'environment' => 100]);
+        self::texts($m['app'], ['release' => 200, 'environment' => 100, 'host' => 100]);
         if (isset($m['app']['commit'])) {
             Assert::assertMatchesRegularExpression('/^([0-9a-f]{40}|[0-9a-f]{64})$/D', $m['app']['commit']);
             Assert::assertDoesNotMatchRegularExpression('/^([0-9a-f]{40}|[0-9a-f]{64})$/D', $m['app']['release']);
@@ -80,7 +80,9 @@ final class Format
             self::texts($error, ['class' => 300, 'message' => 2000]);
             Assert::assertLessThanOrEqual(100, count($error['frames'] ?? []));
             foreach ($error['frames'] ?? [] as $frame) {
-                self::texts($frame, ['file' => 1000, 'function' => 300]);
+                self::texts($frame, ['file' => 1000, 'function' => 300, 'code' => 4000]);
+                Assert::assertSame(isset($frame['code']), isset($frame['code_from']));
+                self::number($frame['code_from'] ?? 1, 1, 1_000_000_000);
                 self::number($frame['line'] ?? 0, 0, 1_000_000_000);
                 self::number($frame['column'] ?? 0, 0, 1_000_000_000);
             }

@@ -2,6 +2,7 @@
 
 namespace Lens\Laravel\Tests;
 
+use DateInterval;
 use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Debug\ShouldntReport;
@@ -85,7 +86,9 @@ final class JobTest extends TestCase
         self::assertSame(['job', Task::class, 'ok', self::ID], [$job['kind'], $job['name'], $job['outcome'], $job['trace']]);
         self::assertSame(self::ID, $request['trace']);
         self::assertContains('select * from "users" where "email" = ?', array_column($job['queries'], 'sql'));
-        self::assertSame(['queue' => 'mails', 'connection' => 'database', 'attempt' => 1, 'max_tries' => 1], $job['facts']);
+        $waited = $job['facts']['wait_ms'];
+        self::assertTrue($waited >= 0 && $waited < 10_000);
+        self::assertSame(['queue' => 'mails', 'connection' => 'database', 'attempt' => 1, 'max_tries' => 1, 'wait_ms' => $waited], $job['facts']);
         self::assertSame([], self::texts($job, 'job'));
         self::assertSame(['info: invoice for [email]'], self::texts($job, 'log'));
         self::assertGreaterThan(0, $job['ms']);
@@ -104,6 +107,9 @@ final class JobTest extends TestCase
         self::assertSame($first['trace'], $second['trace']);
         self::assertSame(['released, to be tried again'], self::texts($first, 'job'));
         self::assertSame([], self::texts($second, 'job'));
+        self::assertTrue($first['facts']['released']);
+        self::assertArrayNotHasKey('released', $second['facts']);   // given up
+        self::assertArrayNotHasKey('wait_ms', $second['facts']);   // nobody knows since when
         self::assertSame([[1, 2], [2, 2]], array_map(static fn (array $m): array => [$m['facts']['attempt'], $m['facts']['max_tries']], [$first, $second]));
     }
 
@@ -111,7 +117,7 @@ final class JobTest extends TestCase
     {
         Queue::push(Old::class . '@handle', ['a' => 1]);
         $this->work();
-        self::assertSame(['queue' => 'default', 'connection' => 'database', 'attempt' => 1], $this->message()['facts']);
+        self::assertSame(['queue' => 'default', 'connection' => 'database', 'attempt' => 1], array_diff_key($this->message()['facts'], ['wait_ms' => 0]));
     }
 
     public function test_the_address_of_an_amazon_queue_is_cut_to_its_name(): void
@@ -190,6 +196,17 @@ final class JobTest extends TestCase
         self::assertSame(['failed', 'Illuminate\Queue\TimeoutExceededException'], [$messages[0]['outcome'], $messages[0]['errors'][0]['class']]);
         self::assertStringContainsString('JobTest', json_encode($messages[0]['errors'][0]['frames']));
         self::assertCount(1, $messages[0]['queries']);
+        self::assertSame([true, true], [$messages[0]['facts']['timed_out'], $messages[0]['facts']['released']]);
+    }
+
+    public function test_a_delay_is_not_a_wait(): void
+    {
+        foreach ([60, now()->addMinute(), new DateInterval('PT1M')] as $delay) {
+            Task::dispatch(static fn () => null)->delay($delay);
+            DB::table('jobs')->update(['available_at' => time()]);
+            $this->work();
+            self::assertSame(0, (int) $this->message()['facts']['wait_ms']);
+        }
     }
 
     public function test_a_job_that_runs_at_once_is_a_message_inside_the_request(): void
