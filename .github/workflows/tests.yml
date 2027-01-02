@@ -23,5 +23,5 @@ jobs:
       - name: Check composer.json
         run: composer validate --strict
 
-      - name: Check that the two pages in docs agree with the code
+      - name: Check that the guides agree with the code
         run: python3 docs/check.py

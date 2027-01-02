@@ -1,4 +1,4 @@
-"""Checks that docs/architecture.html and docs/guide.html name only what is in the code, and leave out no table, column or setting."""
+"""Checks that the guides name only what is in the code, leave out no table, column or setting, and have no dead link or picture."""
 import json, pathlib, re, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -70,7 +70,30 @@ def guide():
     must(set(re.findall(r'LENS_[A-Z_]+', text)) <= settings, f"unknown settings: {set(re.findall(r'LENS_[A-Z_]+', text)) - settings}")
 
 
-for check in (architecture, guide):
+def anchor(title):
+    return re.sub(r'[^\w\- ]', '', re.sub(r'\[([^]]*)\]\([^)]*\)', r'\1', title).strip().lower()).replace(' ', '-')
+
+
+def texts():
+    settings = set(re.findall(r"env\('(LENS_\w+)'", (root / 'sdk/laravel/config/lens.php').read_text()))
+    commands = {m for p in (root / 'sdk/laravel/src/Console').glob('*.php') for m in re.findall(r"signature = '(lens:\w+)", p.read_text())}
+    must(set(re.findall(r'^\| `(LENS_\w+)`', (root / 'docs/settings.md').read_text(), re.M)) == settings, 'docs/settings.md has not exactly the settings of config/lens.php')
+    for page in [*root.glob('*.md'), *(root / 'docs').glob('*.md')]:
+        text, name = page.read_text(), page.name
+        must(set(re.findall(r'\bLENS_[A-Z_]*[A-Z]\b', text)) <= settings, f"{name}: unknown settings {set(re.findall(r'LENS_[A-Z_]*[A-Z]', text)) - settings}")
+        must(set(re.findall(r'\blens:[a-z]+', text)) <= commands, f"{name}: unknown commands {set(re.findall(r'lens:[a-z]+', text)) - commands}")
+        for link in re.findall(r'\]\(([^)\s]+)\)|(?:src|href|srcset)="([^"]+)"', text):
+            link = ''.join(link)
+            if re.match(r'https?:', link):
+                continue
+            file, _, part = link.partition('#')
+            target = (page.parent / file).resolve() if file else page
+            must(target.exists(), f'{name}: no {link}')
+            if part and target.suffix == '.md' and target.exists():
+                must(part in map(anchor, re.findall(r'^#+ (.+)$', target.read_text(), re.M)), f'{name}: no heading for {link}')
+
+
+for check in (architecture, guide, texts):
     check()
-print('\n'.join(wrong) or 'Both pages agree with the code.')
+print('\n'.join(wrong) or 'The guides agree with the code.')
 sys.exit(bool(wrong))
