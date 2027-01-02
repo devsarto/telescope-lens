@@ -148,8 +148,10 @@ Some limits to know:
   caused it.
 - Without an index, Lens looks at the newest ones for two seconds at most, and says how far it came.
 
-What the MCP server of Lens 1.x had and this one has not: finding similar errors with a language model, searching in plain
-language, writing a failing test, the status "ignored", and filters by HTTP method, tag or the e-mail of a user.
+Lens has no search with a language model of its own: your assistant asks these tools in your words.
+
+What the MCP server of Lens 1.x had and this one has not: writing a failing test, the status "ignored", and filters by HTTP
+method, tag or the e-mail of a user.
 
 ## Let it resolve issues
 
