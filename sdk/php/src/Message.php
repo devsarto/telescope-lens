@@ -43,7 +43,7 @@ final class Message
      *
      * @param array{
      *     kind: 'request'|'job'|'command'|'cron'|'error',
-     *     app: array{sdk: array{name: string, version: string}, release?: ?string, commit?: ?string, environment?: ?string, host?: ?string},
+     *     app: array{sdk: array{name: string, version: string}, release?: ?string, commit?: ?string, environment?: ?string, host?: ?string, language?: ?string, framework?: ?string},
      *     time?: int, trace?: ?string, name?: string, path?: ?string, outcome?: 'ok'|'failed'|'skipped',
      *     status?: int, ms?: float, user?: string|int|null, input?: array,
      *     facts?: array<string, string|int|float|bool|null>,
@@ -141,6 +141,8 @@ final class Message
             'commit'      => Commit::isHash($release) ? '' : $commit,   // one of them says it
             'environment' => Utf8::cut($this->text($app, 'environment'), 100),
             'host'        => Utf8::cut($this->text($app, 'host'), 100),
+            'language'    => Utf8::cut($this->text($app, 'language'), 100),
+            'framework'   => Utf8::cut($this->text($app, 'framework'), 100),
             'sdk'         => [
                 'name'    => Utf8::cut($this->text($sdk, 'name'), 100) ?: 'unknown',
                 'version' => Utf8::cut($this->text($sdk, 'version'), 100) ?: 'unknown',

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,15 +17,24 @@ import (
 
 // heard keeps what is told.
 type heard struct {
+	mu   sync.Mutex
 	news []News
 	err  error
 }
 
 func (h *heard) tell(_ context.Context, _ *sql.Tx, n News) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.err == nil {
 		h.news = append(h.news, n)
 	}
 	return h.err
+}
+
+func (h *heard) times() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.news)
 }
 
 // check returns what is told at a time after noon.
@@ -49,7 +59,7 @@ func TestATaskThatFailsIsToldOnce(t *testing.T) {
 		t.Errorf("all is well, and it says %s", got)
 	}
 	process(run("backup", time.Hour, event.Failed))
-	if got := h.check(t, s, time.Hour); got != "A scheduled task failed (good false, again false) backup failed: broke after 1h0m0s." {
+	if got := h.check(t, s, time.Hour); got != "A scheduled task failed (good false, again false) backup failed: E: broke after 1h0m0s." {
 		t.Error(got)
 	}
 	if len(h.news) != 1 || !strings.Contains(h.news[0].Text, "once") || strings.Contains(h.news[0].Text, "scheduler") {
@@ -60,7 +70,7 @@ func TestATaskThatFailsIsToldOnce(t *testing.T) {
 		t.Errorf("told again: %s", got)
 	}
 	process(run("report", 3*time.Hour, event.Failed))
-	if got := h.check(t, s, 3*time.Hour); got != "A scheduled task failed (good false, again true) backup failed 2 times in a row: broke after 2h0m0s. report failed: broke after 3h0m0s." {
+	if got := h.check(t, s, 3*time.Hour); got != "A scheduled task failed (good false, again true) backup failed 2 times in a row: E: broke after 2h0m0s. report failed: E: broke after 3h0m0s." {
 		t.Error(got)
 	}
 	process(run("backup", 4*time.Hour, event.OK))
@@ -148,13 +158,13 @@ func TestWatchWaitsFirst(t *testing.T) {
 		go func() { s.Watch(ctx, h.tell, slog.New(slog.DiscardHandler)); close(done) }()
 		time.Sleep(settle - time.Second)
 		synctest.Wait()
-		if len(h.news) != 0 {
-			t.Errorf("%+v", h.news)
+		if n := h.times(); n != 0 {
+			t.Errorf("told %d times", n)
 		}
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
-		if len(h.news) != 1 {
-			t.Errorf("%+v", h.news)
+		if n := h.times(); n != 1 {
+			t.Errorf("told %d times", n)
 		}
 		stop()
 		<-done

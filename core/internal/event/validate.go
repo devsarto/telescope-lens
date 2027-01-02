@@ -15,6 +15,7 @@ const (
 	maxRelease     = 200
 	maxEnvironment = 100
 	maxHost        = 100
+	maxPlatform    = 100
 	maxSDK         = 100
 	maxErrors      = 10
 	maxClass       = 300
@@ -198,6 +199,8 @@ func (a App) validate() error {
 		tooLong("app.release", a.Release, maxRelease),
 		tooLong("app.environment", a.Environment, maxEnvironment),
 		tooLong("app.host", a.Host, maxHost),
+		tooLong("app.language", a.Language, maxPlatform),
+		tooLong("app.framework", a.Framework, maxPlatform),
 		missingOrTooLong("app.sdk.name", a.SDK.Name, maxSDK),
 		missingOrTooLong("app.sdk.version", a.SDK.Version, maxSDK),
 	)

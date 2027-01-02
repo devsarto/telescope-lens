@@ -12,6 +12,8 @@ func (e *Event) Cut() {
 	cutText(&e.App.Release, maxRelease)
 	cutText(&e.App.Environment, maxEnvironment)
 	cutText(&e.App.Host, maxHost)
+	cutText(&e.App.Language, maxPlatform)
+	cutText(&e.App.Framework, maxPlatform)
 	cutText(&e.App.SDK.Name, maxSDK)
 	cutText(&e.App.SDK.Version, maxSDK)
 

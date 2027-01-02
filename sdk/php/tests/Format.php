@@ -24,7 +24,7 @@ final class Format
         Assert::assertContains($m['kind'], ['request', 'job', 'command', 'cron', 'error']);
         self::number($m['time'], 1_000_000_000_000, 9_999_999_999_999);
         self::texts($m, self::MESSAGE);
-        self::texts($m['app'], ['release' => 200, 'environment' => 100, 'host' => 100]);
+        self::texts($m['app'], ['release' => 200, 'environment' => 100, 'host' => 100, 'language' => 100, 'framework' => 100]);
         if (isset($m['app']['commit'])) {
             Assert::assertMatchesRegularExpression('/^([0-9a-f]{40}|[0-9a-f]{64})$/D', $m['app']['commit']);
             Assert::assertDoesNotMatchRegularExpression('/^([0-9a-f]{40}|[0-9a-f]{64})$/D', $m['app']['release']);

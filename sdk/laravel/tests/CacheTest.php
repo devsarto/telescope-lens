@@ -40,7 +40,7 @@ final class CacheTest extends TestCase
     {
         self::assertArrayHasKey('memory_mb', $message['facts']);
 
-        return array_diff_key($message['facts'], ['memory_mb' => 0]) ?: null;
+        return array_diff_key($message['facts'], ['memory_mb' => 0, 'browser' => '', 'os' => '']) ?: null;
     }
 
     public function test_the_use_of_the_cache_is_four_numbers(): void

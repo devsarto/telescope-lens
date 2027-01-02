@@ -68,6 +68,11 @@ const Logged event.Kind = "log"
 
 const classLogged = "log."
 
+// IsOwnClass says whether a class is none of an application but one that Lens gives: of something slow, or of a line in the log.
+func IsOwnClass(class string) bool {
+	return strings.HasPrefix(class, classPrefix) || strings.HasPrefix(class, classLogged)
+}
+
 // source is the kind of what ran, or Performance or Logged.
 func (h happening) source() event.Kind {
 	switch {

@@ -131,7 +131,7 @@ func (t *Task) add(e *event.Event) {
 		t.Since = run.At
 	}
 	if len(e.Errors) > 0 {
-		t.Error = e.Errors[0].Message
+		t.Error = e.Errors[0].Class + ": " + e.Errors[0].Message
 		if letters := []rune(t.Error); len(letters) > maxError {
 			t.Error = string(letters[:maxError])
 		}

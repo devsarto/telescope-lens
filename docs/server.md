@@ -588,6 +588,10 @@ With each request and job go the last 50 keys it used in the cache, masked in th
 is a secret, but does not look like one, is not recognised. `LENS_CACHE_KEYS=false` leaves the keys out. The values in the
 cache are never sent.
 
+An issue says how many people it hits, also when they are not signed in. For each of those a request has a hash of the IP
+address made with your `APP_KEY`, never the address. `LENS_COUNT_GUESTS=false` leaves it out. Of the browser only the family
+is sent, such as Firefox on Linux.
+
 **What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
 commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, the
 last 50 events with their listeners, how often the cache was used and the last 50 keys; what belongs together by its trace; the numbers of each route and job; search; alerts.

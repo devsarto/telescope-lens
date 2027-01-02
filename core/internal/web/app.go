@@ -130,6 +130,10 @@ func orNil[T comparable](value T) *T {
 	return &value
 }
 
+// shortClass leaves the names of our own, such as log.error, as they are.
 func shortClass(class string) string {
+	if issue.IsOwnClass(class) {
+		return class
+	}
 	return class[strings.LastIndexAny(class, `\.`)+1:]
 }

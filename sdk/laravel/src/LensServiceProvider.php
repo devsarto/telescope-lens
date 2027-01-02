@@ -107,7 +107,7 @@ final class LensServiceProvider extends ServiceProvider
 
     private function record(Recorder $recorder, array $config): void
     {
-        $requests = new Requests($recorder, (array) $config['ignore_paths']);
+        $requests = new Requests($recorder, (array) $config['ignore_paths'], (bool) ($config['count_guests'] ?? true));
         $this->app->instance(Requests::class, $requests);
         // These are made when the first of their events comes: most requests have none.
         $this->app->singleton(Jobs::class, static fn (): Jobs => new Jobs($recorder, (array) $config['ignore_jobs']));

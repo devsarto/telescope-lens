@@ -362,6 +362,13 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 		return d, err
 	}
 	d.Tags = tagsOf(kept)
+	if len(kept) > 0 { // these two are the same for all
+		handled := "no"
+		if one.Handled {
+			handled = "yes"
+		}
+		d.Tags["level"], d.Tags["handled"] = []tagAnswer{{Value: one.Level, Times: len(kept), Share: 100}}, []tagAnswer{{Value: handled, Times: len(kept), Share: 100}}
+	}
 	var messages []string
 	for _, o := range kept[:min(maxRecent, len(kept))] {
 		messages = append(messages, o.MessageID)

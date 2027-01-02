@@ -2507,7 +2507,7 @@ document.addEventListener('alpine:init', () => {
                 case 'client_request':
                     return [c.response_status || null, c.duration != null ? fmtMs(c.duration) : null].filter(Boolean).join(' · ');
                 case 'mail':
-                    return this.mailAddresses(c.to).join(', ').substring(0, 60);
+                    return c.receivers ? `to ${c.receivers}` : this.mailAddresses(c.to).join(', ').substring(0, 60);
                 case 'notification':
                     return c.channel || '';
                 case 'view':
@@ -2990,6 +2990,9 @@ document.addEventListener('alpine:init', () => {
 
                 case 'mail':
                     kv('Mail', [
+                        { key: 'Mailable', val: c.mailable },
+                        { key: 'Receivers', val: c.receivers },
+                        { key: 'Took',    val: c.duration ? fmtMs(c.duration) : null },
                         { key: 'Subject', val: c.subject },
                         { key: 'Mailer',  val: c.mailer },
                         { key: 'From',    val: this.mailAddresses(c.from, true).join(', ') || null },

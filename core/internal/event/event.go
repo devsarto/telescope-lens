@@ -58,7 +58,9 @@ type App struct {
 	Release     string `json:"release"`
 	Commit      string `json:"commit"` // in Git; empty when Release is the commit, or nobody knows it
 	Environment string `json:"environment"`
-	Host        string `json:"host"` // the name of the server
+	Host        string `json:"host"`              // the name of the server
+	Language    string `json:"language,omitzero"` // and its version, such as PHP 8.5
+	Framework   string `json:"framework,omitzero"`
 	SDK         SDK    `json:"sdk"`
 }
 

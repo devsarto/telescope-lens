@@ -195,7 +195,7 @@ func (w *Web) answerRequests(r *http.Request, _ visitor) (any, error) {
 	for _, one := range found.List {
 		method, route := splitRoute(one.Name)
 		requests = append(requests, requestAnswer{Entry: one.MessageID, Batch: one.MessageID, At: isoTime(one.Time), Method: method, Path: cmp.Or(one.Path, route),
-			Status: orNil(one.Status), Ms: round(one.Ms, 10), User: orNil(one.User), Queries: one.Queries, MemoryMB: orNil(one.MemoryMB)})
+			Status: orNil(one.Status), Ms: round(one.Ms, 10), User: orNil(signedIn(one.User)), Queries: one.Queries, MemoryMB: orNil(one.MemoryMB)})
 	}
 	return map[string]any{"requests": requests, "matched": found.Matched, "scanned_all": !found.Cut}, nil
 }
