@@ -132,7 +132,14 @@ func orNil[T comparable](value T) *T {
 
 // messageOf leaves out what the name of something slow says already.
 func messageOf(i issue.Issue) string {
-	return strings.TrimPrefix(i.Message, issue.NameOf(i.Class)+": ")
+	name := issue.NameOf(i.Class)
+	if name == "" {
+		return i.Message
+	}
+	if text, ok := strings.CutPrefix(i.Message, name+" ("); ok { // such as: Slow query (1420 ms): select
+		return strings.Replace(text, "): ", ": ", 1)
+	}
+	return strings.TrimPrefix(i.Message, name+": ")
 }
 
 // shortClass leaves log.error and the like as they are.

@@ -74,7 +74,7 @@ func typeOfStep(step string) string { return cmp.Or(typesOfSteps[step], step) }
 
 func rowOf(e event.Event) entryRow {
 	facts := factsOf(&e)
-	c := map[string]any{"duration": round(e.Ms, 10)}
+	c := map[string]any{"duration": round(e.Ms, 100)}
 	row := entryRow{ID: e.ID, Batch: e.ID, Type: typesOfKinds[e.Kind], At: isoTime(time.UnixMilli(e.Time)), Content: c, ms: e.Ms, isMeasure: true}
 	set := func(name string, value any, known bool) {
 		if known {
@@ -238,7 +238,7 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 		row.tags = append(row.tags, "level:"+level)
 	case "client_request":
 		if call, ok := metric.ReadCall(step); ok {
-			c["method"], c["uri"], c["duration"] = call.Method, call.Address, round(step.Ms, 10)
+			c["method"], c["uri"], c["duration"] = call.Method, call.Address, round(step.Ms, 100)
 			if call.Status > 0 {
 				c["response_status"] = call.Status
 			}
@@ -266,11 +266,11 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 			c["channel"], c["notifiable"] = channel, receivers
 		}
 		if step.Ms > 0 {
-			c["duration"] = round(step.Ms, 10)
+			c["duration"] = round(step.Ms, 100)
 		}
 	case "mail":
 		c["mailable"], c["receivers"], _ = strings.Cut(step.Text, " to ")
-		c["duration"] = round(step.Ms, 10)
+		c["duration"] = round(step.Ms, 100)
 	case "model": // such as: updated App\Models\Order 7 (status, total)
 		action, model, _ := strings.Cut(step.Text, " ")
 		model, columns, hasColumns := strings.Cut(strings.TrimSuffix(model, ")"), " (")
@@ -298,7 +298,7 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 			}
 		}
 		if step.Ms > 0 {
-			c["duration"] = round(step.Ms, 10)
+			c["duration"] = round(step.Ms, 100)
 		}
 	default:
 		c["name"], c["text"] = step.Text, step.Text
@@ -813,7 +813,7 @@ func (w *Web) answerSequence(r *http.Request, _ visitor) (any, error) {
 		rows = append([]stepRow{first}, rows...)
 	}
 	answer := map[string]any{"batch_id": b.message.ID, "dispatch_batch_id": b.startedBy(), "total": b.total, "truncated": b.total > len(b.rows), "limit": maxOfBatch,
-		"primary_uuid": first.ID, "route": nil, "duration_ms": round(b.message.Ms, 10), "duration_measured": true, "job": nil, "entries": rows, "summary": b.summary, "findings": b.findings()}
+		"primary_uuid": first.ID, "route": nil, "duration_ms": round(b.message.Ms, 100), "duration_measured": true, "job": nil, "entries": rows, "summary": b.summary, "findings": b.findings()}
 	of := &b.message
 	if b.trigger != nil {
 		of = b.trigger
@@ -840,7 +840,7 @@ type attemptAnswer struct {
 
 func newAttempt(e event.Event) attemptAnswer {
 	a := metric.ReadAttempt(&e)
-	one := attemptAnswer{Attempt: max(a.Number, 1), Outcome: outcomeOfJob(e, a), StartedAt: isoTime(time.UnixMilli(e.Time)), Ms: round(e.Ms, 10), Batch: e.ID}
+	one := attemptAnswer{Attempt: max(a.Number, 1), Outcome: outcomeOfJob(e, a), StartedAt: isoTime(time.UnixMilli(e.Time)), Ms: round(e.Ms, 100), Batch: e.ID}
 	if a.Waited {
 		one.WaitMs = &a.WaitMs
 	}

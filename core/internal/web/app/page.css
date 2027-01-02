@@ -74,12 +74,6 @@
             letter-spacing: -0.01em;
             line-height: 1.2;
         }
-        .ts-brand-subtitle {
-            color: #6b7280;
-            font-size: 0.76rem;
-            line-height: 1.35;
-            margin-top: 0.1rem;
-        }
         .ts-header-actions {
             display: flex;
             align-items: center;
@@ -334,6 +328,7 @@
         .ts-tab-content { padding: 1rem; flex: 1; overflow-y: auto; }
 
         /* ─── Responsive design ───────────────────────────────────── */
+        .ts-btn.ts-only-narrow { display: none; }
         @media (max-width: 1024px) {
             .ts-filter-panel { gap: 1rem; padding: 0.5rem 1rem; }
             .ts-filter-group { min-width: 100px; }
@@ -343,6 +338,7 @@
 
         @media (max-width: 768px) {
             .ts-page { height: auto; }
+            .ts-btn.ts-only-narrow { display: inline-block; }
             .ts-page-body { flex-direction: column; }
             .ts-panels { flex-direction: column; position: static; }
             .ts-results-panel { border-right: none; border-bottom: 1px solid #e5e7eb; flex: 0 1 auto; max-height: 50vh; }
@@ -350,6 +346,7 @@
             .ts-resize-handle { display: none; }
             /* Two columns of fields, so ten stacked rows do not push the results off screen. */
             .ts-filter-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.75rem; }
+            .ts-filter-panel:not(.open) { display: none; }
             .ts-filter-group { min-width: 0; }
             .ts-filter-panel .ts-filter-group > * { min-width: 0; width: 100%; }
         }
@@ -358,7 +355,7 @@
             .ts-toolbar { flex-wrap: wrap; gap: 0.35rem; }
             .ts-search-wrap { min-width: 100%; }
             .ts-search-input { min-width: 0; }
-            .ts-toolbar .ts-btn { flex: 1; min-width: 100%; }
+            .ts-toolbar .ts-btn { flex: 1; }
             .ts-filter-group { flex-direction: column; align-items: flex-start; }
         }
 
@@ -1114,7 +1111,6 @@
         .ts-dark .ts-results-header { background: var(--ts-bg-2); border-color: var(--ts-border); color: var(--ts-text); }
         .ts-dark .ts-app-header { background: linear-gradient(180deg, #111c31 0%, #0f172a 100%); border-color: var(--ts-border); color: var(--ts-text); }
         .ts-dark .ts-brand-title { color: var(--ts-text); }
-        .ts-dark .ts-brand-subtitle { color: var(--ts-text-muted); }
         .ts-dark .ts-brand-mark { background: rgba(99,102,241,0.16); border-color: rgba(129,140,248,0.32); color: #a5b4fc; }
         .ts-dark .ts-version-pill { background: rgba(99,102,241,0.16); border-color: rgba(129,140,248,0.32); color: #c7d2fe; }
         .ts-dark .ts-toolbar { box-shadow: 0 1px 3px rgba(0,0,0,0.3); border-bottom-color: var(--ts-border); }
@@ -1123,7 +1119,8 @@
         .ts-dark .ts-search-input { color: var(--ts-text); }
         .ts-dark .ts-search-input::placeholder { color: var(--ts-text-dim); }
         .ts-dark .ts-filter-input, .ts-dark .ts-filter-select { background: var(--ts-bg); border-color: var(--ts-border); color: var(--ts-text); }
-        .ts-dark .ts-filter-input[type="date"] { color-scheme: dark; }
+        .ts-dark { color-scheme: dark; }
+        .ts-dark .ts-resize-handle:not(:hover, .dragging)::after { background: var(--ts-border); }
         .ts-dark .ts-filter-label { color: var(--ts-text-muted); }
         .ts-dark .ts-filter-input:focus, .ts-dark .ts-filter-select:focus { border-color: var(--ts-accent); }
         .ts-dark .ts-entry-row { border-color: var(--ts-border); background: transparent; }
@@ -1319,8 +1316,8 @@
         .ts-dark .ts-theme-toggle:hover { background: var(--ts-bg-3); }
 
         @media (max-width: 768px) {
-            .ts-app-header-inner { align-items: flex-start; flex-direction: column; }
-            .ts-header-actions { justify-content: flex-start; }
+            .ts-app-header-inner { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+            .ts-view-switch { grid-row: 2; grid-column: 1 / -1; min-width: 0; }
             .ts-brand-title { flex-wrap: wrap; }
         }
         /* ═══ Views (Explore / Issues) ═══════════════════════════ */
@@ -1855,7 +1852,6 @@
         .ts-view-switch::-webkit-scrollbar { display: none; }
         .ts-view-btn { flex-shrink: 0; }
         .ts-view-btn:focus-visible { outline: 2px solid var(--ts-accent-strong, #4f46e5); outline-offset: 1px; }
-        @media (max-width: 1500px) { .ts-brand-subtitle { display: none; } }
 
         /* ─── Page head ─────────────────────────────────────── */
         .ts-pg { display: flex; flex-direction: column; min-height: 0; flex: 1; }

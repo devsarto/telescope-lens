@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"lensd/internal/event"
+	"lensd/internal/issue"
 )
 
 // ask sends JSON as the page's script does, and reads the answer into a map.
@@ -432,4 +433,18 @@ func TestScheduledTasks(t *testing.T) {
 	}
 	wantAt(t, tasks, "ok", "cron", 1, "state")
 	wantAt(t, s.ask("GET", "/overview", "", 200), "backup:run", "attention", "scheduled_tasks", "rows", 0, "label")
+}
+
+func TestTheNameOfSomethingSlowIsSaidOnce(t *testing.T) {
+	for _, c := range []struct{ class, text, want string }{
+		{"perf.slow_request", "Slow request: GET / took 3100 ms", "GET / took 3100 ms"},
+		{"perf.slow_query", "Slow query (1420 ms): select (1): 2", "1420 ms: select (1): 2"},
+		{`App\Broken`, "Slow request: it says so itself", "Slow request: it says so itself"},
+		{`App\Broken`, ": nothing", ": nothing"},
+		{`App\Broken`, " (x): y", " (x): y"},
+	} {
+		if got := messageOf(issue.Issue{Class: c.class, Message: c.text}); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
 }

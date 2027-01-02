@@ -31,7 +31,6 @@
                         Sarto Lens
                         <span class="ts-version-pill">v2.0</span>
                     </span>
-                    <span class="ts-brand-subtitle">Errors, performance, search and tracing for your Laravel app</span>
                 </span>
             </a>
 
@@ -88,8 +87,10 @@
                 </div>
                 <button class="ts-btn ts-btn-primary" @click="search()">Search</button>
                 <button class="ts-btn ts-btn-muted" @click="resetAll()">Reset</button>
+                <button class="ts-btn ts-btn-muted ts-only-narrow" @click="filtersOpen = !filtersOpen" :aria-expanded="filtersOpen"
+                    x-text="activeFilters() ? `Filters (${activeFilters()})` : 'Filters'"></button>
             </div>
-            <aside class="ts-filter-panel">
+            <aside class="ts-filter-panel" :class="{ open: filtersOpen }">
                 <div class="ts-filter-group">
                     <label class="ts-filter-label">Type</label>
                     <select class="ts-filter-select" x-model="filters.type" @change="onTypeChange()">

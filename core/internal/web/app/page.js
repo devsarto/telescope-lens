@@ -64,6 +64,7 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('sartoLensPage', () => ({
         // ─── State ────────────────────────────────────────
         query:        '',
+        filtersOpen:  false,  // on a narrow screen they are folded away
         darkMode:     false,
         loading:      false,
         loadingMore:  false,
@@ -519,6 +520,14 @@ document.addEventListener('alpine:init', () => {
             if (this.filters.time_range) this.filters.date_from = this.filters.date_to = '';
         },
 
+        activeFilters() { return Object.values(this.filters).filter(Boolean).length; },
+
+        /** On a narrow screen the details are below the list: bring them up. */
+        _showDetails() {
+            if (!matchMedia('(max-width: 768px)').matches) return;
+            this.$nextTick(() => [...document.querySelectorAll('.ts-detail-panel')].find(p => p.offsetParent)?.scrollIntoView());
+        },
+
         resetAll() {
             this.query        = '';
             this.hasMore      = false;
@@ -793,6 +802,7 @@ document.addEventListener('alpine:init', () => {
                     this.issueLoading  = false;
                     this.selectedIssue = d;
                     this._pushUrl();
+                    this._showDetails();
                 })
                 .catch(() => { if (request === this._issueRequest) this.issueLoading = false; });
         },
@@ -1977,6 +1987,7 @@ document.addEventListener('alpine:init', () => {
             this.expandedStacks       = [];
             this.entryStackExpanded   = true;
             this.showRawEntry         = false;
+            this._showDetails();
         },
 
         // ─── Batch tree (right panel, All-entries view) ───
