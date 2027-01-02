@@ -86,7 +86,7 @@ final class ChangesTest extends TestCase
     private function redis(): void
     {
         config(['database.redis' => ['client' => 'fake', 'default' => [], 'cache' => []], 'cache.stores.redis' => ['driver' => 'redis', 'connection' => 'cache']]);
-        Redis::extend('fake', static fn (): Connector => new FakeRedis);
+        Redis::extend('fake', fn (): Connector => new FakeRedis);   // not static: Laravel 12 binds it
     }
 
     public function test_a_command_for_redis_has_its_key_and_no_value(): void
