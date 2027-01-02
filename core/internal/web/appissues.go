@@ -473,13 +473,12 @@ func (w *Web) sampleOf(ctx context.Context, o issue.Occurrence, isHere bool) (*s
 	if err != nil {
 		return nil, err
 	}
+	s.Host = orNil(e.App.Host)
 	s.Request = map[string]any{"status": orNil(e.Status)}
 	for _, f := range facts {
 		switch f.Name {
 		case "action":
 			s.Request["action"] = f.Value
-		case "host":
-			s.Host = orNil(f.Value)
 		default:
 			if s.Context == nil {
 				s.Context = map[string]string{}

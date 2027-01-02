@@ -23,7 +23,7 @@ const (
 type Entry struct {
 	ID     int64          `json:"id"` // counts up within the issue
 	Actor  string         `json:"actor"`
-	Action string         `json:"action"` // comment, assigned, unassigned, resolved, ignored, reopened, snoozed, unsnoozed
+	Action string         `json:"action"` // comment, assigned, unassigned, resolved, ignored, reopened, regressed, snoozed, unsnoozed
 	Body   string         `json:"body"`
 	Data   map[string]any `json:"data"`
 	At     int64          `json:"at"` // unix milliseconds

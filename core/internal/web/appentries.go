@@ -111,7 +111,7 @@ func rowOf(e event.Event) entryRow {
 	}
 	for name, value := range facts {
 		if !slices.Contains([]string{"action", "queue", "connection", "attempt", "max_tries", "exit_code", "expression", "wait_ms", "released", "timed_out"}, name) {
-			c[cmp.Or(map[string]string{"host": "hostname"}[name], name)] = value
+			c[name] = value
 		}
 		row.tags = append(row.tags, name+":"+value)
 	}
@@ -119,6 +119,7 @@ func rowOf(e event.Event) entryRow {
 		c["user"] = map[string]string{"id": e.User}
 		row.tags = append(row.tags, "Auth:"+e.User)
 	}
+	set("hostname", e.App.Host, e.App.Host != "")
 	set("environment", e.App.Environment, e.App.Environment != "")
 	set("release", e.App.Release, e.App.Release != "")
 	row.tags = append(row.tags, "environment:"+e.App.Environment, "release:"+e.App.Release)
@@ -618,17 +619,16 @@ func (w *Web) batch(r *http.Request, id string) (b batch, err error) {
 	b.summary.Types = map[string]int{}
 	for _, row := range rows {
 		b.summary.Types[row.Type]++
-		if row.Family != nil {
-			runs[*row.Family]++
-		}
+	}
+	for _, q := range b.message.Queries { // not from the steps: of many only the last are kept
+		runs[hashOf(q.SQL)] += int(q.N)
+		b.summary.Queries += int(q.N)
+		b.summary.Ms += q.Ms
 	}
 	for _, row := range rows {
 		b.rows = append(b.rows, newStepRow(row, &b.message, runs))
-		if last := b.rows[len(b.rows)-1]; row.Type == "query" {
-			b.summary.Ms += row.ms
-			if last.IsSlow {
-				b.summary.Slow++
-			}
+		if last := b.rows[len(b.rows)-1]; row.Type == "query" && last.IsSlow {
+			b.summary.Slow++
 		}
 	}
 	for _, n := range runs {
@@ -639,7 +639,7 @@ func (w *Web) batch(r *http.Request, id string) (b batch, err error) {
 			b.summary.NPlusOne++
 		}
 	}
-	b.summary.Queries, b.summary.Ms = b.summary.Types["query"], round(b.summary.Ms, 100)
+	b.summary.Ms = round(b.summary.Ms, 100)
 	b.total = len(b.rows)
 	b.rows = b.rows[:min(maxOfBatch, len(b.rows))]
 	return b, nil

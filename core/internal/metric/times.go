@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 
-	"modernc.org/sqlite"
+	"lensd/internal/db"
 )
 
 const (
@@ -90,7 +90,7 @@ func (t *Times) unpack(packed []byte) {
 
 // add_times puts two packed ones together inside a statement, so that no row is read before it is written.
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("add_times", 2, func(_ *sqlite.FunctionContext, values []driver.Value) (driver.Value, error) {
+	db.AddFunction("add_times", 2, func(values []driver.Value) (driver.Value, error) {
 		var sum, more Times
 		for i, into := range []*Times{&sum, &more} {
 			packed, ok := values[i].([]byte)

@@ -83,7 +83,7 @@ func countAttempt(e *event.Event, add func(kind, name string, n Numbers)) {
 		run.Failed, run.Extra = 1, 0
 	}
 	add(Attempt, key, run)
-	if a.TimedOut {
+	if a.TimedOut && run.Extra > 0 { // one that the queue gives up for it has failed
 		add(TimedOut, key, Numbers{Count: 1})
 	}
 	if a.Waited {

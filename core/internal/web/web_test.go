@@ -425,7 +425,7 @@ func TestOtherSitesCannotPost(t *testing.T) {
 		"another site":     {"Sec-Fetch-Site", "cross-site"},
 		"an older browser": {"Origin", "https://evil.example"},
 	} {
-		for _, path := range []string{"/logout", "/login", "/issues/1/resolve", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/ai", "/ai/test", "/ai/remove", "/issues/1/explain"} {
+		for _, path := range []string{"/logout", "/login", "/issues/1/resolve", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/ai", "/ai/test", "/ai/remove", "/issues/1/explain", "/api/issues/1/status", "/api/issues/bulk"} {
 			a := s.send("POST", path, url.Values{}, func(r *http.Request) { r.Header.Set(header[0], header[1]) })
 			if a.StatusCode != 403 {
 				t.Errorf("%s, %s: %d", name, path, a.StatusCode)

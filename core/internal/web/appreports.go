@@ -216,12 +216,12 @@ func (w *Web) answerJobRuns(r *http.Request, _ visitor) (any, error) {
 
 func outcomeOfJob(e event.Event, a metric.Attempted) string {
 	switch {
+	case e.Outcome == event.Failed && !a.Released:
+		return "failed"
 	case a.TimedOut:
 		return "timed_out"
 	case a.Released:
 		return "released"
-	case e.Outcome == event.Failed:
-		return "failed"
 	}
 	return "processed"
 }

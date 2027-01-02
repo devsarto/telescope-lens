@@ -54,6 +54,7 @@ type App struct {
 	Release     string `json:"release"`
 	Commit      string `json:"commit"` // in Git; empty when Release is the commit, or nobody knows it
 	Environment string `json:"environment"`
+	Host        string `json:"host"` // the name of the server
 	SDK         SDK    `json:"sdk"`
 }
 

@@ -26,7 +26,7 @@ const issueColumns = `id, mixed, class, message, place, status, regressed, count
 // openAgain is for an error that began after the issue was resolved: messages can arrive late. A mixed issue has not
 // regressed then: it can be another error. Its environments begin again, so that it is news in each of them once more.
 // One that was resolved for the next release stays so in the release that had it.
-const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, environments = '[]',
+const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, environments = '[]', next_release = 0,
 		regressed_at = iif(mixed, regressed_at, ?), regressed_in = iif(mixed, regressed_in, ?), regressions = regressions + NOT mixed
 	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ? AND NOT (next_release AND resolved_in = ?)`
 
@@ -95,10 +95,21 @@ func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 	if !s.ResolvedAt.IsZero() {
 		s.resolved = s.ResolvedAt.UnixMilli()
 	}
+	if s.cameBack && s.Regressed {
+		if err := noteReturn(ctx, tx, s.ID, last.in); err != nil {
+			return s, err
+		}
+	}
 	if noted.Valid && noted.String != string(these) {
 		s.before, err = noteEnvironments(ctx, tx, s.ID, noted.String, g.after(s.resolved))
 	}
 	return s, err
+}
+
+func noteReturn(ctx context.Context, tx *sql.Tx, id int64, in *event.Event) error {
+	return edit(ctx, tx, id, time.UnixMilli(in.Time), func(*Issue) Entry {
+		return Entry{Action: "regressed", Data: map[string]any{"release": in.App.Release}}
+	})
 }
 
 // noteEnvironments adds those of the list to the noted ones of an issue, and returns what was noted when one is added.

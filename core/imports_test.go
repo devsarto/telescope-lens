@@ -60,7 +60,7 @@ func badImports(tree fs.FS) ([]string, error) {
 }
 
 // shown are the features that web has pages for. Nothing but cmd may import web.
-var shown = []string{"internal/issue", "internal/trace", "internal/metric", "internal/alert", "internal/backup", "internal/explain"}
+var shown = []string{"internal/issue", "internal/trace", "internal/metric", "internal/alert", "internal/backup", "internal/explain", "internal/deploy"}
 
 // shared are for every feature, and import nothing of ours.
 var shared = []string{"internal/event", "internal/db", "internal/client", "internal/secret", "internal/s3", "internal/reach", "internal/clock", "internal/mask"}
