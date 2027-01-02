@@ -183,9 +183,9 @@ func (w *Web) message(ctx context.Context, id string) (e event.Event, err error)
 	return e, json.Unmarshal(data, &e)
 }
 
-// behind chooses the work on the server that says most about an error that came on its own: the last that failed
+// requestBehind chooses the work on the server that says most about an error that came on its own: the last that failed
 // shortly before it, or else the last before it. It is nil when there is none.
-func (w *Web) behind(ctx context.Context, o *issue.Occurrence) (*work, error) {
+func (w *Web) requestBehind(ctx context.Context, o *issue.Occurrence) (*event.Event, error) {
 	earlier, err := readMessages(w.traces.Before(ctx, o.Trace, o.Time, linkedAtMost))
 	if err != nil || len(earlier) == 0 {
 		return nil, err
@@ -197,9 +197,15 @@ func (w *Web) behind(ctx context.Context, o *issue.Occurrence) (*work, error) {
 	if errors.Is(err, trace.ErrNotFound) { // deleted in this moment
 		return nil, nil
 	}
-	if err != nil {
+	return &e, err
+}
+
+func (w *Web) behind(ctx context.Context, o *issue.Occurrence) (*work, error) {
+	behind, err := w.requestBehind(ctx, o)
+	if err != nil || behind == nil {
 		return nil, err
 	}
+	e := *behind
 	found := newWork("server-query-", e, firstError(e.Errors))
 	found.When = between(o.Time, time.UnixMilli(e.Time))
 	members, err := w.issues.OfMessage(ctx, e)

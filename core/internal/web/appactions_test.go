@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lensd/internal/event"
 )
 
 // analysed asks until there is an answer, as the page does.
@@ -80,6 +82,87 @@ func TestTicket(t *testing.T) {
 	wantAt(t, one, "[]", "trackers")
 	wantAt(t, one, "linked", "activity", 0, "action")
 	s.ask("POST", "/"+path+"/ticket", `{"target":"none"}`, 422)
+}
+
+// What the page says of a task is there for everybody, also after it is loaded again.
+func TestTheStateOfATask(t *testing.T) {
+	for name, test := range map[string]struct {
+		link   string
+		err    error
+		remove bool
+		want   string
+		create bool // the button is there
+	}{
+		"made":                 {link: "https://board.example/browse/SHOP-12"},
+		"without an address":   {want: "came back without an address that Lens can trust"},
+		"unsure":               {err: errors.New("the answer got lost"), want: "creates one only when it finds none", create: true},
+		"unsure, and no board": {err: errors.New("the answer got lost"), remove: true, want: "Lens cannot look for it any more"},
+	} {
+		s, b, connection, issue := withBoard(t)
+		b.link, b.err = test.link, test.err
+		s.ask("POST", issue+"/ticket", fmt.Sprintf(`{"target":%q}`, strings.TrimPrefix(connection, "/connections/")), 200)
+		if test.remove {
+			s.want(s.send("POST", connection+"/remove", url.Values{}), 303)
+		}
+		one := s.ask("GET", issue, "", 200)
+		if notes := fmt.Sprint(at(t, one, "ticket_notes")); !strings.Contains(notes, test.want) || test.want == "" && notes != "[]" {
+			t.Errorf("%s: %s", name, notes)
+		}
+		if trackers := fmt.Sprint(at(t, one, "trackers")); (trackers != "[]") != test.create {
+			t.Errorf("%s: %s", name, trackers)
+		}
+		wantAt(t, one, "[]", "more_tickets")
+	}
+}
+
+func TestASecondTicket(t *testing.T) {
+	s, b, first, issue := withBoard(t)
+	second := s.add("board", url.Values{"name": {"Other"}, "field.token": {secret}})
+	for n, connection := range []string{first, second} {
+		b.link = fmt.Sprintf("https://board.example/browse/SHOP-%d", n)
+		s.ask("POST", issue+"/ticket", fmt.Sprintf(`{"target":%q}`, strings.TrimPrefix(connection, "/connections/")), 200)
+		time.Sleep(2 * time.Millisecond) // the newest is told by its time
+	}
+	one := s.ask("GET", issue, "", 200)
+	wantAt(t, one, "https://board.example/browse/SHOP-1", "external_url")
+	wantAt(t, one, "https://board.example/browse/SHOP-0", "more_tickets", 0, "url")
+	wantAt(t, one, "Open SHOP-0 in Board (Team)", "more_tickets", 0, "label")
+}
+
+// An error in a browser leads to its request, and the error of that one back to the browser.
+func TestWhatElseHasTheTrace(t *testing.T) {
+	s := loggedIn(t)
+	s.put(browserError())
+	s.put(request("good", "GET /late", -time.Second, event.OK))
+	s.put(request("bad", "POST /pay", -2*time.Second, event.Failed))
+	browser := s.ask("GET", s.address("TypeError"), "", 200)
+	links := at(t, browser, "related", "links").([]any)
+	if len(links) != 2 {
+		t.Fatalf("%v", links)
+	}
+	wantAt(t, links[0], "bad", "batch_id")
+	wantAt(t, links[0], true, "is_behind") // it failed, which says more than the later one
+	wantAt(t, links[1], "good", "batch_id")
+	wantAt(t, links[1], false, "is_behind")
+	wantAt(t, links[1], nil, "issue_id")
+
+	server := s.ask("GET", fmt.Sprintf("/issues/%v", at(t, links[0], "issue_id")), "", 200)
+	wantAt(t, server, true, "related", "links", 0, "in_browser")
+	wantAt(t, server, "TypeError", "related", "links", 0, "title")
+	wantAt(t, server, false, "related", "links", 0, "is_behind")
+}
+
+func TestTheHintAboutSourceMaps(t *testing.T) {
+	for reason, want := range map[event.NoMap]string{event.NoMapThere: "run \"lensd maps\" after each build", event.MapHasNoPlace: "its source map says nothing about it", "": ""} {
+		s := loggedIn(t)
+		e := browserError()
+		e.Errors[0].Frames[0].NoMap = reason
+		s.put(e)
+		hint := fmt.Sprint(at(t, s.ask("GET", s.address("TypeError"), "", 200), "sample", "frames_hint"))
+		if !strings.Contains(hint, want) || want == "" && hint != "" {
+			t.Errorf("%q: %s", reason, hint)
+		}
+	}
 }
 
 func TestMergeAndSplitOnThePage(t *testing.T) {

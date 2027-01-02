@@ -172,21 +172,54 @@ type trackerAnswer struct {
 	Label string `json:"label"`
 }
 
-// trackersOf are the services that can have a task of the issue and have none, and where the newest one that is made is.
-func (w *Web) trackersOf(ctx context.Context, id int64) (trackers []trackerAnswer, link *string, err error) {
-	tasks, err := w.tasksOf(ctx, id)
-	var newest time.Time
-	trackers = []trackerAnswer{}
+type ticketAnswer struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+// addTickets: where a task is, where one can be made, and what went wrong.
+func (w *Web) addTickets(ctx context.Context, d *issueDetail) error {
+	tasks, err := w.tasksOf(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	slices.SortStableFunc(tasks, func(a, b issueTask) int { return b.Tried.Compare(a.Tried) })
+	d.Trackers, d.Tickets, d.TicketNotes = []trackerAnswer{}, []ticketAnswer{}, []string{}
 	for _, t := range tasks {
-		if t.State == alert.TaskMade && t.Link != "" && !t.Tried.Before(newest) {
-			newest, link = t.Tried, new(string)
-			*link = t.Link
+		switch {
+		case t.State == alert.TaskMade && t.Link != "" && d.ExternalURL == nil:
+			d.ExternalURL = &t.Link
+		case t.State == alert.TaskMade && t.Link != "":
+			d.Tickets = append(d.Tickets, ticketAnswer{"Open " + t.Key + " in " + t.Where, t.Link})
+		case t.State != alert.TaskMade && !t.Gone:
+			d.Trackers = append(d.Trackers, trackerAnswer{t.Connection, "Create a task in " + t.Where})
 		}
-		if t.State != alert.TaskMade && !t.Gone {
-			trackers = append(trackers, trackerAnswer{t.Connection, "Create a task in " + t.Where})
+		if note := noteOn(t); note != "" {
+			d.TicketNotes = append(d.TicketNotes, note)
 		}
 	}
-	return trackers, link, err
+	return nil
+}
+
+func noteOn(t issueTask) string {
+	switch {
+	case t.State == alert.TaskMade && t.Link == "":
+		return fmt.Sprintf("A task was created in %s, but it came back without an address that Lens can trust. Look for %s there.", t.Where, t.Mark)
+	case t.State == alert.TaskMaking:
+		return fmt.Sprintf("A task is being created in %s. Look again in a moment.", t.Where)
+	case t.State == alert.TaskUnsure:
+		note := fmt.Sprintf("It is not known whether a task was created in %s. %s", t.Where, sentence(cmp.Or(t.Reason, "Lens was stopped before the answer came")))
+		if t.Mark != "" {
+			note += fmt.Sprintf(" Look there first: the task has %s in its text.", t.Mark)
+		}
+		if t.Gone {
+			return note + " Lens cannot look for it any more, because the connection was removed or cannot be used."
+		}
+		return note + " It can take some minutes until a new task is found. The button looks for it where the connection leads now, and creates one only when it finds none."
+	case t.State != alert.TaskMade && t.Reason != "":
+		return fmt.Sprintf("No task was created in %s. %s", t.Where, sentence(t.Reason))
+	}
+	return ""
 }
 
 // makeTicket waits for the service, as makeTask does. When nobody knows whether the service has made one, a person decides.
