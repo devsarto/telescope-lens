@@ -1052,11 +1052,16 @@ document.addEventListener('alpine:init', () => {
 
         /** Jump from an occurrence to its full batch in the Explore view. */
         openOccurrence(event) {
-            if (!event.batch_id) return;
+            if (event.batch_id) this._openBatch(event.batch_id);
+        },
+
+        /** Only this batch in Explore, as a new step: Back returns to where it was opened. */
+        _openBatch(id) {
             this.view  = 'explore';
             this.query = '';
             for (const k of Object.keys(this.filters)) this.filters[k] = '';
-            this.filters.batch_id = event.batch_id;
+            this.filters.batch_id = id;
+            this._pushUrl(true);
             this.search();
         },
 
@@ -1257,7 +1262,7 @@ document.addEventListener('alpine:init', () => {
             this.loadPerfSeries();
             this.perfRequests = { ...this.perfRequests, items: [], matched: 0, scanned_all: true, error: '' };
             if (this.perfRoute) this.loadPerfRequests();
-            this._pushUrl();
+            this._pushUrl(true);
         },
 
         // ─── The requests behind a route's numbers ─────────
@@ -1312,11 +1317,7 @@ document.addEventListener('alpine:init', () => {
         /** Open the request in Explore, on its timeline. */
         openPerfRequest(r) {
             if (!r || !r.batch_id) return;
-            this.view  = 'explore';
-            this.query = '';
-            for (const k of Object.keys(this.filters)) this.filters[k] = '';
-            this.filters.batch_id = r.batch_id;
-            this.search();
+            this._openBatch(r.batch_id);
             this.pendingTimeline  = { uuid: r.uuid, token: this.searchToken };
         },
 
