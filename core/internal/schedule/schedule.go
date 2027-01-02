@@ -30,7 +30,7 @@ const (
 	upsertTask  = "INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value"
 	// Those that ran last stay.
 	deleteTasks = `DELETE FROM state WHERE key IN (SELECT key FROM state WHERE key > 'cron.task.' AND key < 'cron.task/'
-		ORDER BY value->>'heard' DESC LIMIT -1 OFFSET ?)`
+		ORDER BY iif(json_valid(value), value->>'heard', 0) DESC LIMIT -1 OFFSET ?)`
 )
 
 // Run is one time that a task ran.
