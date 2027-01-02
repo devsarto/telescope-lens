@@ -79,7 +79,7 @@ function lensTimelineBars(entries, primaryUuid, measuredMs) {
 
 
 document.addEventListener('alpine:init', () => {
-    Alpine.data('telescopeLensPage', () => ({
+    Alpine.data('sartoLensPage', () => ({
         // ─── State ────────────────────────────────────────
         query:        '',
         semanticMode: false,

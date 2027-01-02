@@ -1,6 +1,6 @@
-# Running Lens 2.0
+# Running Sarto Lens 2.0
 
-This guide is for a PHP developer who looks after a small Linux server: first Lens on a laptop, then on the server, a
+This guide is for a PHP developer who looks after a small Linux server: first Sarto Lens, Lens for short, on a laptop, then on the server, a
 week beside Laravel Telescope, and how to take it out again.
 
 Lens has two parts. The package in your application writes a line to a local file for each request, job and error. A

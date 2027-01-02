@@ -1,12 +1,12 @@
-# Telescope Lens
+# Sarto Lens
 
 Error tracking and monitoring for Laravel, on your own server.
 
-**Version 2.0 is being built on this branch. It has no release yet, and can be tried: see [Lens 2.0](#lens-20).**
+**Version 2.0 is being built on this branch. It has no release yet, and can be tried: see [Sarto Lens 2.0](#sarto-lens-20).**
 
 ## The released version, 1.x
 
-The released 1.x versions still install:
+The released 1.x versions have the name Telescope Lens, and still install:
 
 ```bash
 composer require devsarto/telescope-lens:^1.3
@@ -23,7 +23,7 @@ signed-in user can open it in every environment not named `production`. Publish 
 v1.3.0 has other known problems that are fixed only on the `1.x` branch: see
 [its changelog](https://github.com/devsarto/telescope-lens/blob/1.x/CHANGELOG.md).
 
-## Lens 2.0
+## Sarto Lens 2.0
 
 2.0 is written from scratch and replaces 1.x. There is no upgrade path from 1.x.
 

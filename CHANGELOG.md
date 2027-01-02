@@ -2,7 +2,7 @@
 
 ## [Unreleased] - 2.0
 
-2.0 is written from scratch. It has no release yet; [the guide](docs/server.md) says how to try it.
+2.0 is written from scratch, and its name is Sarto Lens. 1.x was Telescope Lens. It has no release yet; [the guide](docs/server.md) says how to try it.
 
 ### Added
 

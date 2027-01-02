@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} - Lens</title>
+<title>{{.Title}} - Sarto Lens</title>
 <script src="/assets/theme.js?v={{.Version}}"></script>
 <link rel="stylesheet" href="/assets/lens.css?v={{.Version}}">
 <link rel="icon" href="/assets/icon.svg?v={{.Version}}" type="image/svg+xml">
@@ -12,7 +12,7 @@
 {{if .User}}
 <a class="skip" href="#content">Skip to the content</a>
 <header class="bar">
-  <a class="logo" href="/">{{template "logo"}}Telescope Lens</a>
+  <a class="logo" href="/">{{template "logo"}}Sarto Lens</a>
   <nav class="menu" aria-label="Screens">
     {{range .Screens}}<a href="{{.Address}}">{{.Title}}</a>{{end}}
   </nav>

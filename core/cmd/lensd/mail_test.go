@@ -116,7 +116,7 @@ func TestMailOnTheDashboard(t *testing.T) {
 		}
 		return answer.Request.URL.Path
 	}
-	post("telescopeLensPage", "/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
+	post("sartoLensPage", "/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
 	form := url.Values{"name": {"Team"}, "field.server": {"localhost"}, "field.port": {port}, "field.encryption": {"none"}, "field.user": {"user"},
 		"field.password": {"secret-path"}, "field.from": {"lens@example.com"}, "field.to": {"team@example.com"}}
 	at := post("It is saved", "/connections/add?kind=mail", form)

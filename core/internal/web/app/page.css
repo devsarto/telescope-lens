@@ -920,7 +920,7 @@
         .ts-timeline-item > .ts-timeline-delta { flex: 0 0 64px; }
         .ts-timeline-item > .ts-timeline-body-col { flex: 1 1 auto; min-width: 0; }
         .ts-timeline-item:hover { background: #f8faff; }
-        /* Entries that ran inside a span (TelescopeLens::span), indented under it */
+        /* Entries that ran inside a span, indented under it */
         .ts-tl-nested { border-left: 2px solid #ddd6fe; padding-left: 0.6rem; }
         .ts-span-toggle { border: 1px solid #ddd6fe; background: #f5f3ff; color: #6d28d9; border-radius: 999px; padding: 0 0.5rem; font-size: 0.7rem; line-height: 1.25rem; cursor: pointer; }
         .ts-span-toggle:hover { background: #ede9fe; }
