@@ -44,10 +44,10 @@ type Issue struct {
 	FirstSeen time.Time
 	LastSeen  time.Time
 
-	Level        string // error, or fatal when it ended PHP
-	Culprit      string // what ran when it happened last, as the four below
-	Source       event.Kind
-	Handled      bool // what ran was ok all the same
+	Level        string     // error, fatal when it ended PHP, or warning when something was slow
+	Culprit      string     // what ran when it happened last, as the four below
+	Source       event.Kind // or Performance
+	Handled      bool       // what ran was ok all the same
 	Environment  string
 	LastRelease  string
 	FirstRelease string
@@ -158,7 +158,8 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 		}
 		counted = append(counted, g.hours(saved.ID)...)
 		isNew := saved.Count == int64(len(g.happenings))
-		if saved.Status != Ignored && (isNew || saved.cameBack || len(saved.before) > 0) {
+		// What is slow is worth seeing and not worth waking anyone for.
+		if saved.Status != Ignored && saved.Source != Performance && (isNew || saved.cameBack || len(saved.before) > 0) {
 			apps := appsOf(g.after(saved.resolved))
 			one := News{Issue: saved.Issue, CameBack: saved.resolved > 0 || saved.Regressed, App: apps[0], AlsoIn: apps[1:], Before: saved.before}
 			if isNew || saved.cameBack {
@@ -192,6 +193,7 @@ type happening struct {
 	in     *event.Event
 	first  int // where the errors begin in the message
 	errors []event.Error
+	slow   string // what was slow, when this is no error: see slowness
 }
 
 // happenings leaves the errors that led to another one with that one: they are the same problem.
@@ -247,12 +249,17 @@ func group(batch []event.Event) []*issueGroup {
 	known := map[string]*issueGroup{}
 	texts := map[string]string{} // by message: taking the values out is slow, and errors come many at a time
 	for i := range batch {
-		for _, h := range happenings(&batch[i]) {
-			message := h.errors[0].Message
-			if _, done := texts[message]; !done {
-				texts[message] = withoutValues(message)
+		for _, h := range append(happenings(&batch[i]), slowness(&batch[i])...) {
+			key, spot := "", ""
+			if h.slow != "" {
+				key, spot = h.slowPrint()
+			} else {
+				message := h.errors[0].Message
+				if _, done := texts[message]; !done {
+					texts[message] = withoutValues(message)
+				}
+				key, spot = fingerprint(h.errors[0], texts[message])
 			}
-			key, spot := fingerprint(h.errors[0], texts[message])
 			g := known[key]
 			if g == nil {
 				g = &issueGroup{fingerprint: key, spot: spot}

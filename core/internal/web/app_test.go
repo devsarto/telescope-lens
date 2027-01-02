@@ -121,7 +121,11 @@ func TestOtherSitesCannotDelete(t *testing.T) {
 func TestAnswersAboutIssues(t *testing.T) {
 	s := loggedIn(t)
 	s.aDay()
-	list := s.ask("GET", "/issues?status=unresolved", "", 200)
+	slow := s.ask("GET", "/issues?status=unresolved&type=performance", "", 200)
+	for name, want := range map[string]any{"short_class": "n_plus_one", "level": "warning", "file": "app/Cart.php", "line": 31, "handled": true} {
+		wantAt(t, slow, want, "issues", 0, name)
+	}
+	list := s.ask("GET", "/issues?status=unresolved&type=request", "", 200)
 	wantAt(t, list, "NoStock", "issues", 0, "short_class")
 	wantAt(t, list, 1, "issues", 0, "users_affected")
 	wantAt(t, s.ask("GET", "/issues?q=nothing+like+it", "", 200), "[]", "issues")
