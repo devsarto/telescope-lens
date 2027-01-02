@@ -71,6 +71,21 @@ final class CacheTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/jane|S3cret|' . $random . '|' . sha1('a') . '/i', json_encode($m));
     }
 
+    protected function resolveApplicationConfiguration($app): void
+    {
+        parent::resolveApplicationConfiguration($app);
+        if ($this->name() === 'test_the_keys_can_be_turned_off') {
+            $app['config']->set('lens.cache_keys', false);
+        }
+    }
+
+    public function test_the_keys_can_be_turned_off(): void
+    {
+        self::assertSame(['cache_hits' => 1, 'cache_writes' => 1], $this->facts(static fn () => [Cache::put('a-secret', 1), Cache::get('a-secret')]));
+        self::assertArrayNotHasKey('timeline', $this->said);
+        self::assertStringNotContainsString('a-secret', json_encode($this->said));
+    }
+
     public function test_the_last_keys_are_kept_and_push_nothing_out(): void
     {
         $this->facts(static function (): void {

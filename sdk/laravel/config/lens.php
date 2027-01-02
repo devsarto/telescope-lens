@@ -25,6 +25,10 @@ return [
     // The lines around the place in your code where an error happened go with it. Secrets in them are masked as in any text.
     'code' => env('LENS_CODE', true),
 
+    // The last keys that were used in the cache go with each request and job, without their values. Addresses and tokens in
+    // them are masked as in any text. Turn this off when your keys have something else in them that nobody should read.
+    'cache_keys' => env('LENS_CACHE_KEYS', true),
+
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.
     'ignore_paths' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_PATHS', 'up')))),
 

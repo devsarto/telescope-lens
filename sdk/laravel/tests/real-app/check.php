@@ -52,6 +52,7 @@ $texts = static fn (string $type): array => array_column(array_filter($get('/len
 $same('mails: one step each', ['App\\LensMail to 2 receivers'], $texts('mail'));
 $same('mails: one step for all receivers of a notification', ['App\\LensNotice via mail to 3 receivers'], $texts('notification'));
 $same('mails: the mailer writes them to the log, and that is not sent', [], $texts('log'));
+$same('mails: the keys of the cache', ['set orders of [email]', 'hit orders of [email]', 'missed settings', 'hit orders of [email]'], $texts('cache'));
 $same('mails: the cache', ['cache_hits' => 2, 'cache_misses' => 1, 'cache_writes' => 1], $get('/lens/mails')['facts'] ?? null);
 
 $same('error: one', ['RuntimeException'], array_column($get('/lens/error')['errors'], 'class'));

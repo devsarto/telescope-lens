@@ -38,7 +38,8 @@ final class CacheUse
     /** Cache::flexible() keeps a second key, with the time, beside each of the application's. */
     private const SECOND_KEY = 'illuminate:cache:flexible:created:';
 
-    public function __construct(private readonly Recorder $recorder) {}
+    /** @param bool $keepsKeys false: only the numbers */
+    public function __construct(private readonly Recorder $recorder, private readonly bool $keepsKeys = true) {}
 
     /** All in one function: with 500 reads each further call is felt. */
     public function counter(string $event): Closure
@@ -61,7 +62,9 @@ final class CacheUse
                 return;
             }
             $work->totals[$fact]++;
-            $work->frequent('cache', $step . substr($key, 0, self::MAX_KEY));
+            if ($this->keepsKeys) {
+                $work->frequent('cache', $step . substr($key, 0, self::MAX_KEY));
+            }
         };
     }
 }
