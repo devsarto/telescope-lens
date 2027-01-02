@@ -63,6 +63,7 @@ func (m *Maps) Apply(e *event.Event) {
 		for j := range e.Errors[i].Frames {
 			f := &e.Errors[i].Frames[j]
 			if !isScript(path.Base(pathOf(f.File))) {
+				f.NoMap = event.NotInAScript
 				continue
 			}
 			form, why := m.choose(f, e.App.Release)

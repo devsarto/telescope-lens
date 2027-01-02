@@ -49,6 +49,7 @@ func (q questions) getIssue(ctx context.Context, a *answer, args issueArgs) erro
 	e := d.This.In
 	a.say("Error %d, number %d of %d that are kept (1 is the newest), happened %s.", d.This.ID, d.Number, d.Kept, time.UnixMilli(e.Time))
 	sayVersion(a, e.App)
+	a.say("find_commit with issue: %d says since which version it is there, and how to find the commit that likely caused it.", i.ID)
 
 	ask := own(fmt.Sprintf("get_issue with id: %d, error: %d,", i.ID, d.This.ID))
 	p := parts{errors: e.Errors, work: e, ask: ask, this: e.Errors}
@@ -267,7 +268,11 @@ func frameLine(f event.Frame) own {
 	if !f.InApp {
 		line += " (library)"
 	}
-	if f.NoMap != "" {
+	switch f.NoMap {
+	case "":
+	case event.NotInAScript:
+		line += " (what the browser named, which is no script)"
+	default:
 		line += " (a place in a built script, not in its source)"
 	}
 	if f.Code != "" {

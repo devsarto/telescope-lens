@@ -40,6 +40,7 @@ type test struct {
 	*Backups
 	store  *sql.DB
 	server *s3test.Server
+	moment atomic.Pointer[time.Time] // what the clock says; nil is the real time. A test sets it while Run reads it
 }
 
 // setUp makes a database with rows in each table, some of them only in its -wal file. megabytes is how much more there
@@ -72,6 +73,12 @@ func setUpEmpty(t *testing.T) *test {
 	t.Cleanup(func() { store.Close() })
 	x := &test{T: t, Backups: New(store, path, 0), store: store, server: s3test.Start(t)}
 	x.Backups.storage = quickly
+	x.clock = func() time.Time {
+		if at := x.moment.Load(); at != nil {
+			return *at
+		}
+		return time.Now()
+	}
 	return x
 }
 

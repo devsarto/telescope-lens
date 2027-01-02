@@ -105,7 +105,7 @@ func TestTheNewestRevisionNeedsNoHandshake(t *testing.T) {
 	if g := c.ask(`{"jsonrpc":"2.0","id":"d","method":"server/discover","params":{` + meta + `}}`); g.Result.Type != "complete" || len(g.Result.Versions) != 1 || g.Result.Versions[0] != revision || g.Result.Instructions == "" || string(g.ID) != `"d"` {
 		t.Errorf("discover: %+v", g)
 	}
-	if g := c.ask(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + meta + `}}`); len(g.Result.Tools) != 6 || g.Result.Type != "complete" {
+	if g := c.ask(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + meta + `}}`); len(g.Result.Tools) != 7 || g.Result.Type != "complete" {
 		t.Errorf("tools: %+v", g)
 	}
 	for name, test := range map[string]struct {
@@ -138,7 +138,7 @@ func TestOlderRevisionsBeginWithAHandshake(t *testing.T) {
 			t.Errorf("%s: %+v", asked, g)
 		}
 		c.send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-		if g := c.ask(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`); len(g.Result.Tools) != 6 {
+		if g := c.ask(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`); len(g.Result.Tools) != 7 {
 			t.Errorf("%s: %+v", asked, g)
 		}
 		if g := c.ask(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_issues"}}`); g.Result.IsError || !strings.Contains(g.text(), "#1 ") {

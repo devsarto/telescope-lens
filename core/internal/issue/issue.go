@@ -74,6 +74,14 @@ type News struct {
 	// Before is where it happened since it was new or came back, when this batch has another environment. Empty when it is
 	// new or comes back now. An empty name is one that an error did not say.
 	Before []string
+	// First is the error that it is new or came back with. Nil when it only happened in another environment.
+	First *First
+}
+
+type First struct {
+	App   event.App
+	At    time.Time
+	Alone bool // it came on its own, as from a browser
 }
 
 // Tell is called inside the transaction that stores the issues. An error it returns undoes that.
@@ -101,7 +109,12 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 		isNew := saved.Count == int64(len(g.happenings))
 		if isNew || saved.cameBack || len(saved.before) > 0 {
 			apps := appsOf(g.after(saved.resolved))
-			news = append(news, News{Issue: saved.Issue, CameBack: saved.resolved > 0 || saved.Regressed, App: apps[0], AlsoIn: apps[1:], Before: saved.before})
+			one := News{Issue: saved.Issue, CameBack: saved.resolved > 0 || saved.Regressed, App: apps[0], AlsoIn: apps[1:], Before: saved.before}
+			if isNew || saved.cameBack {
+				first := g.after(saved.resolved)[0].in
+				one.First = &First{first.App, time.UnixMilli(first.Time), first.Kind == event.Failure}
+			}
+			news = append(news, one)
 		}
 		for _, h := range g.newest() {
 			if err := insertOccurrence(ctx, tx, saved.ID, h); err != nil {

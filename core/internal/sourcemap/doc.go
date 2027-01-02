@@ -19,7 +19,7 @@
 // One script can have several maps, when only comments changed: then it is the map of the same release, or else the newest.
 //
 // A place after the end of the script proves that the browser ran another one. In all other cases the frame stays as it
-// was, and NoMap says why.
+// was, and NoMap says why, also for a place that is not in a script.
 //
 // A hash of 32 letters from 0 to f or more in a name is masked when the error comes in, as a secret would be (package
 // sentry), so such a script is never found. The 20 that webpack uses by itself are kept.

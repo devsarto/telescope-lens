@@ -88,7 +88,7 @@ func TestWhichMapFits(t *testing.T) {
 		"the same release, in an extension":       {[]one{{without, 3, "1", ""}}, "chrome-extension://abcdef/build/app.js", "1", "", "unsure"},
 		"the same release, nearer to the root":    {[]one{{"admin/main.js", 3, "1", ""}}, "https://shop.example.com/main.js", "1", "", "unsure"},
 		"the same release, below another folder":  {[]one{{without, 3, "1", ""}}, "https://shop.example.com/v1/build/app.js", "1", "", "unsure"},
-		"no script":                               {[]one{{without, 3, "1", ""}}, "https://shop.example.com/checkout", "1", "", "https://shop.example.com/checkout:1:22 t"},
+		"no script":                               {[]one{{without, 3, "1", ""}}, "https://shop.example.com/checkout", "1", "", "page"},
 		"a path out of the folder":                {[]one{{without, 3, "1", ""}}, "https://shop.example.com/../../etc/passwd.js", "1", "", "none"},
 	} {
 		maps, top := t.TempDir(), t.TempDir()
