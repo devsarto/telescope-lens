@@ -73,7 +73,7 @@ func (s *site) aDay() {
 		Facts:   jsontext.Value(`{"action":"App\\CartController@add"}`),
 		Input:   jsontext.Value(`{"amount":2}`),
 		Errors:  []event.Error{failure},
-		Queries: []event.Query{{SQL: "select * from stock where id = ?", N: 12, Ms: 24}},
+		Queries: []event.Query{{SQL: "select * from stock where id = ?", N: 12, Ms: 24, File: "app/Cart.php", Line: 31, Connection: "mysql"}},
 		Timeline: []event.Step{{Type: event.StepQuery, At: 1, Ms: 2, Ref: &zero}, {Type: "http", Text: "GET https://api.test/price failed", At: 5, Ms: 30},
 			{Type: "log", Text: "warning: low <b>stock</b>", At: 40}, {Type: event.StepError, At: 50, Ref: &zero}}})
 	for attempt, facts := range []string{`"wait_ms":250,"released":true`, `"timed_out":true`} {
@@ -177,6 +177,8 @@ func TestReports(t *testing.T) {
 	queries := s.ask("GET", "/queries", "", 200)
 	wantAt(t, queries, 12, "queries", 0, "executions")
 	wantAt(t, queries, 1, "queries", 0, "n_plus_one")
+	wantAt(t, queries, "app/Cart.php:31", "queries", 0, "location")
+	wantAt(t, queries, "mysql", "queries", 0, "connection")
 
 	performance := s.ask("GET", "/performance", "", 200)
 	wantAt(t, performance, "/cart/{id}", "routes", 0, "route")

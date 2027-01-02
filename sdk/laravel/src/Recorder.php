@@ -34,6 +34,8 @@ final class Recorder
     /** And the one with a file that such a program makes when it told an error: see Crons. */
     public const TOLD = 'LENS_TOLD';
 
+    private const FRAMES = 60;   // how far back the place of a statement is looked for
+
     /** @var list<Work> what is running, the innermost last. Empty: nothing is kept */
     private array $running = [];
 
@@ -177,7 +179,8 @@ final class Recorder
 
     public function query(QueryExecuted $event): void
     {
-        $this->innermost()?->query($event->sql, (float) $event->time, $event->connection->getDriverName());
+        $this->innermost()?->query($event->sql, (float) $event->time, $event->connection->getDriverName(), $event->connectionName,
+            fn (): array => $this->errors->caller(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, self::FRAMES)));
     }
 
     public function log(MessageLogged $event): void

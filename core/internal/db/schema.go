@@ -81,4 +81,8 @@ var steps = []string{
 	ALTER TABLE issues ADD COLUMN assignee      TEXT NOT NULL DEFAULT '';
 	ALTER TABLE issues ADD COLUMN snooze        TEXT NOT NULL DEFAULT ''; -- when an ignored one opens again, as JSON
 	ALTER TABLE issues ADD COLUMN activity      TEXT NOT NULL DEFAULT '[]'; -- what people did with it and wrote, as a JSON list`,
+
+	// Of a statement: where the application ran it last, as file:line, and on which of its databases.
+	`ALTER TABLE metrics ADD COLUMN place      TEXT NOT NULL DEFAULT '';
+	ALTER TABLE metrics ADD COLUMN connection TEXT NOT NULL DEFAULT ''`,
 }

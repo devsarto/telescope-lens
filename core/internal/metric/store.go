@@ -15,8 +15,9 @@ import (
 // update adds to a name the hour already has. It returns false when it does not have it.
 func update(ctx context.Context, tx *sql.Tx, k key, n Numbers) (known bool, err error) {
 	result, err := tx.ExecContext(ctx, `UPDATE metrics SET count = count + ?, failed = failed + ?, total_ms = total_ms + ?, max_ms = max(max_ms, ?),
-		extra = extra + ?, times = add_times(times, ?) WHERE kind = ? AND hour = ? AND key = ?`,
-		n.Count, n.Failed, n.TotalMs, n.MaxMs, n.Extra, n.Times.pack(), k.kind, k.hour, k.name)
+		extra = extra + ?, times = add_times(times, ?), place = coalesce(nullif(?, ''), place), connection = coalesce(nullif(?, ''), connection)
+		WHERE kind = ? AND hour = ? AND key = ?`,
+		n.Count, n.Failed, n.TotalMs, n.MaxMs, n.Extra, n.Times.pack(), n.Place, n.Connection, k.kind, k.hour, k.name)
 	if err != nil {
 		return false, fmt.Errorf("count %s %.100q: %w", k.kind, k.name, err)
 	}
@@ -25,8 +26,8 @@ func update(ctx context.Context, tx *sql.Tx, k key, n Numbers) (known bool, err 
 }
 
 func insert(ctx context.Context, tx *sql.Tx, k key, n Numbers) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		k.kind, k.hour, k.name, n.Count, n.Failed, n.TotalMs, n.MaxMs, n.Extra, n.Times.pack())
+	_, err := tx.ExecContext(ctx, "INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times, place, connection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		k.kind, k.hour, k.name, n.Count, n.Failed, n.TotalMs, n.MaxMs, n.Extra, n.Times.pack(), n.Place, n.Connection)
 	if err != nil {
 		return fmt.Errorf("count %s %.100q: %w", k.kind, k.name, err)
 	}
@@ -46,7 +47,7 @@ func countNames(ctx context.Context, tx *sql.Tx, p page) (n int, err error) {
 const (
 	inRange = "WHERE kind = ? AND hour >= ? AND (hour >= ? OR hour < (" + selectDaysUntil + ")) AND hour < ?"
 	// In the order of the table, so SQLite has nothing to sort: it would write a month of hours to a file for that.
-	selectRuns = `SELECT key, count, failed, total_ms, max_ms, extra, times FROM metrics
+	selectRuns = `SELECT key, count, failed, total_ms, max_ms, extra, times, place, connection FROM metrics
 		` + inRange + ` ORDER BY hour DESC`
 	selectFirst = "SELECT hour FROM metrics WHERE kind = ? ORDER BY hour LIMIT 1"
 	// selectLastLike reads back from a time until there is one.
@@ -115,9 +116,9 @@ func (m *Metrics) addUp(ctx context.Context, kind string, from, to time.Time) (m
 	defer rows.Close()
 	sums := map[string]*Numbers{}
 	for rows.Next() {
-		var name, times sql.RawBytes // the name becomes a string only when it is new
+		var name, times, place, connection sql.RawBytes // a text becomes a string only when it is new
 		var one Numbers
-		if err := rows.Scan(&name, &one.Count, &one.Failed, &one.TotalMs, &one.MaxMs, &one.Extra, &times); err != nil {
+		if err := rows.Scan(&name, &one.Count, &one.Failed, &one.TotalMs, &one.MaxMs, &one.Extra, &times, &place, &connection); err != nil {
 			return nil, err
 		}
 		one.Times.unpack(times)
@@ -133,6 +134,15 @@ func (m *Metrics) addUp(ctx context.Context, kind string, from, to time.Time) (m
 			}
 		}
 		sum.Add(one)
+		if sum.Place == "" && len(place) > 0 {
+			sum.Place = string(place)
+		}
+		if sum.Connection == "" && len(connection) > 0 {
+			sum.Connection = string(connection)
+		}
+	}
+	if rest := sums[Rest]; rest != nil {
+		rest.Place, rest.Connection = "", "" // they are various
 	}
 	return sums, rows.Err()
 }

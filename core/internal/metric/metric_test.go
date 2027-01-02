@@ -176,7 +176,7 @@ func TestNamesAndHours(t *testing.T) {
 	)
 	from, to := noon.Add(20*time.Minute), noon.Add(3*time.Hour)
 	names, err := m.Names(t.Context(), "request", from, to, ByTotal, 10)
-	if want := []Named{{"slow", Numbers{1, 0, 50, 50, 0, Times{}}}, {"fast", Numbers{2, 1, 3, 2, 0, Times{}}}}; err != nil || !slices.Equal(plain(names.List), want) || names.All != 2 || names.Count != 3 || names.Failed != 1 || !names.From.Equal(noon) || names.Day {
+	if want := []Named{{"slow", Numbers{Count: 1, Failed: 0, TotalMs: 50, MaxMs: 50}}, {"fast", Numbers{Count: 2, Failed: 1, TotalMs: 3, MaxMs: 2}}}; err != nil || !slices.Equal(plain(names.List), want) || names.All != 2 || names.Count != 3 || names.Failed != 1 || !names.From.Equal(noon) || names.Day {
 		t.Errorf("got %+v %v, want %+v", names, err, want)
 	}
 	for order, want := range map[Order]string{ByTotal: "slow", BySlowest: "slow", ByCount: "fast", ByFailed: "fast"} {
@@ -186,7 +186,7 @@ func TestNamesAndHours(t *testing.T) {
 	}
 	hours, err := m.Hours(t.Context(), "request", "fast", from, to)
 	if err != nil || len(hours) != 2 || !hours[0].Began.Equal(noon) || !hours[1].Began.Equal(noon.Add(2*time.Hour)) ||
-		plain([]Named{{"", hours[0].Numbers}})[0].Numbers != (Numbers{1, 0, 1, 1, 0, Times{}}) || plain([]Named{{"", hours[1].Numbers}})[0].Numbers != (Numbers{1, 1, 2, 2, 0, Times{}}) {
+		plain([]Named{{"", hours[0].Numbers}})[0].Numbers != (Numbers{Count: 1, Failed: 0, TotalMs: 1, MaxMs: 1}) || plain([]Named{{"", hours[1].Numbers}})[0].Numbers != (Numbers{Count: 1, Failed: 1, TotalMs: 2, MaxMs: 2}) {
 		t.Errorf("got %+v %v", hours, err)
 	}
 	if hours, err = m.Hours(t.Context(), "request", "fast", to, to); err != nil || len(hours) != 0 {
@@ -245,7 +245,7 @@ func TestTooManyNamesInARange(t *testing.T) {
 	m.maxSums = 2
 	process(t, m, run(event.Request, "old", 0, 1, event.Failed), run(event.Request, "older", 0, 2, event.OK), run(event.Request, "a", hour, 9, event.OK), run(event.Request, "b", hour, 8, event.OK), run(event.Request, "a", 0, 1, event.OK))
 	names, err := m.Names(t.Context(), "request", noon, noon.Add(2*time.Hour), ByTotal, 10)
-	want := []Named{{"a", Numbers{2, 0, 10, 9, 0, Times{}}}, {"b", Numbers{1, 0, 8, 8, 0, Times{}}}, {Rest, Numbers{2, 1, 3, 2, 0, Times{}}}}
+	want := []Named{{"a", Numbers{Count: 2, Failed: 0, TotalMs: 10, MaxMs: 9}}, {"b", Numbers{Count: 1, Failed: 0, TotalMs: 8, MaxMs: 8}}, {Rest, Numbers{Count: 2, Failed: 1, TotalMs: 3, MaxMs: 2}}}
 	if err != nil || !slices.Equal(plain(names.List), want) || names.All != 3 || names.Count != 5 || names.Failed != 1 || !names.Rest {
 		t.Errorf("got %+v %v, want %+v", names, err, want)
 	}

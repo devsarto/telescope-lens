@@ -25,6 +25,7 @@ const (
 	maxCode        = 4000
 	maxQueries     = 200
 	maxSQL         = 2000
+	maxConnection  = 200
 	maxSteps       = 500
 	maxStepType    = 50
 	maxStepText    = 1000
@@ -230,7 +231,13 @@ func (q Query) validate() error {
 	if q.N < 1 || q.N > maxTimes {
 		return fmt.Errorf("n: %d is not between 1 and %d", q.N, maxTimes)
 	}
-	return firstError(validateMs(q.Ms), missingOrTooLong("sql", q.SQL, maxSQL))
+	return firstError(
+		validateMs(q.Ms),
+		missingOrTooLong("sql", q.SQL, maxSQL),
+		tooLong("file", q.File, maxFile),
+		validatePosition("line", q.Line),
+		tooLong("connection", q.Connection, maxConnection),
+	)
 }
 
 func (e *Event) validateStep(s Step) error {

@@ -44,6 +44,7 @@ $normal = $get('/lens/normal/7');
 $same('normal: the trace of the caller', '4bf92f3577b34da6a3ce929d0e0e4736', $normal['trace']);
 $same('normal: input', ['token' => '[redacted]', 'page' => '2'], $normal['input']);
 $same('normal: one statement, 15 times', [15], array_values(array_filter(array_column($normal['queries'], 'n'), static fn (int $n): bool => $n === 15)));
+$same('normal: where that one ran', ['routes/web.php'], array_values(array_unique(array_column(array_filter($normal['queries'], static fn (array $q): bool => $q['n'] === 15), 'file'))));
 $same('normal: log', ['info: normal page'], array_values(array_filter(array_column($normal['timeline'], 'text'))));
 $same('normal: no errors', false, isset($normal['errors']));
 

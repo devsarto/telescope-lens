@@ -45,7 +45,7 @@ final class Message
      *     status?: int, ms?: float, user?: string|int|null, input?: array,
      *     facts?: array<string, string|int|float|bool|null>,
      *     errors?: list<array{class: string, message?: string, frames?: list<array{file?: ?string, line?: ?int, column?: ?int, function?: ?string, in_app?: bool, code?: string, code_from?: int}>, cause?: bool}>,
-     *     queries?: list<array{sql: string, n: int, ms?: float}>,
+     *     queries?: list<array{sql: string, n: int, ms?: float, file?: ?string, line?: ?int, connection?: ?string}>,
      *     timeline?: list<array{type: string, at?: float, ms?: float, ref?: int, text?: string}>,
      *     details_dropped?: bool
      * } $data
@@ -272,7 +272,11 @@ final class Message
                 'sql' => $this->masked($query, 'sql', 2000, $left) ?: '?',
                 'n'   => (int) $this->number($query, 'n', 1, self::MAX_COUNT),
                 'ms'  => $this->number($query, 'ms', 0, self::MAX_MS),
-            ];
+            ] + self::withoutEmpty([
+                'file'       => $file = Utf8::cut($this->text($query, 'file'), 1000),
+                'line'       => $file === '' ? 0 : (int) $this->number($query, 'line', 0, self::MAX_COUNT),
+                'connection' => Utf8::cut($this->text($query, 'connection'), 200),
+            ]);
         }
 
         return array_reverse($kept);

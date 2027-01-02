@@ -100,11 +100,12 @@ func nextHour(ctx context.Context, tx *sql.Tx, from int64) (first int64, found b
 
 func moveHour(ctx context.Context, tx *sql.Tx, hour, day int64) error {
 	for _, kind := range kinds {
-		_, err := tx.ExecContext(ctx, `INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times)
-			SELECT kind, ?, key, count, failed, total_ms, max_ms, extra, times FROM metrics WHERE kind = ? AND hour = ?
+		_, err := tx.ExecContext(ctx, `INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times, place, connection)
+			SELECT kind, ?, key, count, failed, total_ms, max_ms, extra, times, place, connection FROM metrics WHERE kind = ? AND hour = ?
 			ON CONFLICT DO UPDATE SET count = count + excluded.count, failed = failed + excluded.failed,
 				total_ms = total_ms + excluded.total_ms, max_ms = max(max_ms, excluded.max_ms),
-				extra = extra + excluded.extra, times = add_times(times, excluded.times)`, day, kind, hour)
+				extra = extra + excluded.extra, times = add_times(times, excluded.times),
+				place = coalesce(nullif(excluded.place, ''), place), connection = coalesce(nullif(excluded.connection, ''), connection)`, day, kind, hour)
 		if err != nil {
 			return fmt.Errorf("add an hour of %s to its day: %w", kind, err)
 		}
