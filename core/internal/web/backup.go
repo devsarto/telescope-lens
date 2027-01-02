@@ -167,9 +167,8 @@ func (w *Web) setBackup(rw http.ResponseWriter, r *http.Request, who visitor, br
 		rw.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
 		return refuse(http.StatusTooManyRequests, "there were many tries in the last minute: wait a minute, then try again")
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), w.testTimeout)
+	ctx, cancel := context.WithTimeout(browser, w.testTimeout) // it ends with browser, and not a moment later
 	defer cancel()
-	defer context.AfterFunc(browser, cancel)()
 	done, err := w.settings.Backups.SetFromPage(ctx, place)
 	if wrong, ok := errors.AsType[*backup.WrongError](err); ok {
 		if ctx.Err() != nil {
