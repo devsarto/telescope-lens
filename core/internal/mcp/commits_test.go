@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"lensd/internal/event"
+	"lensd/internal/repo"
 )
 
 // repository is a real one of Git, without the settings of whoever runs this.
@@ -408,7 +409,7 @@ func TestHowSureItIs(t *testing.T) {
 
 func TestPlacesOfTheApplication(t *testing.T) {
 	in := func(file string, line int) event.Frame { return event.Frame{File: file, Line: line, InApp: true} }
-	places := ownPlaces([]event.Error{
+	places := repo.Own([]event.Error{
 		{Frames: []event.Frame{{File: "vendor/x.php", Line: 1}, in("app/Outer.php", 1), in("app/Route.php", 2)}},
 		{Cause: true, Frames: []event.Frame{in("app/Cause.php", 3), in("app/Outer.php", 1)}}})
 	var got []string

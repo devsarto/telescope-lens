@@ -3,19 +3,17 @@ package mcp
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"lensd/internal/event"
+	"lensd/internal/repo"
 )
 
 const (
-	maxPlaces  = 3 // of the code, for which there are commands
-	maxBefore  = 3 // versions that can have been the last one before, for which there are commands
-	linesRound = 2 // above and below the line of an error
-	maxPath    = 250
+	maxPlaces = 3 // of the code, for which there are commands
+	maxBefore = 3 // versions that can have been the last one before, for which there are commands
 )
 
 type commitArgs struct {
@@ -77,7 +75,7 @@ func (q questions) commitsOfRun(ctx context.Context, a *answer, text string) err
 	}
 	e := d.Event
 	a.say("%s", runLine(RunOf(e)))
-	about := cause{code: e.App, places: ownPlaces(e.Errors), began: &Beginning{App: e.App, At: time.UnixMilli(e.Time)}}
+	about := cause{code: e.App, places: repo.Own(e.Errors), began: &Beginning{App: e.App, At: time.UnixMilli(e.Time)}}
 	if about.around, err = q.lens.Around(ctx, e.App, about.began.At); err != nil {
 		return err
 	}
@@ -101,12 +99,12 @@ func placesOf(d IssueDetail) cause {
 	if d.Number == 0 {
 		return cause{}
 	}
-	newest := cause{code: d.This.In.App, places: ownPlaces(d.This.In.Errors)}
+	newest := cause{code: d.This.In.App, places: repo.Own(d.This.In.Errors)}
 	if newest.hasCommands() {
 		return newest
 	}
 	for _, one := range d.Newest {
-		if c := (cause{code: one.In.App, places: ownPlaces(one.In.Errors), older: time.UnixMilli(one.In.Time)}); c.hasCommands() {
+		if c := (cause{code: one.In.App, places: repo.Own(one.In.Errors), older: time.UnixMilli(one.In.Time)}); c.hasCommands() {
 			return c
 		}
 	}
@@ -223,74 +221,23 @@ func version(app event.App) own {
 	return "commit " + commit + " (release " + recorded(app.Release, 200) + ")"
 }
 
-// What is put into a command of a shell, and nothing else that was recorded is. Each of them has to fit as a whole.
-var (
-	commitForShell = regexp.MustCompile(`\A[0-9a-f]{7,64}\z`)
-	pathForShell   = regexp.MustCompile(`\A[A-Za-z0-9_@.][A-Za-z0-9_@./-]*\z`)
-)
-
 // commitIn returns a commit that is safe in a command, or nothing.
-func commitIn(app event.App) own {
-	for _, text := range []string{app.Commit, app.Release} {
-		if commitForShell.MatchString(text) {
-			return own(text)
-		}
-	}
-	return ""
-}
-
-// pathIn returns a path that is safe in quotes in a command. The ./ makes it one from this folder for every command of Git.
-func pathIn(file string) (path own, ok bool) {
-	if len(file) > maxPath || !pathForShell.MatchString(file) || strings.Contains(file, "..") {
-		return "", false
-	}
-	return own("./" + file), true
-}
-
-// ownPlaces are the calls of the application, each once: first where each error was thrown, as one often led to another.
-func ownPlaces(errors []event.Error) (places []event.Frame) {
-	var first, others []event.Frame
-	for _, e := range errors {
-		found := false
-		for _, f := range e.Frames {
-			switch {
-			case !f.InApp:
-			case !found:
-				first, found = append(first, f), true
-			default:
-				others = append(others, f)
-			}
-		}
-	}
-	for _, f := range append(first, others...) {
-		if !slices.ContainsFunc(places, func(p event.Frame) bool { return p.File == f.File && p.Line == f.Line }) {
-			places = append(places, f)
-		}
-	}
-	return places
-}
-
-// codeLines is a place that a command can have.
-type codeLines struct {
-	path     own
-	line     int
-	from, to int
-}
+func commitIn(app event.App) own { return own(repo.Commit(app)) }
 
 // linesOf is the place for a command, or why there is none.
-func linesOf(f event.Frame) (lines codeLines, why own) {
-	path, ok := pathIn(f.File)
+func linesOf(f event.Frame) (place repo.Place, why own) {
+	place, ok := repo.PlaceOf(f)
 	switch {
+	case ok:
+		return place, ""
 	case f.NoMap != "":
-		return lines, "it is what a browser said, and no source map gave a file for it"
-	case !ok || f.Line < 1:
-		return lines, "it is not a plain path and line in the folder of the application"
+		return place, "it is what a browser said, and no source map gave a file for it"
 	}
-	return codeLines{path, f.Line, max(1, f.Line-linesRound), f.Line + linesRound}, ""
+	return place, "it is not a plain path and line in the folder of the application"
 }
 
 // fitting tells about the places that get no command.
-func fitting(a *answer, frames []event.Frame) (places []codeLines) {
+func fitting(a *answer, frames []event.Frame) (places []repo.Place) {
 	without := 0
 	for _, f := range frames {
 		lines, why := linesOf(f)
@@ -396,15 +343,13 @@ func (s *steps) step(how own, commands ...own) {
 // commandStart is in front of each command, on a line of its own.
 const commandStart = "   $ "
 
-const logFormat = "--date=iso --format='%h %an, %ad: %s'"
-
-func (s *steps) ofLines(commit own, places []codeLines) {
+func (s *steps) ofLines(commit own, places []repo.Place) {
 	var blame, log []own
 	lines := ""
 	for _, p := range places {
-		blame = append(blame, own(fmt.Sprintf("git blame -w -M -C --date=iso -L %d,%d '%s' -- '%s'", p.from, p.to, commit, p.path)))
-		log = append(log, own(fmt.Sprintf("git log -n 3 %s -L '%d,%d:%s' '%s'", logFormat, p.from, p.to, p.path, commit)))
-		lines += fmt.Sprintf(", %s:%d", p.path, p.line)
+		blame = append(blame, own(p.Blame(string(commit))))
+		log = append(log, own(p.Log(string(commit))))
+		lines += fmt.Sprintf(", %s:%d", p.Path(), p.Line)
 	}
 	s.step("Who last changed the lines, as of the commit that ran: commit, author and date of each. The error was thrown at the first of these, and the others led to it: "+own(lines[2:])+
 		". Changed spaces and moved lines are passed over. A hash that begins with ^ is where the history that is here ends: it is who wrote the line only when that is the first commit of all. \"no such path\" means that the file is not in Git, or that this is not the folder of the application.", blame...)
@@ -412,15 +357,15 @@ func (s *steps) ofLines(commit own, places []codeLines) {
 }
 
 // between is for each version that can have been the last one before.
-func (s *steps) between(before []own, bad own, places []codeLines) {
+func (s *steps) between(before []own, bad own, places []repo.Place) {
 	var paths, diff, log, locks []own
 	for _, p := range places {
-		paths = append(paths, p.path)
+		paths = append(paths, own(p.Path()))
 	}
 	paths = unique(paths...)
 	for _, good := range before {
 		diff = append(diff, own(fmt.Sprintf("git diff --relative '%s' '%s' -- %s", good, bad, quoted(paths))))
-		log = append(log, own(fmt.Sprintf("git log --left-right --date=iso --format='%%m %%h %%an, %%ad: %%s' '%s...%s'", good, bad)))
+		log = append(log, own(repo.Between(string(good), string(bad))))
 		locks = append(locks, own(fmt.Sprintf("git diff --relative --stat '%s' '%s' -- './composer.lock' './package-lock.json' './pnpm-lock.yaml' './yarn.lock'", good, bad)))
 	}
 	each := own("")

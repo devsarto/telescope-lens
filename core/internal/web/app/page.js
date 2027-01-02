@@ -976,6 +976,27 @@ document.addEventListener('alpine:init', () => {
             this.loadIssues();
         },
 
+        /** The version the issue began with, and what ran before it. */
+        originRows() {
+            const o = this.selectedIssue?.origin;
+            if (!o?.began) return [];
+            const began = [o.environment ? `in ${o.environment}` : '', o.began.first_at ? `runs since ${this.fullTime(o.began.first_at)}` : ''].filter(Boolean).join(', ');
+            return [
+                { label: o.back ? 'Came back with' : 'Began with', version: o.began, when: began },
+                ...o.before.map((version, i) => ({ label: i ? 'or' : 'Before it', version, when: `ran until ${this.fullTime(version.last_at)}` })),
+            ];
+        },
+
+        originNote() {
+            const o = this.selectedIssue?.origin;
+            if (!o) return '';
+            if (!o.began && !o.places.length) {
+                return 'Lens does not know which commit ran. It reads it from .git or from a file REVISION in the folder of the application, or takes LENS_RELEASE.';
+            }
+            const unknown = o.began ? [] : ['With which version it began is not known.'];
+            return [...unknown, ...o.notes, 'Likely, not proven: who last changed a line did not always cause the error.'].join(' ');
+        },
+
         /** Link to the frame's source in the repository, when one is configured. */
         frameUrl(frame) {
             const repo = this.selectedIssue?.repository;

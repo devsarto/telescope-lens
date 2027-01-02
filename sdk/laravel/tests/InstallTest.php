@@ -6,6 +6,7 @@ use Lens\Laravel\Console\InstallCommand;
 use Lens\Laravel\Program\Lensd;
 use Lens\Laravel\Program\Processes;
 use Lens\Laravel\Program\Release;
+use Lens\Laravel\Program\Repository;
 use Lens\Laravel\Program\Starter;
 use Lens\Laravel\Program\WebServer;
 use Lens\Laravel\Recorder;
@@ -197,8 +198,30 @@ final class InstallTest extends TestCase
         symlink("{$this->folder}/real", "{$this->folder}/link");
         $real = realpath($this->folder) . '/real';
         self::assertSame(["$real/lensd", '-inbox', "$real/inbox", '-db', "$real/lens.sqlite"], (new Lensd(['inbox' => "{$this->folder}/link/inbox"]))->command());
-        self::assertSame(['/p', '-inbox', "$real/inbox", '-db', '/d', '-port', '0', '-web-url', 'https://lens.test', '-memory-mb', '32', '-keep', '24h'],
-            (new Lensd(['inbox' => "$real/inbox", 'program' => '/p', 'database' => '/d', 'port' => 0, 'web_url' => 'https://lens.test', 'memory_mb' => '32', 'keep_hours' => 24]))->command());
+        self::assertSame(['/p', '-inbox', "$real/inbox", '-db', '/d', '-port', '0', '-web-url', 'https://lens.test', '-repository', 'https://github.com/acme/shop', '-memory-mb', '32', '-keep', '24h'],
+            (new Lensd(['inbox' => "$real/inbox", 'program' => '/p', 'database' => '/d', 'port' => 0, 'web_url' => 'https://lens.test', 'repository' => 'https://github.com/acme/shop', 'memory_mb' => '32', 'keep_hours' => 24]))->command());
+    }
+
+    public function test_the_page_of_the_repository_comes_from_git_without_its_password(): void
+    {
+        mkdir("{$this->folder}/app/.git", recursive: true);
+        self::assertNull(Repository::of("{$this->folder}/app"));
+        foreach ([
+            'git@github.com:acme/shop.git'                     => 'https://github.com/acme/shop',
+            'ssh://git@gitlab.acme.test:2222/web/team/shop.git' => 'https://gitlab.acme.test/web/team/shop',
+            'https://jane:a-token@github.com/acme/shop.git'    => 'https://github.com/acme/shop',
+            'https://a-token@bitbucket.org/acme/shop'          => 'https://bitbucket.org/acme/shop',
+            'https://a@b@github.com/acme/shop'                 => 'https://github.com/acme/shop',
+            'git@github-work:acme/shop.git'                    => null,   // a name from ~/.ssh/config
+            'https://git.acme.test/acme/shop.git'              => null,
+            '/srv/git/shop.git'                                => null,
+            'https://github.com/acme/../../shop'               => null,
+        ] as $remote => $page) {
+            file_put_contents("{$this->folder}/app/.git/config", "[core]\n\tbare = false\n[remote \"other\"]\n\turl = git@github.com:else/where.git\n[remote \"origin\"]\n\turl = {$remote}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n");
+            self::assertSame($page, Repository::of("{$this->folder}/app"), $remote);
+        }
+        config(['lens.inbox' => "{$this->folder}/lens/inbox", 'lens.repository' => 'git@github.com:acme/shop.git']);
+        self::assertStringContainsString('LENS_REPOSITORY is', (string) Lensd::current()->problem());
     }
 
     public function test_the_path_that_a_deploy_does_not_change(): void

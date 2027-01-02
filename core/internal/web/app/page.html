@@ -1315,6 +1315,45 @@
                                 </div>
                             </section>
 
+                            <section class="ts-issue-section" x-show="selectedIssue.origin">
+                                <div class="ts-issue-section-head">
+                                    <h3 class="ts-detail-section-title" style="margin:0">Likely commit</h3>
+                                    <template x-if="selectedIssue.origin?.compare_url">
+                                        <a class="ts-btn ts-btn-muted ts-btn-sm" :href="selectedIssue.origin.compare_url" target="_blank" rel="noopener noreferrer">What changed ↗</a>
+                                    </template>
+                                    <template x-if="selectedIssue.origin?.compare && !selectedIssue.origin.compare_url">
+                                        <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="copyToClipboard($el, selectedIssue.origin.compare)" title="Lists the commits between the two versions. Run it in your repository.">Copy git log</button>
+                                    </template>
+                                </div>
+                                <table class="ts-kv-table" x-show="selectedIssue.origin?.began">
+                                    <template x-for="row in originRows()" :key="row.label + row.version.name">
+                                        <tr>
+                                            <td class="ts-kv-key" x-text="row.label"></td>
+                                            <td class="ts-kv-val">
+                                                <template x-if="row.version.url">
+                                                    <a class="ts-issue-mono ts-issue-link" :href="row.version.url" target="_blank" rel="noopener noreferrer" :title="row.version.commit"><span x-text="row.version.name"></span> ↗</a>
+                                                </template>
+                                                <template x-if="!row.version.url">
+                                                    <span class="ts-issue-mono" x-text="row.version.name" :title="row.version.commit || ''"></span>
+                                                </template>
+                                                <span class="ts-issue-tile-sub" x-text="row.when"></span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </table>
+                                <template x-for="place in (selectedIssue.origin?.places || [])" :key="place.place">
+                                    <div class="ts-issue-place">
+                                        <span class="ts-issue-mono" x-text="place.place"></span>
+                                        <template x-if="place.url">
+                                            <a class="ts-btn ts-btn-muted ts-btn-sm" :href="place.url" target="_blank" rel="noopener noreferrer">Who changed it ↗</a>
+                                        </template>
+                                        <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="copyToClipboard($el, place.blame)" title="Shows who last changed these lines. Run it in your repository.">Copy git blame</button>
+                                        <button type="button" class="ts-btn ts-btn-muted ts-btn-sm" @click="copyToClipboard($el, place.log)" title="Shows the last three changes of these lines, and what was there before. Run it in your repository.">Copy history</button>
+                                    </div>
+                                </template>
+                                <div class="ts-issue-tile-sub" x-text="originNote()"></div>
+                            </section>
+
                             <section class="ts-issue-section" x-show="(selectedIssue.sample?.chain || []).length > 0">
                                 <h3 class="ts-detail-section-title">Caused by</h3>
                                 <template x-for="(link, i) in (selectedIssue.sample?.chain || [])" :key="i">

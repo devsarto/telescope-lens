@@ -19,6 +19,8 @@
   such as production. When a mail server refuses one of several receivers, Lens says which one.
 - A button on the page of an issue creates a task in Jira Cloud or ClickUp, once for each issue, and a link to the task
   takes its place.
+- The page of an issue says with which commit it likely began and what ran before, and links to the commits and to who last
+  changed its lines on GitHub, GitLab or Bitbucket.
 - `php artisan lens:install`, `lens:start` and `lens:user` install, run and open it. They say when the port of the
   dashboard is taken.
 - `lensd backup` puts a compressed, encrypted copy of everything in a storage that speaks S3, while lensd runs, and

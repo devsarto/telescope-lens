@@ -271,7 +271,8 @@ func (w *Web) answerIssueOverview(r *http.Request, _ visitor) (any, error) {
 type issueDetail struct {
 	issueAnswer
 	Tags        map[string][]tagAnswer `json:"tags"`
-	Repository  any                    `json:"repository"`
+	Repository  *repositoryAnswer      `json:"repository"`
+	Origin      originAnswer           `json:"origin"`
 	ExternalURL *string                `json:"external_url"`
 	Sample      *sampleAnswer          `json:"sample"`
 	Hourly      []int64                `json:"hourly"`
@@ -373,7 +374,11 @@ func (w *Web) issueDetail(ctx context.Context, id int64) (d issueDetail, err err
 		d.Events = append(d.Events, occurrenceAnswer{Entry: o.MessageID, Batch: o.MessageID, Level: one.Level, Tags: o.Tags(), User: orNil(o.User), Release: orNil(o.App.Release),
 			Culprit: orNil(o.Name), Message: firstError(o.Errors).Message, OccurredAt: isoTime(o.Time), IsKept: here[o.MessageID]})
 	}
+	if d.Origin, err = w.originOf(ctx, one, kept); err != nil {
+		return d, err
+	}
 	if len(kept) > 0 {
+		d.Repository = w.repositoryOf(kept[0].App)
 		d.LastBatch, d.LastEntry = orNil(kept[0].MessageID), orNil(kept[0].MessageID)
 		if d.Sample, err = w.sampleOf(ctx, kept[0], here[kept[0].MessageID]); err != nil {
 			return d, err

@@ -23,7 +23,9 @@ final class Lensd
     /** As this application is set up. */
     public static function current(): self
     {
-        return new self(config('lens'), Settings::current());
+        $config = config('lens');
+
+        return new self(['repository' => ($config['repository'] ?? null) ?: Repository::of(base_path())] + $config, Settings::current());
     }
 
     /** In words, why this process cannot run it with these settings, or null. Makes the folder of the inbox. */
@@ -42,6 +44,10 @@ final class Lensd
         $url = (string) ($this->config['web_url'] ?? '');
         if ($url !== '' && preg_match('~^https?://[\pL\d._-]+(:\d+)?/?$~Du', $url) !== 1) {
             return "LENS_WEB_URL is \"{$url}\". It must be like https://lens.example.com, with nothing after the name and the port.";
+        }
+        $code = (string) ($this->config['repository'] ?? '');
+        if ($code !== '' && ! Repository::isPage($code)) {
+            return "LENS_REPOSITORY is \"{$code}\". It must be the page of the repository, such as https://github.com/acme/shop, without a user or a password.";
         }
         if (($problem = (new Inbox($this->config['inbox']))->problem()) !== null) {
             return $problem;
@@ -113,7 +119,7 @@ final class Lensd
     public function command(): array
     {
         $command = [$this->program(), '-inbox', $this->inbox(), '-db', $this->database()];
-        foreach (['port' => ['-port', ''], 'web_url' => ['-web-url', ''], 'memory_mb' => ['-memory-mb', ''], 'keep_hours' => ['-keep', 'h']] as $key => [$flag, $unit]) {
+        foreach (['port' => ['-port', ''], 'web_url' => ['-web-url', ''], 'repository' => ['-repository', ''], 'memory_mb' => ['-memory-mb', ''], 'keep_hours' => ['-keep', 'h']] as $key => [$flag, $unit]) {
             if (($value = (string) ($this->config[$key] ?? '')) !== '') {
                 array_push($command, $flag, $value . $unit);
             }
