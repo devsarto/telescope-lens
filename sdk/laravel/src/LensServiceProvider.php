@@ -172,8 +172,8 @@ final class LensServiceProvider extends ServiceProvider
         $on(Looping::class, $recorder->settle(...));   // a worker, before it asks for the next job
         $this->callAfterResolving('queue', static fn () => Queue::createPayloadUsing(static function (mixed $connection = null, mixed $queue = null, mixed $payload = []): array {
             $stamp = [];
-            Recorder::safely(static function () use (&$stamp, $payload): void {
-                $stamp = app(Jobs::class)->stamp((array) $payload);
+            Recorder::safely(static function () use (&$stamp, $connection, $queue, $payload): void {
+                $stamp = app(Jobs::class)->stamp((array) $payload, (string) $connection, (string) $queue);
             });
 
             return $stamp;

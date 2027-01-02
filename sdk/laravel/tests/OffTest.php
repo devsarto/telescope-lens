@@ -45,8 +45,8 @@ final class OffTest extends TestCase
         self::assertSame(['enabled' => false, 'inbox' => '/var/lens', 'code' => false, 'log_levels' => [], 'cache_keys' => false, 'count_guests' => false, 'ignore_paths' => ['up', 'admin/*'], 'ignore_jobs' => ['App\\Jobs\\Ping'], 'ignore_commands' => ['a', 'b:*'], 'browser' => false],
             $read(['LENS_ENABLED' => 'false', 'LENS_CODE' => 'false', 'LENS_LOG_LEVELS' => '', 'LENS_CACHE_KEYS' => 'false', 'LENS_COUNT_GUESTS' => 'false', 'LENS_INBOX' => '/var/lens', 'LENS_IGNORE_PATHS' => 'up, admin/*,', 'LENS_IGNORE_JOBS' => 'App\\Jobs\\Ping', 'LENS_IGNORE_COMMANDS' => 'a,b:*']));
         self::assertSame(['database' => '/a', 'program' => '/b', 'port' => '1', 'memory_mb' => '2', 'keep_hours' => '3'],
-            array_slice($read(['LENS_DATABASE' => '/a', 'LENS_PROGRAM' => '/b', 'LENS_PORT' => '1', 'LENS_MEMORY_MB' => '2', 'LENS_KEEP_HOURS' => '3']), 9));
+            array_slice($read(['LENS_DATABASE' => '/a', 'LENS_PROGRAM' => '/b', 'LENS_PORT' => '1', 'LENS_MEMORY_MB' => '2', 'LENS_KEEP_HOURS' => '3']), 10));
         self::assertSame(['browser' => true, 'browser_origins' => 'https://a.test', 'browser_apis' => 'https://b.test', 'browser_address' => '127.0.0.1:1'],
-            array_slice($read(['LENS_BROWSER' => 'true', 'LENS_BROWSER_ORIGINS' => 'https://a.test', 'LENS_BROWSER_APIS' => 'https://b.test', 'LENS_BROWSER_ADDRESS' => '127.0.0.1:1']), 8));
+            array_slice($read(['LENS_BROWSER' => 'true', 'LENS_BROWSER_ORIGINS' => 'https://a.test', 'LENS_BROWSER_APIS' => 'https://b.test', 'LENS_BROWSER_ADDRESS' => '127.0.0.1:1']), 9));
     }
 }

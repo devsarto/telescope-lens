@@ -69,6 +69,20 @@ final class JobTest extends TestCase
         return array_column(array_filter($message['timeline'] ?? [], static fn (array $step): bool => $step['type'] === $type), 'text');
     }
 
+    public function test_hundreds_of_new_jobs_push_nothing_else_out(): void
+    {
+        Route::get('/import', static function (): string {
+            Log::info('it begins');
+            Queue::bulk(array_fill(0, 700, new Task(static fn () => null)));
+
+            return 'ok';
+        });
+        $this->get('/import')->assertOk();
+        $m = $this->message();
+        self::assertSame(array_fill(0, 50, Task::class . ', queued on default'), self::texts($m, 'job'));
+        self::assertTrue($m['details_dropped']);
+    }
+
     public function test_a_job_is_one_message_with_the_trace_of_its_request(): void
     {
         Route::get('/order', static function (): string {
@@ -85,6 +99,7 @@ final class JobTest extends TestCase
         [$request, $job] = $this->messages();
         self::assertSame(['job', Task::class, 'ok', self::ID], [$job['kind'], $job['name'], $job['outcome'], $job['trace']]);
         self::assertSame(self::ID, $request['trace']);
+        self::assertSame([Task::class . ', queued on mails'], self::texts($request, 'job'));
         // And not that Laravel takes it from its queue.
         self::assertSame(['select * from "users" where "email" = ?'], array_column($job['queries'], 'sql'));
         self::assertStringStartsWith('insert into "jobs"', $request['queries'][0]['sql']);

@@ -250,7 +250,14 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 		c["mailable"], c["receivers"], _ = strings.Cut(step.Text, " to ")
 		c["duration"] = round(step.Ms, 10)
 	case "job", "command", "schedule":
-		c["name"], c["command"] = step.Text, step.Text
+		name, queue, isQueued := strings.Cut(step.Text, ", queued")
+		c["name"], c["command"] = name, name
+		if isQueued { // such as: App\Jobs\SendInvoice, queued on mails
+			c["status"] = "queued"
+			if queue = strings.TrimPrefix(queue, " on "); queue != "" {
+				c["queue"] = queue
+			}
+		}
 		if step.Ms > 0 {
 			c["duration"] = round(step.Ms, 10)
 		}

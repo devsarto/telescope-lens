@@ -44,8 +44,12 @@ final class Jobs
     }
 
     /** @return array<string, string|float> what is added to the payload of a new job. All its attempts share it */
-    public function stamp(array $payload = []): array
+    public function stamp(array $payload = [], string $connection = '', string $queue = ''): array
     {
+        // One that runs at once tells of itself when it ends.
+        if (isset($payload['displayName']) && config("queue.connections.{$connection}.driver") !== 'sync' && ! Str::is($this->ignore, $payload['displayName'])) {
+            $this->recorder->innermost()?->frequent('job', $payload['displayName'] . ', queued' . ($queue === '' ? '' : ' on ' . basename($queue)));
+        }
         $delay = $payload['data']['command']->delay ?? null;
         $delay = match (true) {
             $delay instanceof DateTimeInterface => max(0, $delay->getTimestamp() - time()),

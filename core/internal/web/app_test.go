@@ -233,11 +233,15 @@ func TestWhyAJobFailedAndWhoGotAMail(t *testing.T) {
 	id := fmt.Sprintf("%032x", 92)
 	s.put(event.Event{ID: id, Kind: event.Job, Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "App\\Jobs\\Import", Outcome: event.Failed,
 		Errors:   []event.Error{{Class: "log.error", Message: "only a line"}, {Class: "DomainException", Message: "no address"}},
-		Timeline: []event.Step{{Type: "mail", Text: "App\\Mail\\Paid to 2 receivers", At: 1, Ms: 3}}})
+		Timeline: []event.Step{{Type: "mail", Text: "App\\Mail\\Paid to 2 receivers", At: 1, Ms: 3}, {Type: "job", Text: "App\\Jobs\\Next, queued on mails", At: 2}}})
 	wantAt(t, s.ask("GET", "/entries/"+id, "", 200), "no address", "entry", "content", "exception", "message")
 	mail := s.ask("GET", "/entries/"+id+":0", "", 200)
 	wantAt(t, mail, `App\Mail\Paid`, "entry", "content", "mailable")
 	wantAt(t, mail, "2 receivers", "entry", "content", "receivers")
+	job := s.ask("GET", "/entries/"+id+":1", "", 200)
+	for name, want := range map[string]string{"name": `App\Jobs\Next`, "queue": "mails", "status": "queued"} {
+		wantAt(t, job, want, "entry", "content", name)
+	}
 }
 
 func TestMemoryThatIsNoNumberBreaksNoPage(t *testing.T) {
