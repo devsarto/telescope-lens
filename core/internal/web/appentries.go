@@ -514,11 +514,7 @@ func (w *Web) answerEntries(r *http.Request, _ visitor) (any, error) {
 			until = isoTime(last.Time)
 		}
 	}
-	kind := "recent"
-	if len(f.words) > 0 {
-		kind = "classic_search"
-	}
-	return map[string]any{"entries": entries, "total": len(entries), "has_more": hasMore, "cursor": next, "looked_until": until, "type": kind}, nil
+	return map[string]any{"entries": entries, "total": len(entries), "has_more": hasMore, "cursor": next, "looked_until": until}, nil
 }
 
 func (w *Web) answerEntry(r *http.Request, _ visitor) (any, error) {
