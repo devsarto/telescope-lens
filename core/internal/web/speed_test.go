@@ -34,7 +34,7 @@ func TestSpeed(t *testing.T) {
 	t.Logf("%d MB", size>>20)
 
 	for _, path := range []string{
-		"/issues", "/overview", "/overview?hours=720", "/performance", "/performance?hours=720", "/queries?hours=168", "/releases",
+		"/issues", "/badges", "/performance", "/performance?hours=720", "/queries?hours=168", "/releases",
 		"/entries", "/entries?type=request&status=500", "/entries?q=nothing+has+this", "/performance/requests?method=GET&route=" + url.QueryEscape("/route7/{id}"),
 		"/entries/" + fmt.Sprintf("%032x", requests/2),
 	} {

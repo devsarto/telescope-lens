@@ -168,7 +168,7 @@ func TestHostileText(t *testing.T) {
 	s.put(e)
 	wantAt(t, s.ask("GET", s.address(hostile), "", 200), hostile, "message")
 	wantAt(t, s.ask("GET", "/entries?type=request", "", 200), hostile, "entries", 0, "content", "uri")
-	for _, path := range []string{s.address(hostile), "/issues", "/entries", "/entries/" + e.ID, "/overview", "/queries", "/performance", "/releases", "/sequence?batch_id=" + e.ID} {
+	for _, path := range []string{s.address(hostile), "/issues", "/entries", "/entries/" + e.ID, "/queries", "/performance", "/releases", "/sequence?batch_id=" + e.ID} {
 		a := s.get(apiPath + path)
 		if a.StatusCode != 200 || !strings.HasPrefix(a.Header.Get("Content-Type"), "application/json") || a.Header.Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s: %d as %q", path, a.StatusCode, a.Header.Get("Content-Type"))
@@ -176,29 +176,24 @@ func TestHostileText(t *testing.T) {
 	}
 }
 
-// The page's own markup comes from one place, which takes the markup out of what it gets. Alpine would run what it
-// finds in an attribute, whatever the Content-Security-Policy says.
+// The page puts what others wrote into it only as text. Alpine would run what it finds in an attribute of their markup,
+// whatever the Content-Security-Policy says.
 func TestThePageInsertsNoMarkupOfOthers(t *testing.T) {
 	page, err := appFiles.ReadFile("app/page.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, found := range regexp.MustCompile(`x-html="([^"]*)"`).FindAllSubmatch(page, -1) {
-		if text := string(found[1]); text != "row.main" {
-			t.Errorf("x-html has %s", text)
-		}
-	}
 	script, err := appFiles.ReadFile("app/page.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := regexp.MustCompile("main: `([^`]*)`").FindAllSubmatch(script, -1)
-	if len(rows) == 0 {
-		t.Error("no row.main: this test looks in the wrong place")
+	if !strings.Contains(string(page), "x-text=") || strings.Contains(string(page), "x-html") {
+		t.Error("the page has x-html, or this test looks in the wrong place")
 	}
-	for _, row := range rows {
-		if strings.Count(string(row[1]), "${") != strings.Count(string(row[1]), "${this.escapeHtml(") {
-			t.Errorf("not escaped: %s", row[1])
+	// The button "Copy" shows a mark for a moment, and then again what it had.
+	for _, found := range regexp.MustCompile(`(?:(?:inner|outer)HTML\s*\+?=[^=]|insertAdjacentHTML|document\.write).{0,20}`).FindAllString(string(script), -1) {
+		if !strings.HasPrefix(found, "innerHTML = '<svg ") && !strings.HasPrefix(found, "innerHTML = btn._tsOrigHtml;") {
+			t.Errorf("the script inserts markup: %s", found)
 		}
 	}
 }

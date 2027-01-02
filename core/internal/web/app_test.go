@@ -87,7 +87,7 @@ func (s *site) aDay() {
 func TestAnswersNeedALogin(t *testing.T) {
 	s := newSite(t)
 	s.addUser()
-	for _, path := range []string{"/issues", "/issues/1", "/overview", "/entries", "/sequence?batch_id=1", "/alerts", "/nothing"} {
+	for _, path := range []string{"/issues", "/issues/1", "/badges", "/entries", "/sequence?batch_id=1", "/alerts", "/nothing"} {
 		s.ask("GET", path, "", 401)
 	}
 	s.ask("POST", "/issues/1/status", `{"status":"resolved"}`, 401)
@@ -165,7 +165,7 @@ func TestAnswersAboutIssues(t *testing.T) {
 
 func TestReports(t *testing.T) {
 	s := loggedIn(t)
-	for _, path := range []string{"/overview", "/badges", "/jobs", "/http", "/queries", "/releases", "/alerts", "/performance", "/entries", "/types", "/issues/overview"} {
+	for _, path := range []string{"/badges", "/jobs", "/http", "/queries", "/releases", "/alerts", "/performance", "/entries", "/types", "/issues/overview"} {
 		s.ask("GET", path, "", 200) // with nothing in it
 	}
 	s.aDay()
@@ -437,7 +437,7 @@ func TestScheduledTasks(t *testing.T) {
 		wantAt(t, tasks, want, "cron", 0, name)
 	}
 	wantAt(t, tasks, "ok", "cron", 1, "state")
-	wantAt(t, s.ask("GET", "/overview", "", 200), "backup:run", "attention", "scheduled_tasks", "rows", 0, "label")
+	wantAt(t, s.ask("GET", "/badges", "", 200), 1, "tasks")
 }
 
 func TestTheNameOfSomethingSlowIsSaidOnce(t *testing.T) {
