@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"math"
 	"net/http"
 	"slices"
@@ -18,7 +17,6 @@ import (
 const (
 	maxHours    = 24 * 90
 	maxRoutes   = 500
-	maxRuns     = 50 // of a cron that are shown
 	maxCrons    = 200
 	maxRequests = 100
 )
@@ -226,73 +224,36 @@ type runAnswer struct {
 
 // crons are the scheduled tasks that ran in the last month, the failing ones first.
 func (w *Web) crons(r *http.Request, now time.Time) ([]cronAnswer, error) {
-	ctx, kind := r.Context(), string(event.Cron)
-	names, err := w.metrics.Names(ctx, kind, now.AddDate(0, 0, -30), now.Add(time.Hour), metric.ByCount, maxCrons)
+	tasks, err := w.schedule.Tasks(r.Context(), now)
 	if err != nil {
 		return nil, err
 	}
-	crons := []cronAnswer{}
+	names, err := w.metrics.Names(r.Context(), string(event.Cron), now.AddDate(0, 0, -30), now.Add(time.Hour), metric.ByCount, math.MaxInt)
+	if err != nil {
+		return nil, err
+	}
+	runs := map[string]int64{}
 	for _, n := range names.List {
-		if n.Name == metric.Rest {
-			continue
+		runs[n.Name] = n.Count
+	}
+	crons := []cronAnswer{}
+	for _, t := range tasks[:min(maxCrons, len(tasks))] {
+		c := cronAnswer{Label: t.Name, Expression: t.Expression, State: "ok", LastStatus: "ok", LastError: orNil(t.Error), FailedInARow: t.FailedRuns,
+			Runs: max(runs[t.Name], int64(len(t.Runs)))}
+		if t.FailedRuns > 0 {
+			c.State, c.LastStatus, c.StateAt = "failing", "failed", isoTime(time.UnixMilli(t.Since))
 		}
-		c := cronAnswer{Label: n.Name, State: "ok", LastStatus: "ok", Runs: n.Count}
-		found, err := w.traces.Newest(ctx, trace.Search{Kind: event.Cron, Name: n.Name, Limit: maxRuns, Within: w.latestTime})
-		if err != nil {
-			return nil, err
-		}
-		inARow := true
-		for i, run := range found.List {
-			one := runAnswer{At: isoTime(run.Time), Ms: whole(run.Ms), Status: "ok"}
-			if run.Outcome == event.Failed {
+		for _, run := range t.Runs {
+			at := time.UnixMilli(run.At)
+			one := runAnswer{At: isoTime(at), Ms: whole(run.Ms), Status: "ok"}
+			if run.Failed {
 				one.Status = "failed"
 			}
-			if inARow = inARow && run.Outcome == event.Failed; inARow {
-				c.FailedInARow++
-				c.StateAt = one.At
-			}
-			if i == 0 {
-				if err := w.lastRun(r, run, &c, &one); err != nil {
-					return nil, err
-				}
-			}
+			c.LastStarted, c.LastFinished, c.LastMs = one.At, isoTime(at.Add(time.Duration(run.Ms*float64(time.Millisecond)))), one.Ms
 			c.History = append(c.History, one)
 		}
-		slices.Reverse(c.History)
+		c.History[len(c.History)-1].Error = c.LastError
 		crons = append(crons, c)
 	}
-	slices.SortStableFunc(crons, func(a, b cronAnswer) int {
-		return cmp.Or(cmp.Compare(b.FailedInARow, a.FailedInARow), cmp.Compare(a.Label, b.Label))
-	})
 	return crons, nil
-}
-
-// lastRun adds what only the whole message says.
-func (w *Web) lastRun(r *http.Request, run trace.Summary, c *cronAnswer, one *runAnswer) error {
-	data, err := w.traces.Get(r.Context(), run.MessageID)
-	if err != nil {
-		return err
-	}
-	var e event.Event
-	if err := json.Unmarshal(data, &e); err != nil {
-		return err
-	}
-	facts, err := event.ReadFacts(e.Facts)
-	if err != nil {
-		return err
-	}
-	for _, f := range facts {
-		if f.Name == "expression" {
-			c.Expression = f.Value
-		}
-	}
-	c.LastStarted, c.LastFinished, c.LastMs = one.At, isoTime(run.Time.Add(time.Duration(run.Ms*float64(time.Millisecond)))), one.Ms
-	if run.Outcome == event.Failed {
-		c.State, c.LastStatus = "failing", "failed"
-		if len(e.Errors) > 0 {
-			one.Error = orNil(e.Errors[0].Message)
-			c.LastError = one.Error
-		}
-	}
-	return nil
 }

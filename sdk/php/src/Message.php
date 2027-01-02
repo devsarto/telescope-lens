@@ -252,17 +252,12 @@ final class Message
 
     private function code(array $frame): array
     {
-        $code = Utf8::cut($this->text($frame, 'code'), self::MAX_CODE);
-        if (trim($code) === '') {
+        $code = $this->text($frame, 'code');
+        if (trim(substr($code, 0, self::MAX_CODE)) === '') {
             return [];
         }
-        $masked = Mask::text($code, self::MAX_CODE);
-        // What is masked can go over several lines, and the others must keep their numbers.
-        if (substr_count($masked, "\n") !== substr_count($code, "\n")) {
-            $masked = implode("\n", array_map(static fn (string $line): string => Mask::text($line, 1000), explode("\n", $code)));
-        }
 
-        return ['code' => Utf8::cut($masked, self::MAX_CODE), 'code_from' => (int) $this->number($frame, 'code_from', 1, self::MAX_COUNT, 1)];
+        return ['code' => Mask::code($code, self::MAX_CODE), 'code_from' => (int) $this->number($frame, 'code_from', 1, self::MAX_COUNT, 1)];
     }
 
     /** Of too many queries and steps the last are kept: they are the nearest to the error. */

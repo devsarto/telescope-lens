@@ -39,6 +39,7 @@ import (
 	"lensd/internal/issue"
 	"lensd/internal/metric"
 	"lensd/internal/pipeline"
+	"lensd/internal/schedule"
 	"lensd/internal/sourcemap"
 	"lensd/internal/trace"
 	"lensd/internal/web"
@@ -119,7 +120,7 @@ func run(s settings, log *slog.Logger) error {
 	deploys := deploy.New(store)
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts, deploys)), metric.New(store)
 	issues.Count = countIn(metrics)
-	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys)
+	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys, schedule.New(store))
 	cleaner := clean.New(store, file, log, s.keep, func(ctx context.Context, now time.Time) (bool, error) {
 		if err := issues.WakeRested(ctx, now); err != nil {
 			return false, err

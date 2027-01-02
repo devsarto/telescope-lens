@@ -32,9 +32,12 @@ const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, env
 
 // In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer. The
 // environments stay as they were and come back, so that looking whether there is another one takes no query.
-const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen, environments,
+// An id is never used twice, also not when the issue with the highest one was deleted: numbers, explanations, tasks and
+// links belong to it.
+const upsertIssue = `INSERT INTO issues (id, fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen, environments,
 		level, culprit, source, handled, environment, last_release, first_release)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	VALUES (1 + max((SELECT coalesce(max(id), 0) FROM issues), coalesce((SELECT value FROM state WHERE key = '` + keyLast + `'), 0)),
+		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
 		count      = count + excluded.count,
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
@@ -327,10 +330,20 @@ type Often struct {
 }
 
 // ChangeSince compares all issues with their counts of before. It goes by what was stored and not by when that happened,
-// and needs no occurrences, of which only some are kept. Issues are never deleted, so a count never gets smaller.
+// and needs no occurrences, of which only some are kept. An issue that was merged into another one since then took its
+// count there, and what it had before is not new.
 func ChangeSince(ctx context.Context, from db.Querier, before map[int64]int64, most int) (Change, error) {
 	c := Change{Counts: map[int64]int64{}}
 	type more struct{ id, times int64 }
+	brought := map[int64]int64{}
+	if _, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (_ struct{}, err error) {
+		var id, into int64
+		err = rows.Scan(&id, &into)
+		brought[into] += before[id]
+		return struct{}{}, err
+	}, selectMerged); err != nil {
+		return c, fmt.Errorf("read which issues were merged: %w", err)
+	}
 	list, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (m more, err error) {
 		var count int64
 		var open bool
@@ -342,7 +355,7 @@ func ChangeSince(ctx context.Context, from db.Querier, before map[int64]int64, m
 		if open {
 			c.Open++
 		}
-		c.Counts[m.id], m.times = count, count-old
+		c.Counts[m.id], m.times = count, count-old-brought[m.id]
 		return m, err
 	}, "SELECT id, count, status = 'open' FROM issues")
 	if err != nil {

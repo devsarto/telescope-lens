@@ -207,6 +207,13 @@ final class JobTest extends TestCase
             $this->work();
             self::assertSame(0, (int) $this->message()['facts']['wait_ms']);
         }
+        if (version_compare(app()->version(), '12', '>=')) {   // before it, the payload does not say what later() was given
+            Queue::later(60, new Task(static fn () => null));
+            usleep(20_000);
+            DB::table('jobs')->update(['available_at' => time()]);
+            $this->work();
+            self::assertSame(0, (int) $this->message()['facts']['wait_ms']);
+        }
     }
 
     public function test_a_job_that_runs_at_once_is_a_message_inside_the_request(): void

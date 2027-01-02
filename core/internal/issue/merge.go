@@ -24,6 +24,8 @@ const (
 	selectFolds = "SELECT substr(key, 14), value " + folded
 	moveFolds   = "UPDATE state SET value = json_set(value, '$.issue', ?) WHERE key IN (SELECT key " + folded + ")"
 	deleteFolds = "DELETE " + folded
+	// Of all issues: the id that each folded one had, and where it is now.
+	selectMerged = "SELECT coalesce(value->>'id', 0), value->>'issue' FROM state WHERE key > 'issue.folded.' AND key < 'issue.folded/'"
 
 	selectTarget = "SELECT issues.fingerprint, issues.spot, issues.mixed FROM state JOIN issues ON issues.id = state.value->>'issue' WHERE state.key = ?"
 )
@@ -31,6 +33,7 @@ const (
 // Fold is an issue that was folded into another one.
 type Fold struct {
 	Fingerprint string `json:"-"`
+	ID          int64  `json:"id"` // it had this one
 	Issue       int64  `json:"issue"`
 	Title       string `json:"title"`
 	At          int64  `json:"at"` // unix milliseconds
@@ -125,7 +128,7 @@ func (i *Issues) fold(ctx context.Context, tx *sql.Tx, into, id int64, by string
 		return err
 	}
 	title := cut(source.Class+": "+source.Message, maxTitle)
-	row, err := json.Marshal(Fold{Issue: into, Title: title, At: at.UnixMilli()})
+	row, err := json.Marshal(Fold{ID: id, Issue: into, Title: title, At: at.UnixMilli()})
 	if err != nil {
 		return err
 	}
@@ -142,6 +145,7 @@ func (i *Issues) fold(ctx context.Context, tx *sql.Tx, into, id int64, by string
 		{moveFolds, []any{into, id}},
 		{"INSERT INTO state VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", []any{keyFolded + print, string(row)}},
 		{"DELETE FROM issues WHERE id = ?", []any{id}},
+		{noteLast, []any{id}},
 		{`UPDATE issues SET count = count + ?, first_seen = min(first_seen, ?), last_seen = max(last_seen, ?), users = ?, user_marks = ?, activity = ?,
 			first_release = iif(? < first_seen, ?, first_release), last_release = iif(? > last_seen, ?, last_release) WHERE id = ?`,
 			[]any{source.Count, source.FirstSeen.UnixMilli(), source.LastSeen.UnixMilli(), users.count(), users.pack(), string(history),

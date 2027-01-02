@@ -91,3 +91,48 @@ func TestMerge(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// An id belongs to one issue for good: numbers, explanations and links have it.
+func TestIDsAreNotUsedAgain(t *testing.T) {
+	i, _ := setUp(t)
+	process(t, i, failure(1, "one"), failure(2, "two"), failure(3, "three"))
+	if err := i.Delete(t.Context(), 3); err != nil {
+		t.Fatal(err)
+	}
+	process(t, i, failure(4, "four"))
+	if _, err := i.Merge(t.Context(), 1, []int64{4}, "jane", at(5)); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Delete(t.Context(), 2); err != nil { // a lower one changes nothing
+		t.Fatal(err)
+	}
+	process(t, i, failure(6, "five"), failure(7, "six"))
+	for id, message := range map[int64]string{1: "one", 5: "five", 6: "six"} {
+		if one, err := i.Get(t.Context(), id); err != nil || one.Message != message {
+			t.Errorf("issue %d: %q %v", id, one.Message, err)
+		}
+	}
+}
+
+// What an issue had before it was merged into another one is not new in the next summary.
+func TestChangeSinceAMerge(t *testing.T) {
+	i, store := setUp(t)
+	process(t, i, failure(1, "one"), failure(2, "two"), failure(3, "two"), failure(4, "two"))
+	before, err := ChangeSince(t.Context(), store, nil, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	process(t, i, failure(5, "two"), failure(6, "new"), failure(7, "new"))
+	for from, into := range map[int64]int64{2: 1, 3: 1} {
+		if _, err := i.Merge(t.Context(), into, []int64{from}, "jane", at(8)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := ChangeSince(t.Context(), store, before.Counts, 3)
+	if err != nil || len(c.Most) != 1 || c.Most[0].Times != 3 {
+		t.Errorf("%+v %v", c, err)
+	}
+	if c, err = ChangeSince(t.Context(), store, c.Counts, 3); err != nil || len(c.Most) != 0 {
+		t.Errorf("nothing happened since: %+v %v", c, err)
+	}
+}

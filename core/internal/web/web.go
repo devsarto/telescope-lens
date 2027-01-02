@@ -17,6 +17,7 @@ import (
 	"lensd/internal/explain"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
+	"lensd/internal/schedule"
 	"lensd/internal/trace"
 )
 
@@ -64,7 +65,8 @@ type Web struct {
 	metrics  *metric.Metrics
 	alerts   *alert.Alerts
 	deploys  *deploy.Deploys
-	changes  *issue.Issues // writes; the four above only read
+	schedule *schedule.Schedule
+	changes  *issue.Issues // writes; the five above only read
 	setUp    *alert.Alerts // writes: connections
 
 	failed      *client.PerMinute
@@ -87,7 +89,7 @@ func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
 	}
 	return &Web{
 		settings: settings, reader: reader, writer: writer, log: log,
-		deploys: deploy.New(reader), issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: changes,
+		deploys: deploy.New(reader), schedule: schedule.New(reader), issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: changes,
 		alerts: alert.New(reader, log, settings.Alerts), setUp: alert.New(writer, log, settings.Alerts),
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),

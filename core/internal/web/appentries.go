@@ -309,7 +309,9 @@ func (f wantedEntries) containing() (texts []string) {
 		}
 	}
 	add(f.user)
-	add(f.status)
+	if f.status != processed { // the page's word for the outcome ok
+		add(f.status)
+	}
 	add(f.level)
 	add(f.sql)
 	if _, value, ok := strings.Cut(f.tag, ":"); ok {
