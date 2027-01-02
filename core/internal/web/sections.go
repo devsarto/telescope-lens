@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 
@@ -55,26 +54,7 @@ type option struct {
 	Current        bool
 }
 
-// menu has the issues, the requests, the connections, the backup and AI always, and the other kinds when there is or was something of them.
-func (w *Web) menu(ctx context.Context) ([]option, error) {
-	entries := []option{{Title: "Issues", Address: issuesPath}}
-	for _, s := range sections {
-		some := s.Kind == event.Request
-		if !some {
-			var err error
-			if _, some, err = w.metrics.First(ctx, string(s.Kind)); err != nil {
-				return nil, err
-			}
-		}
-		if !some { // runs that were skipped have no numbers
-			var err error
-			if _, some, err = w.traces.Oldest(ctx, s.Kind); err != nil {
-				return nil, err
-			}
-		}
-		if some {
-			entries = append(entries, option{Title: s.Title, Address: s.Path})
-		}
-	}
-	return append(entries, option{Title: "Connections", Address: connectionsPath}, option{Title: "Backup", Address: backupPath}, option{Title: "AI", Address: aiPath}), nil
-}
+// menu leads from the settings back to the screens, and to the other settings.
+var menu = []option{{Title: "Overview", Address: "/?view=overview"}, {Title: "Issues", Address: "/?view=issues"}, {Title: "Explore", Address: "/?view=explore"},
+	{Title: "Performance", Address: "/?view=performance"}, {Title: "Jobs", Address: "/?view=jobs"},
+	{Title: "Connections", Address: connectionsPath}, {Title: "Backup", Address: backupPath}, {Title: "AI", Address: aiPath}}

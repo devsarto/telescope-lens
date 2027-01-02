@@ -89,7 +89,7 @@ func TestATaskIsMadeOnce(t *testing.T) {
 		t.Fatalf("made %d", len(b.made))
 	}
 	got := b.made[0]
-	if got.Issue.Link != "https://lens.test/issues/7" || len(got.Issue.Message) > maxMessage+3 || len(got.Mark) != 20 {
+	if got.Issue.Link != "https://lens.test/?view=issues&issue=7" || len(got.Issue.Message) > maxMessage+3 || len(got.Mark) != 20 {
 		t.Errorf("got %+v", got)
 	}
 	if task := x.task(TaskMade, ""); task.Link != "https://board.test/1" || task.Mark != got.Mark {

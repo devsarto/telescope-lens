@@ -154,7 +154,7 @@ func TestNewAndResolvedIssuesAreSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := issue.New(store, nil).Resolve(t.Context(), h.notices()[0].Issues[0].ID, time.Now()); err != nil {
+	if err := issue.New(store, nil).Resolve(t.Context(), h.notices()[0].Issues[0].ID, "", false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond) // it counts as coming back only when it began later
@@ -167,7 +167,7 @@ func TestNewAndResolvedIssuesAreSent(t *testing.T) {
 	if first := got[0].Issues[0]; first.Environment != "production" || first.Release != "1.4.2" {
 		t.Errorf("got %+v", first)
 	}
-	if first := got[0].Issues[0]; first.Link != fmt.Sprint("https://lens.test/issues/", first.ID) {
+	if first := got[0].Issues[0]; first.Link != fmt.Sprint("https://lens.test/?view=issues&issue=", first.ID) {
 		t.Errorf("got %+v", first)
 	}
 	l.checkNoSecret(t)

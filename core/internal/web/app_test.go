@@ -1,0 +1,254 @@
+package web
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"lensd/internal/event"
+)
+
+// ask sends JSON as the page's script does, and reads the answer into a map.
+func (s *site) ask(method, path, body string, want int) (got map[string]any) {
+	s.t.Helper()
+	r := httptest.NewRequest(method, "/api"+path, strings.NewReader(body))
+	r.RemoteAddr = "127.0.0.1:5000"
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if s.cookie != nil {
+		r.AddCookie(s.cookie)
+	}
+	recorder := httptest.NewRecorder()
+	s.routes.ServeHTTP(recorder, r)
+	if recorder.Code != want {
+		s.t.Fatalf("%s %s: %d %s, want %d", method, path, recorder.Code, recorder.Body, want)
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+		s.t.Fatalf("%s %s: %v in %s", method, path, err, recorder.Body)
+	}
+	return got
+}
+
+// at goes down an answer: a name in an object, or a number in a list.
+func at(t *testing.T, in any, path ...any) any {
+	t.Helper()
+	for _, step := range path {
+		switch step := step.(type) {
+		case string:
+			object, _ := in.(map[string]any)
+			value, ok := object[step]
+			if !ok {
+				t.Fatalf("no %v of %v in %v", step, path, in)
+			}
+			in = value
+		case int:
+			list, _ := in.([]any)
+			if step >= len(list) {
+				t.Fatalf("no %v of %v in %v", step, path, in)
+			}
+			in = list[step]
+		}
+	}
+	return in
+}
+
+func wantAt(t *testing.T, in any, want any, path ...any) {
+	t.Helper()
+	if got := at(t, in, path...); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("%v is %v, want %v", path, got, want)
+	}
+}
+
+// aDay is a request that fails, the job it started, which is tried twice, and a call to a service without an answer.
+func (s *site) aDay() {
+	began, trace := time.Now().Add(-time.Minute).UnixMilli(), strings.Repeat("a", 32)
+	app := event.App{Release: "1.4", Environment: "production", Host: "web-1"}
+	failure := event.Error{Class: `App\NoStock`, Message: "no stock left", Frames: []event.Frame{{File: "app/Cart.php", Line: 12, Function: `App\Cart->add`, InApp: true, Code: "if (! $stock) {\n    throw new NoStock;", CodeFrom: 11}}}
+	zero := 0
+	s.put(event.Event{ID: fmt.Sprintf("%032x", 1), Kind: event.Request, Trace: trace, Time: began, Name: "POST /cart/{id}", Path: "/cart/7", Status: 500, Outcome: event.Failed, Ms: 120, User: "7", App: app,
+		Facts:   jsontext.Value(`{"action":"App\\CartController@add"}`),
+		Input:   jsontext.Value(`{"amount":2}`),
+		Errors:  []event.Error{failure},
+		Queries: []event.Query{{SQL: "select * from stock where id = ?", N: 12, Ms: 24}},
+		Timeline: []event.Step{{Type: event.StepQuery, At: 1, Ms: 2, Ref: &zero}, {Type: "http", Text: "GET https://api.test/price failed", At: 5, Ms: 30},
+			{Type: "log", Text: "warning: low <b>stock</b>", At: 40}, {Type: event.StepError, At: 50, Ref: &zero}}})
+	for attempt, facts := range []string{`"wait_ms":250,"released":true`, `"timed_out":true`} {
+		s.put(event.Event{ID: fmt.Sprintf("%032x", 2+attempt), Kind: event.Job, Trace: trace, Time: began + 1000*int64(attempt+1), Name: `App\SendMail`, Outcome: event.Failed, Ms: 80, App: app,
+			Facts: jsontext.Value(fmt.Sprintf(`{"queue":"mails","connection":"redis","attempt":%d,%s}`, attempt+1, facts))})
+	}
+}
+
+func TestAnswersNeedALogin(t *testing.T) {
+	s := newSite(t)
+	s.addUser()
+	for _, path := range []string{"/issues", "/issues/1", "/overview", "/entries", "/batches/1/explain", "/alerts", "/nothing"} {
+		s.ask("GET", path, "", 401)
+	}
+	s.ask("POST", "/issues/1/status", `{"status":"resolved"}`, 401)
+	s.ask("DELETE", "/issues/1", "", 401)
+	s.wantOut(s.get("/"))
+
+	s.login()
+	s.ask("GET", "/nothing", "", 404)
+	page := s.get("/")
+	policy := page.Header.Get("Content-Security-Policy")
+	if page.StatusCode != 200 || !strings.Contains(policy, "script-src 'self' 'unsafe-eval'") || strings.Contains(policy, "script-src 'self' 'unsafe-inline'") || strings.Contains(page.text, "<script>") {
+		t.Errorf("%d with %q", page.StatusCode, policy)
+	}
+	if other := s.get("/login").Header.Get("Content-Security-Policy"); strings.Contains(other, "unsafe") {
+		t.Errorf("the other pages have %q", other)
+	}
+	for _, file := range []string{"page.js", "page.css"} {
+		if a := s.get("/app/" + file); a.StatusCode != 200 || !strings.Contains(page.text, file) {
+			t.Errorf("%s: %d", file, a.StatusCode)
+		}
+	}
+}
+
+func TestOtherSitesCannotDelete(t *testing.T) {
+	s := loggedIn(t)
+	s.aDay()
+	if a := s.send("DELETE", "/api/issues/1", nil, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }); a.StatusCode != 403 {
+		t.Errorf("%d", a.StatusCode)
+	}
+	s.ask("GET", "/issues/1", "", 200)
+}
+
+func TestAnswersAboutIssues(t *testing.T) {
+	s := loggedIn(t)
+	s.aDay()
+	list := s.ask("GET", "/issues?status=unresolved", "", 200)
+	wantAt(t, list, "NoStock", "issues", 0, "short_class")
+	wantAt(t, list, 1, "issues", 0, "users_affected")
+	wantAt(t, s.ask("GET", "/issues?q=nothing+like+it", "", 200), "[]", "issues")
+
+	one := s.ask("GET", "/issues/1", "", 200)
+	wantAt(t, one, "app/Cart.php", "file")
+	wantAt(t, one, "web-1", "sample", "hostname")
+	wantAt(t, one, `App\CartController@add`, "sample", "request", "action")
+	wantAt(t, one, "    throw new NoStock;", "sample", "line_preview", "12")
+	wantAt(t, one, "warning: low <b>stock</b>", "sample", "breadcrumbs", 2, "message")
+	wantAt(t, one, true, "events", 0, "in_telescope")
+
+	s.ask("POST", "/issues/1/status", `{"status":"resolved","in_next_release":true}`, 200)
+	one = s.ask("GET", "/issues/1", "", 200)
+	wantAt(t, one, "resolved", "status")
+	wantAt(t, one, email, "resolved_by")
+	wantAt(t, one, true, "resolve_in_next_release")
+	s.ask("POST", "/issues/1/snooze", `{"occurrences":5}`, 200)
+	wantAt(t, s.ask("GET", "/issues/1", "", 200), 6, "snoozed", "occurrences")
+	s.ask("POST", "/issues/1/assign", `{"assignee":"joe"}`, 200)
+	wantAt(t, s.ask("POST", "/issues/1/comments", `{"body":"<script>alert(1)</script>"}`, 200), "<script>alert(1)</script>", "body")
+	for path, body := range map[string]string{"snooze": `{}`, "comments": `{"body":"  "}`, "status": `{"status":"gone"}`, "assign": `no JSON`} {
+		s.ask("POST", "/issues/1/"+path, body, 422)
+	}
+	s.ask("POST", "/issues/99/status", `{"status":"resolved"}`, 404)
+	s.ask("GET", "/issues/none", "", 404)
+
+	wantAt(t, s.ask("POST", "/issues/bulk", `{"ids":[1,99],"action":"unresolved"}`, 200), 1, "affected")
+	s.ask("DELETE", "/issues/1", "", 200)
+	s.ask("GET", "/issues/1", "", 404)
+}
+
+func TestReports(t *testing.T) {
+	s := loggedIn(t)
+	for _, path := range []string{"/overview", "/badges", "/jobs", "/http", "/queries", "/releases", "/alerts", "/performance", "/entries", "/types", "/issues/overview"} {
+		s.ask("GET", path, "", 200) // with nothing in it
+	}
+	s.aDay()
+
+	jobs := s.ask("GET", "/jobs", "", 200)
+	for name, want := range map[string]any{"name": `App\SendMail`, "queue": "mails", "attempts": 2, "released": 1, "failed": 1, "timed_out": 0, "waits": 1, "max_wait_ms": 250} {
+		wantAt(t, jobs, want, "jobs", 0, name)
+	}
+	runs := s.ask("GET", `/jobs/runs?name=App%5CSendMail&queue=mails&connection=redis`, "", 200)
+	wantAt(t, runs, "failed", "runs", 0, "outcome")
+	wantAt(t, runs, "released", "runs", 1, "outcome")
+	wantAt(t, s.ask("GET", `/jobs/runs?name=App%5CSendMail&queue=other`, "", 200), "[]", "runs")
+
+	hosts := s.ask("GET", "/http", "", 200)
+	wantAt(t, hosts, "api.test", "hosts", 0, "host")
+	wantAt(t, hosts, 1, "hosts", 0, "connection_errors")
+
+	queries := s.ask("GET", "/queries", "", 200)
+	wantAt(t, queries, 12, "queries", 0, "executions")
+	wantAt(t, queries, 1, "queries", 0, "n_plus_one")
+
+	performance := s.ask("GET", "/performance", "", 200)
+	wantAt(t, performance, "/cart/{id}", "routes", 0, "route")
+	wantAt(t, performance, 100, "routes", 0, "error_rate")
+	wantAt(t, s.ask("GET", "/performance/requests?method=POST&route=/cart/{id}", "", 200), 12, "requests", 0, "queries")
+}
+
+func TestEntries(t *testing.T) {
+	s := loggedIn(t)
+	s.aDay()
+	request := fmt.Sprintf("%032x", 1)
+	list := s.ask("GET", "/entries?type=request", "", 200)
+	wantAt(t, list, 1, "total")
+	wantAt(t, list, "/cart/7", "entries", 0, "content", "uri")
+	wantAt(t, list, "web-1", "entries", 0, "content", "hostname")
+	for path, want := range map[string]int{"/entries?q=NO+STOCK+LEFT&type=exception": 1, "/entries?type=log": 1, "/entries?type=client_request": 1, "/entries?type=job": 2, "/entries?type=request&status=404": 0} {
+		wantAt(t, s.ask("GET", path, "", 200), want, "total")
+	}
+	wantAt(t, s.ask("GET", "/entries/"+request, "", 200), 500, "entry", "content", "response_status")
+	wantAt(t, s.ask("GET", "/entries/"+request+":2", "", 200), "log", "entry", "type")
+	for _, id := range []string{"none", request + ":99", request + ":-1", request + ":x", strings.Repeat("f", 32)} {
+		s.ask("GET", "/entries/"+id, "", 404)
+	}
+	for _, path := range []string{"/batch-tree?batch_id=", "/sequence?batch_id="} {
+		wantAt(t, s.ask("GET", path+request, "", 200), false, "truncated")
+		s.ask("GET", path+strings.Repeat("f", 32), "", 404)
+	}
+	wantAt(t, s.ask("GET", "/batches/"+request+"/explain", "", 200), 12, "performance", "total_queries")
+
+	// One after another, each once.
+	seen, cursor := map[string]bool{}, ""
+	for range 20 {
+		page := s.ask("GET", "/entries?limit=1&before_sequence="+cursor, "", 200)
+		for _, e := range at(t, page, "entries").([]any) {
+			id := fmt.Sprint(at(t, e, "uuid"))
+			if seen[id] {
+				t.Errorf("%s twice", id)
+			}
+			seen[id] = true
+		}
+		if next := at(t, page, "cursor"); next == nil || next == "" || at(t, page, "has_more") != true {
+			break
+		} else {
+			cursor = fmt.Sprint(next)
+		}
+	}
+	if all := at(t, s.ask("GET", "/entries?limit=100", "", 200), "total"); fmt.Sprint(len(seen)) != fmt.Sprint(all) || len(seen) < 3 {
+		t.Errorf("%d one after another, %v at once", len(seen), all)
+	}
+}
+
+// The page has a word of its own for a job whose outcome is ok.
+func TestJobsThatWereProcessed(t *testing.T) {
+	s := loggedIn(t)
+	s.aDay()
+	wantAt(t, s.ask("GET", "/entries?type=job&status=processed", "", 200), 0, "total")
+	s.work("fine", event.Job, `App\Jobs\Ship`, time.Minute, nil)
+	list := s.ask("GET", "/entries?type=job&status=processed", "", 200)
+	wantAt(t, list, 1, "total")
+	wantAt(t, list, "processed", "entries", 0, "content", "status")
+}
+
+func TestScheduledTasks(t *testing.T) {
+	s := loggedIn(t)
+	s.work("backup", event.Cron, "backup:run", 12*time.Hour, func(e *event.Event) {
+		e.Outcome, e.Errors = event.Failed, []event.Error{{Class: "E", Message: "the disk is full"}}
+	})
+	s.work("clean", event.Cron, "orders:clean", time.Minute, nil)
+	tasks := s.ask("GET", "/performance", "", 200)
+	for name, want := range map[string]any{"label": "backup:run", "state": "failing", "last_error": "the disk is full", "runs": 1, "failures_in_row": 1} {
+		wantAt(t, tasks, want, "cron", 0, name)
+	}
+	wantAt(t, tasks, "ok", "cron", 1, "state")
+	wantAt(t, s.ask("GET", "/overview", "", 200), "backup:run", "attention", "scheduled_tasks", "rows", 0, "label")
+}

@@ -11,7 +11,7 @@
 {{if .User}}
 <a class="skip" href="#content">Skip to the content</a>
 <header class="bar">
-  <a class="logo" href="/issues"><img src="/assets/icon.svg?v={{.Version}}" alt="" width="22" height="22">Lens</a>
+  <a class="logo" href="/"><img src="/assets/icon.svg?v={{.Version}}" alt="" width="22" height="22">Lens</a>
   <nav class="menu" aria-label="Pages">
     {{range .Menu}}<a href="{{.Address}}"{{if eq .Address $.Section}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
   </nav>

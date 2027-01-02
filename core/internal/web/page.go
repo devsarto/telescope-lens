@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -54,25 +55,36 @@ var assetsVersion = hashAssets()
 
 func hashAssets() string {
 	hash := sha256.New()
-	err := fs.WalkDir(files, "assets", func(name string, entry fs.DirEntry, err error) error {
+	addFiles(hash, files, "assets")
+	addFiles(hash, appFiles, "app")
+	return hex.EncodeToString(hash.Sum(nil))[:12]
+}
+
+func addFiles(hash io.Writer, from embed.FS, folder string) {
+	err := fs.WalkDir(from, folder, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		data, err := files.ReadFile(name)
-		hash.Write(data)
+		data, err := from.ReadFile(name)
+		if err == nil {
+			_, err = hash.Write(data)
+		}
 		return err
 	})
 	if err != nil {
 		panic(err) // not possible with files that are in the program
 	}
-	return hex.EncodeToString(hash.Sum(nil))[:12]
 }
 
 func serveAsset(rw http.ResponseWriter, r *http.Request) {
+	serveFile(rw, r, files, "assets/"+r.PathValue("file"))
+}
+
+func serveFile(rw http.ResponseWriter, r *http.Request, from fs.FS, name string) {
 	if r.URL.Query().Get("v") == assetsVersion {
 		rw.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
-	http.ServeFileFS(rw, r, files, "assets/"+r.PathValue("file"))
+	http.ServeFileFS(rw, r, from, name)
 }
 
 // view is what a handler wants to show.
@@ -139,18 +151,15 @@ func (w *Web) forUser(answer func(rw http.ResponseWriter, r *http.Request, who v
 		}
 		if user == "" {
 			to := "/login"
-			if r.Method == http.MethodGet && r.URL.RequestURI() != "/issues" {
+			if r.Method == http.MethodGet && r.URL.RequestURI() != "/" {
 				to += "?next=" + url.QueryEscape(r.URL.RequestURI())
 			}
 			http.Redirect(rw, r, to, http.StatusSeeOther)
 			return
 		}
 		w.loaded.Take(session, time.Now()) // only here, so that made-up sessions fill no memory
-		who := visitor{User: user}
-		if who.Menu, err = w.menu(ctx); err == nil {
-			err = answer(rw, r.WithContext(ctx), who)
-		}
-		if err != nil {
+		who := visitor{User: user, Menu: menu}
+		if err = answer(rw, r.WithContext(ctx), who); err != nil {
 			w.fail(rw, who, err)
 		}
 	}

@@ -57,7 +57,7 @@ func only(t *testing.T, i *Issues, status Status) Issue {
 		t.Fatalf("%d %s issues %v, want 1", len(list), status, err)
 	}
 	one, err := i.Get(t.Context(), list[0].ID)
-	if err != nil || one != list[0] {
+	if err != nil || !reflect.DeepEqual(one, list[0]) {
 		t.Fatalf("got %+v %v, the list has %+v", one, err, list[0])
 	}
 	return one
@@ -130,8 +130,8 @@ func TestLateMessages(t *testing.T) {
 			}
 			got := only(t, i, Open)
 			want := Issue{ID: got.ID, Class: "Failure", Message: "text 3", Place: "src/a.x:4", Status: Open, Count: 3,
-				FirstSeen: time.UnixMilli(start + 1), LastSeen: time.UnixMilli(start + 3)}
-			if got != want {
+				FirstSeen: time.UnixMilli(start + 1), LastSeen: time.UnixMilli(start + 3), Level: "error", Source: event.Failure, activity: []Entry{}}
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("%v, together %v: got %+v", order, together, got)
 			}
 		}
@@ -154,7 +154,7 @@ func TestResolvedIssueThatHappensAgain(t *testing.T) {
 			i, _ := setUp(t)
 			process(t, i, failure(1, ""))
 			id := only(t, i, Open).ID
-			if err := i.Resolve(t.Context(), id, time.UnixMilli(start+resolved)); err != nil {
+			if err := i.Resolve(t.Context(), id, "", false, time.UnixMilli(start+resolved)); err != nil {
 				t.Fatal(err)
 			}
 			var batch []event.Event
@@ -181,7 +181,7 @@ func TestResolvedIssueThatHappensAgain(t *testing.T) {
 
 func TestResolve(t *testing.T) {
 	i, _ := setUp(t)
-	if err := i.Resolve(t.Context(), 7, time.UnixMilli(start)); !errors.Is(err, ErrNotFound) {
+	if err := i.Resolve(t.Context(), 7, "", false, time.UnixMilli(start)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
 	if _, err := i.Get(t.Context(), 7); !errors.Is(err, ErrNotFound) {
@@ -191,7 +191,7 @@ func TestResolve(t *testing.T) {
 	process(t, i, failure(1, ""))
 	id := only(t, i, Open).ID
 	for n, at := range []int64{10, 20} {
-		if err := i.Resolve(t.Context(), id, time.UnixMilli(start+at)); err != nil {
+		if err := i.Resolve(t.Context(), id, "", false, time.UnixMilli(start+at)); err != nil {
 			t.Fatal(err)
 		}
 		if got := only(t, i, Resolved); got.Regressed != (n > 0) {
@@ -381,7 +381,7 @@ func TestResolvedMixedIssue(t *testing.T) {
 		t.Fatalf("%d issues %v", len(list), err)
 	}
 	for _, one := range list {
-		if err := i.Resolve(t.Context(), one.ID, time.UnixMilli(start+10)); err != nil {
+		if err := i.Resolve(t.Context(), one.ID, "", false, time.UnixMilli(start+10)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -521,17 +521,17 @@ func TestReopen(t *testing.T) {
 	})
 	process(t, i, failure(1, ""))
 	id := only(t, i, Open).ID
-	if err := i.Resolve(t.Context(), id, time.UnixMilli(start+5)); err != nil {
+	if err := i.Resolve(t.Context(), id, "", false, time.UnixMilli(start+5)); err != nil {
 		t.Fatal(err)
 	}
-	if err := i.Reopen(t.Context(), id); err != nil {
+	if err := i.Reopen(t.Context(), id, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	process(t, i, failure(10, ""))
 	if got := only(t, i, Open); got.Regressed || got.Count != 2 || told != 1 {
 		t.Errorf("told %d times, got %+v", told, got)
 	}
-	if err := i.Reopen(t.Context(), id+1); !errors.Is(err, ErrNotFound) {
+	if err := i.Reopen(t.Context(), id+1, "", time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another: %v", err)
 	}
 }
@@ -627,9 +627,12 @@ func TestQueriesUseAnIndex(t *testing.T) {
 		selectOccurrence:  "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)",
 		selectByTrace:     "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING INDEX events_trace (trace=?)\nUSE TEMP B-TREE FOR ORDER BY\nUSE TEMP B-TREE FOR ORDER BY",
 		countByTrace:      "CO-ROUTINE (subquery-1)\nSEARCH events USING INDEX events_trace (trace=?)\nSCAN (subquery-1)",
-		selectOfError:     "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\nCORRELATED SCALAR SUBQUERY 1\nSEARCH events USING INDEX events_message (message_id=?)\nUSE TEMP B-TREE FOR ORDER BY",
-		openAgain:         "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
-		deleteOverLimit:   "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
+		selectOfError: "MULTI-INDEX OR\nINDEX 1\nSEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)\n" +
+			"INDEX 2\nSCALAR SUBQUERY 2\nSEARCH state USING PRIMARY KEY (key=?)\nSEARCH issues USING INTEGER PRIMARY KEY (rowid=?)\n" +
+			"CORRELATED SCALAR SUBQUERY 1\nSEARCH events USING INDEX events_message (message_id=?)\nUSE TEMP B-TREE FOR ORDER BY",
+		selectTarget:    "SEARCH state USING PRIMARY KEY (key=?)\nSEARCH issues USING INTEGER PRIMARY KEY (rowid=?)",
+		openAgain:       "SEARCH issues USING INDEX sqlite_autoindex_issues_1 (fingerprint=?)",
+		deleteOverLimit: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 1\nSEARCH events USING COVERING INDEX events_issue (issue_id=?)",
 		deleteOldOnes: "SEARCH events USING INTEGER PRIMARY KEY (rowid=?)\nLIST SUBQUERY 2\nSEARCH old USING INDEX events_age (kind=? AND time<?)\n" +
 			"SEARCH newer EXISTS USING COVERING INDEX events_issue (issue_id=? AND time>?)",
 	} {

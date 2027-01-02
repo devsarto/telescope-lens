@@ -28,7 +28,7 @@ final class CommandTest extends TestCase
         Artisan::call('orders:close', ['shop' => 'north', 'token' => 'abc123', '--force' => true]);
         $m = $this->message();
         self::assertSame(['command', 'orders:close', 'ok'], [$m['kind'], $m['name'], $m['outcome']]);
-        self::assertSame(['shop' => 'north', 'token' => '[redacted]', 'force' => true], $m['input']);
+        self::assertSame(['shop' => 'north', 'token' => '[redacted]', '--force' => true], $m['input']);
         self::assertSame(['query', 'log'], array_column($m['timeline'], 'type'));
         self::assertSame(['exit_code' => 0], $m['facts']);
         self::assertGreaterThan(0, $m['ms']);

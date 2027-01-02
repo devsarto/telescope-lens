@@ -107,7 +107,7 @@ func TestTry(t *testing.T) {
 	if err := x.Try(t.Context(), x.id); err == nil || err.Error() != "closed" {
 		t.Errorf("got %v", err)
 	}
-	if got := x.service.got[0].Issues[0]; !strings.Contains(got.Message, "This is a test") || got.Link != "https://lens.test/issues" {
+	if got := x.service.got[0].Issues[0]; !strings.Contains(got.Message, "This is a test") || got.Link != "https://lens.test/?view=issues" {
 		t.Errorf("got %+v", got)
 	}
 	x.counts(0, 0, 0)

@@ -19,6 +19,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"syscall"
+	"time"
 
 	"lensd/internal/alert"
 	"lensd/internal/backup"
@@ -38,6 +39,7 @@ import (
 	"lensd/internal/issue"
 	"lensd/internal/metric"
 	"lensd/internal/pipeline"
+	"lensd/internal/schedule"
 	"lensd/internal/sourcemap"
 	"lensd/internal/trace"
 	"lensd/internal/web"
@@ -117,8 +119,14 @@ func run(s settings, log *slog.Logger) error {
 	alerts := alert.New(store, log, telling)
 	deploys := deploy.New(store)
 	traces, issues, metrics := trace.New(store), issue.New(store, tellOf(alerts, deploys)), metric.New(store)
-	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys)
-	cleaner := clean.New(store, file, log, s.keep, metrics.HoursToDays, traces, issues)
+	issues.Count = countIn(metrics)
+	pipe := pipeline.New(store, file, log, traces, issues, metrics, deploys, schedule.New(store))
+	cleaner := clean.New(store, file, log, s.keep, func(ctx context.Context, now time.Time) (bool, error) {
+		if err := issues.WakeRested(ctx, now); err != nil {
+			return false, err
+		}
+		return metrics.HoursToDays(ctx, now)
+	}, traces, issues, alerts)
 	box := inbox.New(s.inbox, store, log)
 	maps := sourcemap.New(sourcemap.Beside(s.database), log)
 	remote := httpin.New(s.http, httpin.Format{Path: sentry.Path, Key: sentry.Key, KeyHeader: sentry.KeyHeader, Read: readMapped(maps), WhenSkipped: sentry.StopSending}, store, log)

@@ -1,11 +1,13 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -160,4 +162,43 @@ func write(ctx context.Context, tx *sql.Tx, key string, value any) error {
 		return fmt.Errorf("write %s: %w", key, err)
 	}
 	return nil
+}
+
+// Release is a version in one environment, in unix milliseconds.
+type Release struct {
+	Version
+	Environment string // in small letters
+	First, Last int64
+}
+
+const selectEnvironments = "SELECT substr(key, length('" + keyEnvironment + "') + 1), value FROM state WHERE key >= '" + keyEnvironment + "' AND key < 'deploy.env/'"
+
+// Releases returns the noted versions of every environment, the one that ran last first.
+func (d *Deploys) Releases(ctx context.Context) ([]Release, error) {
+	type noted struct {
+		environment string
+		history     history
+	}
+	all, err := db.ReadAll(ctx, d.db, func(rows *sql.Rows) (n noted, err error) {
+		var value []byte
+		err = rows.Scan(&n.environment, &value)
+		_ = json.Unmarshal(value, &n.history) // what is damaged has no versions
+		return n, err
+	}, selectEnvironments)
+	if err != nil {
+		return nil, fmt.Errorf("read the versions of every environment: %w", err)
+	}
+	var list []Release
+	for _, n := range all {
+		for _, s := range n.history {
+			i := slices.IndexFunc(list, func(r Release) bool { return r.Environment == n.environment && r.is(s.Version) })
+			if i < 0 {
+				list = append(list, Release{s.Version, n.environment, s.From, s.To})
+				continue
+			}
+			list[i].First, list[i].Last = min(list[i].First, s.From), max(list[i].Last, s.To)
+		}
+	}
+	slices.SortStableFunc(list, func(a, b Release) int { return cmp.Or(cmp.Compare(b.Last, a.Last), cmp.Compare(b.First, a.First)) })
+	return list, nil
 }

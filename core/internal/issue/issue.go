@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ type Status string
 const (
 	Open     Status = "open"
 	Resolved Status = "resolved"
+	Ignored  Status = "ignored" // it is counted, and nobody hears of it: see Ignore
 )
 
 type Issue struct {
@@ -41,6 +43,25 @@ type Issue struct {
 	Count     int64
 	FirstSeen time.Time
 	LastSeen  time.Time
+
+	Level        string // error, or fatal when it ended PHP
+	Culprit      string // what ran when it happened last, as the four below
+	Source       event.Kind
+	Handled      bool // what ran was ok all the same
+	Environment  string
+	LastRelease  string
+	FirstRelease string
+	Users        int64     // how many different ones: see maxMarks
+	RegressedAt  time.Time // zero when it has not
+	Regressions  int64
+	ResolvedAt   time.Time // zero when it is not resolved
+	ResolvedBy   string
+	ResolvedIn   string // release
+	NextRelease  bool   // it opens again only in another release than ResolvedIn
+	Assignee     string
+	Snooze       Snooze
+
+	activity []Entry // the oldest first
 }
 
 // Occurrence is one time an issue happened: what its page shows. The message it came from has more, but is
@@ -87,17 +108,43 @@ type First struct {
 // Tell is called inside the transaction that stores the issues. An error it returns undoes that.
 type Tell func(ctx context.Context, tx *sql.Tx, news []News) error
 
+// Counted is how often an issue happened at about one time.
+type Counted struct {
+	Issue int64
+	Time  int64 // unix milliseconds
+	Times int64
+}
+
 type Issues struct {
 	db   *sql.DB
 	tell Tell
+	// Count hears of each error that is stored, inside that transaction. Nil when nobody counts them by the hour.
+	Count func(ctx context.Context, tx *sql.Tx, list []Counted) error
+	// Merged hears, inside the transaction, that an issue is gone because it became part of another one. Nil as above.
+	Merged func(ctx context.Context, tx *sql.Tx, from, into int64) error
 }
 
 // New takes who wants to hear about news: nil when nobody does.
 func New(db *sql.DB, tell Tell) *Issues { return &Issues{db: db, tell: tell} }
 
+const hourMs = int64(time.Hour / time.Millisecond)
+
+// hours counts the errors of an issue by the hour.
+func (g *issueGroup) hours(issue int64) (list []Counted) {
+	for _, h := range g.happenings { // sorted by time
+		if n := len(list); n > 0 && list[n-1].Time/hourMs == h.in.Time/hourMs {
+			list[n-1].Times++
+		} else {
+			list = append(list, Counted{issue, h.in.Time, 1})
+		}
+	}
+	return list
+}
+
 // Process counts each error in the batch. An issue is written once, however many of its errors are there.
 func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) error {
 	var news []News
+	var counted []Counted
 	for _, g := range group(batch) {
 		if err := g.stayWithinLimit(ctx, tx); err != nil {
 			return err
@@ -106,8 +153,12 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 		if err != nil {
 			return err
 		}
+		if err := errors.Join(noteUsers(ctx, tx, &saved, g.happenings), wake(ctx, tx, &saved, time.Now())); err != nil {
+			return err
+		}
+		counted = append(counted, g.hours(saved.ID)...)
 		isNew := saved.Count == int64(len(g.happenings))
-		if isNew || saved.cameBack || len(saved.before) > 0 {
+		if saved.Status != Ignored && (isNew || saved.cameBack || len(saved.before) > 0) {
 			apps := appsOf(g.after(saved.resolved))
 			one := News{Issue: saved.Issue, CameBack: saved.resolved > 0 || saved.Regressed, App: apps[0], AlsoIn: apps[1:], Before: saved.before}
 			if isNew || saved.cameBack {
@@ -122,6 +173,11 @@ func (i *Issues) Process(ctx context.Context, tx *sql.Tx, batch []event.Event) e
 			}
 		}
 		if err := deleteOccurrencesOverLimit(ctx, tx, saved.ID); err != nil {
+			return err
+		}
+	}
+	if i.Count != nil && len(counted) > 0 {
+		if err := i.Count(ctx, tx, counted); err != nil {
 			return err
 		}
 	}
@@ -215,9 +271,16 @@ func group(batch []event.Event) []*issueGroup {
 // stayWithinLimit turns a new issue of a function that has its number into the one for the rest: some values
 // in a message cannot be recognised, and would make an issue each.
 func (g *issueGroup) stayWithinLimit(ctx context.Context, tx *sql.Tx) error {
-	ok, err := hasRoom(ctx, tx, g)
-	if err == nil && !ok {
+	isThere, hasRoom, err := roomFor(ctx, tx, g)
+	if err != nil || isThere {
+		return err
+	}
+	if found, err := g.follow(ctx, tx); err != nil || found {
+		return err
+	}
+	if !hasRoom {
 		g.fingerprint, g.mixed = restOf(g.spot), true
+		_, err = g.follow(ctx, tx)
 	}
 	return err
 }

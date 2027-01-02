@@ -45,7 +45,10 @@ func decode(line []byte) (Event, error) {
 	for _, failure := range e.Errors {
 		for i := range failure.Frames {
 			f := &failure.Frames[i]
-			f.Code, f.CodeFrom, f.NoMap = "", 0, "" // only lensd knows these
+			f.NoMap = "" // only lensd knows this
+			if cutText(&f.Code, maxCode); f.CodeFrom < 0 || f.CodeFrom > maxPosition {
+				f.Code, f.CodeFrom = "", 0
+			}
 		}
 	}
 	return e, nil

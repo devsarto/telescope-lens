@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"lensd/internal/db"
 )
@@ -346,7 +347,7 @@ func readOutbox(ctx context.Context, store *sql.DB, connection string) ([]note, 
 
 // remove takes notes out of an outbox and counts them. A row that was replaced since it was read stays: that is news
 // nobody was told yet.
-func remove(ctx context.Context, store *sql.DB, connection string, notes []note, count string) error {
+func remove(ctx context.Context, store *sql.DB, connection string, notes []note, count string, noted []Sent) error {
 	return inTransaction(ctx, store, func(tx *sql.Tx) error {
 		gone := 0
 		for _, n := range notes {
@@ -357,6 +358,9 @@ func remove(ctx context.Context, store *sql.DB, connection string, notes []note,
 			gone += deleted
 		}
 		if err := addWaiting(ctx, tx, connection, -gone); err != nil {
+			return err
+		}
+		if err := storeSent(ctx, tx, time.Now(), noted); err != nil {
 			return err
 		}
 		return db.Count(tx, count, len(notes))

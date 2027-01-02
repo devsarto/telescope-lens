@@ -6,15 +6,18 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"time"
 
 	"lensd/internal/alert"
 	"lensd/internal/backup"
 	"lensd/internal/client"
+	"lensd/internal/deploy"
 	"lensd/internal/explain"
 	"lensd/internal/issue"
 	"lensd/internal/metric"
+	"lensd/internal/schedule"
 	"lensd/internal/trace"
 )
 
@@ -61,7 +64,9 @@ type Web struct {
 	traces   *trace.Trace
 	metrics  *metric.Metrics
 	alerts   *alert.Alerts
-	changes  *issue.Issues // writes; the four above only read
+	deploys  *deploy.Deploys
+	schedule *schedule.Schedule
+	changes  *issue.Issues // writes; the five above only read
 	setUp    *alert.Alerts // writes: connections
 
 	failed      *client.PerMinute
@@ -78,9 +83,13 @@ type Web struct {
 
 // New makes the dashboard. Pages are read through reader. writer is for users, sessions and what somebody changes.
 func New(settings Settings, reader, writer *sql.DB, log *slog.Logger) *Web {
+	changes := issue.New(writer, nil)
+	changes.Merged = func(ctx context.Context, tx *sql.Tx, from, into int64) error {
+		return metric.Merge(ctx, tx, metric.Issue, strconv.FormatInt(from, 10), strconv.FormatInt(into, 10))
+	}
 	return &Web{
 		settings: settings, reader: reader, writer: writer, log: log,
-		issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: issue.New(writer, nil),
+		deploys: deploy.New(reader), schedule: schedule.New(reader), issues: issue.New(reader, nil), traces: trace.New(reader), metrics: metric.New(reader), changes: changes,
 		alerts: alert.New(reader, log, settings.Alerts), setUp: alert.New(writer, log, settings.Alerts),
 		failed:   client.NewPerMinute(maxFailed),
 		loaded:   client.NewPerMinute(maxPages),
@@ -100,9 +109,7 @@ func (w *Web) routes() http.Handler {
 	routes.HandleFunc("GET /login", w.showLogin)
 	routes.HandleFunc("POST /login", w.login)
 	routes.HandleFunc("POST /logout", w.logout)
-	routes.HandleFunc("GET /{$}", func(rw http.ResponseWriter, r *http.Request) {
-		http.Redirect(rw, r, "/issues", http.StatusSeeOther)
-	})
+	w.addApp(routes)
 	routes.HandleFunc("GET /issues", w.page(w.listIssues))
 	routes.HandleFunc("GET /issues/{id}", w.page(w.showIssue))
 	routes.HandleFunc("POST /issues/{id}/resolve", w.change(w.resolveIssue))

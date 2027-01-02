@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"lensd/internal/db"
 	"lensd/internal/deploy"
 	"lensd/internal/issue"
+	"lensd/internal/metric"
 )
 
 // tellOf connects features that must not know each other.
@@ -41,6 +43,17 @@ func tellOf(alerts *alert.Alerts, deploys *deploy.Deploys) issue.Tell {
 				CameBack: n.CameBack, FirstSeen: n.Issue.FirstSeen.UTC(), Count: n.Issue.Count})
 		}
 		return alerts.Note(ctx, tx, issues)
+	}
+}
+
+// countIn counts the errors of each issue by the hour, where the numbers of everything else are.
+func countIn(metrics *metric.Metrics) func(context.Context, *sql.Tx, []issue.Counted) error {
+	return func(ctx context.Context, tx *sql.Tx, list []issue.Counted) error {
+		happened := make([]metric.Happened, len(list))
+		for i, c := range list {
+			happened[i] = metric.Happened{Name: strconv.FormatInt(c.Issue, 10), Time: c.Time, Times: c.Times}
+		}
+		return metrics.Count(ctx, tx, metric.Issue, happened)
 	}
 }
 

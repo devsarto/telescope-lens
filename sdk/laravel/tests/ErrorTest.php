@@ -45,6 +45,38 @@ final class ErrorTest extends TestCase
         self::assertFalse($isOwn['vendor/phpunit/phpunit/src/Framework/TestCase.php']);
     }
 
+    public function test_the_lines_around_the_place_go_with_it(): void
+    {
+        $errors = new Errors(dirname(__DIR__, 3));
+        $frame  = $errors->read($e = new RuntimeException('here'))['errors'][0]['frames'][0];
+        $lines  = explode("\n", $frame['code']);
+        self::assertStringContainsString("new RuntimeException('here')", $lines[$e->getLine() - $frame['code_from']]);
+        self::assertCount(20, $lines);
+
+        $without = (new Errors(dirname(__DIR__, 3), false))->read(new RuntimeException)['errors'][0]['frames'];
+        self::assertSame([], array_column($without, 'code'));
+        self::assertCount(1, array_column((new Errors(dirname(__DIR__, 3)))->read(new RuntimeException)['errors'][0]['frames'], 'code'));
+    }
+
+    public function test_lines_are_counted_as_php_counts_them(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'lens') . '.php';
+        try {
+            file_put_contents($file, "<?php\n// مرحبا، موضوع\r\n// хорошо х\r\$text = 'موضوع';\nthrow new RuntimeException('here');\n");
+            try {
+                require $file;
+                self::fail('nothing was thrown');
+            } catch (RuntimeException $e) {
+            }
+            $frame = (new Errors(dirname($file)))->read($e)['errors'][0]['frames'][0];
+            self::assertSame("throw new RuntimeException('here');", explode("\n", $frame['code'])[$e->getLine() - $frame['code_from']]);
+            self::assertSame("\$text = 'موضوع';", explode("\n", $frame['code'])[3]);
+        } finally {
+            unlink($file);
+            unlink(substr($file, 0, -4));
+        }
+    }
+
     public function test_an_error_the_application_caught_and_reported(): void
     {
         Route::get('/caught', static function (): string {

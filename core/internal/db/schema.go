@@ -13,7 +13,7 @@ var steps = []string{
 		class       TEXT    NOT NULL,
 		message     TEXT    NOT NULL,
 		place       TEXT    NOT NULL, -- file:line shown for the issue
-		status      TEXT    NOT NULL DEFAULT 'open', -- or resolved
+		status      TEXT    NOT NULL DEFAULT 'open', -- or resolved, ignored
 		resolved_at INTEGER,          -- when it was last resolved
 		regressed   INTEGER NOT NULL DEFAULT 0, -- 1: open because it came back
 		count       INTEGER NOT NULL,
@@ -24,7 +24,7 @@ var steps = []string{
 	CREATE INDEX issues_status ON issues (status, last_seen);
 
 	CREATE TABLE metrics (
-		kind     TEXT    NOT NULL, -- what is counted: request, job, command, cron, query
+		kind     TEXT    NOT NULL, -- what is counted: request, job, command, cron, query, and more: see the package metric
 		hour     INTEGER NOT NULL, -- when the hour began
 		key      TEXT    NOT NULL, -- which one: a name, a statement
 		count    INTEGER NOT NULL,
@@ -36,7 +36,7 @@ var steps = []string{
 
 	CREATE TABLE events (
 		id         INTEGER PRIMARY KEY,
-		kind       TEXT    NOT NULL, -- request, job, command, cron: a whole message; occurrence: one error of an issue
+		kind       TEXT    NOT NULL, -- request, job, command, cron: a whole message; occurrence: one error of an issue; alert: one that was sent
 		message_id TEXT    NOT NULL, -- the id of the message it came from
 		trace      TEXT,             -- the trace id of the message, when it has one
 		issue_id   INTEGER,          -- only for an occurrence
@@ -57,4 +57,28 @@ var steps = []string{
 	// there already, until they come back: nobody has noted it for them, and to read it from their errors would take long,
 	// and most of those are deleted.
 	`ALTER TABLE issues ADD COLUMN environments TEXT`,
+
+	// What the screens of an issue and of the performance show. times is how many runs took how long, packed, and extra
+	// one more count, which depends on the kind: see the package metric.
+	`ALTER TABLE metrics ADD COLUMN extra INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE metrics ADD COLUMN times BLOB NOT NULL DEFAULT x'';
+
+	ALTER TABLE issues ADD COLUMN culprit       TEXT NOT NULL DEFAULT ''; -- what ran when it happened last, such as GET /orders
+	ALTER TABLE issues ADD COLUMN source        TEXT NOT NULL DEFAULT ''; -- the kind of its message: request, job, error...
+	ALTER TABLE issues ADD COLUMN environment   TEXT NOT NULL DEFAULT ''; -- where it happened last
+	ALTER TABLE issues ADD COLUMN level         TEXT NOT NULL DEFAULT 'error';
+	ALTER TABLE issues ADD COLUMN first_release TEXT NOT NULL DEFAULT '';
+	ALTER TABLE issues ADD COLUMN last_release  TEXT NOT NULL DEFAULT '';
+	ALTER TABLE issues ADD COLUMN regressed_at  INTEGER;
+	ALTER TABLE issues ADD COLUMN regressed_in  TEXT NOT NULL DEFAULT ''; -- the release it came back in
+	ALTER TABLE issues ADD COLUMN regressions   INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE issues ADD COLUMN users         INTEGER NOT NULL DEFAULT 0; -- how many different ones it happened to
+	ALTER TABLE issues ADD COLUMN user_marks    BLOB NOT NULL DEFAULT x''; -- what users is counted from: see the package issue
+	ALTER TABLE issues ADD COLUMN handled       INTEGER NOT NULL DEFAULT 0; -- 1: what ran went on and was ok
+	ALTER TABLE issues ADD COLUMN resolved_by   TEXT NOT NULL DEFAULT '';
+	ALTER TABLE issues ADD COLUMN resolved_in   TEXT NOT NULL DEFAULT ''; -- the release it had then
+	ALTER TABLE issues ADD COLUMN next_release  INTEGER NOT NULL DEFAULT 0; -- 1: it opens again only in another release
+	ALTER TABLE issues ADD COLUMN assignee      TEXT NOT NULL DEFAULT '';
+	ALTER TABLE issues ADD COLUMN snooze        TEXT NOT NULL DEFAULT ''; -- when an ignored one opens again, as JSON
+	ALTER TABLE issues ADD COLUMN activity      TEXT NOT NULL DEFAULT '[]'; -- what people did with it and wrote, as a JSON list`,
 }

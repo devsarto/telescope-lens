@@ -175,7 +175,7 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 func ownPath(next string) string {
 	u, err := url.Parse(next)
 	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) {
-		return "/issues"
+		return "/"
 	}
 	return next
 }

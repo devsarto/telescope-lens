@@ -2,6 +2,9 @@
 
 namespace Lens\Laravel;
 
+use DateInterval;
+use DateTimeImmutable;
+use DateTimeInterface;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\CallQueuedClosure;
 use Illuminate\Queue\Events\JobAttempted;
@@ -23,6 +26,10 @@ final class Jobs
     /** In the payload of a job, beside Laravel's own fields: the trace of what dispatched it. */
     private const TRACE = 'lens_trace';
 
+    /** And when it was dispatched and with what delay, both in seconds. */
+    private const QUEUED = 'lens_queued_at';
+    private const DELAY  = 'lens_delay';
+
     /** @var WeakMap<Job, Work> */
     private WeakMap $running;
 
@@ -36,10 +43,17 @@ final class Jobs
         $this->reasons = new WeakMap;
     }
 
-    /** @return array<string, string> what is added to the payload of a new job. All its attempts share it */
-    public function stamp(): array
+    /** @return array<string, string|float> what is added to the payload of a new job. All its attempts share it */
+    public function stamp(array $payload = []): array
     {
-        return [self::TRACE => $this->recorder->trace()];
+        $delay = $payload['data']['command']->delay ?? null;
+        $delay = match (true) {
+            $delay instanceof DateTimeInterface => max(0, $delay->getTimestamp() - time()),
+            $delay instanceof DateInterval      => max(0, (new DateTimeImmutable)->add($delay)->getTimestamp() - time()),
+            default                             => is_numeric($delay) ? (float) $delay : 0,
+        };
+
+        return [self::TRACE => $this->recorder->trace(), self::QUEUED => microtime(true), self::DELAY => $delay];
     }
 
     public function start(JobProcessing $event): void
@@ -54,6 +68,7 @@ final class Jobs
             'connection' => $event->connectionName,
             'attempt'    => $job->attempts(),
             'max_tries'  => $job->maxTries(),   // null when only the worker knows: queue:work --tries=3
+            'wait_ms'    => self::waited($job),
         ]]);
     }
 
@@ -79,6 +94,7 @@ final class Jobs
         }
         if ($job->isReleased() || ($isThrown && ! $job instanceof SyncJob && ! $job->hasFailed() && ! $job->isDeleted())) {
             $work->step('job', 'released, to be tried again');
+            $work->about['facts']['released'] = true;
         }
         // Not left to WeakMap: an exception can hold its job.
         unset($this->running[$job], $this->reasons[$job]);
@@ -89,10 +105,26 @@ final class Jobs
     public function timeout(JobTimedOut $event): void
     {
         if (isset($this->running[$event->job]) && (Worker::$killOnTimeout ?? true)) {
+            // The queue has said already whether it gives the job up. If not, the job is tried again.
+            $this->running[$event->job]->about['facts'] += ['timed_out' => true] + (isset($this->reasons[$event->job]) ? [] : ['released' => true]);
             // Made here, it has the place in the job that took so long.
             $this->recorder->error($this->reasons[$event->job] ?? TimeoutExceededException::forJob($event->job));
             $this->recorder->stop();
         }
+    }
+
+    /** How long the first attempt was in the queue, without the delay it was given. Of a later one nobody knows since when. */
+    private static function waited(Job $job): ?float
+    {
+        $payload = $job->payload();
+        $queued  = $payload[self::QUEUED] ?? null;
+        if (! is_numeric($queued) || $job->attempts() !== 1 || $job instanceof SyncJob) {
+            return null;
+        }
+        // Laravel 12 adds the delay that was given to the queue, as in Queue::later(), after the payload was stamped.
+        $delay = $payload['delay'] ?? $payload[self::DELAY] ?? 0;
+
+        return max(0, round((microtime(true) - $queued - (is_numeric($delay) ? $delay : 0)) * 1000, 1));
     }
 
     /** The class of the job, listener, mail or notification. Jobs are counted by it. */

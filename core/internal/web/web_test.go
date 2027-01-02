@@ -266,7 +266,7 @@ func TestLogin(t *testing.T) {
 	}
 
 	a := s.tryLogin(" Jane@Example.com ", password) // as a phone writes it
-	if a.StatusCode != http.StatusSeeOther || a.Header.Get("Location") != "/issues" || len(a.Cookies()) != 1 {
+	if a.StatusCode != http.StatusSeeOther || a.Header.Get("Location") != "/" || len(a.Cookies()) != 1 {
 		t.Fatalf("got %d to %q", a.StatusCode, a.Header.Get("Location"))
 	}
 	s.cookie = a.Cookies()[0]
@@ -425,7 +425,7 @@ func TestOtherSitesCannotPost(t *testing.T) {
 		"another site":     {"Sec-Fetch-Site", "cross-site"},
 		"an older browser": {"Origin", "https://evil.example"},
 	} {
-		for _, path := range []string{"/logout", "/login", "/issues/1/resolve", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/ai", "/ai/test", "/ai/remove", "/issues/1/explain"} {
+		for _, path := range []string{"/logout", "/login", "/issues/1/resolve", "/connections/add?kind=chat", "/connections/abc", "/connections/abc/test", "/connections/abc/remove", "/backup/storage", "/backup/plan", "/backup/now", "/backup/go-on", "/ai", "/ai/test", "/ai/remove", "/issues/1/explain", "/api/issues/1/status", "/api/issues/bulk"} {
 			a := s.send("POST", path, url.Values{}, func(r *http.Request) { r.Header.Set(header[0], header[1]) })
 			if a.StatusCode != 403 {
 				t.Errorf("%s, %s: %d", name, path, a.StatusCode)
@@ -466,9 +466,9 @@ func TestPagesAreLimited(t *testing.T) {
 
 func TestAfterLoginOnlyOurOwnPages(t *testing.T) {
 	for next, want := range map[string]string{
-		"/issues?status=resolved": "/issues?status=resolved", "/issues/12": "/issues/12", "": "/issues", "issues": "/issues",
-		"https://evil.example": "/issues", "//evil.example": "/issues", `/\evil.example`: "/issues", `\\evil.example`: "/issues",
-		"/\t/evil.example": "/issues", "javascript:alert(1)": "/issues", "https:/issues": "/issues",
+		"/issues?status=resolved": "/issues?status=resolved", "/issues/12": "/issues/12", "": "/", "issues": "/", "/?view=issues&issue=7": "/?view=issues&issue=7",
+		"https://evil.example": "/", "//evil.example": "/", `/\evil.example`: "/", `\\evil.example`: "/",
+		"/\t/evil.example": "/", "javascript:alert(1)": "/", "https:/issues": "/",
 	} {
 		if got := ownPath(next); got != want {
 			t.Errorf("%q leads to %q", next, got)

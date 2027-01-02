@@ -171,7 +171,7 @@ final class Recorder
     /** @param array $message as Message::line() wants it, without `app` */
     public function put(array $message): void
     {
-        $message['app'] = $this->version + ['environment' => app()->environment(), 'sdk' => self::SDK];
+        $message['app'] = $this->version + ['environment' => app()->environment(), 'host' => function_exists('gethostname') ? (gethostname() ?: null) : null, 'sdk' => self::SDK];
         $this->inbox->put(Message::line($message), ($message['errors'] ?? []) !== []);
     }
 

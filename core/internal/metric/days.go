@@ -18,7 +18,7 @@ const (
 // keepHours is how long each hour is kept apart.
 const keepHours = 30 * 24 * time.Hour
 
-var kinds = []string{string(event.Request), string(event.Job), string(event.Command), string(event.Cron), Query}
+var kinds = []string{string(event.Request), string(event.Job), string(event.Command), string(event.Cron), Query, Issue, Attempt, TimedOut, Wait, Call, NoAnswer, Step}
 
 func hourOf(milliseconds int64) int64 { return milliseconds - milliseconds%hourMs }
 func dayOf(milliseconds int64) int64  { return milliseconds - milliseconds%dayMs }
@@ -100,10 +100,11 @@ func nextHour(ctx context.Context, tx *sql.Tx, from int64) (first int64, found b
 
 func moveHour(ctx context.Context, tx *sql.Tx, hour, day int64) error {
 	for _, kind := range kinds {
-		_, err := tx.ExecContext(ctx, `INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms)
-			SELECT kind, ?, key, count, failed, total_ms, max_ms FROM metrics WHERE kind = ? AND hour = ?
+		_, err := tx.ExecContext(ctx, `INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times)
+			SELECT kind, ?, key, count, failed, total_ms, max_ms, extra, times FROM metrics WHERE kind = ? AND hour = ?
 			ON CONFLICT DO UPDATE SET count = count + excluded.count, failed = failed + excluded.failed,
-				total_ms = total_ms + excluded.total_ms, max_ms = max(max_ms, excluded.max_ms)`, day, kind, hour)
+				total_ms = total_ms + excluded.total_ms, max_ms = max(max_ms, excluded.max_ms),
+				extra = extra + excluded.extra, times = add_times(times, excluded.times)`, day, kind, hour)
 		if err != nil {
 			return fmt.Errorf("add an hour of %s to its day: %w", kind, err)
 		}

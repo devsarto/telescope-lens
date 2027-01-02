@@ -84,6 +84,7 @@ final class Requests
 
         if (! $request->is(...$this->ignorePaths)) {
             $secrets = self::secrets($request);
+            $work->about['facts'] = ($work->about['facts'] ?? []) + self::action($request);
             $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status]
                 + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(), $secrets));
         }
@@ -117,6 +118,14 @@ final class Requests
             'user'  => self::user(),
             'input' => $request->input(),
         ];
+    }
+
+    /** Nothing for a closure. */
+    private static function action(Request $request): array
+    {
+        $action = $request->route()?->getActionName();
+
+        return is_string($action) && $action !== 'Closure' ? ['action' => $action] : [];
     }
 
     /** @return list<string> the parameters that are secret by their name or their column: /reset/{token}, /leave/{user:remember_token} */

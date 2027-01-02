@@ -85,6 +85,7 @@ An error during a request, job, command or cron run goes in the `errors` of that
 | `release` | string | no | 200 | Version of the application that is running: the name it was given, or else its Git commit |
 | `commit` | string | no | 40 or 64 characters, `0-9a-f` | The whole hash of the Git commit that is running, when `release` is another name |
 | `environment` | string | no | 100 | Such as `production` |
+| `host` | string | no | 100 | The name of the server it ran on |
 | `sdk` | object | yes | | What wrote the message |
 | `sdk.name` | string | yes | 100 | |
 | `sdk.version` | string | yes | 100 | |
@@ -95,7 +96,9 @@ process runs, which after a deploy can be older than what is on the disk.
 
 ## `facts`
 
-One flat object: `{"queue":"mails","attempt":2,"max_tries":3}`. The core needs none of the names. It keeps the facts of a
+One flat object: `{"queue":"mails","attempt":2,"max_tries":3}`. The core needs none of the names, but counts jobs by those of a
+job: `queue`, `connection`, `attempt`, `wait_ms` (how long the first attempt was in the queue), `released` (`true`: it is tried
+again) and `timed_out` (`true`: it was stopped for its time). A request can have its `action`, the code that answers it. The core keeps the facts of a
 request, a job, a command and a cron run, and its page lists them in this order, those of the cache together in one line.
 An `error` has no page of its own, so its facts are not kept.
 
@@ -125,9 +128,11 @@ Each frame:
 | `column` | integer | no | 0 to 1,000,000,000 | 0 or left out: not known |
 | `function` | string | no | 300 | |
 | `in_app` | boolean | no | | `true` for the application's own code, `false` or left out for a library. Only the SDK can know this: the core never guesses it from a path, except when a source map says which file a place in a browser's script came from |
+| `code` | string | no | 4,000 | The lines around `line`, with a newline between them, for the first frame with `in_app`. The SDK masks them like any text |
+| `code_from` | integer | with `code` | 1 to 1,000,000,000 | The number of the first of these lines |
 
-A source map also gives a frame `code`, `code_from` and `no_map` in what the core stores. A message cannot have them: they are
-dropped.
+For a script of a browser a source map gives `code` and `code_from`. It also gives `no_map` in what the core stores. A message
+cannot have that one: it is dropped.
 
 Errors are grouped by `class`, by `file` and `function` of the first frame with `in_app` (or else the first frame),
 and by `message` without its values. So `class` and `function` must be the same each time: when a language puts a file, a line or a hash

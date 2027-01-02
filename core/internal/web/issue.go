@@ -96,7 +96,7 @@ func (w *Web) resolveIssue(r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("/issues/%d", id), w.changes.Resolve(r.Context(), id, time.Now())
+	return fmt.Sprintf("/issues/%d", id), w.changes.Resolve(r.Context(), id, "", false, time.Now())
 }
 
 func (w *Web) reopenIssue(r *http.Request) (string, error) {
@@ -104,7 +104,7 @@ func (w *Web) reopenIssue(r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("/issues/%d", id), w.changes.Reopen(r.Context(), id)
+	return fmt.Sprintf("/issues/%d", id), w.changes.Reopen(r.Context(), id, "", time.Now())
 }
 
 // chooseError takes the newest one, or the one in the address.

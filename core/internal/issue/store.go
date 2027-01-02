@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"lensd/internal/db"
@@ -18,34 +19,47 @@ import (
 var ErrNotFound = errors.New("no such issue")
 
 // issueColumns are what scanIssue reads.
-const issueColumns = "id, mixed, class, message, place, status, regressed, count, first_seen, last_seen"
+const issueColumns = `id, mixed, class, message, place, status, regressed, count, first_seen, last_seen,
+	level, culprit, source, handled, environment, last_release, first_release, users, coalesce(regressed_at, 0), regressions,
+	coalesce(resolved_at, 0), resolved_by, resolved_in, next_release, assignee, snooze, activity`
 
 // openAgain is for an error that began after the issue was resolved: messages can arrive late. A mixed issue has not
 // regressed then: it can be another error. Its environments begin again, so that it is news in each of them once more.
-const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, environments = '[]'
-	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ?`
+// One that was resolved for the next release stays so in the release that had it.
+const openAgain = `UPDATE issues SET status = 'open', regressed = NOT mixed, environments = '[]', next_release = 0,
+		regressed_at = iif(mixed, regressed_at, ?), regressed_in = iif(mixed, regressed_in, ?), regressions = regressions + NOT mixed
+	WHERE fingerprint = ? AND status = 'resolved' AND resolved_at < ? AND NOT (next_release AND resolved_in = ?)`
 
 // In DO UPDATE a name alone is the value from before this statement. The text changes only when this one is newer. The
 // environments stay as they were and come back, so that looking whether there is another one takes no query.
-const upsertIssue = `INSERT INTO issues (fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen, environments)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+// An id is never used twice, also not when the issue with the highest one was deleted: numbers, explanations, tasks and
+// links belong to it.
+const upsertIssue = `INSERT INTO issues (id, fingerprint, spot, mixed, class, message, place, count, first_seen, last_seen, environments,
+		level, culprit, source, handled, environment, last_release, first_release)
+	VALUES (1 + max((SELECT coalesce(max(id), 0) FROM issues), coalesce((SELECT value FROM state WHERE key = '` + keyLast + `'), 0)),
+		?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (fingerprint) DO UPDATE SET
 		count      = count + excluded.count,
 		message    = iif(excluded.last_seen >= last_seen, excluded.message, message),
 		place      = iif(excluded.last_seen >= last_seen, excluded.place, place),
+		culprit      = iif(excluded.last_seen >= last_seen, excluded.culprit, culprit),
+		source       = iif(excluded.last_seen >= last_seen, excluded.source, source),
+		handled      = iif(excluded.last_seen >= last_seen, excluded.handled, handled),
+		environment  = iif(excluded.last_seen >= last_seen, excluded.environment, environment),
+		last_release = iif(excluded.last_seen >= last_seen, excluded.last_release, last_release),
+		first_release = iif(excluded.first_seen < first_seen, excluded.first_release, first_release),
 		first_seen = min(first_seen, excluded.first_seen),
 		last_seen  = max(last_seen, excluded.last_seen)
-	RETURNING ` + issueColumns + ", environments, coalesce(resolved_at, 0)"
+	RETURNING ` + issueColumns + ", environments"
 
-// selectRoom is true when the issue is there already, or can be added.
-const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?)
-	OR (SELECT count(*) FROM issues WHERE spot = ?) < ?`
+// selectRoom says whether the issue is there already, and whether its spot has room for one more.
+const selectRoom = `SELECT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?), (SELECT count(*) FROM issues WHERE spot = ?) < ?`
 
-func hasRoom(ctx context.Context, tx *sql.Tx, g *issueGroup) (ok bool, err error) {
-	if err := tx.QueryRowContext(ctx, selectRoom, g.fingerprint, g.spot, maxAtSpot).Scan(&ok); err != nil {
-		return false, fmt.Errorf("look for the issue of message %s: %w", g.last().in.ID, err)
+func roomFor(ctx context.Context, tx *sql.Tx, g *issueGroup) (isThere, hasRoom bool, err error) {
+	if err := tx.QueryRowContext(ctx, selectRoom, g.fingerprint, g.spot, maxAtSpot).Scan(&isThere, &hasRoom); err != nil {
+		return false, false, fmt.Errorf("look for the issue of message %s: %w", g.last().in.ID, err)
 	}
-	return ok, nil
+	return isThere, hasRoom, nil
 }
 
 // saved is an issue after a batch was added to it.
@@ -59,7 +73,7 @@ type saved struct {
 func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 	last := g.last()
 	e := last.errors[0]
-	result, err := tx.ExecContext(ctx, openAgain, g.fingerprint, last.in.Time)
+	result, err := tx.ExecContext(ctx, openAgain, last.in.Time, last.in.App.Release, g.fingerprint, last.in.Time, last.in.App.Release)
 	if err != nil {
 		return s, fmt.Errorf("open the issue of message %s again: %w", last.in.ID, err)
 	}
@@ -73,16 +87,31 @@ func save(ctx context.Context, tx *sql.Tx, g *issueGroup) (s saved, err error) {
 		return s, fmt.Errorf("write the environments of message %s as JSON: %w", last.in.ID, err)
 	}
 	row := tx.QueryRowContext(ctx, upsertIssue, g.fingerprint, g.spot, g.mixed, e.Class, e.Message, place(e),
-		len(g.happenings), g.first().in.Time, last.in.Time, string(these))
+		len(g.happenings), g.first().in.Time, last.in.Time, string(these),
+		levelOf(e), last.in.Name, last.in.Kind, last.in.Outcome == event.OK, last.in.App.Environment, last.in.App.Release, g.first().in.App.Release)
 	var noted sql.NullString
-	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted, &s.resolved)...) })
+	s.Issue, err = scanIssue(func(into ...any) error { return row.Scan(append(into, &noted)...) })
 	if err != nil {
 		return s, fmt.Errorf("store the issue of message %s: %w", last.in.ID, err)
+	}
+	if !s.ResolvedAt.IsZero() {
+		s.resolved = s.ResolvedAt.UnixMilli()
+	}
+	if s.cameBack && s.Regressed {
+		if err := noteReturn(ctx, tx, s.ID, last.in); err != nil {
+			return s, err
+		}
 	}
 	if noted.Valid && noted.String != string(these) {
 		s.before, err = noteEnvironments(ctx, tx, s.ID, noted.String, g.after(s.resolved))
 	}
 	return s, err
+}
+
+func noteReturn(ctx context.Context, tx *sql.Tx, id int64, in *event.Event) error {
+	return edit(ctx, tx, id, time.UnixMilli(in.Time), func(*Issue) Entry {
+		return Entry{Action: "regressed", Data: map[string]any{"release": in.App.Release}}
+	})
 }
 
 // noteEnvironments adds those of the list to the noted ones of an issue, and returns what was noted when one is added.
@@ -165,10 +194,32 @@ const (
 
 // scanIssue takes a row's Scan, of one row or of several.
 func scanIssue(scan func(...any) error) (i Issue, err error) {
-	var first, last int64
-	err = scan(&i.ID, &i.Mixed, &i.Class, &i.Message, &i.Place, &i.Status, &i.Regressed, &i.Count, &first, &last)
-	i.FirstSeen, i.LastSeen = time.UnixMilli(first), time.UnixMilli(last)
-	return i, err
+	var first, last, regressed, resolved int64
+	var snooze, activity []byte
+	err = scan(&i.ID, &i.Mixed, &i.Class, &i.Message, &i.Place, &i.Status, &i.Regressed, &i.Count, &first, &last,
+		&i.Level, &i.Culprit, &i.Source, &i.Handled, &i.Environment, &i.LastRelease, &i.FirstRelease, &i.Users, &regressed, &i.Regressions,
+		&resolved, &i.ResolvedBy, &i.ResolvedIn, &i.NextRelease, &i.Assignee, &snooze, &activity)
+	if err != nil {
+		return i, err
+	}
+	i.FirstSeen, i.LastSeen, i.RegressedAt, i.ResolvedAt = time.UnixMilli(first), time.UnixMilli(last), timeOf(regressed), timeOf(resolved)
+	i.readPeople(snooze, activity)
+	return i, nil
+}
+
+func timeOf(milliseconds int64) (t time.Time) {
+	if milliseconds > 0 {
+		t = time.UnixMilli(milliseconds)
+	}
+	return t
+}
+
+// levelOf goes by the classes that PHP and Symfony give to what ends the process.
+func levelOf(e event.Error) string {
+	if strings.HasSuffix(e.Class, "FatalError") || strings.HasSuffix(e.Class, "OutOfMemoryError") || strings.HasSuffix(e.Class, "ParseError") {
+		return "fatal"
+	}
+	return "error"
 }
 
 func (i *Issues) Get(ctx context.Context, id int64) (Issue, error) {
@@ -279,10 +330,20 @@ type Often struct {
 }
 
 // ChangeSince compares all issues with their counts of before. It goes by what was stored and not by when that happened,
-// and needs no occurrences, of which only some are kept. Issues are never deleted, so a count never gets smaller.
+// and needs no occurrences, of which only some are kept. An issue that was merged into another one since then took its
+// count there, and what it had before is not new.
 func ChangeSince(ctx context.Context, from db.Querier, before map[int64]int64, most int) (Change, error) {
 	c := Change{Counts: map[int64]int64{}}
 	type more struct{ id, times int64 }
+	brought := map[int64]int64{}
+	if _, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (_ struct{}, err error) {
+		var id, into int64
+		err = rows.Scan(&id, &into)
+		brought[into] += before[id]
+		return struct{}{}, err
+	}, selectMerged); err != nil {
+		return c, fmt.Errorf("read which issues were merged: %w", err)
+	}
 	list, err := db.ReadAll(ctx, from, func(rows *sql.Rows) (m more, err error) {
 		var count int64
 		var open bool
@@ -294,7 +355,7 @@ func ChangeSince(ctx context.Context, from db.Querier, before map[int64]int64, m
 		if open {
 			c.Open++
 		}
-		c.Counts[m.id], m.times = count, count-old
+		c.Counts[m.id], m.times = count, count-old-brought[m.id]
 		return m, err
 	}, "SELECT id, count, status = 'open' FROM issues")
 	if err != nil {
@@ -367,7 +428,7 @@ func (i *Issues) CountByTrace(ctx context.Context, trace string, atMost int) (n 
 // selectOfError prefers the error's own issue: the mixed one of its spot takes only what had no room. The id of the
 // occurrence is 0 when that is not kept any more.
 const selectOfError = `SELECT id, coalesce((SELECT events.id FROM events WHERE message_id = ? AND +issue_id = issues.id LIMIT 1), 0)
-	FROM issues WHERE fingerprint IN (?, ?) ORDER BY mixed LIMIT 1`
+	FROM issues WHERE fingerprint IN (?, ?) OR id = (SELECT value->>'issue' FROM state WHERE key = ?) ORDER BY mixed LIMIT 1`
 
 // Member is an error of a message, with those that led to it, and where it was counted.
 type Member struct {
@@ -382,7 +443,7 @@ func (i *Issues) OfMessage(ctx context.Context, e event.Event) ([]Member, error)
 	for _, h := range happenings(&e) {
 		m := Member{Errors: h.errors}
 		print, spot := fingerprint(h.errors[0], withoutValues(h.errors[0].Message))
-		err := i.db.QueryRowContext(ctx, selectOfError, e.ID, print, restOf(spot)).Scan(&m.IssueID, &m.Occurrence)
+		err := i.db.QueryRowContext(ctx, selectOfError, e.ID, print, restOf(spot), keyFolded+print).Scan(&m.IssueID, &m.Occurrence)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("look for the issues of message %s: %w", e.ID, err)
 		}
@@ -403,25 +464,4 @@ func scanOccurrence(scan func(...any) error) (o Occurrence, err error) {
 	o.Time = time.UnixMilli(at)
 	err = json.Unmarshal(data, &o)
 	return o, err
-}
-
-// Resolve marks an issue as solved at a time. An occurrence that begins later opens it again.
-func (i *Issues) Resolve(ctx context.Context, id int64, at time.Time) error {
-	return i.change(ctx, id, "UPDATE issues SET status = 'resolved', resolved_at = ? WHERE id = ?", at.UnixMilli(), id)
-}
-
-// Reopen takes that back: nothing happened again, so an issue has regressed only when it had before.
-func (i *Issues) Reopen(ctx context.Context, id int64) error {
-	return i.change(ctx, id, "UPDATE issues SET status = 'open', resolved_at = NULL WHERE id = ?", id)
-}
-
-func (i *Issues) change(ctx context.Context, id int64, update string, values ...any) error {
-	result, err := i.db.ExecContext(ctx, update, values...)
-	if err != nil {
-		return fmt.Errorf("change the status of issue %d: %w", id, err)
-	}
-	if n, err := result.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(err, ErrNotFound)
-	}
-	return nil
 }

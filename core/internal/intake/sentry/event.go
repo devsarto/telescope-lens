@@ -24,6 +24,7 @@ type payload struct {
 	Timestamp   moment           `json:"timestamp"`
 	Release     text             `json:"release"`
 	Environment text             `json:"environment"`
+	Server      text             `json:"server_name"`
 	Transaction text             `json:"transaction"` // the route, or the path when the SDK does not know it
 	SDK         maybe[sdk]       `json:"sdk"`
 	Message     message          `json:"message"`
@@ -104,6 +105,7 @@ func (p *payload) translate(head envelopeHeader, now time.Time) (event.Event, er
 		App: event.App{
 			Release:     string(p.Release),
 			Environment: string(p.Environment),
+			Host:        string(p.Server),
 			SDK: event.SDK{
 				Name:    string(firstOf(maker.Name, headMaker.Name, "unknown")),
 				Version: string(firstOf(maker.Version, headMaker.Version, "unknown")),

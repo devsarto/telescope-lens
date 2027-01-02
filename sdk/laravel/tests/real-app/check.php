@@ -58,7 +58,15 @@ $same('error: where', ['routes/web.php', '{closure}'], [$first($get('/lens/error
 $same('view: where', ['resources/views/lens-broken.blade.php', 2], [$first($get('/lens/view'))['file'], $first($get('/lens/view'))['line']]);
 $same('sql: one', ['Illuminate\\Database\\UniqueConstraintViolationException'], array_column($get('/lens/sql')['errors'], 'class'));
 $same('sql: message', 'SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: users.email (SQL: insert into "users" ("name", "email", "password") values (?, ...))', $get('/lens/sql')['errors'][0]['message']);
-$same('nothing of the values', 0, preg_match('/Jane|jane@|a-secret|not-for|dear you/', file_get_contents($argv[1])));
+// The lines of source around an error are what somebody wrote in the code, and no value. A mail address in them is masked too.
+$code = '';
+array_walk_recursive($messages, static function (mixed &$value, string|int $name) use (&$code): void {
+    if ($name === 'code') {
+        [$code, $value] = [$code . $value, ''];
+    }
+});
+$same('nothing of the values', 0, preg_match('/Jane|jane@|a-secret|not-for|dear you/', json_encode($messages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+$same('the code around an error', [true, 0], [str_contains($code, 'throw new RuntimeException'), preg_match('/jane@/', $code)]);
 $same('user', '2', $get('/lens/user')['user'] ?? null);
 $same('memory: error', 'Symfony\\Component\\ErrorHandler\\Error\\FatalError', $get('/lens/memory')['errors'][0]['class'] ?? null);
 $same('boot: error', 'a provider broke', $get('/lens/boot')['errors'][0]['message'] ?? null);

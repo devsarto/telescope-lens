@@ -14,8 +14,9 @@ import (
 
 // update adds to a name the hour already has. It returns false when it does not have it.
 func update(ctx context.Context, tx *sql.Tx, k key, n Numbers) (known bool, err error) {
-	result, err := tx.ExecContext(ctx, `UPDATE metrics SET count = count + ?, failed = failed + ?, total_ms = total_ms + ?, max_ms = max(max_ms, ?)
-		WHERE kind = ? AND hour = ? AND key = ?`, n.Count, n.Failed, n.TotalMs, n.MaxMs, k.kind, k.hour, k.name)
+	result, err := tx.ExecContext(ctx, `UPDATE metrics SET count = count + ?, failed = failed + ?, total_ms = total_ms + ?, max_ms = max(max_ms, ?),
+		extra = extra + ?, times = add_times(times, ?) WHERE kind = ? AND hour = ? AND key = ?`,
+		n.Count, n.Failed, n.TotalMs, n.MaxMs, n.Extra, n.Times.pack(), k.kind, k.hour, k.name)
 	if err != nil {
 		return false, fmt.Errorf("count %s %.100q: %w", k.kind, k.name, err)
 	}
@@ -24,8 +25,8 @@ func update(ctx context.Context, tx *sql.Tx, k key, n Numbers) (known bool, err 
 }
 
 func insert(ctx context.Context, tx *sql.Tx, k key, n Numbers) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		k.kind, k.hour, k.name, n.Count, n.Failed, n.TotalMs, n.MaxMs)
+	_, err := tx.ExecContext(ctx, "INSERT INTO metrics (kind, hour, key, count, failed, total_ms, max_ms, extra, times) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		k.kind, k.hour, k.name, n.Count, n.Failed, n.TotalMs, n.MaxMs, n.Extra, n.Times.pack())
 	if err != nil {
 		return fmt.Errorf("count %s %.100q: %w", k.kind, k.name, err)
 	}
@@ -45,13 +46,13 @@ func countNames(ctx context.Context, tx *sql.Tx, p page) (n int, err error) {
 const (
 	inRange = "WHERE kind = ? AND hour >= ? AND (hour >= ? OR hour < (" + selectDaysUntil + ")) AND hour < ?"
 	// In the order of the table, so SQLite has nothing to sort: it would write a month of hours to a file for that.
-	selectRuns = `SELECT key, count, failed, total_ms, max_ms FROM metrics
+	selectRuns = `SELECT key, count, failed, total_ms, max_ms, extra, times FROM metrics
 		` + inRange + ` ORDER BY hour DESC`
 	selectFirst = "SELECT hour FROM metrics WHERE kind = ? ORDER BY hour LIMIT 1"
 	// selectLastLike reads back from a time until there is one.
 	selectLastLike = `SELECT hour, hour < (` + selectDaysUntil + `) FROM metrics
 		WHERE kind = ? AND hour < ? AND (? = '' OR key = ?) AND failed >= ? AND max_ms >= ? ORDER BY hour DESC LIMIT 1`
-	selectHours = `SELECT hour, hour < (` + selectDaysUntil + `), count, failed, total_ms, max_ms FROM metrics
+	selectHours = `SELECT hour, hour < (` + selectDaysUntil + `), count, failed, total_ms, max_ms, extra, times FROM metrics
 		` + inRange + ` AND key = ? ORDER BY hour`
 )
 
@@ -114,11 +115,12 @@ func (m *Metrics) addUp(ctx context.Context, kind string, from, to time.Time) (m
 	defer rows.Close()
 	sums := map[string]*Numbers{}
 	for rows.Next() {
-		var name sql.RawBytes // becomes a string only when it is new
+		var name, times sql.RawBytes // the name becomes a string only when it is new
 		var one Numbers
-		if err := rows.Scan(&name, &one.Count, &one.Failed, &one.TotalMs, &one.MaxMs); err != nil {
+		if err := rows.Scan(&name, &one.Count, &one.Failed, &one.TotalMs, &one.MaxMs, &one.Extra, &times); err != nil {
 			return nil, err
 		}
+		one.Times.unpack(times)
 		sum := sums[string(name)]
 		if sum == nil {
 			key := string(name)
@@ -130,7 +132,7 @@ func (m *Metrics) addUp(ctx context.Context, kind string, from, to time.Time) (m
 				sums[key] = sum
 			}
 		}
-		sum.add(one)
+		sum.Add(one)
 	}
 	return sums, rows.Err()
 }
@@ -211,7 +213,9 @@ type Hour struct {
 func (m *Metrics) Hours(ctx context.Context, kind, name string, from, to time.Time) ([]Hour, error) {
 	hours, err := db.ReadAll(ctx, m.db, func(rows *sql.Rows) (h Hour, err error) {
 		var began int64
-		err = rows.Scan(&began, &h.Day, &h.Count, &h.Failed, &h.TotalMs, &h.MaxMs)
+		var times sql.RawBytes
+		err = rows.Scan(&began, &h.Day, &h.Count, &h.Failed, &h.TotalMs, &h.MaxMs, &h.Extra, &times)
+		h.Times.unpack(times)
 		h.Began = time.UnixMilli(began)
 		return h, err
 	}, selectHours, kind, dayOf(from.UnixMilli()), hourOf(from.UnixMilli()), to.UnixMilli(), name)
@@ -219,4 +223,34 @@ func (m *Metrics) Hours(ctx context.Context, kind, name string, from, to time.Ti
 		return nil, fmt.Errorf("read the hours of %s %.100q: %w", kind, name, err)
 	}
 	return hours, nil
+}
+
+// At is what one name had in one hour, or in one whole day.
+type At struct {
+	Name string
+	Hour
+}
+
+const selectAll = `SELECT key, hour, hour < (` + selectDaysUntil + `), count, failed, total_ms, max_ms, extra, times FROM metrics
+	` + inRange + ` ORDER BY hour`
+
+// Each gives every name of a kind in every hour of a range to a function, the oldest hour first.
+func (m *Metrics) Each(ctx context.Context, kind string, from, to time.Time, take func(At)) error {
+	rows, err := m.db.QueryContext(ctx, selectAll, kind, dayOf(from.UnixMilli()), hourOf(from.UnixMilli()), to.UnixMilli())
+	if err != nil {
+		return fmt.Errorf("read each hour of %s: %w", kind, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a At
+		var began int64
+		var times sql.RawBytes
+		if err := rows.Scan(&a.Name, &began, &a.Day, &a.Count, &a.Failed, &a.TotalMs, &a.MaxMs, &a.Extra, &times); err != nil {
+			return fmt.Errorf("read an hour of %s: %w", kind, err)
+		}
+		a.Began = time.UnixMilli(began)
+		a.Times.unpack(times)
+		take(a)
+	}
+	return rows.Err()
 }

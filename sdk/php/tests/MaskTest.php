@@ -207,6 +207,28 @@ final class MaskTest extends TestCase
         self::assertSame('[cut]', $many['…']);
     }
 
+    public function test_what_is_masked_in_code_leaves_its_lines(): void
+    {
+        $body = implode("\n", array_map(static fn (int $i): string => substr(base64_encode(hash('sha512', "line {$i}", true)), 0, 64), range(1, 25))) . "\n5cam7DY+vrKq9VfNJKeJwQ==";
+        $key  = "-----BEGIN RSA PRIVATE KEY-----\n{$body}\n-----END RSA PRIVATE KEY-----";
+        $code = "<?php\n\$a = ['credentials' => [\n    'bob',\n    'hunter2-Long',\n]];\n\$key = '{$key}';\nthrow new E;";
+        $kept = Mask::code($code, 4000);
+        self::assertSame("<?php\n\$a = ['credentials' => [redacted]\n\n\n];\n\$key = '[key]" . str_repeat("\n", 27) . "';\nthrow new E;", $kept);
+
+        $lines = explode("\n", $code);
+        foreach ([8, 20, 31] as $from) {   // the key begins above these lines
+            $part = Mask::code(implode("\n", array_slice($lines, $from)), 4000);
+            self::assertCount(count($lines) - $from, explode("\n", $part));
+            self::assertStringEndsWith("';\nthrow new E;", $part);
+            self::assertDoesNotMatchRegularExpression('/[\w+\/=]{20}/', $part);
+        }
+        $middle = Mask::code(implode("\n", array_slice($lines, 10, 15)), 4000);   // and ends below them
+        self::assertSame(implode("\n", array_fill(0, 15, '[key]')), $middle);
+
+        $plain = "use App\\Models\\Order;\n// ----- a line -----\n\$total = \$order->lines()->sum('price');\n\n";
+        self::assertSame($plain, Mask::code($plain, 4000));
+    }
+
     public function test_text_that_cannot_be_masked_is_not_sent(): void
     {
         ini_set('pcre.jit', '0');
@@ -240,6 +262,7 @@ final class MaskTest extends TestCase
             for ($i = 0; $i < 5; $i++) {
                 $start = hrtime(true);
                 Mask::text($text, $bytes + 10);
+                Mask::code($text, $bytes + 10);
                 $best = min($best, (hrtime(true) - $start) / 1e6);
             }
 

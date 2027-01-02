@@ -51,7 +51,7 @@ func setUp(t *testing.T, megabytes int) *test {
 	x.exec(`WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 300)
 		INSERT INTO issues (fingerprint, spot, class, message, place, count, first_seen, last_seen)
 		SELECT hex(randomblob(16)), 's', 'Class' || n, 'não ' || n, 'a.php:1', n, n, n FROM n`)
-	x.exec(`INSERT INTO metrics SELECT 'request', id, 'GET /' || id, id, 1, id * 1.1, 2.5 FROM issues`)
+	x.exec(`INSERT INTO metrics SELECT 'request', id, 'GET /' || id, id, 1, id * 1.1, 2.5, id, x'2803' FROM issues`)
 	x.exec(`INSERT INTO events (kind, message_id, trace, issue_id, time, data)
 		SELECT 'request', id, CASE id % 2 WHEN 0 THEN 't' END, id, id, hex(randomblob(4096)) FROM issues`)
 	x.exec(`DELETE FROM events WHERE id % 50 = 0`) // free pages

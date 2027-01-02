@@ -117,7 +117,7 @@ func TestATaskInJira(t *testing.T) {
 	press(nil, "It is not known whether a task was created")
 	press(nil, "It is not known whether a task was created")
 	press(url.Values{"again": {"yes"}}, site+"/browse/SHOP-1")
-	if got := tasks(); len(got) != 1 || !strings.Contains(got[0], "https://lens.test"+issue) || !strings.Contains(got[0], "First") {
+	if got := tasks(); len(got) != 1 || !strings.Contains(got[0], "https://lens.test/?view=issues&issue="+strings.TrimPrefix(issue, "/issues/")) || !strings.Contains(got[0], "First") {
 		t.Errorf("got %q", got)
 	}
 	l.waitForPage(t, "alerts_waiting", 0.0)

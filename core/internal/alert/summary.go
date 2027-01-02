@@ -117,10 +117,10 @@ func (a *Alerts) readSummary(ctx context.Context, c stored, last time.Time) (t t
 }
 
 func (a *Alerts) summary(t tally, numbers Numbers, zone *time.Location) Notice {
-	n := Notice{Link: a.link(""), Summary: &Summary{Since: time.UnixMilli(t.Since).In(zone), New: numbers.New, CameBack: t.Back, Open: numbers.Open}}
+	n := Notice{Link: a.link(0), Summary: &Summary{Since: time.UnixMilli(t.Since).In(zone), New: numbers.New, CameBack: t.Back, Open: numbers.Open}}
 	for _, issue := range numbers.Most {
 		issue = issue.shortened()
-		issue.Link = a.link(fmt.Sprint("/", issue.ID))
+		issue.Link = a.link(issue.ID)
 		n.Issues = append(n.Issues, issue)
 	}
 	return n

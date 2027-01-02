@@ -15,7 +15,7 @@ func TestFind(t *testing.T) {
 	process(t, m,
 		run(event.Request, "GET /orders/{id}", 0, 10, event.OK), run(event.Request, "GET /orders/{id}", 30*hour, 20, event.Failed),
 		run(event.Request, "POST /orders", hour, 5, event.OK), run(event.Request, "GET /users", hour, 5, event.OK), run(event.Job, "orders", hour, 5, event.OK))
-	if _, err := store.Exec("INSERT INTO metrics VALUES ('request', 0, ?, 9, 0, 9, 9)", Rest); err != nil {
+	if _, err := store.Exec("INSERT INTO metrics VALUES ('request', 0, ?, 9, 0, 9, 9, 0, x'')", Rest); err != nil {
 		t.Fatal(err)
 	}
 	find := func(text string, within time.Duration) Found {
@@ -26,8 +26,8 @@ func TestFind(t *testing.T) {
 		}
 		return f
 	}
-	want := []Named{{"GET /orders/{id}", Numbers{2, 1, 30, 20}}, {"POST /orders", Numbers{1, 0, 5, 5}}}
-	if f := find("ORDERS", time.Hour); !slices.Equal(f.List, want) || !f.From.IsZero() {
+	want := []Named{{"GET /orders/{id}", Numbers{2, 1, 30, 20, 0, Times{}}}, {"POST /orders", Numbers{1, 0, 5, 5, 0, Times{}}}}
+	if f := find("ORDERS", time.Hour); !slices.Equal(plain(f.List), want) || !f.From.IsZero() {
 		t.Errorf("got %+v, want %+v", f, want)
 	}
 	if f := find("orders get", time.Hour); len(f.List) != 1 || f.List[0].Name != "GET /orders/{id}" {
@@ -45,11 +45,11 @@ func TestFind(t *testing.T) {
 func TestFindStopsAfterEnoughNumbers(t *testing.T) {
 	m, store := setUp(t)
 	if _, err := store.Exec(`WITH n (i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i <= ?)
-		INSERT INTO metrics SELECT 'request', i * 3600000, iif(i = 1, 'oldest', 'name'), 1, 0, 1, 1 FROM n`, maxLooked); err != nil {
+		INSERT INTO metrics SELECT 'request', i * 3600000, iif(i = 1, 'oldest', 'name'), 1, 0, 1, 1, 0, x'' FROM n`, maxLooked); err != nil {
 		t.Fatal(err)
 	}
 	f, err := m.Find(t.Context(), "request", nil, time.Hour)
-	if got := fmt.Sprint(f.List, f.From.UnixMilli()/hour, err); got != fmt.Sprint([]Named{{"name", Numbers{maxLooked, 0, maxLooked, 1}}}, 2, error(nil)) {
+	if got := fmt.Sprint(f.List, f.From.UnixMilli()/hour, err); got != fmt.Sprint([]Named{{"name", Numbers{maxLooked, 0, maxLooked, 1, 0, Times{}}}}, 2, error(nil)) {
 		t.Errorf("got %s", got)
 	}
 }

@@ -340,4 +340,17 @@ final class MessageTest extends TestCase
         self::assertTrue($m['details_dropped']);
         self::assertSame([['class' => 'A'], ['class' => 'B', 'cause' => true], ['class' => 'C']], $m['errors']);
     }
+
+    public function test_secrets_in_code_are_masked_and_its_lines_keep_their_numbers(): void
+    {
+        $code = "\$a = 1;\n\$options = ['password' => [\n    'hunter22',\n]];\n\$key = 'AKIAABCDEFGHIJKLMNOP';\nthrow new E;";
+        $read = static fn (array $frame): array => Format::check(Message::line(['kind' => 'error', 'app' => ['sdk' => ['name' => 'a', 'version' => '1']], 'errors' => [['class' => 'E', 'frames' => [$frame]]]]))['errors'][0]['frames'][0];
+        $kept = $read(['file' => 'a.php', 'line' => 12, 'code' => $code, 'code_from' => 7]);
+        self::assertSame(7, $kept['code_from']);
+        self::assertSame('throw new E;', explode("\n", $kept['code'])[5]);
+        self::assertStringNotContainsString('AKIAABCDEFGHIJKLMNOP', $kept['code']);
+        self::assertStringNotContainsString('hunter22', $kept['code']);
+        self::assertSame(['file' => 'a.php'], $read(['file' => 'a.php', 'code' => "\n ", 'code_from' => 7]));
+        self::assertSame(4000, strlen($read(['code' => str_repeat("line\n", 2000), 'code_from' => 1])['code']));
+    }
 }

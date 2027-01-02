@@ -57,7 +57,8 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 	if out, err := lensdUser(password+"\n", "-db", p.database, "jane@example.com"); err == nil || !strings.Contains(out, "start lensd once") {
 		t.Errorf("without a database: %v %s", err, out)
 	}
-	l, address, browser := startWithDashboard(t, p)
+	l, root, browser := startWithDashboard(t, p)
+	address := root + "/issues"
 	get := func() string {
 		t.Helper()
 		answer, err := browser.Get(address)
@@ -65,7 +66,7 @@ func TestUserCommandWhileLensdRuns(t *testing.T) {
 	}
 	login := func(password string) string {
 		t.Helper()
-		answer, err := browser.PostForm(address+"/login", url.Values{"email": {"jane@example.com"}, "password": {password}})
+		answer, err := browser.PostForm(root+"/login", url.Values{"email": {"jane@example.com"}, "password": {password}, "next": {"/issues"}})
 		return read(t, answer, err)
 	}
 	if page := get(); !strings.Contains(page, "lensd user you@example.com") || strings.Contains(page, p.inbox) || strings.Contains(page, p.database) {

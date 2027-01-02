@@ -420,14 +420,14 @@ A model can say what probably went wrong in an issue, where, and what to look at
 the page "AI" of the dashboard: Anthropic, OpenAI, or another that speaks as OpenAI does, with its address. Enter the model as
 the provider writes it, and give it a key of its own with a limit for what it may cost, when the provider has that.
 
-Nothing is sent by itself. The page of an issue gets a button "Explain", and shows word for word what it sends, and to whom:
+Nothing is sent by itself. "Analyse" on an issue, and "AI Explain" on a request or job, send at once:
 
 - the class and message of the error and of its causes, the calls of your application, with their source lines when Lens has
   them, the route or job, and its statements with a ? for each value;
 - no header, input, user or path as such. The id of the user, when it has 3 characters or more, and the path are also taken out
   of the messages, and so are IP addresses, e-mail addresses, and what looks like a password, a key or the number of a card.
 
-**Look at the text before you press.** Nothing can find everything. An error message can still have the name of a person, a
+**Nothing can find everything.** An error message can still have the name of a person, a
 telephone number, the number of a bank account (IBAN), a part of a path, or any other value, when it does not come from a
 database. So can your source lines. In a statement, a value without quotes looks like the name of a column and stays.
 
@@ -560,6 +560,10 @@ Two things to know when you compare them:
 
 - While Telescope is on, its own statements are among the queries of each request in Lens, and need time there.
 - Telescope keeps what you let it keep, Lens 48 hours, and the numbers after that.
+
+With each error go 20 lines of your source, around the place in your code where it happened. Passwords, keys and e-mail
+addresses in them are masked as in any text, which goes by names and shapes: a password that stands in the code as in
+`withBasicAuth('bob', '...')` is not recognised. `LENS_CODE=false` in `.env` leaves the lines out.
 
 **What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
 commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, and

@@ -136,7 +136,9 @@ type Found struct {
 	List   []Summary
 	Older  Position // where to go on; empty when there is nothing older
 	Looked int64
-	Cut    bool // it stopped before the list was full, and can have missed older ones
+	// Matched is how many of those it looked at were like this: Newest stops when its list is full.
+	Matched int
+	Cut     bool // it stopped before the list was full, and can have missed older ones
 }
 
 // Newest returns messages of one kind, the one that began last first. Nothing but the time has an index, so for a search
@@ -156,9 +158,11 @@ func (t *Trace) Slowest(ctx context.Context, s Search) (Found, error) {
 	if err != nil {
 		return Found{}, err
 	}
+	matched := len(found.List)
 	slices.SortStableFunc(found.List, func(a, b match) int { return cmp.Compare(b.ms, a.ms) })
 	found.List = found.List[:min(s.Limit, len(found.List))]
 	f, err := t.found(ctx, found)
+	f.Matched = matched
 	slices.SortStableFunc(f.List, func(a, b Summary) int { return cmp.Compare(b.Ms, a.Ms) })
 	return f, err
 }
@@ -188,7 +192,7 @@ func (t *Trace) look(ctx context.Context, s Search, most int) (db.Looked[match],
 }
 
 func (t *Trace) found(ctx context.Context, found db.Looked[match]) (f Found, err error) {
-	f = Found{Older: found.Older.Position, Looked: found.Looked, Cut: found.Cut}
+	f = Found{Older: found.Older.Position, Looked: found.Looked, Matched: len(found.List), Cut: found.Cut}
 	if len(found.List) > 0 {
 		f.List, err = t.summaries(ctx, found.List)
 	}
@@ -268,4 +272,26 @@ func (t *Trace) DeleteOld(ctx context.Context, before time.Time) (some bool, err
 	}
 	n, err := result.RowsAffected()
 	return n > 0, err
+}
+
+const selectKept = "SELECT message_id FROM events WHERE message_id IN (SELECT value FROM json_each(?)) AND +" + ours
+
+// Kept says which of some messages are still here.
+func (t *Trace) Kept(ctx context.Context, ids []string) (map[string]bool, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	found, err := db.ReadAll(ctx, t.db, func(rows *sql.Rows) (id string, err error) {
+		err = rows.Scan(&id)
+		return id, err
+	}, selectKept, string(list))
+	if err != nil {
+		return nil, fmt.Errorf("look which messages are kept: %w", err)
+	}
+	kept := map[string]bool{}
+	for _, id := range found {
+		kept[id] = true
+	}
+	return kept, nil
 }

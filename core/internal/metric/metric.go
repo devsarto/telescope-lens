@@ -12,6 +12,9 @@ import (
 // Query is the kind under which statements are counted. The other kinds are those of the messages.
 const Query = "query"
 
+// Issue is the kind under which the errors of each issue are counted, by its id.
+const Issue = "issue"
+
 // Rest is the name for all that came after an hour had maxNames different names.
 const Rest = "(other)"
 
@@ -27,13 +30,20 @@ type Numbers struct {
 	Failed  int64
 	TotalMs float64
 	MaxMs   float64
+	// Extra depends on the kind: how many statements the runs made, or of a statement in how many pieces of work it ran. For
+	// those of parts.go see there.
+	Extra int64
+	Times Times
 }
 
-func (n *Numbers) add(more Numbers) {
+// Add puts the numbers of other runs to these.
+func (n *Numbers) Add(more Numbers) {
 	n.Count += more.Count
 	n.Failed += more.Failed
 	n.TotalMs += more.TotalMs
 	n.MaxMs = max(n.MaxMs, more.MaxMs)
+	n.Extra += more.Extra
+	n.Times.add(&more.Times)
 }
 
 type Metrics struct {
@@ -71,7 +81,7 @@ func sum(batch []event.Event, daysUntil int64) map[key]*Numbers {
 		if sums[k] == nil {
 			sums[k] = &Numbers{}
 		}
-		sums[k].add(n)
+		sums[k].Add(n)
 	}
 	for i := range batch {
 		e := &batch[i]
@@ -79,19 +89,71 @@ func sum(batch []event.Event, daysUntil int64) map[key]*Numbers {
 		if hour < daysUntil {
 			hour = dayOf(hour)
 		}
+		inHour := func(kind, name string, n Numbers) { add(kind, hour, name, n) }
 		if e.Kind != event.Failure && e.Outcome != event.Skipped {
 			run := Numbers{Count: 1, TotalMs: e.Ms, MaxMs: e.Ms}
 			if e.Outcome == event.Failed {
 				run.Failed = 1
 			}
+			for _, query := range e.Queries {
+				run.Extra += int64(query.N)
+			}
+			run.Times.count(e.Ms, 1)
 			add(string(e.Kind), hour, e.Name, run)
+			if e.Kind == event.Job {
+				countAttempt(e, inHour)
+			}
 		}
+		countCalls(e, inHour)
+		countSteps(e, inHour)
 		slowest := slowestRuns(e)
 		for q, query := range e.Queries {
-			add(Query, hour, query.SQL, Numbers{Count: int64(query.N), TotalMs: query.Ms, MaxMs: slowest[q]})
+			add(Query, hour, query.SQL, statement(query, slowest[q]))
 		}
 	}
 	return sums
+}
+
+// statement knows the longest run and the time of all: the others share what is left. One that ran very often in one piece of
+// work counts as Failed: it should have been a single statement.
+func statement(query event.Query, slowest float64) Numbers {
+	n := Numbers{Count: int64(query.N), TotalMs: query.Ms, MaxMs: slowest, Extra: 1}
+	if query.N >= repeated {
+		n.Failed = 1
+	}
+	n.Times.count(slowest, 1)
+	if others := n.Count - 1; others > 0 {
+		n.Times.count(max(0, query.Ms-slowest)/float64(others), others)
+	}
+	return n
+}
+
+// Happened is how often something happened at a time.
+type Happened struct {
+	Name  string
+	Time  int64 // unix milliseconds
+	Times int64
+}
+
+// Count adds what is not in the messages themselves, such as the issue that an error belongs to.
+func (m *Metrics) Count(ctx context.Context, tx *sql.Tx, kind string, list []Happened) error {
+	daysUntil, err := readDaysUntil(ctx, tx)
+	if err != nil {
+		return err
+	}
+	sums := map[key]*Numbers{}
+	for _, h := range list {
+		hour := hourOf(h.Time)
+		if hour < daysUntil {
+			hour = dayOf(hour)
+		}
+		k := key{page{kind, hour}, h.Name}
+		if sums[k] == nil {
+			sums[k] = &Numbers{}
+		}
+		sums[k].Count += h.Times
+	}
+	return m.save(ctx, tx, sums)
 }
 
 // slowestRuns gives the longest run of each statement. The timeline has each run, but it can be cut or left
@@ -138,7 +200,7 @@ func (m *Metrics) save(ctx context.Context, tx *sql.Tx, sums map[key]*Numbers) e
 			if rest[k.page] == nil {
 				rest[k.page] = &Numbers{}
 			}
-			rest[k.page].add(*sums[k])
+			rest[k.page].Add(*sums[k])
 			continue
 		}
 		if err := insert(ctx, tx, k, *sums[k]); err != nil {
