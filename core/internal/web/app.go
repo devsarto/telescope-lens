@@ -60,7 +60,7 @@ func (w wrong) Error() string { return string(w) }
 func (w *Web) answer(make func(*http.Request, visitor) (any, error)) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		say := func(status int, what any) {
-			data, err := json.Marshal(what, json.FormatNilMapAsNull(true))
+			data, err := json.Marshal(what, json.FormatNilMapAsNull(true), json.Deterministic(true))
 			if err != nil {
 				w.log.Error("cannot write an answer", "path", r.URL.Path, "error", err)
 				http.Error(rw, `{"error":"Lens cannot make this answer. Its log says why."}`, http.StatusInternalServerError)
@@ -130,6 +130,10 @@ func orNil[T comparable](value T) *T {
 	return &value
 }
 
+// shortClass leaves the names of our own, such as log.error, as they are.
 func shortClass(class string) string {
+	if issue.IsOwnClass(class) {
+		return class
+	}
 	return class[strings.LastIndexAny(class, `\.`)+1:]
 }

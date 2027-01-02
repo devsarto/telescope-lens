@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Lens\Inbox;
 use Lens\Laravel\RecordRequest;
+use Lens\Laravel\UserAgent;
 use Lens\Laravel\Work;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -35,7 +36,57 @@ final class RequestTest extends TestCase
         $this->get('/old');
         self::assertStringStartsWith(RedirectController::class, $this->message()['facts']['action']);
         $this->get('/closure')->assertOk();
-        self::assertArrayNotHasKey('facts', $this->message());
+        self::assertArrayNotHasKey('action', $this->message()['facts']);
+    }
+
+    public function test_a_visitor_who_is_not_signed_in_is_counted_without_the_address(): void
+    {
+        Route::get('/closure', static fn (): string => 'ok');
+        $sent = function (string $address): array {
+            $this->withServerVariables(['REMOTE_ADDR' => $address])->get('/closure')->assertOk();
+
+            return $this->message();
+        };
+        [$first, $again, $other] = [$sent('203.0.113.7'), $sent('203.0.113.7'), $sent('203.0.113.8')];
+        self::assertMatchesRegularExpression('/^guest:[0-9a-f]{16}$/', $first['user']);
+        self::assertSame($first['user'], $again['user']);
+        self::assertNotSame($first['user'], $other['user']);
+        self::assertStringNotContainsString('203.0.113', json_encode($first));
+        config(['app.key' => 'another key']);
+        self::assertNotSame($first['user'], $sent('203.0.113.7')['user']);
+    }
+
+    #[DataProvider('agents')]
+    public function test_the_family_of_the_browser_is_known(string $agent, string $browser, string $os): void
+    {
+        self::assertSame(['browser' => $browser, 'os' => $os], UserAgent::facts($agent));
+    }
+
+    public static function agents(): array
+    {
+        return [
+            ['Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0', 'Firefox', 'Linux'],
+            ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', 'Chrome', 'Windows'],
+            ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0', 'Edge', 'Windows'],
+            ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15', 'Safari', 'macOS'],
+            ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.0.0 Mobile/15E148 Safari/604.1', 'Chrome', 'iOS'],
+            ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Bot', 'Other'],
+            ['curl/8.23.0', 'HTTP client', 'Other'],
+            ['something', 'Other', 'Other'],
+        ];
+    }
+
+    public function test_each_request_has_its_own_peak_of_memory(): void
+    {
+        Route::get('/much', static fn (): int => strlen(str_repeat('x', 64 << 20)));
+        Route::get('/little', static fn (): string => 'ok');
+        $this->get('/much')->assertOk();
+        $much = $this->message()['facts']['memory_mb'];
+        $this->get('/little')->assertOk();
+        $little = $this->message()['facts']['memory_mb'];
+        self::assertGreaterThan(64, $much);
+        self::assertGreaterThan(0, $little);
+        self::assertLessThan($much - 32, $little);
     }
 
     public function test_a_request_is_one_message(): void
@@ -63,8 +114,9 @@ final class RequestTest extends TestCase
         self::assertGreaterThanOrEqual($before, $m['time']);
         self::assertLessThan(5000, $m['ms']);
         self::assertSame(['coupon' => 'SPRING', 'password' => '[redacted]', 'page' => '2'], $m['input']);
-        self::assertSame(['environment' => 'testing', 'host' => gethostname(), 'sdk' => ['name' => 'lens-laravel', 'version' => '2.0.0-dev']], $m['app']);
-        self::assertArrayNotHasKey('user', $m);
+        self::assertSame(['environment' => 'testing', 'host' => gethostname(), 'language' => 'PHP ' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+            'framework' => 'Laravel ' . implode('.', array_slice(explode('.', app()->version()), 0, 2)), 'sdk' => ['name' => 'lens-laravel', 'version' => '2.0.0-dev']], $m['app']);
+        self::assertStringStartsWith('guest:', $m['user']);
         self::assertArrayNotHasKey('errors', $m);
         self::assertArrayNotHasKey('details_dropped', $m);
 
@@ -224,7 +276,7 @@ final class RequestTest extends TestCase
         });
         Auth::guard();
         $this->withSession($session)->get('/open')->assertOk();
-        self::assertArrayNotHasKey('user', $this->message());
+        self::assertStringStartsWith('guest:', $this->message()['user']);
         self::assertSame(0, $count);
     }
 
@@ -243,7 +295,7 @@ final class RequestTest extends TestCase
         });
         $this->get('/me')->assertOk();
         $m = $this->message();
-        self::assertArrayNotHasKey('user', $m);
+        self::assertStringStartsWith('guest:', $m['user']);
         self::assertArrayNotHasKey('queries', $m);
         self::assertSame([], $this->messages());
     }

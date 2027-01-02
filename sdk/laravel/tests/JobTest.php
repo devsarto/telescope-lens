@@ -69,6 +69,20 @@ final class JobTest extends TestCase
         return array_column(array_filter($message['timeline'] ?? [], static fn (array $step): bool => $step['type'] === $type), 'text');
     }
 
+    public function test_hundreds_of_new_jobs_push_nothing_else_out(): void
+    {
+        Route::get('/import', static function (): string {
+            Log::info('it begins');
+            Queue::bulk(array_fill(0, 700, new Task(static fn () => null)));
+
+            return 'ok';
+        });
+        $this->get('/import')->assertOk();
+        $m = $this->message();
+        self::assertSame(array_fill(0, 50, Task::class . ', queued on default'), self::texts($m, 'job'));
+        self::assertTrue($m['details_dropped']);
+    }
+
     public function test_a_job_is_one_message_with_the_trace_of_its_request(): void
     {
         Route::get('/order', static function (): string {
@@ -85,7 +99,10 @@ final class JobTest extends TestCase
         [$request, $job] = $this->messages();
         self::assertSame(['job', Task::class, 'ok', self::ID], [$job['kind'], $job['name'], $job['outcome'], $job['trace']]);
         self::assertSame(self::ID, $request['trace']);
-        self::assertContains('select * from "users" where "email" = ?', array_column($job['queries'], 'sql'));
+        self::assertSame([Task::class . ', queued on mails'], self::texts($request, 'job'));
+        // And not that Laravel takes it from its queue.
+        self::assertSame(['select * from "users" where "email" = ?'], array_column($job['queries'], 'sql'));
+        self::assertStringStartsWith('insert into "jobs"', $request['queries'][0]['sql']);
         $waited = $job['facts']['wait_ms'];
         self::assertTrue($waited >= 0 && $waited < 10_000);
         self::assertSame(['queue' => 'mails', 'connection' => 'database', 'attempt' => 1, 'max_tries' => 1, 'wait_ms' => $waited], $job['facts']);
@@ -240,7 +257,7 @@ final class JobTest extends TestCase
         self::assertCount(1, $outer['queries']);
         self::assertSame([$request['trace'], $request['trace']], [$inner['trace'], $outer['trace']]);
         self::assertSame(['sync', 1], [$outer['facts']['connection'], $outer['facts']['attempt']]);
-        self::assertArrayNotHasKey('facts', $request);
+        self::assertSame(['memory_mb', 'browser', 'os'], array_keys($request['facts']));
     }
 
     public function test_the_error_of_a_job_that_runs_at_once_is_the_requests(): void

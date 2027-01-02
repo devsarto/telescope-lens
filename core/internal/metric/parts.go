@@ -19,9 +19,6 @@ const (
 // stepHTTP is how the SDK names a call to another service. Its text is the method, the address and the status.
 const stepHTTP = "http"
 
-// repeated is how often a statement has to run in one piece of work to count as one that should be a single statement.
-const repeated = 10
-
 // JobKey is a job on one of its queues.
 type JobKey struct{ Name, Queue, Connection string }
 

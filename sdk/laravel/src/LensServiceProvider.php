@@ -107,7 +107,7 @@ final class LensServiceProvider extends ServiceProvider
 
     private function record(Recorder $recorder, array $config): void
     {
-        $requests = new Requests($recorder, (array) $config['ignore_paths']);
+        $requests = new Requests($recorder, (array) $config['ignore_paths'], (bool) ($config['count_guests'] ?? true));
         $this->app->instance(Requests::class, $requests);
         // These are made when the first of their events comes: most requests have none.
         $this->app->singleton(Jobs::class, static fn (): Jobs => new Jobs($recorder, (array) $config['ignore_jobs']));
@@ -172,8 +172,8 @@ final class LensServiceProvider extends ServiceProvider
         $on(Looping::class, $recorder->settle(...));   // a worker, before it asks for the next job
         $this->callAfterResolving('queue', static fn () => Queue::createPayloadUsing(static function (mixed $connection = null, mixed $queue = null, mixed $payload = []): array {
             $stamp = [];
-            Recorder::safely(static function () use (&$stamp, $payload): void {
-                $stamp = app(Jobs::class)->stamp((array) $payload);
+            Recorder::safely(static function () use (&$stamp, $connection, $queue, $payload): void {
+                $stamp = app(Jobs::class)->stamp((array) $payload, (string) $connection, (string) $queue);
             });
 
             return $stamp;

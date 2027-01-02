@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 	"time"
 
 	"lensd/internal/db"
+	"lensd/internal/event"
 )
 
 // Filter is what the list of issues is limited to. What is empty limits nothing.
@@ -31,12 +33,35 @@ type Filter struct {
 // None is the assignee of an issue that nobody has.
 const None = "none"
 
-// tags are what one can look for in the occurrences, and where their JSON has it.
-var tags = map[string]string{"environment": "$.app.environment", "release": "$.app.release", "while": "$.name", "kind": "$.kind"}
+// tags are what one can look for in the occurrences, and how SQL reads it from one.
+var tags = map[string]string{
+	"environment": "data->>'$.app.environment'",
+	"release":     "data->>'$.app.release'",
+	"server":      "data->>'$.app.host'",
+	"language":    "data->>'$.app.language'",
+	"framework":   "data->>'$.app.framework'",
+	"while":       "data->>'$.name'",
+	"kind":        "data->>'$.kind'",
+	"status":      "CAST(data->>'$.status' AS TEXT)",
+	"browser":     "data->>'$.browser'",
+	"os":          "data->>'$.os'",
+	// A name of a request is its method and its route.
+	"method": "iif(data->>'$.kind' = 'request', substr(data->>'$.name', 1, instr(data->>'$.name', ' ') - 1), '')",
+	"route":  "iif(data->>'$.kind' = 'request', substr(data->>'$.name', instr(data->>'$.name', ' ') + 1), '')",
+}
 
 // Tags are the values of an occurrence by the names that a filter knows. What is empty is left out.
 func (o Occurrence) Tags() map[string]string {
-	all := map[string]string{"environment": o.App.Environment, "release": o.App.Release, "while": o.Name, "kind": string(o.Kind)}
+	all := map[string]string{"environment": o.App.Environment, "release": o.App.Release, "server": o.App.Host, "language": o.App.Language, "framework": o.App.Framework,
+		"kind": string(o.Kind), "browser": o.Browser, "os": o.OS}
+	if method, route, ok := strings.Cut(o.Name, " "); ok && o.Kind == event.Request {
+		all["method"], all["route"] = method, route
+	} else {
+		all["while"] = o.Name
+	}
+	if o.Status > 0 {
+		all["status"] = strconv.Itoa(o.Status)
+	}
 	maps.DeleteFunc(all, func(_, value string) bool { return value == "" })
 	return all
 }
@@ -92,8 +117,13 @@ func (f Filter) where(without string) (condition string, values []any) {
 	if f.Handled == "yes" || f.Handled == "no" {
 		terms, values = append(terms, "handled = ?"), append(values, f.Handled == "yes")
 	}
-	if name, value, _ := strings.Cut(f.Tag, ":"); tags[name] != "" {
-		terms = append(terms, "EXISTS (SELECT 1 FROM events WHERE issue_id = issues.id AND data->>'"+tags[name]+"' = ?)")
+	switch name, value, _ := strings.Cut(f.Tag, ":"); {
+	case name == "level":
+		terms, values = append(terms, "level = ?"), append(values, value)
+	case name == "handled":
+		terms, values = append(terms, "iif(handled, 'yes', 'no') = ?"), append(values, value)
+	case tags[name] != "":
+		terms = append(terms, "EXISTS (SELECT 1 FROM events WHERE issue_id = issues.id AND "+tags[name]+" = ?)")
 		values = append(values, value)
 	}
 	for _, word := range strings.Fields(f.Words) {

@@ -39,11 +39,11 @@ final class Work
     private array $notifications = [];
 
     /**
-     * The last uses of the cache and events, by type. Apart from the other steps, which they would push out.
+     * The last uses of the cache, events and jobs that were put on a queue, by type. Apart from the other steps, which they would push out.
      *
      * @var array<string, list<array{type: string, at: float, ms: float, of: string}>>
      */
-    private array $frequent = ['cache' => [], 'event' => []];
+    private array $frequent = ['cache' => [], 'event' => [], 'job' => []];
 
     /** How often the cache was used in all, by the name of the fact: see CacheUse. A 0 is not sent. */
     public array $totals = ['cache_hits' => 0, 'cache_misses' => 0, 'cache_writes' => 0, 'cache_deletes' => 0];
@@ -52,6 +52,9 @@ final class Work
 
     /** @var array<string, true> read from the cache by Laravel itself, and not counted */
     public array $keysOfLaravel = [];
+
+    /** A pattern of statements that are not its own. Empty: all are */
+    public string $leftOut = '';
 
     private int $errorCount = 0;
 
@@ -65,6 +68,9 @@ final class Work
     public function query(string $sql, float $ms, string $driver, ?string $connection = null, ?Closure $place = null): void
     {
         $sql = self::cut($sql);
+        if ($this->leftOut !== '' && preg_match($this->leftOut, $sql) === 1) {
+            return;
+        }
         $this->queries[$sql] ??= ['n' => 0, 'ms' => 0.0, 'driver' => $driver, 'connection' => $connection, 'place' => []];
         $n = ++$this->queries[$sql]['n'];
         $this->queries[$sql]['ms'] += $ms;
@@ -132,7 +138,7 @@ final class Work
         $this->trim($this->steps, Message::MAX_STEPS);
     }
 
-    /** @param 'cache'|'event' $type For hundreds of calls: nothing is looked at here */
+    /** @param 'cache'|'event'|'job' $type For hundreds of calls: nothing is looked at here */
     public function frequent(string $type, string $of): void
     {
         $this->frequent[$type][] = ['type' => $type, 'at' => microtime(true) * 1000, 'ms' => 0.0, 'of' => $of];
@@ -160,9 +166,8 @@ final class Work
         }
         // Last, so that the first error is why the work failed.
         $logged = array_slice(array_values($this->logged), 0, max(0, Message::MAX_ERRORS - count($errors)));
-        $this->keepLast('cache');
-        $this->keepLast('event');
-        $room    = Message::MAX_STEPS - count($this->notifications) - count($this->frequent['cache']) - count($this->frequent['event']);
+        array_map($this->keepLast(...), array_keys($this->frequent));
+        $room    = Message::MAX_STEPS - count($this->notifications) - array_sum(array_map('count', $this->frequent));
         $isCut   = $this->isCut || count($errors) < count($this->errors) || count($logged) < count($this->logged) || count($this->steps) > $room;
         // Statements that differ only in the values written into them are one.
         $queries = $places = [];
@@ -201,7 +206,7 @@ final class Work
     /** Each goes before the first step that began after it. */
     private function withOthers(array $steps): array
     {
-        $others = [...$this->frequent['cache'], ...$this->frequent['event']];
+        $others = array_merge(...array_values($this->frequent));
         foreach ($this->notifications as $what => $sent) {
             $others[] = ['type' => 'notification', 'of' => self::notificationText($what, $sent)] + $sent;
         }

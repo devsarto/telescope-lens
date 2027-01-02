@@ -31,7 +31,7 @@ func TestChooseWhatAConnectionHearsOf(t *testing.T) {
 	to := s.add("mail", mailForm)
 	all := "It hears of new issues and of those that came back, at any time."
 	s.has(s.get(to), all, `<option value="" selected>New issues and those that came back`, `<option value="" selected>Choose one`, `<option value="Africa/Cairo">`, "!Quiet hours are on")
-	s.has(s.get(to), "also told when no backup of Lens was made", "Only the quiet hours count")
+	s.has(s.get(to), "also told when a scheduled task fails or did not start, when no backup of Lens was made", "Only the quiet hours count")
 	s.has(s.get("/connections"), all)
 	s.want(s.send("POST", to+"/test", url.Values{}), 200, "The test worked.")
 	before := s.stored()

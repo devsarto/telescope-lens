@@ -337,7 +337,7 @@ func TestALineInTheLog(t *testing.T) {
 	}
 	list := s.ask("GET", "/issues?status=unresolved&type=log", "", 200)
 	wantAt(t, list, 1, "total")
-	for name, want := range map[string]any{"type": "log", "level": "critical", "handled": true, "occurrences": 2, "short_class": "critical", "exception_class": "log.critical", "file": "app/Pay.php", "message": "Order 77 failed"} {
+	for name, want := range map[string]any{"type": "log", "level": "critical", "handled": true, "occurrences": 2, "short_class": "log.critical", "exception_class": "log.critical", "file": "app/Pay.php", "message": "Order 77 failed"} {
 		wantAt(t, list, want, "issues", 0, name)
 	}
 	one := s.ask("GET", s.address("log.critical"), "", 200)

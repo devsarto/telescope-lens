@@ -12,7 +12,7 @@ func maskEvent(e *event.Event) {
 	// An id of a user can look like a token. Masked, different users would become one.
 	e.User = mask.Emails(e.User)
 
-	texts := []*string{&e.Name, &e.Path, &e.App.Environment, &e.App.Host, &e.App.SDK.Name, &e.App.SDK.Version}
+	texts := []*string{&e.Name, &e.Path, &e.App.Environment, &e.App.Host, &e.App.Language, &e.App.Framework, &e.App.SDK.Name, &e.App.SDK.Version}
 	for _, s := range []*string{&e.App.Release, &e.App.Commit} {
 		if !event.IsCommit(*s) { // which looks like a secret, and is how an error finds its commit
 			texts = append(texts, s)

@@ -98,7 +98,7 @@ func TestWhatAnEmptyLensSays(t *testing.T) {
 func TestOldAddresses(t *testing.T) {
 	s := loggedIn(t)
 	old := map[string]string{"/issues": "/?view=issues", "/issues/7": "/?issue=7&view=issues", "/requests": "/?type=request&view=explore", "/jobs/latest?name=x": "/?type=job&view=explore",
-		"/commands/a1": "/?batch_id=a1&view=explore", "/cron": "/?type=schedule&view=explore", "/requests/a%26b": "/?batch_id=a%26b&view=explore"}
+		"/commands/a1": "/?batch_id=a1&view=explore", "/cron": "/?view=performance", "/cron/latest": "/?type=schedule&view=explore", "/requests/a%26b": "/?batch_id=a%26b&view=explore"}
 	for from, to := range old {
 		if a := s.get(from); a.StatusCode != 303 || a.Header.Get("Location") != to {
 			t.Errorf("%s: %d to %q, want %q", from, a.StatusCode, a.Header.Get("Location"), to)

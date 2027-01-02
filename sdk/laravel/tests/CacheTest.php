@@ -32,7 +32,15 @@ final class CacheTest extends TestCase
 
         $this->said = $this->message();
 
-        return $this->said['facts'] ?? null;
+        return self::ofTheCache($this->said);
+    }
+
+    /** Every request has its memory as well. */
+    private static function ofTheCache(array $message): ?array
+    {
+        self::assertArrayHasKey('memory_mb', $message['facts']);
+
+        return array_diff_key($message['facts'], ['memory_mb' => 0, 'browser' => '', 'os' => '']) ?: null;
     }
 
     public function test_the_use_of_the_cache_is_four_numbers(): void
@@ -115,7 +123,7 @@ final class CacheTest extends TestCase
         };
         self::assertSame(['cache_misses' => 500], $this->facts($read));
         $this->get('/page');
-        self::assertSame(['cache_misses' => 500], $this->message()['facts']);
+        self::assertSame(['cache_misses' => 500], self::ofTheCache($this->message()));
     }
 
     public function test_flexible_is_one_key(): void
@@ -178,7 +186,7 @@ final class CacheTest extends TestCase
         });
         $this->get('/page')->assertOk();
         [$job, $request] = $this->messages();
-        self::assertSame(['cache_misses' => 1], $request['facts']);
+        self::assertSame(['cache_misses' => 1], self::ofTheCache($request));
         self::assertSame(['queue' => 'sync', 'connection' => 'sync', 'attempt' => 1, 'cache_misses' => 2], $job['facts']);
     }
 }

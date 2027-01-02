@@ -90,7 +90,7 @@
                     <button type="button" class="ts-ai-pill" :class="{ active: semanticMode, disabled: !aiAvailable }"
                         @click="aiAvailable ? (semanticMode = !semanticMode) : null"
                         :title="!aiAvailable ?
-                            'AI search unavailable — no embedding provider configured. Set TELESCOPE_EMBEDDING_PROVIDER in your .env.' :
+                            'AI search is not part of this version' :
                             (semanticMode ? 'AI semantic search active — click to switch to classic SQL search' :
                                 'Enable AI semantic search')"
                         :style="!aiAvailable ? 'opacity:.45;cursor:not-allowed' : ''">✨ AI</button>
@@ -298,7 +298,7 @@
                                     :class="{active: detailTab==='similar'}"
                                     @click="loadSimilarBatches()"
                                     x-show="selectedEntry && selectedEntry.batch_id"
-                                    :title="!aiAvailable ? 'Requires AI/vector search to be configured' : 'Find similar batches using semantic similarity'"
+                                    :title="!aiAvailable ? 'The search for similar batches is not part of this version' : 'Find similar batches using semantic similarity'"
                                     :style="!aiAvailable ? 'opacity:.45;cursor:not-allowed' : ''"
                                 >✨ Similar</button>
                             </div>
@@ -539,7 +539,7 @@
                                         <div class="ts-tl-header">
                                             <div class="ts-tl-header-left">
                                                 <span class="ts-tl-event-count" x-text="timeline.total + (timeline.total === 1 ? ' event' : ' events')"></span>
-                                                <span class="ts-tl-truncated" title="Lens stores times to the second, so start times are not known. Entries are in recorded order; each bar is how long that entry took, not when it ran.">bars: duration of each entry, not clock time</span>
+                                                <span class="ts-tl-truncated" title="Entries are in the order in which they happened; each bar is how long that entry took, not when it ran.">bars: duration of each entry, not clock time</span>
                                                 <span class="ts-tl-truncated" x-show="timeline.truncated" x-text="`(showing first ${timeline.limit})`"></span>
                                             </div>
                                             <div class="ts-tl-header-right">
@@ -956,7 +956,6 @@
                         <div style="display: flex; flex-direction: column; gap: 16px" :class="{ 'ts-stale': pages.overview.status === 'refreshing' }">
                             <div class="ts-ov-status" :class="{ quiet: !overviewGroups().length }">
                                 <h3 x-text="overviewHeadline()"></h3>
-                                <p x-show="!pages.overview.data.performance">Jobs, routes and outgoing calls are left out: performance recording is off (<code>TELESCOPE_LENS_PERFORMANCE=true</code>).</p>
                             </div>
 
                             <div class="ts-attn" x-show="overviewGroups().length">
@@ -1722,12 +1721,6 @@
             </div>
 
             <div class="ts-perf-body">
-                <div class="ts-issue-note" x-show="!perf.enabled" x-cloak>
-                    Performance recording is off. Set <code>TELESCOPE_LENS_PERFORMANCE=true</code> to time each route
-                    (p50 / p95 / p99, error rate, queries per request) and to record slow requests, slow queries and
-                    N+1 queries as issues. <code>TELESCOPE_LENS_PERFORMANCE_SAMPLE=0.1</code> times one request in ten.
-                </div>
-
                 <div class="ts-perf-empty" x-show="perf.enabled && !perfLoading && perf.routes.length === 0" x-cloak>
                     No requests timed in this period yet.
                 </div>
@@ -2000,7 +1993,6 @@
     <span x-text="`Couldn't load this page (${pages.jobs.error}).` + (pages.jobs.data ? ' What is shown is from the last load.' : '')"></span>
     <button type="button" @click="loadPage('jobs')">Try again</button>
 </div>
-    <div class="ts-pg-note" x-show="pages.jobs.data && pages.jobs.data.enabled === false" x-cloak>Job numbers are recorded with the performance numbers. Set <code>TELESCOPE_LENS_PERFORMANCE=true</code> to count every attempt of every queued job: how it ended, how long it ran and how long it waited on the queue. Each job's runs are in Explore either way.</div>
 
                 <template x-if="pages.jobs.data && pages.jobs.data.enabled !== false">
                     <div style="display: contents">
@@ -2140,7 +2132,7 @@
                                 <dt>Retried</dt><dd>Attempts released to be tried again, or that ran out of time.</dd>
                                 <dt>Last failed</dt><dd>The hour of the latest failure for good.</dd>
                                 <dt>Queue wait</dt><dd>From when a job was queued (less its delay) to its first attempt's start. A sync job runs inside its caller and does not wait.</dd>
-                                <dt>p50, p95</dt><dd>Estimated from a histogram per hour (25, 50, 100, 200 ms …), as for routes.</dd>
+                                <dt>p50, p95</dt><dd>Estimated from a histogram per hour, within a few percent, as for routes.</dd>
                             </dl>
                         </details>
                     </div>
@@ -2179,7 +2171,6 @@
     <span x-text="`Couldn't load this page (${pages.http.error}).` + (pages.http.data ? ' What is shown is from the last load.' : '')"></span>
     <button type="button" @click="loadPage('http')">Try again</button>
 </div>
-    <div class="ts-pg-note" x-show="pages.http.data && pages.http.data.enabled === false" x-cloak>Outgoing calls are counted with the performance numbers. Set <code>TELESCOPE_LENS_PERFORMANCE=true</code> to count every call made with Laravel's HTTP client, per host.</div>
 
                 <template x-if="pages.http.data && pages.http.data.enabled !== false">
                     <div style="display: contents">
@@ -2239,10 +2230,10 @@
                         <details class="ts-legend" x-show="pages.http.data.hosts.length">
                             <summary>How these are measured</summary>
                             <dl>
-                                <dt>Calls</dt><dd>Made with Laravel's HTTP client (<code>Http::</code>) in a request or a queued job. Each request or job counts its 10 busiest hosts.</dd>
+                                <dt>Calls</dt><dd>Made with Laravel's HTTP client (<code>Http::</code>) in a request, a job, a command or a scheduled task. Lens keeps the last 500 steps of each, such as queries and calls, so of more calls than that the first are not counted.</dd>
                                 <dt>Failed</dt><dd>Answered 5xx, or not answered at all (refused, timed out). A 4xx is counted apart: it is usually the caller's mistake.</dd>
                                 <dt>p50, p95</dt><dd>Time to the answer, estimated from a histogram per hour. Calls not answered have no time.</dd>
-                                <dt>Explore</dt><dd>A host opens the calls Lens still holds, found by their <code>host:</code> tag; calls recorded before this version have none.</dd>
+                                <dt>Explore</dt><dd>A host opens the calls Lens still holds, found by their <code>host:</code> tag.</dd>
                             </dl>
                         </details>
                     </div>
@@ -2281,7 +2272,6 @@
     <span x-text="`Couldn't load this page (${pages.queries.error}).` + (pages.queries.data ? ' What is shown is from the last load.' : '')"></span>
     <button type="button" @click="loadPage('queries')">Try again</button>
 </div>
-    <div class="ts-pg-note" x-show="pages.queries.data && pages.queries.data.enabled === false" x-cloak>Query patterns are counted with the performance numbers. Set <code>TELESCOPE_LENS_PERFORMANCE=true</code> to count the queries of every request and queued job.</div>
 
                 <template x-if="pages.queries.data && pages.queries.data.enabled !== false">
                     <div style="display: contents">
@@ -2343,9 +2333,9 @@
                         <details class="ts-legend" x-show="pages.queries.data.queries.length">
                             <summary>How these are measured</summary>
                             <dl>
-                                <dt>Pattern</dt><dd>A query with its values as <code>?</code>, whether they were bound or written into the SQL; <code>in (?, ?, ?)</code> and <code>in (?, ?)</code> are one pattern, and so are inserts of several rows, however many. Lens's and Lens's own queries are left out, and so are the queue worker's own (on the jobs, failed-jobs and job-batches tables).</dd>
-                                <dt>Counted</dt><dd>In requests and queued jobs. Each one counts its 10 costliest patterns, so a pattern that is never among a run's 10 costliest is not listed.</dd>
-                                <dt>N+1</dt><dd>Runs that executed one <code>select</code> of the pattern at least <code>performance.n_plus_one_threshold</code> times (10 by default): the runs that raise an N+1 issue.</dd>
+                                <dt>Pattern</dt><dd>A query with its values as <code>?</code>, whether they were bound or written into the SQL; <code>in (?, ?, ?)</code> and <code>in (?, ?)</code> are one pattern, and so are inserts of several rows, however many. The queue worker's own are left out (on the jobs, failed-jobs and job-batches tables).</dd>
+                                <dt>Counted</dt><dd>In requests, jobs, commands and scheduled tasks, up to 200 patterns of each one. The 100 that lead by the chosen column are listed.</dd>
+                                <dt>N+1</dt><dd>Runs that executed one <code>select</code> of the pattern at least 10 times. Of requests, they are the ones that raise an N+1 issue.</dd>
                                 <dt>Where</dt><dd>The first line of your code that ran it, as first seen in the hour.</dd>
                                 <dt>Explore</dt><dd>A pattern opens the statements Lens still holds with the same SQL as its first one.</dd>
                             </dl>
@@ -2389,8 +2379,6 @@
 
                 <template x-if="pages.alerts.data">
                     <div style="display: contents">
-                        <div class="ts-pg-note" x-show="!pages.alerts.data.enabled">Alerts are off (<code>TELESCOPE_LENS_ALERTS=false</code>): nothing is sent.</div>
-
                         <div class="ts-pg-summary" x-show="pages.alerts.data.channels.length">
                             <button type="button" class="ts-pg-stat" :aria-pressed="!alertsFailedOnly" @click="setAlertsFailedOnly(false)">
                                 <span class="ts-pg-stat-label">Sent</span>

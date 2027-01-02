@@ -44,8 +44,12 @@ final class Jobs
     }
 
     /** @return array<string, string|float> what is added to the payload of a new job. All its attempts share it */
-    public function stamp(array $payload = []): array
+    public function stamp(array $payload = [], string $connection = '', string $queue = ''): array
     {
+        // One that runs at once tells of itself when it ends.
+        if (isset($payload['displayName']) && config("queue.connections.{$connection}.driver") !== 'sync' && ! Str::is($this->ignore, $payload['displayName'])) {
+            $this->recorder->innermost()?->frequent('job', $payload['displayName'] . ', queued' . ($queue === '' ? '' : ' on ' . basename($queue)));
+        }
         $delay = $payload['data']['command']->delay ?? null;
         $delay = match (true) {
             $delay instanceof DateTimeInterface => max(0, $delay->getTimestamp() - time()),
@@ -63,13 +67,27 @@ final class Jobs
         if (Str::is($this->ignore, $name)) {
             return;
         }
-        $this->running[$job] = $this->recorder->begin(['kind' => 'job', 'name' => $name, 'trace' => $job->payload()[self::TRACE] ?? null, 'facts' => [
+        $this->running[$job] = $work = $this->recorder->begin(['kind' => 'job', 'name' => $name, 'trace' => $job->payload()[self::TRACE] ?? null, 'facts' => [
             'queue'      => basename((string) $job->getQueue()),   // of Amazon's queues the name is an address
             'connection' => $event->connectionName,
             'attempt'    => $job->attempts(),
             'max_tries'  => $job->maxTries(),   // null when only the worker knows: queue:work --tries=3
             'wait_ms'    => self::waited($job),
         ]]);
+        $work->leftOut = self::statementsOfTheQueue($event->connectionName);
+    }
+
+    /** During a job Laravel also deletes it from its queue, or notes that it failed or how far its batch is: no work of the job. */
+    private static function statementsOfTheQueue(string $connection): string
+    {
+        $tables = array_filter([
+            config("queue.connections.{$connection}.driver") === 'database' ? config("queue.connections.{$connection}.table") : null,
+            config('queue.failed.table') ?? 'failed_jobs',
+            config('queue.batching.table') ?? 'job_batches',
+        ], static fn (mixed $table): bool => is_string($table) && $table !== '');
+        $names = implode('|', array_map(static fn (string $table): string => preg_quote($table, '/'), $tables));
+
+        return "/\b(?:from|into|update)\s+(?:[\w\"`\[\]]+\.)?[\"`\[]?(?:{$names})\b/i";
     }
 
     /** The queue gives it up. The attempt can still go on, when the job said so itself. */

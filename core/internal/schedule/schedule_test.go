@@ -63,7 +63,7 @@ func TestTasks(t *testing.T) {
 		t.Fatalf("%+v", list)
 	}
 	b := list[0]
-	if b.FailedRuns != 2 || b.Since != noon.Add(2*time.Hour).UnixMilli() || b.Error != "broke after 3h0m0s" || b.Expression != "0 3 * * *" || b.Last != noon.Add(3*time.Hour).UnixMilli() {
+	if b.FailedRuns != 2 || b.Since != noon.Add(2*time.Hour).UnixMilli() || b.Error != "E: broke after 3h0m0s" || b.Expression != "0 3 * * *" || b.Last != noon.Add(3*time.Hour).UnixMilli() {
 		t.Errorf("%+v", b)
 	}
 	if len(b.Runs) != 4 || b.Runs[0].Failed || b.Runs[1].At != noon.Add(time.Hour).UnixMilli() || b.Runs[3].Ms != 20 {

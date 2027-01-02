@@ -20,9 +20,10 @@ final class Requests
     /** Set when the request is finished. */
     private ?float $ms = null;
     private int $status = 500;
+    private float $memoryMb = 0;
 
     /** @param list<string> $ignorePaths */
-    public function __construct(private readonly Recorder $recorder, private readonly array $ignorePaths) {}
+    public function __construct(private readonly Recorder $recorder, private readonly array $ignorePaths, private readonly bool $countGuests = true) {}
 
     /** For a process that serves one request. Providers run queries before the request is known. */
     public function open(): void
@@ -59,7 +60,7 @@ final class Requests
     /** @param ?Response $response null when an exception came through instead */
     public function finish(?Response $response): void
     {
-        $this->ms     = (microtime(true) - $this->work->startedAt) * 1000;
+        $this->measure();
         $this->status = $response?->getStatusCode() ?? 500;
 
         // For Laravel before 12.24, see dontReportWhen() in LensServiceProvider: here at least the one that ended the
@@ -71,22 +72,30 @@ final class Requests
         }
     }
 
+    private function measure(): void
+    {
+        $this->ms       = (microtime(true) - $this->work->startedAt) * 1000;
+        $this->memoryMb = round(memory_get_peak_usage(true) / 1024 / 1024, 1);
+    }
+
     /** After the response was sent. */
     public function flush(): void
     {
         if ($this->ms === null) {
             return;
         }
-        [$work, $request, $ms, $status] = [$this->work, $this->request, $this->ms, $this->status];
+        [$work, $request, $ms, $status, $memoryMb] = [$this->work, $this->request, $this->ms, $this->status, $this->memoryMb];
         // First, so that the next request starts empty whatever happens here.
         $this->work = $this->request = $this->ms = null;
         $this->recorder->end($work);
+        memory_reset_peak_usage();   // a process can serve many, and each has its own peak
 
         if (! $request->is(...$this->ignorePaths)) {
             $secrets = self::secrets($request);
-            $work->about['facts'] = ($work->about['facts'] ?? []) + self::action($request);
+            $work->about['facts'] = ($work->about['facts'] ?? []) + self::action($request) + ['memory_mb' => $memoryMb]
+                + UserAgent::facts($request->userAgent());
             $this->recorder->put(['kind' => 'request', 'ms' => $ms, 'status' => $status]
-                + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(), $secrets));
+                + ['user' => self::user() ?? ($this->countGuests ? self::guest($request) : null)] + self::describe($request, $secrets) + self::withoutSecrets($work->toArray(), $secrets));
         }
     }
 
@@ -98,7 +107,7 @@ final class Requests
             if ($this->request === null) {
                 $this->follow(Request::capture());
             }
-            $this->ms     = (microtime(true) - $this->work->startedAt) * 1000;
+            $this->measure();
             $this->status = http_response_code() ?: 500;
         }
         $this->flush();
@@ -115,7 +124,6 @@ final class Requests
                 ? $method . ' /' . ltrim($route->uri(), '/')
                 : (in_array($method, self::METHODS, true) ? $method : 'OTHER') . ' (no route)',
             'path'  => str_replace($secrets, Mask::MASKED, '/' . ltrim($request->decodedPath(), '/')),
-            'user'  => self::user(),
             'input' => $request->input(),
         ];
     }
@@ -169,6 +177,17 @@ final class Requests
         return preg_match($traceparent, trim((string) $request->header('traceparent')), $match) === 1
             || preg_match($sentry, trim((string) $request->header('sentry-trace')), $match) === 1
             ? $match[1] : null;
+    }
+
+    /**
+     * The same for each request of a visitor who is not signed in, so that an error says how many people it hits. It is a
+     * hash of the address with the key of the application: nobody else can find the address with it.
+     */
+    private static function guest(Request $request): ?string
+    {
+        [$address, $key] = [$request->ip(), config('app.key')];
+
+        return is_string($address) && is_string($key) && $key !== '' ? 'guest:' . substr(hash_hmac('sha256', $address, $key), 0, 16) : null;
     }
 
     /** Only a user the application has loaded already: asking for another one would be a query. */

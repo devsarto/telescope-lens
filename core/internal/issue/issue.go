@@ -77,6 +77,9 @@ type Occurrence struct {
 	Path      string     `json:"path"`
 	User      string     `json:"user"`
 	App       event.App  `json:"app"`
+	Status    int        `json:"status"`
+	Browser   string     `json:"browser"` // the family of what sent the request, and of its system
+	OS        string     `json:"os"`
 	// Errors begins with the error of the issue. Those that led to it follow.
 	Errors   []event.Error `json:"errors"`
 	Queries  []event.Query `json:"queries"` // what the timeline points to
@@ -212,6 +215,19 @@ func happenings(e *event.Event) []happening {
 func (h happening) occurrence() Occurrence {
 	e := h.in
 	o := Occurrence{Kind: e.Kind, Name: e.Name, Path: e.Path, User: e.User, App: e.App, Errors: h.errors, DetailsDropped: e.DetailsDropped}
+	if e.Kind == event.Request {
+		o.Status = e.Status
+		facts, err := event.ReadFacts(e.Facts)
+		for _, f := range facts {
+			switch {
+			case err != nil:
+			case f.Name == "browser":
+				o.Browser = f.Value
+			case f.Name == "os":
+				o.OS = f.Value
+			}
+		}
+	}
 	if e.Kind == event.Failure {
 		o.Queries, o.Timeline = e.Queries, h.timeline()
 	}

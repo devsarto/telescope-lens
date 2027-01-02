@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func (s *site) aDay() {
 	failure := event.Error{Class: `App\NoStock`, Message: "no stock left", Frames: []event.Frame{{File: "app/Cart.php", Line: 12, Function: `App\Cart->add`, InApp: true, Code: "if (! $stock) {\n    throw new NoStock;", CodeFrom: 11}}}
 	zero := 0
 	s.put(event.Event{ID: fmt.Sprintf("%032x", 1), Kind: event.Request, Trace: trace, Time: began, Name: "POST /cart/{id}", Path: "/cart/7", Status: 500, Outcome: event.Failed, Ms: 120, User: "7", App: app,
-		Facts:   jsontext.Value(`{"action":"App\\CartController@add"}`),
+		Facts:   jsontext.Value(`{"action":"App\\CartController@add","memory_mb":22.5}`),
 		Input:   jsontext.Value(`{"amount":2}`),
 		Errors:  []event.Error{failure},
 		Queries: []event.Query{{SQL: "select * from stock where id = ?", N: 12, Ms: 24, File: "app/Cart.php", Line: 31, Connection: "mysql"}},
@@ -126,7 +127,7 @@ func TestAnswersAboutIssues(t *testing.T) {
 	s := loggedIn(t)
 	s.aDay()
 	slow := s.ask("GET", "/issues?status=unresolved&type=performance", "", 200)
-	for name, want := range map[string]any{"short_class": "n_plus_one", "level": "warning", "file": "app/Cart.php", "line": 31, "handled": true} {
+	for name, want := range map[string]any{"short_class": "perf.n_plus_one", "level": "warning", "file": "app/Cart.php", "line": 31, "handled": true} {
 		wantAt(t, slow, want, "issues", 0, name)
 	}
 	list := s.ask("GET", "/issues?status=unresolved&type=request", "", 200)
@@ -192,6 +193,64 @@ func TestReports(t *testing.T) {
 	wantAt(t, performance, "/cart/{id}", "routes", 0, "route")
 	wantAt(t, performance, 100, "routes", 0, "error_rate")
 	wantAt(t, s.ask("GET", "/performance/requests?method=POST&route=/cart/{id}", "", 200), 12, "requests", 0, "queries")
+	wantAt(t, s.ask("GET", "/performance/requests?method=POST&route=/cart/{id}", "", 200), 22.5, "requests", 0, "memory_mb")
+}
+
+// The page shows the tags of an issue, and a click on one is a filter that has to find it.
+func TestEachTagOfAnIssueFindsIt(t *testing.T) {
+	s := loggedIn(t)
+	failure := func(class string) []event.Error { return []event.Error{{Class: class, Message: "broke"}} }
+	now := time.Now().Add(-time.Minute).UnixMilli()
+	s.put(event.Event{ID: fmt.Sprintf("%032x", 90), Kind: event.Request, Time: now, Name: "POST /cart/{id}", Path: "/cart/7", Status: 503, Outcome: event.Failed, User: "guest:0123456789abcdef",
+		App:    event.App{Release: "1.4", Environment: "production", Host: "web-1", Language: "PHP 8.5", Framework: "Laravel 12.56"},
+		Facts:  jsontext.Value(`{"browser":"Firefox","os":"Linux"}`),
+		Errors: failure("InARequest")})
+	s.put(event.Event{ID: fmt.Sprintf("%032x", 91), Kind: event.Job, Time: now, Name: "App\\Jobs\\Import", Outcome: event.Failed, Errors: failure("InAJob")})
+	for class, want := range map[string]map[string]string{
+		"InARequest": {"environment": "production", "release": "1.4", "server": "web-1", "language": "PHP 8.5", "framework": "Laravel 12.56", "method": "POST", "route": "/cart/{id}", "status": "503",
+			"browser": "Firefox", "os": "Linux", "kind": "request", "level": "error", "handled": "no"},
+		"InAJob": {"while": "App\\Jobs\\Import", "kind": "job", "level": "error", "handled": "no"},
+	} {
+		list := s.ask("GET", "/issues?q="+class, "", 200)
+		one := s.ask("GET", fmt.Sprint("/issues/", at(t, list, "issues", 0, "id")), "", 200)
+		if tags := at(t, one, "tags").(map[string]any); len(tags) != len(want) {
+			t.Errorf("%s has the tags %v", class, tags)
+		}
+		for name, value := range want {
+			wantAt(t, one, value, "tags", name, 0, "value")
+			found := s.ask("GET", "/issues?q="+class+"&tag="+url.QueryEscape(name+":"+value), "", 200)
+			wantAt(t, found, class, "issues", 0, "exception_class")
+			wantAt(t, s.ask("GET", "/issues?q="+class+"&tag="+url.QueryEscape(name+":something else"), "", 200), "[]", "issues")
+		}
+	}
+	// A guest counts as somebody, and is nobody that Explore could name.
+	wantAt(t, s.ask("GET", "/issues?q=InARequest", "", 200), 1, "issues", 0, "users_affected")
+	wantAt(t, s.ask("GET", "/performance/requests?method=POST&route=/cart/{id}", "", 200), nil, "requests", 0, "user_id")
+}
+
+func TestWhyAJobFailedAndWhoGotAMail(t *testing.T) {
+	s := loggedIn(t)
+	id := fmt.Sprintf("%032x", 92)
+	s.put(event.Event{ID: id, Kind: event.Job, Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "App\\Jobs\\Import", Outcome: event.Failed,
+		Errors:   []event.Error{{Class: "log.error", Message: "only a line"}, {Class: "DomainException", Message: "no address"}},
+		Timeline: []event.Step{{Type: "mail", Text: "App\\Mail\\Paid to 2 receivers", At: 1, Ms: 3}, {Type: "job", Text: "App\\Jobs\\Next, queued on mails", At: 2}}})
+	wantAt(t, s.ask("GET", "/entries/"+id, "", 200), "no address", "entry", "content", "exception", "message")
+	mail := s.ask("GET", "/entries/"+id+":0", "", 200)
+	wantAt(t, mail, `App\Mail\Paid`, "entry", "content", "mailable")
+	wantAt(t, mail, "2 receivers", "entry", "content", "receivers")
+	job := s.ask("GET", "/entries/"+id+":1", "", 200)
+	for name, want := range map[string]string{"name": `App\Jobs\Next`, "queue": "mails", "status": "queued"} {
+		wantAt(t, job, want, "entry", "content", name)
+	}
+}
+
+func TestMemoryThatIsNoNumberBreaksNoPage(t *testing.T) {
+	s := loggedIn(t)
+	id := fmt.Sprintf("%032x", 78)
+	s.put(event.Event{ID: id, Kind: event.Request, Trace: strings.Repeat("c", 32), Time: time.Now().Add(-time.Minute).UnixMilli(), Name: "GET /", Path: "/", Status: 200, Outcome: event.OK, Ms: 5,
+		Facts: jsontext.Value(`{"memory_mb":"much"}`)})
+	wantAt(t, s.ask("GET", "/performance/requests?method=GET&route=/", "", 200), nil, "requests", 0, "memory_mb")
+	wantAt(t, s.ask("GET", "/batches/"+id+"/explain", "", 200), nil, "peak_memory_kb")
 }
 
 // The texts are those of the SDK for Laravel, see its tests.
@@ -247,6 +306,7 @@ func TestEntries(t *testing.T) {
 		s.ask("GET", path+strings.Repeat("f", 32), "", 404)
 	}
 	wantAt(t, s.ask("GET", "/batches/"+request+"/explain", "", 200), 12, "performance", "total_queries")
+	wantAt(t, s.ask("GET", "/batches/"+request+"/explain", "", 200), 22.5*1024, "peak_memory_kb")
 
 	// One after another, each once.
 	seen, cursor := map[string]bool{}, ""
@@ -288,7 +348,7 @@ func TestScheduledTasks(t *testing.T) {
 	})
 	s.work("clean", event.Cron, "orders:clean", time.Minute, nil)
 	tasks := s.ask("GET", "/performance", "", 200)
-	for name, want := range map[string]any{"label": "backup:run", "state": "failing", "last_error": "the disk is full", "runs": 1, "failures_in_row": 1} {
+	for name, want := range map[string]any{"label": "backup:run", "state": "failing", "last_error": "E: the disk is full", "runs": 1, "failures_in_row": 1} {
 		wantAt(t, tasks, want, "cron", 0, name)
 	}
 	wantAt(t, tasks, "ok", "cron", 1, "state")

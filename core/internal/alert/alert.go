@@ -63,7 +63,7 @@ type Notice struct {
 	Message *Message // it comes alone, without issues; nil for everything else
 }
 
-// Message is about Lens itself and not about an issue, such as that no backup was made.
+// Message is not about an issue, but about Lens itself, such as that no backup was made, or about the scheduled tasks.
 type Message struct {
 	About  string `json:"about"`           // the page of the dashboard, such as backup; one about each waits at most
 	Good   bool   `json:"good"`            // what was wrong before is over

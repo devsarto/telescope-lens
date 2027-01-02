@@ -64,7 +64,7 @@ Some mistakes make the message unreadable, and still refuse all of it, in these 
 | `outcome` | string | yes, except for `error` | `ok`, `failed`, `skipped` | Whether the work succeeded. A request fails when its status is 500 or more. `skipped` is only for a `job` or `cron` that was due and did not run; its `ms` is 0 |
 | `status` | integer | for `request` | 100 to 599 | The HTTP status |
 | `ms` | number | yes, except for `error` | 0 to 31,536,000,000 (a year) | How long it took, in milliseconds |
-| `user` | string | no | 200 | Id of the signed-in user |
+| `user` | string | no | 200 | Id of the signed-in user. For somebody who is not signed in `guest:` and something that is the same for all requests of that visitor, but is not the address |
 | `input` | object | no | 16,384 as JSON, as it is written in the message, and 20 levels deep: `{"a":{"b":1}}` has 2 | What was sent to the application, already masked. Leave it out when empty: an empty list `[]` is not an object |
 | `facts` | object | no | 20 facts | A few more things that are known of the work, see below |
 | `errors` | list | for `error`, at least one | 10 | See below |
@@ -86,6 +86,8 @@ An error during a request, job, command or cron run goes in the `errors` of that
 | `commit` | string | no | 40 or 64 characters, `0-9a-f` | The whole hash of the Git commit that is running, when `release` is another name |
 | `environment` | string | no | 100 | Such as `production` |
 | `host` | string | no | 100 | The name of the server it ran on |
+| `language` | string | no | 100 | What it is written in, with the version: `PHP 8.5` |
+| `framework` | string | no | 100 | And with which framework: `Laravel 12.56` |
 | `sdk` | object | yes | | What wrote the message |
 | `sdk.name` | string | yes | 100 | |
 | `sdk.version` | string | yes | 100 | |
@@ -98,7 +100,9 @@ process runs, which after a deploy can be older than what is on the disk.
 
 One flat object: `{"queue":"mails","attempt":2,"max_tries":3}`. The core needs none of the names, but counts jobs by those of a
 job: `queue`, `connection`, `attempt`, `wait_ms` (how long the first attempt was in the queue), `released` (`true`: it is tried
-again) and `timed_out` (`true`: it was stopped for its time). A request can have its `action`, the code that answers it. The core keeps the facts of a
+again) and `timed_out` (`true`: it was stopped for its time). A request can have its `action`, the code that
+answers it, `memory_mb`, the most memory that the process had during it, and
+`browser` and `os`, the families of what sent it: `Firefox`, `Linux`. The core keeps the facts of a
 request, a job, a command and a cron run, and its page lists them in this order, those of the cache together in one line.
 An `error` has no page of its own, so its facts are not kept.
 
@@ -162,7 +166,7 @@ What happened during the work, in order.
 | `at` | number | no | -31,536,000,000 to 31,536,000,000 | Milliseconds since `time`. Left out: 0. Can be a little below 0 when the clock was corrected |
 | `ms` | number | no | 0 to 31,536,000,000 | How long it took. Left out: 0 |
 | `ref` | integer | for `query` and `error` | a place in the list | Which entry of `queries` or `errors` this is. The first is 0 |
-| `text` | string | no | 1,000 | What to show for the other types: `warning: stock is low`, `GET https://api.example.com/rates 200`, `hit settings:shop`, `App\Events\OrderPaid to App\Listeners\Notify@handle (queued)`, `App\Notifications\Paid via mail to 3 receivers` |
+| `text` | string | no | 1,000 | What to show for the other types: `warning: stock is low`, `GET https://api.example.com/rates 200`, `hit settings:shop`, `App\Events\OrderPaid to App\Listeners\Notify@handle (queued)`, `App\Notifications\Paid via mail to 3 receivers`, `App\Jobs\SendInvoice, queued on mails` |
 
 `ref` keeps messages small: a statement that ran 50 times is written once.
 

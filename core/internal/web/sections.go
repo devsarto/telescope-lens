@@ -21,17 +21,23 @@ func (w *Web) addOldAddresses(routes *http.ServeMux) {
 		_, err := issueID(r)
 		return url.Values{"view": {"issues"}, "issue": {r.PathValue("id")}}, err
 	})
-	for path, kind := range map[string]string{"/requests": "request", "/jobs": "job", "/commands": "command", "/cron": "schedule"} {
+	lead(cronPath, func(*http.Request) (url.Values, error) { return url.Values{"view": {"performance"}}, nil })
+	for path, kind := range map[string]string{"/requests": "request", "/jobs": "job", "/commands": "command", cronPath: "schedule"} {
 		list := func(*http.Request) (url.Values, error) {
 			return url.Values{"view": {"explore"}, "type": {kind}}, nil
 		}
-		lead(path, list)
+		if path != cronPath {
+			lead(path, list)
+		}
 		lead(path+"/latest", list)
 		lead(path+"/{id}", func(r *http.Request) (url.Values, error) {
 			return url.Values{"view": {"explore"}, "batch_id": {r.PathValue("id")}}, nil
 		})
 	}
 }
+
+// The scheduled tasks are on the page Performance, where alerts about them lead to.
+const cronPath = "/cron"
 
 // option is a link that changes what a page shows, or leads to another page.
 type option struct {

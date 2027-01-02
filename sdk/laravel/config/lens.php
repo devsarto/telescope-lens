@@ -33,6 +33,10 @@ return [
     // them are masked as in any text. Turn this off when your keys have something else in them that nobody should read.
     'cache_keys' => env('LENS_CACHE_KEYS', true),
 
+    // Visitors who are not signed in count as people that an error hits. What is sent for each is a hash of the IP address
+    // with your APP_KEY, never the address.
+    'count_guests' => env('LENS_COUNT_GUESTS', true),
+
     // Paths to send nothing about, with a comma between them: "up,admin/*". "up" is Laravel's health check.
     'ignore_paths' => array_filter(array_map('trim', explode(',', (string) env('LENS_IGNORE_PATHS', 'up')))),
 

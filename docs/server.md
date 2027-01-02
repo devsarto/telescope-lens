@@ -365,6 +365,10 @@ page:
   most often since the last one. It is about all environments. It goes by when an error arrived, also when it happened
   before that. In quiet hours the summary waits until they end.
 
+Each connection is also told when a scheduled task fails, when one did not start within five minutes of its time, and when
+all run again: once each, not after every run. Lens knows a task from its runs. So one that you take out of the schedule
+or give another time is told once as not started, and so is one that waits while the application is down for maintenance.
+
 When a mail server takes an alert for some of the addresses only, the page, the log and `connection try` say for which not.
 The others have it, so it is not sent again.
 
@@ -583,6 +587,10 @@ levels with `LENS_LOG_LEVELS=critical,alert,emergency`; empty means none.
 With each request and job go the last 50 keys it used in the cache, masked in the same way: a name or a word in a key that
 is a secret, but does not look like one, is not recognised. `LENS_CACHE_KEYS=false` leaves the keys out. The values in the
 cache are never sent.
+
+An issue says how many people it hits, also when they are not signed in. For each of those a request has a hash of the IP
+address made with your `APP_KEY`, never the address. `LENS_COUNT_GUESTS=false` leaves it out. Of the browser only the family
+is sent, such as Firefox on Linux.
 
 **What Lens has:** errors, grouped into issues with all their calls, the commit and what was sent; requests, jobs,
 commands and scheduled tasks with their queries, log messages, calls to other services, sent mails and notifications, the

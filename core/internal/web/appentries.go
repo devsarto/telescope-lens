@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"lensd/internal/db"
 	"lensd/internal/event"
+	"lensd/internal/issue"
 	"lensd/internal/metric"
 	"lensd/internal/trace"
 )
@@ -86,6 +88,8 @@ func rowOf(e event.Event) entryRow {
 		method, route := splitRoute(e.Name)
 		c["method"], c["uri"], c["response_status"] = method, cmp.Or(e.Path, route), e.Status
 		set("controller_action", facts["action"], facts["action"] != "")
+		memory := memoryOf(facts)
+		set("memory", memory, memory > 0)
 		row.tags = append(row.tags, "route:"+e.Name, "status:"+strconv.Itoa(e.Status))
 	case event.Job:
 		a := metric.ReadAttempt(&e)
@@ -94,6 +98,12 @@ func rowOf(e event.Event) entryRow {
 		set("connection", a.Connection, a.Connection != "")
 		set("tries", facts["max_tries"], facts["max_tries"] != "")
 		set("lens_wait_ms", a.WaitMs, a.Waited)
+		for _, err := range e.Errors {
+			if !issue.IsOwnClass(err.Class) {
+				c["exception"] = map[string]string{"class": err.Class, "message": err.Message}
+				break
+			}
+		}
 		row.tags = append(row.tags, "job:"+e.Name)
 	case event.Command:
 		c["command"] = e.Name
@@ -115,15 +125,32 @@ func rowOf(e event.Event) entryRow {
 		}
 		row.tags = append(row.tags, name+":"+value)
 	}
-	if e.User != "" {
-		c["user"] = map[string]string{"id": e.User}
-		row.tags = append(row.tags, "Auth:"+e.User)
+	if user := signedIn(e.User); user != "" {
+		c["user"] = map[string]string{"id": user}
+		row.tags = append(row.tags, "Auth:"+user)
 	}
 	set("hostname", e.App.Host, e.App.Host != "")
 	set("environment", e.App.Environment, e.App.Environment != "")
 	set("release", e.App.Release, e.App.Release != "")
 	row.tags = append(row.tags, "environment:"+e.App.Environment, "release:"+e.App.Release)
 	return row
+}
+
+// memoryOf is in MB, and 0 when nobody measured it.
+func memoryOf(facts map[string]string) float64 {
+	mb, err := strconv.ParseFloat(facts["memory_mb"], 64)
+	if err != nil || !(mb > 0 && mb < 1<<30) {
+		return 0
+	}
+	return mb
+}
+
+// signedIn is empty for a visitor whom only a hash tells from the others.
+func signedIn(user string) string {
+	if strings.HasPrefix(user, "guest:") {
+		return ""
+	}
+	return user
 }
 
 func factsOf(e *event.Event) map[string]string {
@@ -146,8 +173,8 @@ func entriesOf(at trace.Position, e *event.Event) []entryRow {
 	for i, step := range e.Timeline {
 		row := entryRow{ID: fmt.Sprint(e.ID, ":", i), Sequence: at.ID, Batch: e.ID, Type: typeOfStep(string(step.Type)), Content: map[string]any{},
 			At: isoTime(time.UnixMilli(e.Time + int64(step.At))), ms: step.Ms, isMeasure: step.Ms > 0}
-		if e.User != "" {
-			row.tags = append(row.tags, "Auth:"+e.User)
+		if user := signedIn(e.User); user != "" {
+			row.tags = append(row.tags, "Auth:"+user)
 		}
 		fillStep(&row, e, step)
 		rows = append(rows, row)
@@ -220,9 +247,17 @@ func fillStep(row *entryRow, e *event.Event, step event.Step) {
 			c["duration"] = round(step.Ms, 10)
 		}
 	case "mail":
-		c["mailable"], c["duration"] = step.Text, round(step.Ms, 10)
+		c["mailable"], c["receivers"], _ = strings.Cut(step.Text, " to ")
+		c["duration"] = round(step.Ms, 10)
 	case "job", "command", "schedule":
-		c["name"], c["command"] = step.Text, step.Text
+		name, queue, isQueued := strings.Cut(step.Text, ", queued")
+		c["name"], c["command"] = name, name
+		if isQueued { // such as: App\Jobs\SendInvoice, queued on mails
+			c["status"] = "queued"
+			if queue = strings.TrimPrefix(queue, " on "); queue != "" {
+				c["queue"] = queue
+			}
+		}
 		if step.Ms > 0 {
 			c["duration"] = round(step.Ms, 10)
 		}
@@ -654,8 +689,15 @@ func (w *Web) batch(r *http.Request, id string) (b batch, err error) {
 		b.summary.Queries += int(q.N)
 		b.summary.Ms += q.Ms
 	}
+	if mb, ok := rows[0].Content["memory"].(float64); ok {
+		kb := int(math.Round(mb * 1024))
+		b.summary.PeakMemory = &kb
+	}
 	for _, row := range rows {
 		b.rows = append(b.rows, newStepRow(row, &b.message, runs))
+		if row.ID == b.message.ID {
+			b.rows[len(b.rows)-1].MemoryKB = b.summary.PeakMemory
+		}
 		if last := b.rows[len(b.rows)-1]; row.Type == "query" && last.IsSlow {
 			b.summary.Slow++
 		}
@@ -856,7 +898,7 @@ func (w *Web) answerFindings(r *http.Request, _ visitor) (any, error) {
 		return nil, err
 	}
 	s := b.summary
-	return map[string]any{"batch_id": b.message.ID, "primary_type": b.primary().Type, "duration_ms": round(b.message.Ms, 10), "peak_memory_kb": nil, "entries_count": b.total,
+	return map[string]any{"batch_id": b.message.ID, "primary_type": b.primary().Type, "duration_ms": round(b.message.Ms, 10), "peak_memory_kb": s.PeakMemory, "entries_count": b.total,
 		"performance": map[string]any{"total_queries": s.Queries, "total_db_ms": s.Ms, "slow_queries": s.Slow, "n_plus_one_groups": s.NPlusOne, "duplicate_groups": s.Duplicates},
 		"issues":      b.findings()}, nil
 }

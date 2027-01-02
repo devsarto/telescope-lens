@@ -117,11 +117,11 @@ func sum(batch []event.Event, daysUntil int64) map[key]*Numbers {
 	return sums
 }
 
-// statement knows the longest run and the time of all: the others share what is left. One that ran very often in one piece of
-// work counts as Failed: it should have been a single statement.
+// statement knows the longest run and the time of all: the others share what is left. One that read very often in one piece
+// of work counts as Failed: it should have been a single statement.
 func statement(query event.Query, slowest float64) Numbers {
 	n := Numbers{Count: int64(query.N), TotalMs: query.Ms, MaxMs: slowest, Extra: 1, Place: query.Place(), Connection: query.Connection}
-	if query.N >= repeated {
+	if query.IsRepeated() {
 		n.Failed = 1
 	}
 	n.Times.count(slowest, 1)
