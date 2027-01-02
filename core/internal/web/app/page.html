@@ -2249,7 +2249,7 @@
             <header class="ts-pg-head">
     <div class="ts-pg-title">
         <h2>Alerts</h2>
-        <p>Every alert and notice Lens sent: to which channel, why, and whether it got there.</p>
+        <p>The messages Lens sent to you: where to, why, and whether they got there. <a class="ts-issue-link" href="/connections">Choose who is told, and when</a></p>
     </div>
     <div class="ts-pg-tools">
                     <div class="ts-seg" role="group" aria-label="Period">
@@ -2301,7 +2301,7 @@
                         </div>
 
                         <p class="ts-pg-empty" x-show="!pages.alerts.data.sent.length"
-                            x-text="alertsFailedOnly ? 'Every alert in this period got through.' : 'No alert was sent in this period.'"></p>
+                            x-text="alertsFailedOnly ? 'Every alert in this period got through.' : 'No alert was sent in this period. Lens writes to Slack, mail or a webhook when an issue is new or comes back, once you add one under Connections.'"></p>
 
                         <div class="ts-perf-table-wrap" x-show="pages.alerts.data.sent.length" :class="{ 'ts-stale': pages.alerts.status === 'refreshing' }">
                             <table class="ts-perf-table ts-pg-table">

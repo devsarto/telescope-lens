@@ -99,6 +99,8 @@ func Own(errors []event.Error) (places []event.Frame) {
 // Address is where people read the code, such as https://github.com/acme/shop. The empty one has no links.
 type Address struct{ text string }
 
+func (a Address) String() string { return a.text }
+
 var errAddress = errors.New("must be the page of the repository, such as https://github.com/acme/shop, without a user, a password or anything after the name")
 
 func ReadAddress(text string) (Address, error) {

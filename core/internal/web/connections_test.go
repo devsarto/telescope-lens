@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"lensd/internal/alert"
+	"lensd/internal/repo"
 )
 
 const secret = "t0p-s3cret"
@@ -135,6 +136,9 @@ func (s *site) want(a answer, status int, texts ...string) {
 func TestAddAConnection(t *testing.T) {
 	s := forUser(t)
 	s.want(s.get("/connections"), 200, "Nobody is told about new issues yet", `href="/connections/add"`, `aria-current="page">Connections`)
+	s.want(s.get("/connections"), 200, "Not linked.", "LENS_REPOSITORY=")
+	s.settings.Repository, _ = repo.ReadAddress("https://github.com/acme/shop")
+	s.want(s.get("/connections"), 200, `Linked to <a href="https://github.com/acme/shop"`, "Likely commit")
 	s.want(s.get("/connections/add"), 200, `href="/connections/add?kind=chat">Chat`, `href="/connections/add?kind=mail">mail`, "Chat gives you an address.")
 	s.want(s.get("/connections/add?kind=chat"), 200, `href="https://chat.example/help"`, `name="field.address" type="password"`)
 

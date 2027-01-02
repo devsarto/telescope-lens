@@ -134,6 +134,9 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
 .head .mark, .connections .mark { display: inline-block; vertical-align: middle; letter-spacing: 0; }
 .state { max-width: 80ch; margin-bottom: calc(var(--gap) * 2); overflow-wrap: anywhere; }
 .connections .state { margin-bottom: 0; }
+.repository { margin-top: calc(var(--gap) * 3); padding-top: calc(var(--gap) * 2); border-top: 1px solid var(--line); max-width: 80ch; }
+.repository h2 { font-size: 1.0625rem; }
+.repository > * + * { margin-top: var(--gap); }
 .right { color: var(--good); }
 .notice { max-width: 80ch; padding: calc(var(--gap) * 1.5); border-radius: var(--round); margin-bottom: calc(var(--gap) * 2); overflow-wrap: anywhere; }
 .notice p + p { margin-top: var(--gap); }
