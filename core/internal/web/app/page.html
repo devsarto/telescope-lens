@@ -81,19 +81,10 @@
                 
                 <div class="ts-search-wrap">
                     <input class="ts-search-input" x-model="query" @keyup.enter="search()"
-                        :placeholder="semanticMode ?
-                            '✨ Describe what you\'re looking for, e.g. payment errors for user 5 in last 24h…' :
-                            'Search entries…'"
+                        placeholder="Search entries…"
                         x-ref="searchInput" aria-label="Search entries" />
                     <button type="button" class="ts-search-clear" x-show="query" x-cloak
                         @click="query = ''; search(); $refs.searchInput.focus()" aria-label="Clear search" title="Clear search">&times;</button>
-                    <button type="button" class="ts-ai-pill" :class="{ active: semanticMode, disabled: !aiAvailable }"
-                        @click="aiAvailable ? (semanticMode = !semanticMode) : null"
-                        :title="!aiAvailable ?
-                            'AI search is not part of this version' :
-                            (semanticMode ? 'AI semantic search active — click to switch to classic SQL search' :
-                                'Enable AI semantic search')"
-                        :style="!aiAvailable ? 'opacity:.45;cursor:not-allowed' : ''">✨ AI</button>
                 </div>
                 <button class="ts-btn ts-btn-primary" @click="search()">Search</button>
                 <button class="ts-btn ts-btn-muted" @click="resetAll()">Reset</button>
@@ -198,11 +189,6 @@
                     </div>
                     <div class="ts-results-header">
                         <span x-text="loading ? 'Loading…' : resultsSummary()"></span>
-                        <div style="display:flex;gap:.5rem;align-items:center">
-                            <span x-show="resultType === 'classic_search'" style="font-size:.7rem;background:#fef9c3;color:#854d0e;padding:.1rem .5rem;border-radius:.25rem" title="SQL LIKE search — no AI or Qdrant">SQL search</span>
-                            <span x-show="resultType === 'ai_search'" style="font-size:.7rem;background:#e0e7ff;color:#3730a3;padding:.1rem .5rem;border-radius:.25rem" title="AI vector search via Qdrant">✨ AI search</span>
-                            <span x-show="resultType === 'fallback_search'" style="font-size:.7rem;background:#ffedd5;color:#9a3412;padding:.1rem .5rem;border-radius:.25rem" title="AI failed — fell back to SQL LIKE search">fallback</span>
-                        </div>
                     </div>
 
                     <template x-if="loading && entries.length === 0">
@@ -293,14 +279,6 @@
                                     @click="loadPerformance()"
                                     x-show="selectedEntry && selectedEntry.batch_id"
                                 >Performance</button>
-                                <button
-                                    class="ts-tab"
-                                    :class="{active: detailTab==='similar'}"
-                                    @click="loadSimilarBatches()"
-                                    x-show="selectedEntry && selectedEntry.batch_id"
-                                    :title="!aiAvailable ? 'The search for similar batches is not part of this version' : 'Find similar batches using semantic similarity'"
-                                    :style="!aiAvailable ? 'opacity:.45;cursor:not-allowed' : ''"
-                                >✨ Similar</button>
                             </div>
 
                             <div class="ts-tab-content" x-show="detailTab === 'entry'">
@@ -876,37 +854,6 @@
                                 <template x-if="!timelineLoading && timeline && !timeline.summary">
                                     <div class="ts-empty" style="padding:1.5rem;text-align:center">
                                         No performance data for this batch.
-                                    </div>
-                                </template>
-                            </div>
-                            <div class="ts-tab-content" x-show="detailTab === 'similar'" x-cloak>
-                                <template x-if="similarLoading">
-                                    <div class="ts-loading"><div class="ts-spinner"></div> Finding similar batches…</div>
-                                </template>
-                                <template x-if="!similarLoading && similarBatches.length === 0 && similarLoaded">
-                                    <div class="ts-empty" style="padding:1.5rem;text-align:center;color:#6b7280;font-size:.875rem">
-                                        No similar batches found — or AI vector search is not configured.
-                                    </div>
-                                </template>
-                                <template x-if="!similarLoading && similarBatches.length > 0">
-                                    <div>
-                                        <div style="font-size:.72rem;color:#6b7280;margin-bottom:.75rem">
-                                            Batches most similar to this one (semantic search)
-                                        </div>
-                                        <template x-for="(similar, si) in similarBatches" :key="si">
-                                            <button
-                                                class="ts-entry-row"
-                                                style="width:100%;text-align:left"
-                                                @click="selectEntry(similar)"
-                                            >
-                                                <div class="ts-acc-top">
-                                                    <span class="ts-badge" :style="typeBadgeStyle(similar.type)" x-text="similar.type"></span>
-                                                    <span class="ts-acc-title" x-text="entryTitle(similar)"></span>
-                                                    <span class="ts-acc-time" x-text="relativeTime(similar.created_at)"></span>
-                                                </div>
-                                                <div class="ts-acc-sub" x-text="entrySub(similar)"></div>
-                                            </button>
-                                        </template>
                                     </div>
                                 </template>
                             </div>
