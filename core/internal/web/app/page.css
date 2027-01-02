@@ -1558,7 +1558,9 @@
         .ts-issue-link:hover { text-decoration: underline; }
         .ts-dark .ts-issue-link { color: #a5b4fc; }
         .ts-issue-place { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.35rem 0; }
-        .ts-issue-place .ts-issue-mono { margin-right: auto; overflow-wrap: anywhere; }
+        .ts-issue-place .ts-issue-mono { margin-right: auto; overflow-wrap: anywhere; font-size: 0.8rem; }
+        .ts-kv-val .ts-issue-tile-sub { margin-left: 0.5rem; font-family: inherit; }
+        .ts-detail-section-title .ts-issue-tile-sub { margin-left: 0.4rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
         .ts-issue-section-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
 
         /* ─── Occurrences chart ───────────────────────────────── */

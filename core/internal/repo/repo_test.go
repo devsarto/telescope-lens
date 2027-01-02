@@ -54,3 +54,10 @@ func TestPlacesAreSafe(t *testing.T) {
 		t.Errorf("got %s", p.Blame(newer))
 	}
 }
+
+func TestWhereAProgramStartsIsNoPlace(t *testing.T) {
+	got := Own([]event.Error{{Frames: []event.Frame{{File: "artisan", Line: 13, InApp: true}, {File: "app/Job.php", Line: 4, InApp: true}, {File: "vendor/a.php", Line: 1}, {File: "public/index.php", Line: 17, InApp: true}}}})
+	if len(got) != 1 || got[0].File != "app/Job.php" {
+		t.Errorf("got %+v", got)
+	}
+}

@@ -70,6 +70,9 @@ func Between(older, newer string) string {
 	return fmt.Sprintf("git log --left-right --date=iso --format='%%m %%h %%an, %%ad: %%s' '%s...%s'", older, newer)
 }
 
+// starts are in every stack, and never the cause.
+var starts = []string{"artisan", "public/index.php", "index.php", "server.php"}
+
 // Own are the calls of the application, each once: first where each error was thrown, as one often led to another.
 func Own(errors []event.Error) (places []event.Frame) {
 	var first, others []event.Frame
@@ -77,7 +80,7 @@ func Own(errors []event.Error) (places []event.Frame) {
 		found := false
 		for _, f := range e.Frames {
 			switch {
-			case !f.InApp:
+			case !f.InApp || slices.Contains(starts, f.File):
 			case !found:
 				first, found = append(first, f), true
 			default:
