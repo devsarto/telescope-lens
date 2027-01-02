@@ -29,6 +29,7 @@ type relatedAnswer struct {
 type relatedLink struct {
 	Title     string  `json:"title"`
 	Text      string  `json:"text"`
+	While     string  `json:"while"` // what an error happened in, such as GET /orders/{id}
 	When      string  `json:"when"`
 	InBrowser bool    `json:"in_browser"`
 	Issue     *int64  `json:"issue_id"` // null: it is work without an error
@@ -67,7 +68,7 @@ func (w *Web) relatedTo(ctx context.Context, o issue.Occurrence) (a relatedAnswe
 		hasError[other.MessageID] = true
 		if other.ID != o.ID {
 			first := firstError(other.Errors)
-			a.Links = append(a.Links, relatedLink{Title: cmp.Or(first.Class, "(no name)"), Text: first.Message, When: between(o.Time, other.Time),
+			a.Links = append(a.Links, relatedLink{Title: cmp.Or(first.Class, "(no name)"), Text: first.Message, While: other.Name, When: between(o.Time, other.Time),
 				InBrowser: isBrowser(&other), Issue: &other.IssueID, Batch: orNil(other.MessageID), IsBehind: isBehind(other.MessageID)})
 		}
 	}

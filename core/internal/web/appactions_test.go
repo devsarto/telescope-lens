@@ -141,6 +141,7 @@ func TestWhatElseHasTheTrace(t *testing.T) {
 		t.Fatalf("%v", links)
 	}
 	wantAt(t, links[0], "bad", "batch_id")
+	wantAt(t, links[0], "POST /pay", "while")
 	wantAt(t, links[0], true, "is_behind") // it failed, which says more than the later one
 	wantAt(t, links[1], "good", "batch_id")
 	wantAt(t, links[1], false, "is_behind")

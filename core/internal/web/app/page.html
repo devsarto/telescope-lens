@@ -1438,7 +1438,7 @@
                                 <div>
                                     <template x-for="(link, i) in (selectedIssue.related?.links || [])" :key="i">
                                         <button type="button" class="ts-issue-tag-row" @click="openRelated(link)">
-                                            <span class="ts-issue-tag-value" x-text="[link.in_browser ? 'Browser' : null, link.title, link.text].filter(Boolean).join(' · ')"></span>
+                                            <span class="ts-issue-tag-value" x-text="[link.in_browser ? 'Browser' : null, link.title, link.text, link.while].filter(Boolean).join(' · ')"></span>
                                             <span class="ts-issue-tag-share" x-text="(link.is_behind ? 'likely behind it · ' : '') + link.when"></span>
                                         </button>
                                     </template>
