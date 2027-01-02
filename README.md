@@ -2,55 +2,42 @@
 
 Error tracking and monitoring for Laravel, on your own server.
 
-**Version 2.0 is being built on this branch. It has no release yet, and can be tried: see [Sarto Lens 2.0](#sarto-lens-20).**
-
-## The released version, 1.x
-
-The released 1.x versions have the name Telescope Lens, and still install:
-
 ```bash
-composer require devsarto/telescope-lens:^1.3
+composer require devsarto/sarto-lens
+php artisan lens:install
+php artisan lens:user you@example.com
+php artisan lens:start
 ```
 
-See the [v1.3.0 documentation](https://github.com/devsarto/sarto-lens/tree/v1.3.0#readme). The code is on the
-[`1.x` branch](https://github.com/devsarto/sarto-lens/tree/1.x).
-
-**Limit who can open the dashboard.** In v1.3.0, with no `allowed_emails` and no `viewTelescope` gate, any
-signed-in user can open it in every environment not named `production`. Publish the config with
-`php artisan vendor:publish --tag=telescope-lens-config`, then set `authorization.allowed_emails` in
-`config/telescope-lens.php`.
-
-v1.3.0 has other known problems that are fixed only on the `1.x` branch: see
-[its changelog](https://github.com/devsarto/sarto-lens/blob/1.x/CHANGELOG.md).
-
-## Sarto Lens 2.0
-
-2.0 is written from scratch and replaces 1.x. There is no upgrade path from 1.x.
+Then open <http://127.0.0.1:4880>. It needs Linux on x86-64 or ARM64, PHP 8.2 or later, and Laravel 11, 12 or 13.
 
 - **Nothing in your application's database.** No tables and no migrations. Lens keeps its data in its own file.
-- **No Laravel Telescope.** Lens records what it needs by itself.
-- **Your application comes first.** A request only adds one message to a local file. A separate
-  program, `lensd`, written in Go for Linux, does the rest at low priority and with limits on memory and disk.
+- **Your application comes first.** A request only adds one message to a local file. A separate program, `lensd`, does the
+  rest at low priority and with limits on memory and disk. `lens:install` downloads it and checks its SHA-256 sum.
+- **Your data stays on your server**, with secrets masked. What can be about a person is sent only when you
+  [choose it](sdk/laravel/config/lens.php), with `LENS_SEND`.
 
-What works today, on Laravel 11, 12 and 13:
+## What it does
 
-- Errors, grouped into issues, with the commit they came from. Requests, queued jobs, commands and scheduled tasks, with
-  their queries, log messages, HTTP calls, mails, notifications and use of the cache.
-- A dashboard with a login: issues, what ran and how long it took, and search.
-- Alerts about new issues, and those that come back, by Slack, mail or a webhook. They are set up on the dashboard.
-- A button that creates a task in Jira or ClickUp for an issue.
-- Errors from browsers, linked to the Laravel request they belong to: [one setting, one line in a page, and one block for
-  nginx](docs/browser.md).
-- An AI assistant in your editor can ask what is broken, slow or failed, over MCP: [one line](docs/mcp.md).
+- **Issues.** Errors, grouped, with the source around them, the request they came from and the release they began in. Assign,
+  snooze, comment, merge, resolve for the next release. The page names the commit that likely caused one, with a link.
+- **Everything that ran.** Requests, queued jobs, commands and scheduled tasks on a timeline: queries with their file and
+  line, log messages, HTTP calls, mails, cache, changed models. N+1 queries and slow requests become issues too.
+- **Errors from browsers**, linked to the Laravel request they belong to, [with source maps](docs/browser.md).
+- **Alerts** by Slack, mail or a webhook, and a button that creates a task in Jira or ClickUp.
+- **Your own AI assistant** can ask what is broken, slow or failed, [over MCP](docs/mcp.md). Lens itself contacts no AI.
+- **A backup** every night to a storage of your own.
 
-What does not yet:
+**[The guide](docs/server.md)** has the rest: a server behind nginx, deploys, backup, a week beside Telescope, and how to
+take it out again. The [changelog](CHANGELOG.md) shows what is new.
 
-- There is no release. You build `lensd` once yourself, with one script.
-- Nobody has used it for long on a real server. Try it beside what you have now.
-- Errors from browsers show the built files, not your source: there are no source maps.
+2.0 is new: it is tested on every change, but few have used it for long on a real server. Try it beside what you have now.
 
-**[The guide](docs/server.md)** has all of it: on a laptop, on a server behind nginx, deploys, backup, a week beside
-Telescope, and how to take it out again. The [changelog](CHANGELOG.md) shows what was added.
+## From 1.x
+
+1.x was Telescope Lens, and needed Laravel Telescope. 2.0 is written from scratch, and there is no upgrade path: remove
+`devsarto/telescope-lens`, then install this. The old code is on the
+[`1.x` branch](https://github.com/devsarto/sarto-lens/tree/1.x).
 
 ## Security
 

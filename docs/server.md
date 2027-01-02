@@ -7,8 +7,6 @@ Lens has two parts. The package in your application writes a line to a local fil
 program, `lensd`, reads that file, keeps everything in one SQLite file of its own, shows the dashboard and sends alerts.
 Your application's database gets no tables.
 
-**There is no release of 2.0 yet.** So the program has to be built once from the source, and things can still change.
-
 The commands here were run for this guide with PHP 8.5, Laravel 13 and nginx 1.29. What was not run says *(not run)*.
 Those with `sudo` were run in a container where one user deploys, another has `sudo`, and `lensd` runs as `www-data`. The
 examples use `/srv/shop` for the application, `www-data` for the user of PHP, and `lens.example.com`. Put yours there.
@@ -25,49 +23,17 @@ Guides of their own: [errors from browsers](browser.md), and [asking Lens from y
 
 ## On a laptop
 
-You need Linux on x86-64 or ARM64, PHP 8.2 or later, Laravel 11, 12 or 13, and, until there is a release, Git and Go.
-Any Go from 1.21 should do, because it fetches the version that the build needs. Only 1.27 was tried.
-
-### 1. Build the program
-
-Beside your application:
+You need Linux on x86-64 or ARM64, PHP 8.2 or later, and Laravel 11, 12 or 13. In the folder of the application:
 
 ```bash
-git clone https://github.com/devsarto/sarto-lens.git
-sarto-lens/release/build.sh lens-build
-```
-
-`lens-build` now has `lensd` for both processors, and `lensd.sums`. `lens:install` checks the program with those sums.
-
-### 2. Add the package
-
-Put a copy of the package in your application, with the sums of what you built, and commit it. Then every deploy has the
-same package, and `composer install` on the server needs nothing else. In the folder of the application:
-
-```bash
-mkdir -p packages/lens
-git -C ../sarto-lens archive HEAD | tar -x -C packages/lens
-cp ../lens-build/lensd.sums packages/lens/sdk/laravel/lensd.sums
-composer config repositories.lens '{"type":"path","url":"packages/lens","options":{"symlink":false,"versions":{"devsarto/sarto-lens":"2.0.x-dev"}}}'
-composer require devsarto/sarto-lens:2.0.x-dev
-```
-
-The third line matters: without it `lens:install` refuses the program that you built.
-
-For a newer version later, run `git -C ../sarto-lens pull`, build again and delete `packages/lens`. Then run the
-first three lines above again, `composer reinstall devsarto/sarto-lens`, and `lens:install` as below. `composer
-update` and `composer install` do not see that the copy has changed: a deploy that keeps its `vendor` folder needs the
-`reinstall` too.
-
-### 3. Install, add yourself, start
-
-```bash
-php artisan lens:install --from=../lens-build/lensd-2.0.0-dev-linux-amd64
+composer require devsarto/sarto-lens
+php artisan lens:install
 php artisan lens:user you@example.com
 php artisan lens:start
 ```
 
-On ARM64 the file ends in `arm64`. `lens:install` also looks at your server and says what is missing. It asks what should
+`lens:install` downloads `lensd` from the release on GitHub and checks it with the SHA-256 sum that came with the package. It
+also looks at your server and says what is missing. It asks what should
 keep `lensd` running: on a laptop `none` is fine. `lens:user` asks for a password of 10 characters or more; the e-mail is
 only a name to log in with, Lens sends nothing to it. `lens:start` runs until Ctrl+C.
 
@@ -89,8 +55,8 @@ the port of `http://127.0.0.1:4870/status`, which has the numbers of `lensd` as 
 
 ## On a server
 
-Bring the application there as always, `packages/lens` included, and copy the one `lensd` file for its processor, such as
-to `/tmp`.
+Deploy the application as always. If the server cannot reach GitHub, download the one `lensd` file for its processor from
+[the release](https://github.com/devsarto/sarto-lens/releases), copy it there, and give its path to `lens:install` with `--from=`.
 
 ### Which user
 
@@ -104,7 +70,7 @@ ps -eo user,args | grep '[p]hp-fpm: pool'
 
 ```bash
 cd /srv/shop &&
-sudo -u www-data php artisan lens:install --no-interaction --from=/tmp/lensd-2.0.0-dev-linux-amd64 &&
+sudo -u www-data php artisan lens:install --no-interaction &&
 sudo -u www-data php artisan lens:user you@example.com
 ```
 
@@ -259,9 +225,8 @@ could not start again as `www-data`.
 `lens:install` restarts `lensd` only when the program or a setting changed: it stops it, and systemd or Supervisor starts
 the new one. What is recorded meanwhile waits in the inbox. A new version of your application alone needs no restart.
 
-**When the package was updated** and brings another `lensd`, `lens:install` needs the file, as the first time. Until
-there is a release it cannot download it: copy the file to the server, and after the deploy run the command once by hand
-with `--from=`.
+**When the package was updated** and brings another `lensd`, `lens:install` downloads it, as the first time. A server
+that cannot reach GitHub needs the file, with `--from=`.
 
 Any command of the new `lensd` upgrades the database, such as `connection list`, also while the old one still runs. The old
 one cannot start again after that, and says so. So replace the program and restart `lensd` at once, as `lens:install` does,
@@ -647,14 +612,10 @@ sudo rm /etc/systemd/system/lens-shop.service &&
 sudo systemctl daemon-reload &&
 cd /srv/shop &&
 composer remove devsarto/sarto-lens &&
-composer config --unset repositories.lens &&
-composer update --lock &&
-rm -r packages/lens &&
 sudo rm -r /srv/shop/storage/lens
 ```
 
-`composer update --lock` changes no package: it only writes to `composer.lock` that `composer.json` is another one now.
-Commit both. Then delete the `LENS_` lines in `.env`, `config/lens.php` if you made one, the line of the scheduler if you used it,
+Commit `composer.json` and `composer.lock`. Then delete the `LENS_` lines in `.env`, `config/lens.php` if you made one, the line of the scheduler if you used it,
 the lines in the deploy script and the site in nginx. Your application's database has nothing of Lens.
 
 ## When something is wrong
